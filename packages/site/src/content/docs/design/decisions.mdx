@@ -138,6 +138,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D137 | `conforms` also examines walkers, the code of a `deref` and the functions of a formula profile (K121). Each check tests a stated law. A plain throw of a walker is a finding, and a `Failure` is not. |
 | D139 | After an overflow of the stack, a walk with its own stack follows the real reads (S2c). Each cycle gives `#CYCLE!` at each length, and a chain with no cycle keeps its `#DEPTH!`. |
 | D138 | The field `issues` of a failed `parse` holds each issue of a text, at most `MAX_SYNTAX_ISSUES` (K144). The first issue stays as before, a second read finds the others at separators and closers, and a valid text runs no recovery code. |
+| D141 | A call form of the kind `ext.domain` with the field `domain` is the text of a domain value, for example `date("2026-01-02")` (K143). The codec of the machine reads the data at evaluation, thus `parse` runs no code of a host. |
 
 ## Open
 

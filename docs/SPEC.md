@@ -585,6 +585,11 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | SYNTAX.ISSUES-CASCADE | Recovery adds no issue of its own (D138). Offsets rise, and the first token after a synchronising token gets no issue. A colon in a list skips the rest of the list. A separator in a group ends the item around the group. |
 | SYNTAX.ISSUES-BOUND | `parse` gives at most `MAX_SYNTAX_ISSUES` issues, and each read ends (D138). Each step of recovery moves forward, and an error of a host in a later text keeps the issues so far. |
 | SYNTAX.ISSUES-GENERATED | Printed documents with faults from a seeded generator give the first issue of the parser before D138, by a digest (D138). Offsets rise. One fault gives one issue, except for a fault in a quote mark. |
+| SYNTAX.FORM-DOMAIN | A form `literal` of the kind `ext.domain` with the field `domain` reads its one literal as the data of that domain. `print` writes that document as the form. |
+| SYNTAX.FORM-DOMAIN-VALUE | The syntax does not read the data. The codec of the machine reads it at evaluation, and the codec gives each error of the data. |
+| SYNTAX.FORM-DOMAIN-ROUND | `parse` of `print` gives the same document for each literal data of each domain with a form. |
+| SYNTAX.FORM-DOMAIN-NONE | A domain without a form, data that is not a literal, and a value with another key have no text. |
+| SYNTAX.FORM-DOMAIN-CHECK | A form `literal` of `ext.domain` needs a domain. Each other form with the field `domain` throws when the profile compiles. |
 
 ## Conformance
 
