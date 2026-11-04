@@ -136,6 +136,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D160 | Each parameter property becomes a plain field first in its class, and the constructor assigns it first (K224). The emitted code stays the same, and the option `erasableSyntaxOnly` stays on. |
 | D135 | The option `selfOf` of `schedule` gives each node its own `self` (S1f). Nodes with one document share one plan, and a new `self` is a change of data. |
 | D139 | After an overflow of the stack, a walk with its own stack follows the real reads (S2c). Each cycle gives `#CYCLE!` at each length, and a chain with no cycle keeps its `#DEPTH!`. |
+| D138 | The field `issues` of a failed `parse` holds each issue of a text, at most `MAX_SYNTAX_ISSUES` (K144). The first issue stays as before, a second read finds the others at separators and closers, and a valid text runs no recovery code. |
 
 ## Open
 
