@@ -139,6 +139,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D139 | After an overflow of the stack, a walk with its own stack follows the real reads (S2c). Each cycle gives `#CYCLE!` at each length, and a chain with no cycle keeps its `#DEPTH!`. |
 | D138 | The field `issues` of a failed `parse` holds each issue of a text, at most `MAX_SYNTAX_ISSUES` (K144). The first issue stays as before, a second read finds the others at separators and closers, and a valid text runs no recovery code. |
 | D140 | `checkSyntax(profile)` gives the clashes of a syntax profile as named findings with a place (K146). Each finding is a small document that breaks `parse(print(doc))`, and only a host calls the check. |
+| D142 | Without field steps, `print` gives an error for a dotted call, because `parse` refuses that text (K219). |
 
 ## Open
 
