@@ -139,6 +139,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D139 | After an overflow of the stack, a walk with its own stack follows the real reads (S2c). Each cycle gives `#CYCLE!` at each length, and a chain with no cycle keeps its `#DEPTH!`. |
 | D138 | The field `issues` of a failed `parse` holds each issue of a text, at most `MAX_SYNTAX_ISSUES` (K144). The first issue stays as before, a second read finds the others at separators and closers, and a valid text runs no recovery code. |
 | D143 | A kept read that meets a node in evaluation below it closes no cycle (K218). The nodes of that read evaluate again at a real demand. |
+| D145 | A kept read that reaches a true cycle joins no component (K220). Its nodes evaluate again at a real demand. |
 
 ## Open
 
