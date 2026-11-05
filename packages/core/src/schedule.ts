@@ -509,7 +509,7 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     try {
       while (stack.length > 0) {
         const node = stack[stack.length - 1] as string;
-        const result = cache.plan(docs.get(node)).evaluate(walk.context);
+        const result = cache.plan(docs.get(node)).evaluate(contextFor(node, walk.context));
         const next = takeWanted();
         if (next !== undefined) {
           enter(next);

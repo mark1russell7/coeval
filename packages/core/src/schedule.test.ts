@@ -828,6 +828,18 @@ describe("a certain cycle longer than the stack", () => {
     expect(s.read(`t${RING - 1}`)).toMatchObject({ ok: false, error: { code: "#CYCLE!", reason } });
   });
 
+  it("[SCHED.DEEP-CYCLE-SELF] a long ring through the self of each node gives #CYCLE! after an overflow, thus a walk evaluates each node with its own self", () => {
+    const next = (id: string): Json => ({ next: ref("world", `n${(Number(id.slice(1)) + 1) % RING}`) });
+    const up: Json = op("add", ref("self", "next"), 1);
+    for (const first of [0, 777, RING - 1]) {
+      const s = schedule(strictMachine, { ...LIT, selfOf: next });
+      for (let index = 0; index < RING; index += 1) s.set(`n${index}`, up);
+      expect(s.read(`n${first}`), `from n${first}`).toEqual(cycle(`n${first}`));
+      const wrong = Array.from({ length: RING }, (_item, index) => `n${index}`).filter((id) => !sameResult(s.read(id), cycle(id)));
+      expect(wrong, `from n${first}`).toEqual([]);
+    }
+  });
+
   it("[SCHED.DEEP-CYCLE-OWN] after an overflow, a kept read of the node in evaluation closes no cycle, and the ring keeps its error", () => {
     const s = schedule(strictMachine, { ...LIT, context: context({ self: ref("world", "f") }) });
     ring(s, (next) => next);
