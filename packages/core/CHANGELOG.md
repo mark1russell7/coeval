@@ -12,6 +12,7 @@ PATCH: before `1.0.0`, a new feature that is backward compatible increases PATCH
 
 ### Fixes
 
+- **`factsOf` is 11 to 16 % faster on a tree with an equation (K238).** The walk reads the grant rules one time for each kind. A part with no grant keeps its capabilities with no copy. 0.24.0 read them again for each part.
 - **A part keeps steps only for a reader of its steps (D132).** A plan with no runner saves 112 bytes for each part. A part under a plain evaluator has no field `run`. A part of a compiled evaluator of a host gets `run` at the first read.
 - **Four facts of reflection differ for a part of a host before the first read of `run` (D132).** `Object.getOwnPropertyDescriptor` gives an accessor. A write to the `readonly` field throws. A frozen part gives new steps at each read. An object with the part as its prototype runs its own `code`.
 
