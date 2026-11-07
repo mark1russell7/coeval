@@ -4,14 +4,22 @@ The GitHub release of a version shows the section of that version. Each decision
 
 ## 0.24.1
 
-PATCH: before `1.0.0`, a new feature that is backward compatible increases PATCH. A fix of memory keeps `CompiledPart.run` with its type, its keys and its results. The type `SyntaxForm` gets one optional field.
+PATCH: before `1.0.0`, a new feature that is backward compatible increases PATCH. A fix of memory keeps `CompiledPart.run` with its type, its keys and its results. The new exports are `mapDocs`, `DocChange`, `ifRunner`, `agreeTypes` and `TypeAgreement`. The types `SyntaxForm` and `FormulaProfile` each get one optional field.
 
 ### New features
 
 - **Text for a domain value (D141).** `SyntaxForm` gets the optional field `domain`. The form `{ name: "date", kind: "ext.domain", args: "literal", domain: "date" }` reads `date("2026-01-02")` as the value `{ domain: "date", data: "2026-01-02" }`, and `print` writes it again. A profile has one form for each domain. The codec of the machine reads the data at evaluation.
+- **`mapDocs` changes the documents of a document from the root to the parts (D152).** The function `change` keeps a document, stops, or replaces it and goes into its parts or not. A host keeps no recursion of its own.
+- **`ifRunner(truth)` gives an `if` with the truth of a host (D153).** A host passes `profile.truthy` and names the runner in `machine.runners`. `control.if` is `ifRunner` of the boolean truth.
+- **`agreeTypes` examines the three clauses of the agreement rule for types (D148).** It gives the first place that breaks a clause, or the number of values that it examined. A language imports it for its own rules.
+- **A formula profile declares the roots of its extensions (D154).** The new optional field `extReads` gives them. `factsOf` also adds the declared reads of a walker of a step document.
+- **`ruleOf` reads the field `type` of a function (D150).** An evaluator that is a function can hold a type rule. The standard kit has no rules at this time.
 
 ### Fixes
 
+- **`print` gives an error for a dotted call without field steps (D142).** With `ops: true` and `fields: false`, it wrote `m.p(1)`, and `parse` refused that text.
+- **A kept read that reaches a true cycle gives no false `#CYCLE!` (D145).** A node with a real read from the cycle stays on the cycle in each order. A node without one stays outside it.
+- **`factsOf` gives the reads of a walker and of an extension (D154).** 0.24.0 gave such a document as pure with fewer reads than its evaluation, so a closure and a schedule missed a change.
 - **`factsOf` is 11 to 16 % faster on a tree with an equation (K238).** The walk reads the grant rules one time for each kind. A part with no grant keeps its capabilities with no copy. 0.24.0 read them again for each part.
 - **A part keeps steps only for a reader of its steps (D132).** A plan with no runner saves 112 bytes for each part. A part under a plain evaluator has no field `run`. A part of a compiled evaluator of a host gets `run` at the first read.
 - **Four facts of reflection differ for a part of a host before the first read of `run` (D132).** `Object.getOwnPropertyDescriptor` gives an accessor. A write to the `readonly` field throws. A frozen part gives new steps at each read. An object with the part as its prototype runs its own `code`.
@@ -21,6 +29,8 @@ PATCH: before `1.0.0`, a new feature that is backward compatible increases PATCH
 These changes are not in the package. Speed OK is red on a hold unless a record in `bench/accepted` accepts each slower case (D173). A row of `changed-results.json` accepts a result that changes on purpose (D169). Each arm of Speed builds with the `esbuild` of its own lock file (D172).
 
 The share reporter reads the parts of a split test as one group (D165). A group above 0.0359 of the test time fails a full CI test (D174). A CI study of a chain of 100000 nodes finds no one source of garbage above 13 % of the samples (D144). D175 answers the open questions of the research on attribute grammars.
+
+A reference adapter for push-pull signals in the tests gives the meaning of D31, and `agreeSchedule` finds no stale answer (D155). The Speed verdict prints the Holm read and the read of each job over its cases, as a report only (D176).
 
 ## 0.24.0
 
