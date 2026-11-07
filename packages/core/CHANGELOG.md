@@ -4,7 +4,11 @@ The GitHub release of a version shows the section of that version. Each decision
 
 ## 0.24.1
 
-PATCH: a fix of memory with no change of the public API. `CompiledPart.run` keeps its type, its keys and its results.
+PATCH: before `1.0.0`, a new feature that is backward compatible increases PATCH. A fix of memory keeps `CompiledPart.run` with its type, its keys and its results. The type `SyntaxForm` gets one optional field.
+
+### New features
+
+- **Text for a domain value (D141).** `SyntaxForm` gets the optional field `domain`. The form `{ name: "date", kind: "ext.domain", args: "literal", domain: "date" }` reads `date("2026-01-02")` as the value `{ domain: "date", data: "2026-01-02" }`, and `print` writes it again. A profile has one form for each domain. The codec of the machine reads the data at evaluation.
 
 ### Fixes
 
