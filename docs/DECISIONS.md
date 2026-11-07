@@ -4377,6 +4377,7 @@ So the top level is code that the JIT makes in the window of the measure, in som
 - A step in each filter job gives the rules of the pinned action a list of files. The lock file reads true, a docs file reads false, and the lock file reads false for a list with no lock line.
 - Each Speed job records the hash of the bundle of each arm, with `cases.ts`. The script `merge.ts` prints the hashes and the line `Hold (D117)`.
 - A slower reading does not hold a merge only when each run is complete and all hashes of the two jobs are equal. A list of files has no part in this reading.
+- Changed by D173 (K239): under a hold, `Speed OK` is red, unless a record in `bench/accepted` accepts each slower case on that head.
 - Each such row goes in the A/A table with the mark "equal by construction". A count keeps those rows apart from the rows with equal code on other pull requests.
 
 **Rejected.**
@@ -4386,7 +4387,7 @@ So the top level is code that the JIT makes in the window of the measure, in som
 
 **Limits.**
 
-- The hold is a reading, and no code line blocks the merge. The flip test of `Speed OK` (K225) changes this.
+- Until D173, the hold was a reading, and no code line blocked the merge. A merge of L1a (#297) went in under a hold, and K238 followed. D173 ends this limit.
 - Under `continue-on-error`, `needs.<job>.result` reads `success` for a failed job (run 42034457935). So a short or absent run left `Speed OK` green. D167 ends this.
 - The base arm has no install. Its `tsconfig.json` names a base file that it cannot find, and esbuild continues. So the two arms do not build under the same settings. The hashes were equal in a read of this layout, but a real kernel change can show a difference from this cause. K234 gives both arms one resolved tsconfig.
 - A new version of Node 26 changes the runs with no change of a file, so no filter sees it. K229 reads the Node version.
@@ -4414,7 +4415,7 @@ One run of the 379 gave a server error, and the count does not read it.
 
 **Different results.** The ruling names a crash, a short run and a missing arm. This decision adds different results, because such a case has no time reading. It has its own state and its own count, because it is a finding and not an absent read. On equal arms it is a fault of determinism. On different arms, a changed result can explain it, and the reason says which. 
 
-**A result that changes on purpose.** Such a pull request goes red. Until K237 lands, the only path is a change of the case, as D69 did. That change removes a result from what the case compares, and no gate reads this. So the pull request text names each such case, with its old and new result. K237 adds a stated acceptance that the verdict prints.
+**A result that changes on purpose.** Such a pull request goes red. Until K237 lands, the only path is a change of the case, as D69 did. That change removes a result from what the case compares, and no gate reads this. So the pull request text names each such case, with its old and new result. K237 adds a stated acceptance that the verdict prints. D169 is this acceptance.
 
 **History.** Each green `Speed OK` before this merge says nothing about a crash, because a crash also gave green.
 
@@ -4436,6 +4437,7 @@ One run of the 379 gave a server error, and the count does not read it.
 - Each group has its total time, its number of parts and its share of the timeout of one part. It also has its fraction of the time of all tests of the run.
 - In CI, the reporter prints each group in the log. This step is a report, and it does not fail a run.
 - The limit of a group and its flip test come in a second step, by 2026-11-12. That limit comes from 5 or more CI runs, with the run ids and the formula beside it.
+- D174 gives that step. The group report is a gate since D174.
 - That step also states the meaning of the limit. A larger corpus is a fair reason for a larger share, so one limit in timeouts for all groups does not fit.
 
 **Rejected.**
@@ -4444,6 +4446,23 @@ One run of the 379 gave a server error, and the count does not read it.
 - A limit of the share of one part, multiplied by the number of parts. Each part already passes that limit, so it adds no check.
 
 **Why.** The share of a test finds a test that grows toward its timeout. It does not tell the cost of a corpus. The group gives that cost, and the fraction removes most of the speed of the runner.
+
+## D169 (2026-11-06): a row of `changed-results.json` accepts a result that changes on purpose, and the fresh runner times the case
+
+**Context.** K237, from D167. Two copies with different results in a case do not do the same work, so `Speed OK` goes red. A pull request that changes a result on purpose then had one path: a change of the case, as D69 did. That change removes a result from what the case compares, and no gate reads it. Each bench has this question, so the rule went to `@mark1russell7/rigor-bench` 0.2.23 first (`resultRows`, `resultVerdict`).
+
+**Decision.**
+
+- A row of `packages/core/bench/changed-results.json` names the case, the result hash of the base, the result hash of the head, and a reason. The function `resultHash` of `merge.ts` gives each hash: the first 16 hexadecimal digits of the SHA-256 of the result text. The run and the rows use this one function.
+- `paths.ts` reads the rows of the base and of the head, each from its own tree, and gives them to `resultVerdict`. A base without the file has no rows.
+- A new row of the exact hashes accepts the change. The fresh runner then times the case as each other case, with head and A/A pairs and its time verdict. The table marks the case "accepted change", and the log prints the line of the row.
+- A change with no row, a spent row or a row of other hashes is refused. The case gets no time, and the run fails with the line of `resultVerdict`. A refused line with no row gives the row to add.
+- A row of the base is spent and accepts nothing. A new row is a fault of the run when it accepts no change, or when the run has no such case. `merge.ts` adds it to the faults, so `Speed OK` goes red.
+- The run record keeps the verdict of the rows (`results`). `merge.ts` prints its lines one time under "Changed results (K237)".
+
+**The flip.** `bench/changed.test.ts` makes a head kernel whose `context` reads the name `x` one higher. So `FORMULA.SPEED formula` gives 5 and not 4. A real run with a new row of the two hashes passes, and the fresh runner times the case with different arm hashes. With no row, a spent row or a row of another head, the run fails and times nothing. A new row on equal results is a fault.
+
+**What does not change.** The rule reads results only, so an accepted change buys no time reading. The mode run `mode.ts` keeps its own read of different results, because it compares two modes of one copy.
 
 ## D135 (2026-11-03): the option `selfOf` gives each node of a schedule its own `self`, nodes with one document share one plan, and a new `self` is a change of data
 
@@ -4664,6 +4683,47 @@ The parser settles these candidates, and each one has no finding (SYNTAX.PROFILE
 
 **Why.** D31 gives each value of an epoch one meaning. The dropped values do not break that rule, because only the nodes of the kept read saw them, and the schedule drops these nodes too. A node goes from `#CYCLE!` to the value of the run, thus no working result changes.
 
+## D144 (2026-11-04): the demands of a long chain get no change for memory
+
+**Context.** K116, from K105. SCHED.LONG-CHAIN needed approximately 550 MB in its worker, and its schedule kept approximately 120 MB of it. Since K207, that test has 2000 nodes, thus that peak is gone. The study still measures the demands of a chain of 100000 nodes.
+
+**Measure.** The script `bench/chain-memory.ts` measures a chain of 100000 nodes. The workflow `chain-memory.yml` started it on 3 runners of CI with Node.js 26.13.0, on three models of CPU (run 42409463169). The three runs give the same allocation, garbage and kept memory to 0.1 %. Only the peak of the heap differs between the runs.
+
+| Step | Allocated | Garbage | Peak of the heap | Heap after a full collection |
+| --- | ---: | ---: | ---: | ---: |
+| `set` of each node | 43 MB | 23 MB | 36 to 43 MB | 20 MB |
+| The first `read` | 895 MB | 779 MB | 209 to 224 MB | 135 MB |
+| `changeData` and a `read` | 223 MB | 223 MB | 230 MB | 135 MB |
+
+The schedule keeps 1418 bytes for each node. The steps make 10757 bytes of garbage for each node, 7.6 times the kept memory. The peak of the heap is 230 MB.
+
+The sampling heap profiler counts 1143 to 1150 MB, with the objects that a collection frees. The largest sources are these, as a share of the samples in the three runs:
+
+- 12.7 to 12.8 %: a function without a name in `durable.ts`.
+- 10.6 to 10.8 %: `resolveFully` in `deref.ts`.
+- 9.5 to 9.7 %: `resolve` in `deref.ts`.
+- 9.4 to 9.6 %: `partsOf` in `parts.ts`.
+- 9.0 to 9.2 %: `Map.prototype.delete`.
+
+The loader of tsx gives no line numbers, thus the study names a function and its file only.
+
+The first study of 2026-11-04 was one local run with Node.js 24.21.0 on Windows. It gave a peak of 283 MB and approximately 829 MB allocated. The CI runs use another version of V8 and a later kernel, thus this record does not compare the two sets of numbers.
+
+**Decision.** No code changes. No source is more than 13 % of the samples. A schedule keeps approximately 1.4 KB for each node after a collection.
+
+**Alternatives.**
+
+- Arrays in place of the small maps of `visit`. `Map.prototype.delete` is 9 % of the samples, thus this change removes at most that share. The study does not show that the peak goes down with it. The code of Tarjan then gets a second form of each mark.
+- A smaller plan of a reference. K105 did that work, and the live size stays near its result.
+
+**Limits.**
+
+- The study is not a gate. A later change of the kernel can change each number. `chain-memory.yml` starts the study again on a change of its script, or by a dispatch.
+- The profiler gives the self size of each function, not its callers. Thus the study does not tell which function calls `Map.prototype.delete`.
+- The numbers are of one version of Node.js. Another version of V8 gives other sizes.
+
+**Why.** The claim of K116 was about the peak of a test, and that peak is gone. A change to `visit` adds risk to the code of the cycle check for each host. It needs a need that a host measures.
+
 ## D146 (2026-11-04): a handler is a frame in the context, and a clause is a capability that the kernel gives
 
 **Context.** R2 P5 proposes a kind `handle` with clauses that run in place, and L1a takes it up. D27 left room for a rule `grant`. R2 names two risks: D10 lists five roots, and CAP.NARROW changes its wording.
@@ -4699,3 +4759,102 @@ The second tier has its own frames, as D15 asks. `agreeRun` compares the results
 - A kind that declares `grant` and gives no clauses passes `check`, and its run gives `#CAP!`.
 - A `handle` in a context of an earlier evaluation has no capability, thus its clauses answer nothing, and an effect gives `#CAP!`.
 - `WORLD_SYNTAX` has no text for `handle`. Each clause is a record of data, and the profile has no text for a list of records. SYNTAX.WORLD pins this reason, and L1c gives the text.
+
+## D172 (2026-11-07): each arm of Speed builds with the esbuild of its own lock file
+
+**Context.** Speed bundles each arm with esbuild (K101). Before this decision, both arms built with the esbuild of the head. A pull request with a new version of esbuild then gave two arms of one bundler. Speed did not read what that version does to the kernel (K232, D166). The first read of K233 found that the patch releases of esbuild 0.28 give equal bytes for the kernel, and that 0.27.7 gives other bytes.
+
+**Decision.**
+
+- The bench job reads the version of esbuild that each lock file gives to `packages/core` (`bench/esbuild.ts`). Only a plain version of SemVer goes to a command.
+- When the two versions differ, the job installs the version of the base in a temporary folder. `paths.ts` builds the base arm with it, and the head arm with the esbuild of the head.
+- In that case, `paths.ts` also builds the base with the esbuild of the head, and prints the two hashes of the base. Equal hashes show that the new version gives the same code. Different hashes make the table a time read of the new version, with the old bundle as the base arm.
+- When the versions are equal, `paths.ts` prints one line with the version, and builds as before.
+
+**Alternatives.**
+
+- A job that builds the kernel with the last 3 versions of esbuild. That job reads versions that no pull request changes, and it gives no paired time read of the change.
+- A time read of each version of each dependency. Only the bundler changes the code that an arm runs. The other dependencies of the bench measure, and the A/A pair reads their noise.
+
+**Limits.**
+
+- The A/A pair has two processes of the old bundle. It gives no noise of the new bundle.
+- An arm hash of the base that differs between the two versions holds a slower reading (D166). The hold is correct, because the arms then run different code.
+
+**Why.** A gate holds each gain only when it reads each change that the arms run. A new version of esbuild changes the code of the arms, and Speed reads it as a change from this decision on.
+
+## D173 (2026-11-07): a hold turns `Speed OK` red, unless a record of the pull request accepts each slower case
+
+**Context.** K239, from K238. D166 made a hold a reading: `Speed OK` stayed green, and only a person who read the line `Hold (D117)` kept a merge back. L1a (#297) merged under a hold. Its verdict read `factsOf a tree with an equation` slower in both runs, by 16.4 % and 14.6 %, on different arms. The release of that version followed, and K238 found the cost after the release. A person who reads a line is not a gate.
+
+**Decision.**
+
+- A slower case under a hold gives the state `held`, and `Speed OK` is red.
+- A record in the folder `packages/core/bench/accepted` accepts one slower case. A file is a list of records, and its name is the number of the pull request, for example `301.json`.
+- A record has five fields of text: `case`, `head`, `cost`, `reason` and `owner`. The field `head` holds 12 to 64 characters of the hash of the head arm, as the line `Arms (K232)` prints it.
+- A record accepts a case only when it has the name of the case, and the head arm of each run starts with its hash. When each slower case has such a record, the state is `accepted`. `Speed OK` is green, and its line names each record with its cost, its owner and its reason.
+- A file that is not a list of correct records is a fault, and the state is `no read`. Thus a record with an empty field stops the run.
+- A slower case on equal arms stays report only, as D166 says. Such a reading is noise of the method, and it needs no record.
+
+**Why a hash of the head.** A record on `main` must not accept a later change. The next change of the kernel gives another hash of the head arm, thus the record accepts nothing more. The file stays on `main` as the trail of the cost, and a score can read it. A merge of `main` with a change of the kernel also changes the hash, thus the record names the code that the run measured.
+
+**Alternatives.**
+
+- A label on the pull request. A label leaves no trail in the tree, and a label of an earlier head stays on a later head.
+- A record with the number of the pull request and no hash. A dispatch has no pull request, and a record stays valid after a change of the code.
+
+**Limits.**
+
+- The record reads the hash of the head arm only. A change of the base with the same head gives the same hash, and the record still accepts the case. The cost on the new base is then not read.
+- The folder of the records is in the tree of the head. A pull request can thus accept its own cost. The owner, the cost and the reason are in the diff, and the review of the pull request reads them.
+- The tests start the real script of the verdict with a folder of records from `BENCH_ACCEPTED`. They cover no hold, a hold with a record, and a hold with no record. A CI run of a real hold with a record is still to come.
+
+**Why.** A gate holds each gain only when it is code. A record is the cheap path for a hold from noise on different arms, and it leaves a trail for a score.
+
+## D174 (2026-11-07): a group of parts above 0.0359 of the test time fails a run of all tests
+
+**Context.** K231, the second step of D165. The reporter printed each group of split parts, as a report only. A split lowers the share of each part and saves no time, thus a slow test passed the gate of D96 after a split.
+
+**The measure.** The fraction of a group is its total time, divided by the time of all tests of the same run. Five CI runs of all tests on 2026-11-07 printed 29 groups each: 42396929367, 42397725803, 42397768621, 42399231485 and 42399576673. The share in timeouts of the top group went from 0.304 to 0.568. Its fraction went only from 0.0219 to 0.0289. Thus the fraction removes most of the speed of the runner, and the share in timeouts does not.
+
+**Decision.**
+
+- `GROUP_LIMIT` is 0.0359. It is the worst fraction of the five runs plus the largest spread of one group between the runs: 0.0289 + 0.0070. The run ids and the formula are beside the constant.
+- In CI, a group above the limit fails the run with a line `::error::` that names the group. This line tells the two fixes: a smaller corpus, or a new limit from 5 CI runs.
+- The limit applies only to a run of all tests. A run with a filter of files or of names has another total, thus it only prints its groups. Two CI jobs run such a filter: the nightly job of `agree.yml` and the step of `measure.yml`.
+- The flip test runs the real reporter with a fake run of Vitest. Two parts of 400 ms in 10 000 ms of tests fail the run. The same times with a filter pass.
+
+**The meaning of the limit.** No group of parts costs more of the run than the worst group of today, plus its spread. The limit holds the cost of each corpus at the level of today. A larger corpus on purpose is a fair reason for a larger share, as D165 says. Such a change measures a new limit from 5 CI runs in its pull request, and the diff shows the cost.
+
+**Alternatives.**
+
+- A limit in timeouts for each group, for example `FAIL` of D96. The top group already reads 0.568 on a slow runner, so it fails with no change of code.
+- A limit for each group by its name. A rename of a test then needs a new limit, and a new group has no limit.
+
+**Limits.**
+
+- The five runs ran on one day, on the runners of that day. A runner with another CPU model can give another fraction. A false fail then gets a new measure, not a larger margin by hand.
+- The test of a run of all tests compares the count of test files with the count that Vitest finds. A CI run of all tests shows the line `No group used more than` in its log. The first CI run of this change is the first such read.
+- The limit does not find the test of K230 as it is today, because that group is the top group of the five runs. It finds each growth above that level.
+
+**Why.** A gate holds each gain only when it is code. The fraction is a share of a time in its own run, thus a slow runner does not move it much.
+
+## D175 (2026-11-07): the tree kit is complete, and each open question of R3 has an answer
+
+**Context.** L2, from R3. L2a to L2i gave the nine proposals of R3 (D16, D42, D106, D107, D108, D113, D122, D124, D126). The seven open questions of R3 had no record of their answers, thus L2 stayed open.
+
+**Decision.** L2 is done. This record gives the answer to each open question of R3.
+
+1. **Structural steps.** A node reserves only the steps `parent` and `type` (D16). `index` and `prev` are names of an equation of `down`, not steps (D42). `next` follows the same rule. Thus a record keeps each other field name.
+2. **Inherited reads.** The two forms stay, and they read two attributes. `["self", "width"]` reads the attribute of the node through the ladder of D42. `["self", "parent", "width"]` reads the attribute of the parent. A declaration `copy` makes the first form fall back to the second when no nearer rung answers (TREE.COPY).
+3. **Rungs.** The kernel keeps its trace. `attributeTrace` of the tree kit gives the rungs (TREE.RUNGS, D42).
+4. **Declarations.** Each declaration is in the contract `tree` of its kind, not in the spec of a kit (D42, D14).
+5. **Circularity.** A declared circular attribute evaluates to a fixed point, and each other cycle gives `#CYCLE!` (D113).
+6. **A store of named nodes.** The schedule of D31 keeps named nodes without the rungs of a tree. It uses the same analysis `graph.ts` as the graph of attribute instances (D107). Thus the two layers share one cycle finder.
+7. **A tree space.** Coeval gives no space. A space is a host: its things and its walkers (DEREF.HOST, D10). The test `positions.test.ts` gives a space of rows in this form. A tree space with a zipper is the work of the language that uses it, on the same interface.
+
+**Alternatives.** Keep L2 open until a language asks for a tree space. That gives no work to coeval, thus the item only blocks the view of the roadmap.
+
+**Limits.** The answers 6 and 7 tell what coeval gives. A language that uses coeval can still find a gap. Then that gap gets its own item.
+
+**Why.** Each item finishes with a record of its result. A reader of R3 finds the answer to each question in one place.
