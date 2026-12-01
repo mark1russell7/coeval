@@ -220,7 +220,7 @@ importers:
     dependencies:
       '@mark1russell7/collections':
         specifier: ^0.12.0
-        version: 0.12.2(zod@4.6.7)
+        version: 0.12.3(zod@4.6.7)
       '@mark1russell7/rigor-generators':
         specifier: ^0.2.0
         version: 0.2.9
@@ -1056,8 +1056,8 @@ packages:
     resolution: {integrity: sha512-gUZF7TJ4cQRvh4V3jQNSIzRNzMpGcI8u9MdfGbrR7rE7pkiOB+xbM45b3EWwK0YXu2FQpDEHUx/JjIQIMDOIXg==}
     engines: {node: '>=22'}
 
-  '@mark1russell7/collections@0.12.2':
-    resolution: {integrity: sha512-aCDQ8mtRds+Y4+YllPyuAbzBvlxV98m+AV2ThroVScLizfDRrf+nJn7sf/T9c3/naSZXV4g32P7ZYuOtgG8GKg==}
+  '@mark1russell7/collections@0.12.3':
+    resolution: {integrity: sha512-Av5cb5vPngHjBgO8/myG3unveKlYLv8OacsUBV9pP+8U5wBNxQDfJdfdAUTvFVzZkhqQYlrx3fGXnuSGUpU9JA==}
     engines: {node: '>=22.12'}
 
   '@mark1russell7/conventions@0.59.2':
@@ -3527,7 +3527,7 @@ snapshots:
 
   '@mark1russell7/code-shape@0.0.2': {}
 
-  '@mark1russell7/collections@0.12.2(zod@4.6.7)':
+  '@mark1russell7/collections@0.12.3(zod@4.6.7)':
     dependencies:
       '@mark1russell7/algebra': 0.9.12(zod@4.6.7)
       '@mark1russell7/optional': 1.5.1
