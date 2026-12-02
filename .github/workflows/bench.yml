@@ -75,7 +75,7 @@ jobs:
         pnpm-workspace.yaml
     steps:
       - id: changes
-        uses: mark1russell7/template/.github/actions/changes@b9a3306274be6ddb52a682c7ddad376e0c813d4b # main
+        uses: mark1russell7/template/.github/actions/changes@70f126c78c99415b9d00c3b2a0f1e7dac8d3eb5d # main
         with:
           paths: ${{ env.GATE_PATHS }}
       # The action reads the files of a pull request from the API, so this step gives its rules a list of files.
@@ -241,7 +241,7 @@ jobs:
           GATE: ${{ needs.verdict.outputs.gate }}
           GATE_ANNOTATION: ${{ needs.verdict.outputs.gate_annotation }}
           GATE_OUTCOME: ${{ needs.verdict.outputs.gate_outcome }}
-      - uses: mark1russell7/template/.github/actions/gate-summary@b9a3306274be6ddb52a682c7ddad376e0c813d4b # main
+      - uses: mark1russell7/template/.github/actions/gate-summary@70f126c78c99415b9d00c3b2a0f1e7dac8d3eb5d # main
         if: always()
         with:
           needs: ${{ toJSON(needs) }}
