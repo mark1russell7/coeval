@@ -67,7 +67,7 @@
  * squares fit, the mean, the standard deviation and the t quantile (D114, D215). The verdicts stay here, because the
  * shared packages do not have them. A comment names the issue of each gap.
  */
-import { leastSquares, mean, median, medianInterval, quantile, sd, tQuantile } from "@mark1russell7/rigor-statistics";
+import { leastSquares, mean, meanInterval, median, medianInterval, quantile } from "@mark1russell7/rigor-statistics";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
@@ -195,15 +195,12 @@ function slope(xs: readonly number[], ys: readonly number[]): number {
 }
 
 /**
- * This function gives the mean and the half width of its 90 % interval: t times the standard error.
- *
- * GAP (mark1russell7/rigor#36): rigor-statistics has no interval of a mean with the t distribution.
+ * This function gives the mean and the half width of its 90 % interval: `meanInterval` of rigor-statistics.
+ * One value has no interval, so its half width is NaN.
  */
-function meanInterval(values: readonly number[]): { readonly mean: number; readonly half: number } {
-  const center = mean(values);
-  if (values.length < 2) return { mean: center, half: Number.NaN };
-  const t = tQuantile(0.95, values.length - 1);
-  return { mean: center, half: (t * sd(values)) / Math.sqrt(values.length) };
+function runsInterval(values: readonly number[]): { readonly mean: number; readonly half: number } {
+  if (values.length < 2) return { mean: mean(values), half: Number.NaN };
+  return meanInterval(values, 0.9);
 }
 
 function fixed(value: number, digits = 3): number {
@@ -736,7 +733,7 @@ function merge(files: readonly string[]): void {
     const { name, of } = group;
     const pooled = summarize({ slopes: of.flatMap((walk) => walk.slopes), aa: of.flatMap((walk) => walk.aa) });
     const medians = of.map((walk) => median(walk.slopes));
-    const { mean, half } = meanInterval(medians);
+    const { mean, half } = runsInterval(medians);
     if (pooled.verdict !== "linear") blocks.push(`${name} is ${pooled.verdict}: ${pooled.low.toFixed(3)} to ${pooled.high.toFixed(3)}.`);
     sights.push(`${name} ${seenTime(pooled.low, pooled.high).toFixed(2)} on time`);
     measures.push({ walk: name, seen: seenTime(pooled.low, pooled.high), ...pooled, runs: medians.map((value) => fixed(value)), mean: fixed(mean), half: fixed(half) });
@@ -755,7 +752,7 @@ function merge(files: readonly string[]): void {
   groups.forEach(({ name, of }, index) => {
     const pooled = memorySummary({ byteSlopes: of.flatMap((walk) => walk.byteSlopes), byteAa: of.flatMap((walk) => walk.byteAa) });
     const medians = of.map((walk) => median(walk.byteSlopes));
-    const { mean, half } = meanInterval(medians);
+    const { mean, half } = runsInterval(medians);
     const rungs = (all[0]?.levels ?? []).map((_, d) => median(of.map((walk) => walk.bytes[d] as number)));
     if (pooled.verdict !== "at most linear") blocks.push(`The memory of ${name} is ${pooled.verdict}: the upper end is ${pooled.high.toFixed(3)}.`);
     sights.push(`${name} ${seenMemory(pooled.low, pooled.high).toFixed(2)} on memory`);

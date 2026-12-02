@@ -5992,14 +5992,14 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 **Decision.**
 
 - Each time and memory verdict reads the distribution-free 90 % interval of the median of the round slopes: `medianInterval` of rigor-statistics. The rule of D205 reads that interval with no other change.
-- The mode `merge` reads the same interval of the median of the rounds of all counted runs. The interval of the runs stays in the table, with `tQuantile` of rigor-statistics in place of a table of t values.
+- The mode `merge` reads the same interval of the median of the rounds of all counted runs. The interval of the runs stays in the table. It comes from `meanInterval` of rigor-statistics at the level 0.9, in place of a table of t values.
 - The tables also print the 5th to 95th percentile of the rounds as the spread of one round. The A/A check of a run does not change.
 - The ladder runs with `--min-semi-space-size=64` and `--max-semi-space-size=64`. The script starts itself again with these flags when its process does not have them. Each run prints the size of the new space of V8, and its record keeps it.
 - The largest arm allocates approximately 33 MB in one call. With a semi-space of 64 MB, no object of one call lives through two scavenges.
 - One full collection by `gc()` follows the documents and goes before the first round. It moves each document to the old generation in the order of its addresses.
 - One full collection by `gc()` also goes before each timed pass. Thus each pass starts with the same heap, and each collection in a pass comes from the arm of that pass.
 - With `LADDER_TRACE=1`, the ladder records each collection of V8 in each timed pass. The flip sets it, and its job keeps the run files as the artifact `ladder-flip`.
-- The range of rigor-statistics in the package goes to `^0.1.29`, the version of the lock file, because `medianInterval` and `tQuantile` are new.
+- The package uses the range `^0.2.0` of rigor-statistics, the range of main on 2026-12-02. That range has `medianInterval` and `meanInterval` (mark1russell7/rigor#36), so the ladder keeps no copy of them.
 
 **Alternatives.**
 
