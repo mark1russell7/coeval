@@ -141,6 +141,12 @@ The page holds only its view. The rules are in the packages (D224):
 - The result of a step has no declared shape. Thus the tray offers only the reads of a step that the document already makes.
 - `ireko` puts each job after the jobs that it needs, and the corner router of `@mark1russell7/highways` routes each need. **Download as a board** gives the diagram as a document of `@mark1russell7/board`.
 - A typed script goes through `readText` of the add-on when the field loses the focus. Thus each `${{ }}` of the script becomes a document, and the check sees it.
+- The picker of a start reads the catalog of starts (W27). The host gives it in the prop `starts`, or the catalog panel loads it.
+- A load of the panel reads the field `format`. A document of `workflow.starts/1` is a catalog of starts. Each other document is a manifest of procedures.
+- The sample starts are not facts of a host. Thus a live manifest of procedures removes them, and the base starts stay.
+- A start shows the fields of its kind. A schedule has a cron line and a time zone. An event has its types. An event or a feed has a condition `when`. A click or a call has a summary.
+- The builder does not check a cron line. The schedule model of the home of schedules gives that check and the next times (W21).
+- The run rules of a job or a step are in a folded part: the time limit, the matrix, the retry rule and `continue`.
 
 ### Script injection
 

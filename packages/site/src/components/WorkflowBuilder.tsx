@@ -609,7 +609,7 @@ function RetryEditor({ at }: { readonly at: Path }) {
     <div className="wfb-retry" role="group" aria-label="Try again after a failure">
       <div className="wfb-row">
         <span className="wfb-place-label">Try again</span>
-        {number("tries", "Tries", 1, 10, true)}
+        {number("tries", "Tries", 1, undefined, true)}
         {number("delay", "First wait (s)", 0)}
         {number("factor", "Factor", 0)}
         {number("cap", "Longest wait (s)", 0)}

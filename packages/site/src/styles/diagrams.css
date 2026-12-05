@@ -1404,7 +1404,6 @@
 .wfb-card-head,
 .wfb-row,
 .wfb-needs,
-.wfb-triggers,
 .wfb-place-row,
 .wfb-add-named {
   display: flex;
@@ -1860,6 +1859,74 @@
 .wfb-check input {
   width: 1.125rem;
   height: 1.125rem;
+}
+
+/* The starts of a workflow: one row for each start, with the fields of its kind, and the picker of the catalog. */
+.wfb-triggers,
+.wfb-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wfb-starts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wfb-start {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.wfb-start-label {
+  font-size: var(--text-sm, 0.875rem);
+}
+
+.wfb-start-about {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.wfb-start > .wfb-row > .wfb-mini {
+  margin-inline-start: auto;
+}
+
+.wfb-cron {
+  width: 9rem;
+  font-family: var(--font-mono, monospace);
+}
+
+.wfb-zone {
+  width: 14rem;
+  max-width: 100%;
+}
+
+.wfb-summary {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.wfb-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wfb-types > legend {
+  float: left;
+  margin-inline-end: var(--space-2);
+  padding: 0;
 }
 
 .wfb-need-mark {
