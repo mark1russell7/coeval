@@ -17,4 +17,4 @@ const yaml = toGitHub(doc); // the same text when the document did not change
 - The export changes only the edited values of the source tree. The comments and the forms of the other values stay.
 - `parseExpression` and `printExpression` read and write one expression. `printExpression` gives a canonical text.
 
-The design is in [`docs/WORKFLOW.md`](../../docs/WORKFLOW.md).
+The design is in [`docs/WORKFLOW.md`](https://github.com/mark1russell7/coeval/blob/main/docs/WORKFLOW.md).

@@ -15,7 +15,7 @@ import {
   pathKey,
   runStep,
   stepPlaces,
-  stepText,
+  workflowStepTitle,
   triggerText,
   type Path,
 } from "../lib/workflow-builder.ts";
@@ -361,7 +361,7 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
   const step = getIn(doc, at);
   const kind = getIn(step, ["value", "do", "type", 1]);
   const errors = issuesUnder(issues, at).length;
-  const title = stepText(step);
+  const title = workflowStepTitle(step);
   const script = getIn(step, ["value", "do", "value", "script"]);
   return (
     <li className="wfb-step" data-path={pathKey(at)}>

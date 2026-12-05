@@ -205,7 +205,7 @@ export function triggerText(trigger: unknown): string {
 }
 
 /** This function gives the words of a step: its name, its action or the first line of its script. */
-export function stepText(step: unknown): string {
+export function workflowStepTitle(step: unknown): string {
   const name = getIn(step, ["value", "name"]);
   if (typeof name === "string" && name !== "") return name;
   const uses = getIn(step, ["value", "do", "value", "uses"]);

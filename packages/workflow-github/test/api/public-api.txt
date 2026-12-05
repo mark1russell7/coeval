@@ -1,0 +1,157 @@
+# The public API of @mark1russell7/workflow-github
+#
+# The names of each entry of the exports field, and the declaration of each name, without comments
+# and private members. The command `api-report check` compares this file with the built .d.ts files.
+# To accept a change of the API, start the build, then `api-report update`, and review the diff.
+
+## . (build/index.d.ts): names
+
+type ExpressionIssue: build/index.d.ts#ExpressionIssue
+type ExpressionResult: build/index.d.ts#ExpressionResult
+GITHUB_CALLS: build/index.d.ts#GITHUB_CALLS
+GITHUB_CONTEXT_CHOICES: build/index.d.ts#GITHUB_CONTEXT_CHOICES
+GITHUB_FUNCTIONS: build/index.d.ts#GITHUB_FUNCTIONS
+GITHUB_LANGUAGE: build/index.d.ts#GITHUB_LANGUAGE
+GITHUB_LAYER: build/index.d.ts#GITHUB_LAYER
+GITHUB_NAMES: build/index.d.ts#GITHUB_NAMES
+GITHUB_OPS: build/index.d.ts#GITHUB_OPS
+GITHUB_VERSION: build/index.d.ts#GITHUB_VERSION
+type ImportIssue: build/index.d.ts#ImportIssue
+type ImportOptions: build/index.d.ts#ImportOptions
+type ImportResult: build/index.d.ts#ImportResult
+type ReadTrust: build/index.d.ts#ReadTrust
+type TextPart: build/index.d.ts#TextPart
+type TextValue: build/index.d.ts#TextValue
+checkGitHub: build/index.d.ts#checkGitHub
+fromGitHub: build/index.d.ts#fromGitHub
+githubMachine: build/index.d.ts#githubMachine
+moveToEnv: build/index.d.ts#moveToEnv
+parseExpression: build/index.d.ts#parseExpression
+printExpression: build/index.d.ts#printExpression
+readText: build/index.d.ts#readText
+readTrust: build/index.d.ts#readTrust
+sameJson: build/index.d.ts#sameJson
+scriptInjections: build/index.d.ts#scriptInjections
+splitText: build/index.d.ts#splitText
+toGitHub: build/index.d.ts#toGitHub
+toGitHubObject: build/index.d.ts#toGitHubObject
+
+## Declarations
+
+### build/index.d.ts#ExpressionIssue
+interface ExpressionIssue {
+  readonly offset: number;
+  readonly message: string;
+}
+
+### build/index.d.ts#ExpressionResult
+type ExpressionResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+} | {
+  readonly ok: false;
+  readonly issue: ExpressionIssue;
+};
+
+### build/index.d.ts#GITHUB_CALLS
+export declare const GITHUB_CALLS: readonly string[];
+
+### build/index.d.ts#GITHUB_CONTEXT_CHOICES
+export declare const GITHUB_CONTEXT_CHOICES: readonly RefChoice[];
+
+### build/index.d.ts#GITHUB_FUNCTIONS
+export declare const GITHUB_FUNCTIONS: Readonly<Record<string, string>>;
+
+### build/index.d.ts#GITHUB_LANGUAGE
+export declare const GITHUB_LANGUAGE: Language;
+
+### build/index.d.ts#GITHUB_LAYER
+export declare const GITHUB_LAYER = "github/1";
+
+### build/index.d.ts#GITHUB_NAMES
+export declare const GITHUB_NAMES: readonly string[];
+
+### build/index.d.ts#GITHUB_OPS
+export declare const GITHUB_OPS: FormulaProfile;
+
+### build/index.d.ts#GITHUB_VERSION
+export declare const GITHUB_VERSION = "0.1.0";
+
+### build/index.d.ts#ImportIssue
+interface ImportIssue {
+  readonly level: "error" | "warning";
+  readonly at: readonly (string | number)[];
+  readonly message: string;
+}
+
+### build/index.d.ts#ImportOptions
+interface ImportOptions {
+  readonly file?: string;
+  readonly workspace?: string;
+}
+
+### build/index.d.ts#ImportResult
+interface ImportResult {
+  readonly ok: boolean;
+  readonly doc?: {
+    readonly type: "workflow";
+    readonly value: Record<string, unknown>;
+  };
+  readonly issues: readonly ImportIssue[];
+}
+
+### build/index.d.ts#ReadTrust
+type ReadTrust = "trusted" | "outside" | "unknown";
+
+### build/index.d.ts#TextPart
+type TextPart = {
+  readonly text: string;
+} | {
+  readonly source: string;
+  readonly offset: number;
+};
+
+### build/index.d.ts#TextValue
+interface TextValue {
+  readonly value: unknown;
+  readonly problems: readonly string[];
+}
+
+### build/index.d.ts#checkGitHub
+export declare function checkGitHub(doc: unknown, options?: WorkflowCheckOptions): readonly WorkflowIssue[];
+
+### build/index.d.ts#fromGitHub
+export declare function fromGitHub(text: string, options?: ImportOptions): ImportResult;
+
+### build/index.d.ts#githubMachine
+export declare function githubMachine(...more: readonly Language[]): Machine;
+
+### build/index.d.ts#moveToEnv
+export declare function moveToEnv(doc: unknown, at: readonly Key[]): EditResult;
+
+### build/index.d.ts#parseExpression
+export declare function parseExpression(text: string): ExpressionResult;
+
+### build/index.d.ts#printExpression
+export declare function printExpression(doc: unknown): string;
+
+### build/index.d.ts#readText
+export declare function readText(text: string, condition?: boolean): TextValue;
+
+### build/index.d.ts#readTrust
+export declare function readTrust(path: readonly unknown[]): ReadTrust;
+
+### build/index.d.ts#sameJson
+export declare function sameJson(a: unknown, b: unknown): boolean;
+
+### build/index.d.ts#scriptInjections
+export declare function scriptInjections(doc: unknown): WorkflowIssue[];
+
+### build/index.d.ts#splitText
+export declare function splitText(text: string): TextPart[] | undefined;
+
+### build/index.d.ts#toGitHub
+export declare function toGitHub(doc: unknown): string;
+
+### build/index.d.ts#toGitHubObject
+export declare function toGitHubObject(doc: unknown): Rec;
