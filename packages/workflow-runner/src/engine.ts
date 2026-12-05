@@ -1,5 +1,6 @@
 import { transitionOn } from "@mark1russell7/algebra";
 import type { Clock } from "@mark1russell7/algebra/clock";
+import { readRecord } from "@mark1russell7/optional/read";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
@@ -116,9 +117,9 @@ export interface WorkflowRunner {
 
 type Rec = Readonly<Record<string, unknown>>;
 
-const recordOf = (value: unknown): Rec => (isRecord(value) ? value : {});
+const fieldsOrEmpty = (value: unknown): Rec => readRecord(value) ?? {};
 const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
-const valueOf = (doc: unknown): Rec => (isEnvelope(doc) ? recordOf(doc.value) : {});
+const valueOf = (doc: unknown): Rec => (isEnvelope(doc) ? fieldsOrEmpty(doc.value) : {});
 
 /** The error of a step that ends it at once: a refusal or a doubt. No retry and no `continue` changes it. */
 class Halt extends Error {
@@ -191,7 +192,7 @@ function jobOrder(jobs: Rec): readonly string[] | undefined {
 /** The problems that make a document `invalid` for the runner, besides the errors of `checkWorkflow`. */
 function runnerProblems(doc: unknown, limits: Required<RunnerLimits>): readonly string[] {
   const problems: string[] = [];
-  const jobs = recordOf(valueOf(doc)["jobs"]);
+  const jobs = fieldsOrEmpty(valueOf(doc)["jobs"]);
   if (jobOrder(jobs) === undefined) problems.push("The needs of the jobs have a cycle or name no job.");
   for (const [id, job] of Object.entries(jobs)) {
     listOf(valueOf(job)["steps"]).forEach((step, index) => {
@@ -199,7 +200,7 @@ function runnerProblems(doc: unknown, limits: Required<RunnerLimits>): readonly 
       if (typeof s["id"] !== "string") problems.push(`The step ${String(index + 1)} of the job ${id} has no id. The runner addresses each effect by the step id.`);
       const retry = s["retry"];
       if (retry !== undefined) {
-        const r = recordOf(retry);
+        const r = fieldsOrEmpty(retry);
         const tries = r["tries"];
         if (typeof tries !== "number" || !Number.isInteger(tries) || tries < 1 || tries > limits.tries) problems.push(`The retry of the step ${String(s["id"])} of the job ${id} needs tries: a whole number from 1 to ${String(limits.tries)}.`);
         for (const key of ["delay", "factor", "cap"]) if (r[key] !== undefined && (typeof r[key] !== "number" || (r[key] as number) < 0)) problems.push(`The retry ${key} of the step ${String(s["id"])} of the job ${id} must be a number of 0 or more.`);
@@ -212,7 +213,7 @@ function runnerProblems(doc: unknown, limits: Required<RunnerLimits>): readonly 
 /** The default value of each input of a document that has one. */
 function defaultsOf(doc: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  for (const [name, input] of Object.entries(recordOf(valueOf(doc)["inputs"]))) if (isRecord(input) && "default" in input) out[name] = input["default"];
+  for (const [name, input] of Object.entries(fieldsOrEmpty(valueOf(doc)["inputs"]))) if (isRecord(input) && "default" in input) out[name] = input["default"];
   return out;
 }
 
@@ -318,7 +319,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       else {
         try {
           const given = await options.access({ from, access, target });
-          answer = isRecord(given) && given["ok"] === true ? { ok: true, why: String(given["why"] ?? "") } : { ok: false, why: String(recordOf(given)["why"] ?? "The grant check gave no grant.") };
+          answer = isRecord(given) && given["ok"] === true ? { ok: true, why: String(given["why"] ?? "") } : { ok: false, why: String(fieldsOrEmpty(given)["why"] ?? "The grant check gave no grant.") };
         } catch (error) {
           answer = { ok: false, why: `The grant check failed: ${error instanceof Error ? error.message : String(error)}` };
         }
@@ -339,7 +340,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         if (reject !== undefined) return reject;
         await this.move("start");
       }
-      const jobs = recordOf(valueOf(this.doc)["jobs"]);
+      const jobs = fieldsOrEmpty(valueOf(this.doc)["jobs"]);
       const order = jobOrder(jobs) ?? [];
       const done = new Map<string, { status: StepStatus; outputs: unknown }>();
       const running = new Map<string, Promise<void>>();
@@ -399,7 +400,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
     private async terms(record: unknown, names: Rec): Promise<Record<string, unknown>> {
       const out: Record<string, unknown> = {};
-      for (const [key, doc] of Object.entries(recordOf(isEnvelope(record) && record.type === "record" ? record.value : record))) out[key] = await this.part(doc, names);
+      for (const [key, doc] of Object.entries(fieldsOrEmpty(isEnvelope(record) && record.type === "record" ? record.value : record))) out[key] = await this.part(doc, names);
       return out;
     }
 
@@ -497,7 +498,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
       const was = this.prior.states.get(instance);
       const state = { value: was?.state ?? "pending" };
-      const env = { ...recordOf(names["env"]), ...(await this.terms(s["env"], names)) };
+      const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], names)) };
       const scope = { ...names, env };
       if (this.halt !== undefined || (state.value === "pending" && deadline !== undefined && options.clock.now() >= deadline)) {
         await this.stepMove(instance, state, "cancel");
@@ -519,7 +520,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           return this.stepEnd(instance, "skipped");
         }
       }
-      const retry = recordOf(s["retry"]);
+      const retry = fieldsOrEmpty(s["retry"]);
       const tries = typeof retry["tries"] === "number" ? retry["tries"] : 1;
       let attempt = was?.runs ?? 0;
       if (state.value === "waiting") {

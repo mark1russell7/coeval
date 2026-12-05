@@ -27,6 +27,7 @@
   "dependencies": {
     "@mark1russell7/algebra": "^0.9.18",
     "@mark1russell7/coeval": "workspace:*",
+    "@mark1russell7/optional": "^1.6.0",
     "@mark1russell7/rigor-generators": "^0.2.10",
     "@mark1russell7/service": "^0.13.7",
     "@mark1russell7/workflow": "workspace:*"
