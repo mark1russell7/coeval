@@ -1404,7 +1404,6 @@
 .wfb-card-head,
 .wfb-row,
 .wfb-needs,
-.wfb-triggers,
 .wfb-place-row,
 .wfb-add-named {
   display: flex;
@@ -1787,6 +1786,147 @@
   color: var(--color-ink-secondary);
   font-size: var(--text-xs, 0.8rem);
   white-space: nowrap;
+}
+
+/* The run rules of a job and a step: a folded part with the set rules in its summary. */
+.wfb-rules {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+}
+
+.wfb-rules > summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+}
+
+.wfb-rules-set {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-sm, 0.875rem);
+}
+
+.wfb-rules[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+}
+
+.wfb-rules[open] > :not(summary) {
+  margin-inline: var(--space-3);
+}
+
+.wfb-time,
+.wfb-axis,
+.wfb-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.wfb-amount {
+  width: 6rem;
+}
+
+.wfb-unit {
+  color: var(--color-ink-secondary);
+}
+
+.wfb-matrix,
+.wfb-retry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wfb-axis-name {
+  min-width: 5rem;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-sm, 0.875rem);
+  font-weight: 600;
+}
+
+.wfb-axis-input {
+  flex: 1 1 8rem;
+  min-width: 6rem;
+}
+
+.wfb-check input {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+/* The starts of a workflow: one row for each start, with the fields of its kind, and the picker of the catalog. */
+.wfb-triggers,
+.wfb-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wfb-starts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wfb-start {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.wfb-start-label {
+  font-size: var(--text-sm, 0.875rem);
+}
+
+.wfb-start-about {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.wfb-start > .wfb-row > .wfb-mini {
+  margin-inline-start: auto;
+}
+
+.wfb-cron {
+  width: 9rem;
+  font-family: var(--font-mono, monospace);
+}
+
+.wfb-zone {
+  width: 14rem;
+  max-width: 100%;
+}
+
+.wfb-summary {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.wfb-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.wfb-types > legend {
+  float: left;
+  margin-inline-end: var(--space-2);
+  padding: 0;
 }
 
 .wfb-need-mark {

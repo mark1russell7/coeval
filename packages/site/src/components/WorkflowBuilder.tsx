@@ -1,7 +1,10 @@
-import { createContext, useContext, useDeferredValue, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
+  BASE_STARTS,
   type Catalog,
   type CatalogEntry,
+  type StartEntry,
+  type Starts,
   addJob,
   addStep,
   checkWorkflow,
@@ -17,15 +20,26 @@ import {
   renameJob,
   setIn,
   setNeed,
+  startsOf,
   type RefChoice,
   type WorkflowIssue,
 } from "@mark1russell7/workflow";
 import { GITHUB_CONTEXT_CHOICES, checkGitHub, fromGitHub, moveToEnv, readText, toGitHub } from "@mark1russell7/workflow-github";
 import {
+  GITHUB_STARTS,
+  NEW_RETRY,
   PALETTE,
-  TRIGGER_CHOICES,
+  TIME_UNITS,
   actionStep,
+  axisValueOf,
   blockOf,
+  matrixAxes,
+  matrixRuns,
+  retryText,
+  timeText,
+  unitOf,
+  type AxisValue,
+  type TimeUnit,
   expressionText,
   githubJob,
   issuesUnder,
@@ -35,13 +49,17 @@ import {
   newWorkflow,
   pathKey,
   runStep,
+  newTrigger,
+  startEntryOf,
+  startGroups,
   stepPlaces,
   stepProcedure,
+  timeZones,
   workflowStepTitle,
   triggerText,
   type Path,
 } from "../lib/workflow-builder.ts";
-import { SAMPLE_CATALOG, filterCatalog, loadCatalog } from "../lib/workflow-catalog.ts";
+import { SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, loadHostCatalog } from "../lib/workflow-catalog.ts";
 import { WORKFLOW_SAMPLES } from "../lib/workflow-samples.ts";
 import { type SavedWorkflow, type WorkflowStore, nameOf, savedId as newSavedId, secretValuesIn } from "../lib/workflow-store.ts";
 
@@ -386,9 +404,289 @@ function AddNamed({ what, onAdd }: { readonly what: string; readonly onAdd: (nam
   );
 }
 
+/**
+ * A time limit in seconds, shown in a unit. An empty amount removes the limit. The unit stays as the person chose it,
+ * thus 60 minutes does not jump to 1 hour while the person types.
+ */
+function TimeLimit({ at, label, units = TIME_UNITS }: { readonly at: Path; readonly label: string; readonly units?: readonly TimeUnit[] }) {
+  const { doc, put } = useBuilder();
+  const value = getIn(doc, at);
+  const seconds = typeof value === "number" ? value : undefined;
+  const first = units.find((unit) => unit.id === "min") ?? units[0] ?? TIME_UNITS[0];
+  const [unitId, setUnitId] = useState(() => (seconds === undefined ? first?.id : units.find((unit) => unit.id === unitOf(seconds).id)?.id) ?? first?.id);
+  const unit = units.find((one) => one.id === unitId) ?? first;
+  const shown = seconds === undefined || unit === undefined ? "" : String(seconds / unit.seconds);
+  const [draft, setDraft] = useState(shown);
+  const read = (text: string, per: number) => {
+    setDraft(text);
+    if (text.trim() === "") return put(at, undefined);
+    const amount = Number(text);
+    if (Number.isFinite(amount) && amount >= 0) put(at, Math.round(amount * per * 1000) / 1000);
+  };
+  return (
+    <div className="wfb-time" role="group" aria-label={label}>
+      <span className="wfb-place-label">{label}</span>
+      <input
+        className="wfb-lit wfb-amount"
+        type="number"
+        min={0}
+        step="any"
+        inputMode="decimal"
+        placeholder="none"
+        aria-label={`${label}: the amount`}
+        value={draft}
+        onChange={(event) => read(event.target.value, unit?.seconds ?? 1)}
+        onBlur={() => setDraft(shown)}
+      />
+      {units.length > 1 ? (
+        <select
+          className="wfb-select"
+          aria-label={`${label}: the unit`}
+          value={unit?.id}
+          onChange={(event) => {
+            const next = units.find((one) => one.id === event.target.value);
+            if (next === undefined) return;
+            setUnitId(next.id);
+            if (draft.trim() !== "") read(draft, next.seconds);
+          }}
+        >
+          {units.map((one) => (
+            <option key={one.id} value={one.id}>
+              {one.many}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="wfb-unit">{unit?.many}</span>
+      )}
+      <Problems at={at} />
+    </div>
+  );
+}
+
+/** The values of one axis of a matrix, as chips. A field adds values: a comma between values adds each one. */
+function AxisValues({ at, name, values }: { readonly at: Path; readonly name: string; readonly values: readonly AxisValue[] }) {
+  const { put } = useBuilder();
+  const [text, setText] = useState("");
+  const add = () => {
+    const added = text
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "")
+      .map(axisValueOf);
+    if (added.length > 0) put(at, [...values, ...added.filter((value) => !values.includes(value))]);
+    setText("");
+  };
+  return (
+    <div className="wfb-axis" role="group" aria-label={`The values of the axis ${name}`}>
+      <span className="wfb-axis-name">{name}</span>
+      {values.map((value, index) => (
+        <span key={index} className="wfb-trigger">
+          {typeof value === "string" ? value : <code>{String(value)}</code>}
+          <button type="button" className="wfb-mini" aria-label={`Remove the value ${String(value)} of the axis ${name}`} onClick={() => put(at, values.filter((_, other) => other !== index))}>
+            ×
+          </button>
+        </span>
+      ))}
+      <input
+        className="wfb-lit wfb-axis-input"
+        value={text}
+        placeholder={values.length === 0 ? "values, with commas" : "+ value"}
+        aria-label={`A new value of the axis ${name}`}
+        onChange={(event) => setText(event.target.value)}
+        onBlur={add}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            add();
+          }
+        }}
+      />
+      <button type="button" className="wfb-mini" aria-label={`Remove the axis ${name}`} onClick={() => put(at, undefined)}>
+        ×
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The matrix of a job: the job runs one time for each combination of the values of its axes. An axis that is an
+ * expression, `include` and `exclude` show as blocks.
+ */
+function MatrixEditor({ job }: { readonly job: string }) {
+  const { doc, put } = useBuilder();
+  const at: Path = ["value", "jobs", job, "value", "matrix"];
+  const matrix = getIn(doc, at);
+  const jobDoc = getIn(doc, ["value", "jobs", job]);
+  if (matrix === undefined) {
+    return (
+      <button type="button" className="wfb-add" onClick={() => put(at, { type: "matrix", value: { axes: {} } })}>
+        + Run it for each value of a list
+      </button>
+    );
+  }
+  if (getIn(matrix, ["type"]) !== "matrix") return <Place at={at} label="Matrix" onRemove={() => put(at, undefined)} />;
+  const axes = matrixAxes(jobDoc);
+  const runs = matrixRuns(jobDoc);
+  const parallel = getIn(matrix, ["value", "parallel"]);
+  return (
+    <div className="wfb-matrix" role="group" aria-label={`The matrix of the job ${job}`}>
+      <div className="wfb-row">
+        <span className="wfb-place-label">For each value</span>
+        {runs === undefined ? null : (
+          <span className="wfb-tag">
+            {runs} {runs === 1 ? "run" : "runs"}
+          </span>
+        )}
+        <button type="button" className="wfb-mini" aria-label={`Remove the matrix of the job ${job}`} onClick={() => put(at, undefined)}>
+          ×
+        </button>
+      </div>
+      {axes.map((axis) =>
+        axis.values === undefined ? (
+          <Place key={axis.name} at={[...at, "value", "axes", axis.name]} label={`axis ${axis.name}`} onRemove={() => put([...at, "value", "axes", axis.name], undefined)} />
+        ) : (
+          <AxisValues key={axis.name} at={[...at, "value", "axes", axis.name]} name={axis.name} values={axis.values} />
+        ),
+      )}
+      {(["include", "exclude"] as const).map((part) =>
+        getIn(matrix, ["value", part]) === undefined ? null : <Place key={part} at={[...at, "value", part]} label={part} onRemove={() => put([...at, "value", part], undefined)} />,
+      )}
+      <AddNamed what="axis" onAdd={(name) => put([...at, "value", "axes", name], [])} />
+      <label className="wfb-time">
+        <span className="wfb-place-label">At most at the same time</span>
+        <input
+          className="wfb-lit wfb-amount"
+          type="number"
+          min={1}
+          step={1}
+          placeholder="all"
+          value={typeof parallel === "number" ? parallel : ""}
+          onChange={(event) => {
+            const count = Number(event.target.value);
+            put([...at, "value", "parallel"], event.target.value === "" || !Number.isInteger(count) || count < 1 ? undefined : count);
+          }}
+        />
+      </label>
+      <Problems at={at} exact />
+    </div>
+  );
+}
+
+/** The retry rule of a step: the tries, the first wait, the factor of each next wait, and the longest wait. */
+function RetryEditor({ at }: { readonly at: Path }) {
+  const { doc, put } = useBuilder();
+  const retry = getIn(doc, at);
+  if (retry === undefined) {
+    return (
+      <button type="button" className="wfb-add" onClick={() => put(at, { ...NEW_RETRY })}>
+        + Try again after a failure
+      </button>
+    );
+  }
+  const number = (key: string, label: string, min: number, max?: number, whole = false) => {
+    const value = getIn(retry, [key]);
+    return (
+      <label className="wfb-time">
+        <span className="wfb-place-label">{label}</span>
+        <input
+          className="wfb-lit wfb-amount"
+          type="number"
+          min={min}
+          max={max}
+          step={whole ? 1 : "any"}
+          value={typeof value === "number" ? value : ""}
+          placeholder={key === "cap" ? "none" : undefined}
+          onChange={(event) => {
+            const read = Number(event.target.value);
+            put([...at, key], event.target.value === "" && key !== "tries" ? undefined : Number.isFinite(read) ? read : undefined);
+          }}
+        />
+      </label>
+    );
+  };
+  return (
+    <div className="wfb-retry" role="group" aria-label="Try again after a failure">
+      <div className="wfb-row">
+        <span className="wfb-place-label">Try again</span>
+        {number("tries", "Tries", 1, undefined, true)}
+        {number("delay", "First wait (s)", 0)}
+        {number("factor", "Factor", 0)}
+        {number("cap", "Longest wait (s)", 0)}
+        <button type="button" className="wfb-mini" aria-label="Do not try again" onClick={() => put(at, undefined)}>
+          ×
+        </button>
+      </div>
+      <p className="wfb-note">{retryText(retry)}</p>
+      <Problems at={at} />
+    </div>
+  );
+}
+
+/** The words of the run rules of a job or a step that are set, for the summary of their part. */
+function rulesText(rules: readonly (string | undefined)[]): string {
+  const set = rules.filter((rule): rule is string => rule !== undefined);
+  return set.length === 0 ? "none" : set.join(" · ");
+}
+
+/** GitHub keeps a time limit in minutes. */
+const MINUTES_ONLY: readonly TimeUnit[] = TIME_UNITS.filter((unit) => unit.id === "min");
+
+/** The run rules of a step: its time limit, its retry rule (only in the general mode) and the continue of the job after a failure. */
+function StepRules({ at, step, mode }: { readonly at: Path; readonly step: unknown; readonly mode: Mode }) {
+  const { put, issues } = useBuilder();
+  const timeout = getIn(step, ["value", "timeout"]);
+  const retry = getIn(step, ["value", "retry"]);
+  const goOn = getIn(step, ["value", "continue"]) === true;
+  const tries = getIn(retry, ["tries"]);
+  const summary = rulesText([
+    typeof timeout === "number" ? `time limit ${timeText(timeout)}` : undefined,
+    retry === undefined ? undefined : `${typeof tries === "number" ? String(tries) : "?"} tries`,
+    goOn ? "the job continues after a failure" : undefined,
+  ]);
+  const problem = (["timeout", "retry", "continue"] as const).some((key) => issuesUnder(issues, [...at, "value", key]).length > 0);
+  return (
+    <details className="wfb-rules" open={problem || undefined}>
+      <summary>
+        <span className="wfb-place-label">Run rules</span> <span className="wfb-rules-set">{summary}</span>
+      </summary>
+      <TimeLimit at={[...at, "value", "timeout"]} label="Time limit" units={mode === "github" ? MINUTES_ONLY : TIME_UNITS} />
+      {mode === "general" || retry !== undefined ? <RetryEditor at={[...at, "value", "retry"]} /> : null}
+      <label className="wfb-check">
+        <input type="checkbox" checked={goOn} onChange={(event) => put([...at, "value", "continue"], event.target.checked ? true : undefined)} />
+        The job continues after a failure of this step
+      </label>
+    </details>
+  );
+}
+
+/** The run rules of a job: its time limit and its matrix. A general job runs with the grants of its workspace and needs no runner label. */
+function JobRules({ id, job, mode }: { readonly id: string; readonly job: unknown; readonly mode: Mode }) {
+  const { doc, issues } = useBuilder();
+  const at: Path = ["value", "jobs", id];
+  const timeout = getIn(job, ["value", "timeout"]);
+  const runs = matrixRuns(job);
+  const summary = rulesText([
+    typeof timeout === "number" ? `time limit ${timeText(timeout)}` : undefined,
+    getIn(job, ["value", "matrix"]) === undefined ? undefined : runs === undefined ? "a matrix" : `${String(runs)} ${runs === 1 ? "run" : "runs"}`,
+  ]);
+  const problem = (["timeout", "matrix"] as const).some((key) => issuesUnder(issues, [...at, "value", key]).length > 0);
+  const workspace = getIn(doc, ["value", "workspace"]);
+  return (
+    <details className="wfb-rules" open={problem || undefined}>
+      <summary>
+        <span className="wfb-place-label">Run rules</span> <span className="wfb-rules-set">{summary}</span>
+      </summary>
+      <TimeLimit at={[...at, "value", "timeout"]} label="Time limit of the job" units={mode === "github" ? MINUTES_ONLY : TIME_UNITS} />
+      <MatrixEditor job={id} />
+      {mode === "general" ? <p className="wfb-note">The job runs with the grants of the workspace {typeof workspace === "string" ? workspace : "of the workflow"}. It needs no runner label.</p> : null}
+    </details>
+  );
+}
+
 /** One step of a job. */
 function StepCard({ job, index, count, open }: { readonly job: string; readonly index: number; readonly count: number; readonly open: boolean }) {
-  const { doc, issues, put, change, say, catalog } = useBuilder();
+  const { doc, issues, put, change, say, catalog, mode } = useBuilder();
   const at: Path = ["value", "jobs", job, "value", "steps", index];
   const step = getIn(doc, at);
   const procedure = stepProcedure(step);
@@ -446,6 +744,7 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
           {kind === "run" && typeof script !== "string" ? <Place at={[...at, "value", "do", "value", "script"]} label="Script" /> : null}
           {kind === "run" && typeof script === "string" ? <Problems at={[...at, "value", "do", "value", "script"]} /> : null}
           <Condition at={[...at, "value", "if"]} label={`Run the step ${title} only when`} />
+          <StepRules at={at} step={step} mode={mode} />
           {stepPlaces(step).map((place) => (
             <Place key={pathKey(place.at)} at={[...at, ...place.at]} label={place.label} onRemove={() => put([...at, ...place.at], undefined)} />
           ))}
@@ -525,6 +824,7 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
         </div>
       ) : null}
       <Condition at={[...at, "value", "if"]} label={`Run the job ${id} only when`} />
+      <JobRules id={id} job={job} mode={mode} />
       <Problems at={[...at, "value", "needs"]} />
       <ol className="wfb-steps">
         {list.map((_, index) => (
@@ -624,21 +924,43 @@ function ProcedurePicker({ job, onPick }: { readonly job: string; readonly onPic
   );
 }
 
-/** The catalog of procedures: its source, its size, and a form that loads the manifest of a host. */
-function CatalogPanel({ source, onLoad }: { readonly source: string; readonly onLoad: (catalog: Catalog, source: string) => void }) {
+/**
+ * The catalogs of the builder: the procedures and the starts, their sources and sizes, and a form that loads a catalog
+ * of a host. The form reads the field `format` of the document, thus one address field loads each kind.
+ */
+function CatalogPanel(props: {
+  readonly source: string;
+  readonly starts: Starts;
+  readonly startsSource: string;
+  readonly onLoad: (catalog: Catalog, source: string) => void;
+  readonly onStarts: (starts: Starts, source: string) => void;
+  readonly onSample: () => void;
+}) {
+  const { source, starts, startsSource, onLoad, onStarts, onSample } = props;
   const { catalog } = useBuilder();
   const unknown = useMemo(() => grantsUnknown(catalog), [catalog]);
   const [address, setAddress] = useState("");
   const [state, setState] = useState("");
+  const added = starts.entries.length - BASE_STARTS.length;
   return (
-    <section className="wfb-card" aria-label="The catalog of procedures">
+    <section className="wfb-card" aria-label="The catalogs of procedures and starts">
       <div className="wfb-card-head">
-        <h3 className="ce-panel-title">The catalog</h3>
+        <h3 className="ce-panel-title">The catalogs</h3>
         <span className="wfb-tag">
           {catalog.entries.length} {catalog.entries.length === 1 ? "procedure" : "procedures"}
         </span>
+        <span className="wfb-tag">
+          {added} {added === 1 ? "event or feed" : "events and feeds"}
+        </span>
       </div>
       <p className="wfb-note">{source}</p>
+      <p className="wfb-note">{startsSource}</p>
+      {starts.problems.length === 0 ? null : (
+        <p className="wfb-note" data-level="warning">
+          The catalog of starts has {starts.problems.length} {starts.problems.length === 1 ? "problem" : "problems"}: {starts.problems.slice(0, 2).join(" ")}
+          {starts.problems.length > 2 ? " And more." : ""}
+        </p>
+      )}
       {unknown.length === 0 ? null : (
         <p className="wfb-note" data-level="warning">
           The check knows no workspace of {unknown.length} {unknown.length === 1 ? "procedure that changes" : "procedures that change"} data ({unknown.slice(0, 3).map((entry) => entry.key).join(", ")}
@@ -650,23 +972,25 @@ function CatalogPanel({ source, onLoad }: { readonly source: string; readonly on
         onSubmit={(event) => {
           event.preventDefault();
           setState("Loading…");
-          loadCatalog(address)
+          loadHostCatalog(address)
             .then((loaded) => {
-              if (loaded.entries.length === 0) setState(loaded.problems.join(" ") || "The manifest has no procedure.");
-              else {
-                onLoad(loaded, `The live catalog of ${address}.`);
-                setState(loaded.problems.length === 0 ? "" : loaded.problems.join(" "));
+              if (loaded.kind === "problem") return setState(loaded.problem);
+              if (loaded.kind === "starts") {
+                onStarts(loaded.starts, `The live starts of ${address}.`);
+                return setState(`Loaded ${String(loaded.starts.entries.length - BASE_STARTS.length)} events and feeds.`);
               }
+              onLoad(loaded.catalog, `The live catalog of ${address}.`);
+              setState(loaded.catalog.problems.length === 0 ? "" : loaded.catalog.problems.join(" "));
             })
             .catch((error: unknown) => setState(`The load failed: ${error instanceof Error ? error.message : String(error)}`));
         }}
       >
-        <input className="wfb-lit" type="url" required placeholder="The address of a manifest" aria-label="The address of the manifest of a host" value={address} onChange={(event) => setAddress(event.target.value)} />
+        <input className="wfb-lit" type="url" required placeholder="The address of a catalog" aria-label="The address of a catalog of a host: procedures or starts" value={address} onChange={(event) => setAddress(event.target.value)} />
         <button type="submit" className="ce-btn">
           Load
         </button>
-        <button type="button" className="ce-btn" onClick={() => onLoad(SAMPLE_CATALOG, SAMPLE_SOURCE)}>
-          Use the sample
+        <button type="button" className="ce-btn" onClick={onSample}>
+          Use the samples
         </button>
       </form>
       {state === "" ? null : (
@@ -679,6 +1003,8 @@ function CatalogPanel({ source, onLoad }: { readonly source: string; readonly on
 }
 
 const SAMPLE_SOURCE = "A sample catalog. Its names come from the client packages. Load the manifest of your host for the live list.";
+const SAMPLE_STARTS_SOURCE = "Sample starts: two events and two feeds. Load the starts of your host for its live events and feeds.";
+const HOST_STARTS_SOURCE = "The starts of the workspace, from the host.";
 
 /** The document of the workflow as JSON: the main view of a general workflow. */
 function DocumentView({ doc }: { readonly doc: unknown }) {
@@ -870,10 +1196,167 @@ function AllProblems({ issues }: { readonly issues: readonly WorkflowIssue[] }) 
   );
 }
 
+/** The cron line of a schedule, and its time zone in the general mode. The runner reads the line. The builder does not check it. */
+function ScheduleFields({ at, zones }: { readonly at: Path; readonly zones: string }) {
+  const { doc, put, mode } = useBuilder();
+  const cron = getIn(doc, [...at, "value", "cron"]);
+  const zone = getIn(doc, [...at, "value", "zone"]);
+  return (
+    <div className="wfb-row">
+      <label className="wfb-time">
+        <span className="wfb-place-label">Cron line</span>
+        <input
+          className="wfb-lit wfb-cron"
+          value={typeof cron === "string" ? cron : ""}
+          spellCheck={false}
+          placeholder="0 6 * * 1"
+          aria-label="The cron line of the time"
+          onChange={(event) => put([...at, "value", "cron"], event.target.value)}
+        />
+      </label>
+      {mode === "general" ? (
+        <label className="wfb-time">
+          <span className="wfb-place-label">Time zone</span>
+          <input
+            className="wfb-lit wfb-zone"
+            list={zones}
+            value={typeof zone === "string" ? zone : ""}
+            placeholder="UTC"
+            aria-label="The time zone of the cron line"
+            onChange={(event) => put([...at, "value", "zone"], event.target.value.trim() === "" ? undefined : event.target.value)}
+          />
+        </label>
+      ) : null}
+      <span className="wfb-note">Five fields: minute, hour, day of the month, month, day of the week.</span>
+    </div>
+  );
+}
+
+/** The types of an event: a box for each type of the catalog. With no type set, each type starts the workflow. */
+function EventTypes({ at, known }: { readonly at: Path; readonly known: readonly string[] }) {
+  const { doc, put } = useBuilder();
+  const raw = getIn(doc, [...at, "value", "types"]);
+  const chosen = Array.isArray(raw) ? raw.filter((type): type is string => typeof type === "string") : [];
+  const all = [...known, ...chosen.filter((type) => !known.includes(type))];
+  if (all.length === 0) return null;
+  const toggle = (type: string, on: boolean) => {
+    const next = on ? all.filter((item) => item === type || chosen.includes(item)) : chosen.filter((item) => item !== type);
+    put([...at, "value", "types"], next.length === 0 ? undefined : next);
+  };
+  return (
+    <fieldset className="wfb-types">
+      <legend className="wfb-place-label">Only these types</legend>
+      {all.map((type) => (
+        <label key={type} className="wfb-check">
+          <input type="checkbox" checked={chosen.includes(type)} onChange={(event) => toggle(type, event.target.checked)} />
+          {type.replaceAll("_", " ")}
+        </label>
+      ))}
+      {chosen.length === 0 ? <span className="wfb-note">No type is set, thus each type starts the workflow.</span> : null}
+    </fieldset>
+  );
+}
+
+/** One start of the workflow: its words, and the fields of its kind. */
+function StartRow({ index, entry, zones }: { readonly index: number; readonly entry: StartEntry | undefined; readonly zones: string }) {
+  const { doc, put, mode } = useBuilder();
+  const at: Path = ["value", "triggers", index];
+  const trigger = getIn(doc, at);
+  const kind = getIn(trigger, ["type", 1]);
+  const text = triggerText(trigger);
+  const summary = getIn(trigger, ["value", "summary"]);
+  const fields = entry?.fields ?? [];
+  return (
+    <li className="wfb-start" data-path={pathKey(at)}>
+      <div className="wfb-row">
+        <strong className="wfb-start-label">{entry?.label ?? text}</strong>
+        {entry === undefined ? null : <span className="wfb-note wfb-start-about">{entry.description}</span>}
+        <button type="button" className="wfb-mini" aria-label={`Remove: ${text}`} onClick={() => put(at, undefined)}>
+          ×
+        </button>
+      </div>
+      {kind === "schedule" ? <ScheduleFields at={at} zones={zones} /> : null}
+      {kind === "event" ? <EventTypes at={at} known={entry?.types ?? []} /> : null}
+      {mode === "general" && (kind === "event" || kind === "feed") ? (
+        <>
+          <Condition at={[...at, "value", "when"]} label={`Start on ${entry?.label ?? text} only when`} />
+          {fields.length === 0 ? null : (
+            <p className="wfb-note">
+              A condition reads the data as <code>event.data</code>. Its fields: {fields.map((field) => field.name).join(", ")}.
+            </p>
+          )}
+        </>
+      ) : null}
+      {mode === "general" && (kind === "manual" || kind === "call") ? (
+        <label className="wfb-time">
+          <span className="wfb-place-label">Summary</span>
+          <input
+            className="wfb-lit wfb-summary"
+            value={typeof summary === "string" ? summary : ""}
+            placeholder="The words that a person sees before the start"
+            aria-label="The summary of the start"
+            onChange={(event) => put([...at, "value", "summary"], event.target.value === "" ? undefined : event.target.value)}
+          />
+        </label>
+      ) : null}
+      <Problems at={at} />
+    </li>
+  );
+}
+
+/** The most starts that the picker lists. A search finds the others. */
+const PICKER_LIMIT = 200;
+
+/** The picker of a start of the catalog, in groups. A catalog with many starts gets a search. */
+function StartPicker({ starts, count }: { readonly starts: Starts; readonly count: number }) {
+  const { put } = useBuilder();
+  const [search, setSearch] = useState("");
+  const words = search.toLowerCase().split(/\s+/).filter((word) => word !== "");
+  const found = words.length === 0 ? starts.entries : starts.entries.filter((entry) => words.every((word) => `${entry.label} ${entry.key} ${entry.description}`.toLowerCase().includes(word)));
+  const shown = found.slice(0, PICKER_LIMIT);
+  return (
+    <div className="wfb-row">
+      {starts.entries.length > 40 ? (
+        <input className="wfb-lit" type="search" placeholder="Search the starts" aria-label="Search the starts" value={search} onChange={(event) => setSearch(event.target.value)} />
+      ) : null}
+      <select
+        className="wfb-select"
+        value=""
+        aria-label="Add a start"
+        onChange={(event) => {
+          const entry = starts.entries.find((item) => item.key === event.target.value);
+          if (entry !== undefined) put(["value", "triggers", count], newTrigger(entry));
+        }}
+      >
+        <option value="">{found.length === 0 ? "No start matches" : "+ Start on…"}</option>
+        {startGroups(shown).map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.entries.map((entry) => (
+              <option key={entry.key} value={entry.key}>
+                {entry.label}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {found.length > PICKER_LIMIT ? (
+        <span className="wfb-note">
+          The list shows {PICKER_LIMIT} of {found.length} starts. A search finds the others.
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 /** The props of the builder. A host with a store gets the bar of the saved workflows of its workspace. */
 export interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
   readonly workspace?: string;
+  /**
+   * The catalog of starts of the workspace, of the format `workflow.starts/1`: its events and its feeds. Without it,
+   * the builder shows a sample catalog.
+   */
+  readonly starts?: unknown;
 }
 
 /**
@@ -983,7 +1466,7 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderProps = {}) {
+export default function WorkflowBuilder({ store, workspace, starts: hostStarts }: WorkflowBuilderProps = {}) {
   const [start, setStart] = useState("new");
   const [doc, setDoc] = useState<unknown>(() => {
     const first = startDoc("new").doc;
@@ -1000,6 +1483,17 @@ export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderPro
     setSavedId(undefined);
     if (workspace !== undefined && mode === "general") setDoc(setIn(doc, ["value", "workspace"], workspace));
   }
+  // The catalog of starts: the one of the host, or the sample. A new catalog of the host replaces a loaded one.
+  const [starts, setStarts] = useState<Starts>(() => (hostStarts === undefined ? SAMPLE_STARTS : startsOf(hostStarts)));
+  const [startsSource, setStartsSource] = useState(hostStarts === undefined ? SAMPLE_STARTS_SOURCE : HOST_STARTS_SOURCE);
+  const [givenStarts, setGivenStarts] = useState(hostStarts);
+  if (hostStarts !== givenStarts) {
+    setGivenStarts(hostStarts);
+    setStarts(hostStarts === undefined ? SAMPLE_STARTS : startsOf(hostStarts));
+    setStartsSource(hostStarts === undefined ? SAMPLE_STARTS_SOURCE : HOST_STARTS_SOURCE);
+  }
+  const zones = useId();
+  const zoneList = useMemo(() => timeZones(), []);
   const procedures = useMemo(() => proceduresOfCatalog(catalog), [catalog]);
   const [importProblems, setImportProblems] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<Selection | undefined>(undefined);
@@ -1009,7 +1503,8 @@ export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderPro
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
   const live = useDeferredValue(doc);
-  const issues = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures }) : checkGitHub(live)), [live, mode, procedures]);
+  const issues = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures, starts: starts.entries }) : checkGitHub(live)), [live, mode, procedures, starts]);
+  const startCatalog = mode === "general" ? starts : GITHUB_STARTS;
   const messageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const say = (text: string, tone: MessageTone = "problem") => {
@@ -1141,35 +1636,21 @@ export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderPro
               </label>
               <div className="wfb-triggers" role="group" aria-label="What starts the workflow">
                 <span className="wfb-place-label">Starts</span>
-                {triggerList.map((trigger, index) => (
-                  <span key={index} className="wfb-trigger" data-path={pathKey(["value", "triggers", index])}>
-                    {triggerText(trigger)}
-                    {getIn(trigger, ["type", 1]) === "schedule" ? (
-                      <input className="wfb-lit" value={String(getIn(trigger, ["value", "cron"]) ?? "")} aria-label="The cron line of the time" size={12} onChange={(event) => builder.put(["value", "triggers", index, "value", "cron"], event.target.value)} />
-                    ) : null}
-                    <button type="button" className="wfb-mini" aria-label={`Remove: ${triggerText(trigger)}`} onClick={() => builder.put(["value", "triggers", index], undefined)}>
-                      ×
-                    </button>
-                  </span>
-                ))}
-                <select
-                  className="wfb-select"
-                  value=""
-                  aria-label="Add a start"
-                  onChange={(event) => {
-                    const choice = TRIGGER_CHOICES.find((item) => item.id === event.target.value);
-                    if (choice !== undefined) builder.put(["value", "triggers", triggerList.length], choice.make());
-                  }}
-                >
-                  <option value="">+ Start on…</option>
-                  {TRIGGER_CHOICES.map((choice) => (
-                    <option key={choice.id} value={choice.id}>
-                      {choice.label}
-                    </option>
+                <ol className="wfb-starts">
+                  {triggerList.map((trigger, index) => (
+                    <StartRow key={index} index={index} entry={startEntryOf(startCatalog, trigger)} zones={zones} />
                   ))}
-                </select>
+                </ol>
+                <StartPicker starts={startCatalog} count={triggerList.length} />
+                {mode === "general" && triggerList.some((trigger) => getIn(trigger, ["type", 1]) === "schedule") ? (
+                  <datalist id={zones}>
+                    {zoneList.map((zone) => (
+                      <option key={zone} value={zone} />
+                    ))}
+                  </datalist>
+                ) : null}
               </div>
-              <Problems at={["value", "triggers"]} />
+              <Problems at={["value", "triggers"]} exact />
             </section>
             {jobs.map((id) => (
               <JobCard key={id} id={id} opened={opened} />
@@ -1199,9 +1680,26 @@ export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderPro
             {mode === "general" ? (
               <CatalogPanel
                 source={catalogSource}
+                starts={starts}
+                startsSource={startsSource}
                 onLoad={(next, source) => {
                   setCatalog(next);
                   setCatalogSource(source);
+                  // The sample starts are not facts of the host: a live catalog keeps only the base starts until the host gives its starts.
+                  if (starts === SAMPLE_STARTS) {
+                    setStarts({ entries: BASE_STARTS, problems: [] });
+                    setStartsSource("The base starts only. Load the starts of the host for its events and feeds.");
+                  }
+                }}
+                onStarts={(next, source) => {
+                  setStarts(next);
+                  setStartsSource(source);
+                }}
+                onSample={() => {
+                  setCatalog(SAMPLE_CATALOG);
+                  setCatalogSource(SAMPLE_SOURCE);
+                  setStarts(SAMPLE_STARTS);
+                  setStartsSource(SAMPLE_STARTS_SOURCE);
                 }}
               />
             ) : null}
