@@ -14,4 +14,4 @@ const machine = workflowMachine(); // the kernel machine of the language
 - `workflowGraph` gives the triggers, the jobs and the steps, with the edges of the needs and of the data.
 - `workflowMachine` gives the machine for `check`, `prepare` and `run` of the kernel. A call of a procedure is one effect, with the path of the procedure as its kind.
 
-The design is in [`docs/WORKFLOW.md`](../../docs/WORKFLOW.md).
+The design is in [`docs/WORKFLOW.md`](https://github.com/mark1russell7/coeval/blob/main/docs/WORKFLOW.md).

@@ -417,7 +417,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W4 | The runner on the service runner: a state machine for each run, record and replay by step id, a `perform` that replays and then runs live, the grant check at each effect | next | W1 |
 | W5 | A feed between two workspaces as a workflow on the runner | next | W4 |
 | W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2 | later, in the repository of conventions | W2 |
-| W7 | The first npm release of `@mark1russell7/workflow` | waiting (on the release owner) | W1 |
+| W7 | The first npm release of `@mark1russell7/workflow` and `@mark1russell7/workflow-github` 0.1.0. The packages have a build and a `publishConfig` as the core has | waiting (on the release owner: the bootstrap of two new packages) | W1, W2 |
 | W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes | next | W2 |
 | W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | next | W3 |
 | W11 | The check knows the outputs of a step, and the scope of each key follows the table of contexts of GitHub | next | W3 |
