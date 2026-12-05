@@ -29,7 +29,8 @@
   },
   "description": "A workflow as a document of coeval: triggers, jobs, steps that call procedures, the data between them, conditions, matrices and references to secrets.",
   "dependencies": {
-    "@mark1russell7/coeval": "workspace:*"
+    "@mark1russell7/coeval": "workspace:*",
+    "@mark1russell7/optional": "^1.6.0"
   },
   "license": "MIT",
   "repository": {

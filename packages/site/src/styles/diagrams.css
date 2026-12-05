@@ -1943,6 +1943,11 @@
   color: var(--color-ink);
 }
 
+/* A done action (a save, a remove) has the wash of an answer, not of a stop. */
+.wfb-message[data-tone="done"] {
+  background: var(--ce-answer-wash);
+}
+
 .wfb-hint {
   margin: 0;
   color: var(--color-ink-muted);

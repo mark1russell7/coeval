@@ -1,5 +1,6 @@
 import { isRecord } from "@mark1russell7/coeval";
 import type { ProcedureInfo } from "./check.ts";
+import { readText } from "@mark1russell7/optional/read";
 
 /** The format of a procedure manifest that a host of procedures gives (`procedure.manifest`). */
 export const MANIFEST_FORMAT = "procedures.manifest/1";
@@ -45,7 +46,8 @@ export interface Catalog {
 }
 
 type Rec = Readonly<Record<string, unknown>>;
-const textOf = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
+/** This function gives a text that is not empty, or undefined. */
+const filledText = (value: unknown): string | undefined => readText(value) || undefined;
 const textsOf = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
 /** This function gives the kind of a field from its JSON Schema. A schema with no clear kind gives `any`. */
@@ -81,7 +83,7 @@ export function fieldsOfSchema(schema: unknown): readonly CatalogField[] {
     const kind = kindOf(one);
     const choices = Array.isArray(one["enum"]) ? one["enum"] : "const" in one ? [one["const"]] : undefined;
     const workspace = one["x-workspace"] === "read" || one["x-workspace"] === "write" ? one["x-workspace"] : undefined;
-    const description = textOf(one["description"]);
+    const description = filledText(one["description"]);
     return {
       name,
       kind,
@@ -132,7 +134,7 @@ export function catalogOfManifest(manifest: unknown): Catalog {
     const read = fields.filter((f) => f.workspace === "read").map((f) => f.name);
     const write = fields.filter((f) => f.workspace === "write").map((f) => f.name);
     const required = fields.filter((f) => f.required).map((f) => f.name);
-    const description = textOf(value["description"]);
+    const description = filledText(value["description"]);
     entries.push({
       key,
       path,
@@ -149,7 +151,7 @@ export function catalogOfManifest(manifest: unknown): Catalog {
       destructive: effects["destructive"] === true,
     });
   });
-  const hash = textOf(manifest["hash"]);
+  const hash = filledText(manifest["hash"]);
   return { ...(hash === undefined ? {} : { hash }), entries, problems };
 }
 

@@ -52,6 +52,9 @@ type Mode = "general" | "github";
 const DRAG = "application/x-coeval-block";
 
 /** A selected place: its path and its words. */
+/** The tone of a message: a done action, or a problem. The text also tells it, so the color is not the only sign. */
+type MessageTone = "done" | "problem";
+
 interface Selection {
   readonly at: Path;
   readonly label: string;
@@ -64,7 +67,7 @@ interface Builder {
   readonly select: (selection: Selection | undefined) => void;
   readonly put: (at: Path, value: unknown) => void;
   readonly change: (next: unknown) => void;
-  readonly say: (text: string) => void;
+  readonly say: (text: string, tone?: MessageTone) => void;
   readonly mode: Mode;
   readonly catalog: Catalog;
 }
@@ -121,7 +124,7 @@ function Problems({ at, exact = false }: { readonly at: Path; readonly exact?: b
                 const moved = moveToEnv(doc, issue.at);
                 if (moved.ok) {
                   change(moved.doc);
-                  say("The values are in env now. The script reads the variables.");
+                  say("The values are in env now. The script reads the variables.", "done");
                 } else say(moved.why);
               }}
             >
@@ -883,7 +886,7 @@ function SavedBar(props: {
   readonly doc: unknown;
   readonly mode: Mode;
   readonly savedId: string | undefined;
-  readonly say: (text: string) => void;
+  readonly say: (text: string, tone?: MessageTone) => void;
   readonly onSaved: (id: string | undefined) => void;
   readonly onOpen: (item: SavedWorkflow) => void;
 }) {
@@ -912,7 +915,7 @@ function SavedBar(props: {
       .save({ id, name, mode, workspace, updated: new Date().toISOString(), doc: body })
       .then(() => {
         onSaved(id);
-        say(`Saved “${name}” in the workspace ${workspace}.`);
+        say(`Saved “${name}” in the workspace ${workspace}.`, "done");
         return refresh();
       })
       .catch((error: unknown) => say(`Not saved: ${error instanceof Error ? error.message : String(error)}`))
@@ -925,7 +928,7 @@ function SavedBar(props: {
       .remove(savedId)
       .then(() => {
         onSaved(undefined);
-        say("Removed. The workflow stays on the page until you start another one.");
+        say("Removed. The workflow stays on the page until you start another one.", "done");
         return refresh();
       })
       .catch((error: unknown) => say(`Not removed: ${error instanceof Error ? error.message : String(error)}`))
@@ -993,7 +996,7 @@ export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderPro
   const procedures = useMemo(() => proceduresOfCatalog(catalog), [catalog]);
   const [importProblems, setImportProblems] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<Selection | undefined>(undefined);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<{ readonly text: string; readonly tone: MessageTone }>({ text: "", tone: "problem" });
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
   const [opened, setOpened] = useState<string | undefined>(undefined);
@@ -1002,10 +1005,10 @@ export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderPro
   const issues = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures }) : checkGitHub(live)), [live, mode, procedures]);
   const messageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const say = (text: string) => {
-    setMessage(text);
+  const say = (text: string, tone: MessageTone = "problem") => {
+    setMessage({ text, tone });
     clearTimeout(messageTimer.current);
-    messageTimer.current = setTimeout(() => setMessage(""), 6000);
+    messageTimer.current = setTimeout(() => setMessage({ text: "", tone: "problem" }), 6000);
   };
   const load = (next: unknown, problems: readonly string[]) => {
     setDoc(next);
@@ -1119,8 +1122,8 @@ export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderPro
             }}
           />
         )}
-        <p className="wfb-message" role="status">
-          {message}
+        <p className="wfb-message" role="status" data-tone={message.tone}>
+          {message.text}
         </p>
         <div className="wfb-grid" key={version}>
           <div className="wfb-form">
