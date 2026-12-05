@@ -58,7 +58,7 @@ defaults:
 jobs:
   changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -220,7 +220,7 @@ jobs:
     if: ${{ !cancelled() }}
     needs: [changes, bench, verdict]
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
