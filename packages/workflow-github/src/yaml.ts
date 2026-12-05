@@ -57,27 +57,45 @@ interface In {
   readonly texts: Record<string, string[]>;
 }
 
+/** The value of a text of GitHub: a text, or the document of its expressions, and the problems of the read. */
+export interface TextValue {
+  readonly value: unknown;
+  readonly problems: readonly string[];
+}
+
 /**
- * This function reads a YAML text value. A text without `${{` stays a text, unless it is a condition. A text that is
- * one expression gives its document. Another text with expressions gives a `template`.
+ * This function reads a text value of GitHub. A text without `${{` stays a text, unless it is a condition. A text that
+ * is one expression gives its document. Another text with expressions gives a `template`. A text with a bad expression
+ * stays a text, with a problem.
+ *
+ * @param text - The text.
+ * @param condition - `true` for the text of `if`, which is an expression without `${{ }}`.
+ * @returns The value and the problems.
  */
-function textDoc(state: In, text: string, condition: boolean, at: Path): unknown {
+export function readText(text: string, condition = false): TextValue {
+  const problems: string[] = [];
+  const value = textValueOf(text, condition, problems);
+  return { value: value === undefined ? text : value, problems };
+}
+
+/** This function gives the document of a text, or `undefined` when the text stays a text. */
+function textValueOf(text: string, condition: boolean, problems: string[]): unknown {
   const parts = splitText(text);
   if (parts === undefined) {
-    state.issues.push({ level: "warning", at, message: "An expression has no end }}. The value stays a text." });
-    return text;
+    problems.push("An expression has no end }}. The value stays a text.");
+    return undefined;
   }
   const read = (source: string, offset: number): unknown => {
     const result = parseExpression(source);
     if (result.ok) return result.doc;
-    state.issues.push({ level: "warning", at, message: `At ${offset + result.issue.offset}: ${result.issue.message} The value stays a text.` });
+    problems.push(`At ${offset + result.issue.offset}: ${result.issue.message} The value stays a text.`);
     return undefined;
   };
   let doc: unknown;
   const only = parts.length === 1 ? parts[0] : undefined;
   if (only !== undefined && "source" in only) doc = read(only.source, only.offset);
   else if (parts.every((part) => "text" in part)) {
-    if (!condition) return text;
+    if (!condition) return undefined;
     doc = read(text, 0);
   } else {
     const value: unknown[] = [];
@@ -85,12 +103,20 @@ function textDoc(state: In, text: string, condition: boolean, at: Path): unknown
       if ("text" in part) value.push(part.text);
       else {
         const expr = read(part.source, part.offset);
-        if (expr === undefined) return text;
+        if (expr === undefined) return undefined;
         value.push(expr);
       }
     }
     doc = { type: "template", value };
   }
+  return doc;
+}
+
+/** This function reads a YAML text value of a file, and keeps its source text for the export. */
+function textDoc(state: In, text: string, condition: boolean, at: Path): unknown {
+  const problems: string[] = [];
+  const doc = textValueOf(text, condition, problems);
+  for (const message of problems) state.issues.push({ level: "warning", at, message });
   if (doc === undefined) return text;
   (state.texts[JSON.stringify(doc)] ??= []).push(text);
   return doc;
@@ -638,7 +664,7 @@ export function toGitHub(doc: unknown): string {
     const before = tree.toJS() as unknown;
     if (sameJson(before, after)) return gh["source"];
     patch(tree, [], before, after);
-    return tree.toString({ lineWidth: 0 });
+    return tree.toString({ lineWidth: 0, nullStr: "" });
   }
-  return stringify(after, { lineWidth: 0 });
+  return stringify(after, { lineWidth: 0, nullStr: "" });
 }

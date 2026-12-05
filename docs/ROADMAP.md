@@ -413,12 +413,15 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | --- | --- | --- | --- |
 | W1 | The workflow document, its kinds, its checks (`checkWorkflow`) and its graph (`workflowGraph`), in the package `packages/workflow` | done (2026-12-05, D222) | |
 | W2 | The GitHub add-on `packages/workflow-github`: import and export of YAML with the source tree kept, a round trip on the corpus (41 files, byte for byte), each GitHub expression as a document | done (2026-12-05, D223) | W1 |
-| W3 | The builder: a live page of the site, with triggers, jobs and steps by clicks, the data by drag and drop, each expression as a block, and the YAML | next | W2 |
+| W3 | The builder: a live page of the site, with triggers, jobs and steps by clicks, the data by drag and drop, each expression as a block, the diagram of the jobs, and the YAML. The GitHub add-on finds a script injection and moves the value to `env` | done (2026-12-05, D224) | W2 |
 | W4 | The runner on the service runner: a state machine for each run, record and replay by step id, a `perform` that replays and then runs live, the grant check at each effect | next | W1 |
 | W5 | A feed between two workspaces as a workflow on the runner | next | W4 |
 | W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2 | later, in the repository of conventions | W2 |
 | W7 | The first npm release of `@mark1russell7/workflow` | waiting (on the release owner) | W1 |
 | W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes | next | W2 |
+| W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | next | W3 |
+| W11 | The check knows the outputs of a step, and the scope of each key follows the table of contexts of GitHub | next | W3 |
+| W12 | The builder: board ids from the job ids, a source position for a new null, and `highways` loaded only when the diagram shows | later | W3 |
 
 ## The research
 

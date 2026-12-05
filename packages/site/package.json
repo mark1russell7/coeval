@@ -28,9 +28,14 @@
     "@astrojs/starlight": "^0.43.0",
     "@fontsource-variable/atkinson-hyperlegible-mono": "^5.3.0",
     "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
+    "@mark1russell7/board": "^0.1.0",
     "@mark1russell7/coeval": "workspace:*",
+    "@mark1russell7/highways": "^0.20.0",
     "@mark1russell7/site-pages": "^0.9.2",
+    "@mark1russell7/workflow": "workspace:*",
+    "@mark1russell7/workflow-github": "workspace:*",
     "astro": "^7.3.8",
+    "ireko": "^0.2.11",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

@@ -191,3 +191,12 @@ describe("the round trip of the corpus", () => {
     expect(blocks).toBeGreaterThan(400);
   });
 });
+
+describe("a new workflow", () => {
+  it("prints a trigger with no options as an empty value", () => {
+    const doc = { type: "workflow", value: { triggers: [{ type: ["trigger", "manual"], value: {} }], jobs: { a: { type: "job", value: { steps: [{ type: "step", value: { do: { type: ["github", "run"], value: { script: "echo hi" } } } }] } } } } };
+    const text = toGitHub(doc);
+    expect(text).toContain("workflow_dispatch:\n");
+    expect(text).not.toContain("null");
+  });
+});

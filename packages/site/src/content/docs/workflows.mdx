@@ -1,0 +1,30 @@
+---
+title: Workflow builder
+description: Build a GitHub workflow with clicks. Each expression is a set of blocks, and the check, the diagram of the jobs and the YAML follow each change.
+tableOfContents: false
+---
+
+import WorkflowBuilder from "../../components/WorkflowBuilder.tsx";
+
+A workflow is a document of coeval. This page edits the document, and the GitHub add-on writes it as YAML. You do not type code: each condition and each value is a set of blocks.
+
+<WorkflowBuilder client:load />
+
+## How to build
+
+1. Start from a new workflow, or select a file of the corpus. You can also paste the YAML of your own workflow.
+2. Add starts, jobs and steps with the buttons. Select a job in **Waits for** to make a job wait for it.
+3. Select the handle of a value. The tray at the bottom shows the blocks, and the values that this place can read.
+4. Select a block or a value to put it in the place. With a mouse, you can also drag a block onto a value.
+5. Copy the YAML when the check shows no problem.
+
+## What the page uses
+
+- `@mark1russell7/workflow` holds the document, the check, the edits and the scope of each place. The tray offers only the values that a place can read, thus each choice passes the check.
+- `@mark1russell7/workflow-github` reads and writes the YAML. An imported file keeps its comments, because the export changes only the edited nodes.
+- `ireko` puts each job after the jobs that it needs. The corner router of `@mark1russell7/highways` routes each need around the boxes.
+- **Download as a board** gives the diagram as a document of `@mark1russell7/board`, for a board editor.
+
+## Secrets
+
+A secret is a reference, not a value. The check permits a secret only in an input of a step, in a value of `env` and in the test "the secret is not empty". The page does not see the value of a secret at any time.

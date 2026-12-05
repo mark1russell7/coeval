@@ -54,12 +54,79 @@ type Record_ = Readonly<Record<string, unknown>>;
 const recordOr = (value: unknown): Record_ => (isRecord(value) ? value : {});
 const listOr = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
-/** The names that an expression at a position can read, besides the root `event`. */
-interface Scope {
+/** The names that an expression at a position can read, besides the root `event` and the names of the host. */
+export interface WorkflowScope {
+  /** The names, for example `inputs` and `steps`. */
   readonly names: ReadonlySet<string>;
+  /** The ids of the steps that the position can read: the earlier steps of the job. */
   readonly steps?: ReadonlySet<string>;
+  /** The ids of the jobs that the position can read: the needs of the job. */
   readonly needs?: ReadonlySet<string>;
+  /** The axes of the matrix of the job. `any` is a computed matrix. */
   readonly matrix?: ReadonlySet<string> | "any" | undefined;
+}
+type Scope = WorkflowScope;
+
+/** This function gives the axes of the matrix of a job: `undefined` with no matrix, `any` for a computed one. */
+function matrixAxes(matrix: unknown): ReadonlySet<string> | "any" | undefined {
+  if (matrix === undefined) return undefined;
+  if (!isEnvelope(matrix) || matrix.type !== "matrix") return "any";
+  const m = recordOr(matrix.value);
+  const keys = new Set(Object.keys(recordOr(m["axes"])));
+  // A row of include can add a key. A computed include can add each key.
+  const include = m["include"];
+  if (include === undefined) return keys;
+  if (Array.isArray(include)) {
+    for (const row of include) for (const k of Object.keys(recordOr(row))) keys.add(k);
+    return keys;
+  }
+  if (isEnvelope(include) && include.type === "list" && Array.isArray(include.value)) {
+    for (const row of include.value) if (isEnvelope(row) && row.type === "record") for (const k of Object.keys(recordOr(row.value))) keys.add(k);
+    return keys;
+  }
+  return "any";
+}
+
+/** The part of a job that holds an expression. A step part gives the index of the step. */
+type JobPart = "if" | "env" | "matrix" | "outputs" | { readonly step: number };
+
+/** This function gives the scope of an expression in a part of a job. */
+function jobScopeOf(job: Readonly<Record<string, unknown>>, part: JobPart): WorkflowScope {
+  const needs = new Set(listOr(job["needs"]).filter((need): need is string => typeof need === "string"));
+  if (part === "matrix") return { names: new Set(["inputs", "needs"]), needs };
+  const axes = matrixAxes(job["matrix"]);
+  const steps = listOr(job["steps"]);
+  const count = part === "outputs" ? steps.length : typeof part === "object" ? part.step : 0;
+  const seen = new Set<string>();
+  for (const step of steps.slice(0, count)) {
+    const id = isEnvelope(step) ? recordOr(step.value)["id"] : undefined;
+    if (typeof id === "string") seen.add(id);
+  }
+  const names = ["inputs", "env", "needs", "job", ...(axes === undefined ? [] : ["matrix"]), ...(seen.size > 0 ? ["steps"] : [])];
+  return { names: new Set(names), steps: seen, needs, matrix: axes };
+}
+
+/**
+ * This function gives the scope of an expression at a JSON path of a workflow document: the names that it can read.
+ * The check uses the same rules. A builder uses it to offer only the values that a position can read.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression, for example `["value", "jobs", "build", "value", "steps", 1, "value", "do"]`.
+ * @returns The scope, or `undefined` when the path is not in a workflow.
+ */
+export function scopeAt(doc: unknown, at: readonly Key[]): WorkflowScope | undefined {
+  if (!isEnvelope(doc) || doc.type !== "workflow" || !isRecord(doc.value) || at[0] !== "value") return undefined;
+  const [, field, id, , part, index] = at;
+  if (field === "triggers") return { names: new Set() };
+  if (field === "env") return { names: new Set(["inputs"]) };
+  if (field === "outputs") return { names: new Set(["inputs", "jobs"]) };
+  if (field !== "jobs" || typeof id !== "string") return undefined;
+  const job = recordOr(doc.value["jobs"])[id];
+  if (!isEnvelope(job)) return undefined;
+  const j = recordOr(job.value);
+  if (part === "steps" && typeof index === "number") return jobScopeOf(j, { step: index });
+  if (part === "if" || part === "env" || part === "matrix" || part === "outputs") return jobScopeOf(j, part);
+  return undefined;
 }
 
 /** This function gives the reference paths in a document: each envelope `ref` and its path. */
@@ -215,33 +282,9 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       if (need === id) error("needs-self", [...at, "value", "needs", index], `The job ${id} cannot need itself.`);
       else if (!jobIds.has(need)) error("needs-unknown", [...at, "value", "needs", index], `The workflow has no job ${need}.`);
     });
-    const needSet = new Set(needs);
-    const matrix = j["matrix"];
-    let axes: ReadonlySet<string> | "any" | undefined;
-    if (matrix !== undefined) {
-      const isMatrix = isEnvelope(matrix) && matrix.type === "matrix";
-      const m = isMatrix ? recordOr(matrix.value) : {};
-      // A computed matrix can have each key.
-      if (!isMatrix) axes = "any";
-      const keys = new Set(Object.keys(recordOr(m["axes"])));
-      // A row of include can add a key. A computed include can add each key.
-      const include = m["include"];
-      if (include !== undefined) {
-        if (isEnvelope(include) && include.type === "list" && Array.isArray(include.value)) {
-          for (const row of include.value) if (isEnvelope(row) && row.type === "record") for (const k of Object.keys(recordOr(row.value))) keys.add(k);
-        } else axes = "any";
-      }
-      axes ??= keys;
-      checkRefs(matrix, [...at, "value", "matrix"], { names: new Set(["inputs", "needs"]), needs: needSet });
-    }
-    const jobScope = (steps: ReadonlySet<string>): Scope => ({
-      names: new Set(["inputs", "env", "needs", "job", ...(axes === undefined ? [] : ["matrix"]), ...(steps.size > 0 ? ["steps"] : [])]),
-      steps,
-      needs: needSet,
-      matrix: axes,
-    });
-    if (j["if"] !== undefined) checkRefs(j["if"], [...at, "value", "if"], { ...jobScope(new Set()), names: new Set(["inputs", "env", "needs", "job", ...(axes === undefined ? [] : ["matrix"])]) });
-    for (const [key, expr] of Object.entries(recordOr(j["env"]))) checkRefs(expr, [...at, "value", "env", key], jobScope(new Set()));
+    if (j["matrix"] !== undefined) checkRefs(j["matrix"], [...at, "value", "matrix"], jobScopeOf(j, "matrix"));
+    if (j["if"] !== undefined) checkRefs(j["if"], [...at, "value", "if"], jobScopeOf(j, "if"));
+    for (const [key, expr] of Object.entries(recordOr(j["env"]))) checkRefs(expr, [...at, "value", "env", key], jobScopeOf(j, "env"));
     const seen = new Set<string>();
     listOr(j["steps"]).forEach((step, index) => {
       const sat = [...at, "value", "steps", index];
@@ -250,7 +293,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
         return;
       }
       const s = recordOr(step.value);
-      const scope = jobScope(new Set(seen));
+      const scope = jobScopeOf(j, { step: index });
       for (const field of ["if", "do", "env"] as const) if (s[field] !== undefined) checkRefs(s[field], [...sat, "value", field], scope);
       const call = s["do"];
       if (isEnvelope(call) && Array.isArray(call.type) && call.type[0] === "procedure") checkCall(call.type.slice(1).join("."), recordOr(call.value), [...sat, "value", "do"]);
@@ -261,7 +304,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       }
     });
     if (listOr(j["steps"]).length === 0) warn("steps-none", [...at, "value", "steps"], `The job ${id} has no step.`);
-    for (const [key, expr] of Object.entries(recordOr(j["outputs"]))) checkRefs(expr, [...at, "value", "outputs", key], jobScope(seen));
+    for (const [key, expr] of Object.entries(recordOr(j["outputs"]))) checkRefs(expr, [...at, "value", "outputs", key], jobScopeOf(j, "outputs"));
   }
 
   function checkCall(path: string, inputsOfCall: Record_, at: readonly Key[]): void {
