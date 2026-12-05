@@ -207,7 +207,19 @@ export const WORKFLOW_OPS: FormulaProfile = { ops: { ...STD_OPS.ops, ...(OPS as 
  * @returns The machine.
  */
 export function workflowMachine(...more: readonly Language[]): Machine {
-  const { world, ...code } = formulaMachine(WORKFLOW_OPS);
+  return workflowMachineWith(WORKFLOW_OPS, ...more);
+}
+
+/**
+ * This function gives the machine of the workflow language with another formula profile. An add-on gives the
+ * operations of its host here, for example `WORKFLOW_OPS` with more operations.
+ *
+ * @param profile - The formula profile of the expressions.
+ * @param more - The languages of add-ons, in order.
+ * @returns The machine.
+ */
+export function workflowMachineWith(profile: FormulaProfile, ...more: readonly Language[]): Machine {
+  const { world, ...code } = formulaMachine(profile);
   const kit = defineLanguage({ name: "formula", version: "1.0.0", world, code });
   return compose(kit, WORKFLOW_LANGUAGE, ...more);
 }

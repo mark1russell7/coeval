@@ -68,7 +68,8 @@ A reference reads a name or the event. The names are `inputs`, `env`, `matrix`, 
 
 A secret is the document `{ type: "secret", value: "NAME" }`. Its value is a frozen reference `{ secret: "NAME" }`, not the value of the secret. These rules keep the value out of each record:
 
-- Only an input of a call can hold a secret. The check refuses a secret in a text, a condition or an output.
+- Only an input of a call or a value of `env` can hold a secret. The check refuses a secret in a text, a condition or an output.
+- One test can read a secret: the presence test `secret != ''` (or `==`). It reads one bit, not the value. The host answers it.
 - A template and each operation refuse a secret. No evaluation gives its value as text.
 - The effect of a call holds the reference. The host of the procedure reads the secret at the boundary of the procedure, thus no log and no replay holds the value.
 - A reference to `names.secrets` is an error. A secret is not a name.
@@ -92,17 +93,21 @@ The grant check is a parameter: `(from, access, target) => { ok, why }`. The hos
 
 ## The GitHub add-on (W2)
 
-The add-on reads the YAML of a GitHub workflow into a workflow document, and it writes the document back as YAML.
+The add-on is the package `packages/workflow-github` (`@mark1russell7/workflow-github`). It reads the YAML of a GitHub workflow into a workflow document with `fromGitHub`, and it writes the document back as YAML with `toGitHub`. `checkGitHub` checks the document with the contexts of GitHub.
 
 - The parser is the `yaml` package, with `parseDocument`. The add-on keeps the tree of the source in its layer. The export changes only the nodes of the edits. Thus an unchanged file exports byte for byte, and an edited file keeps its comments.
-- A GitHub expression `${{ ... }}` is a document of the formula kit. Its grammar is a profile of the syntax kit of coeval (C15). The node keeps its source text, and the export prints that text again unless an edit changed the node.
+- A GitHub expression `${{ ... }}` is a document of the formula kit. The layer keeps the source text of each expression, and the export prints that text again unless an edit changed the document.
+- The add-on has its own small parser of the grammar. This is a shortcut. The syntax kit of coeval has no index step and no `-` in a name. It also has no function names without case and no filter `.*`. Row W8 adds them, and then the grammar becomes a profile of the syntax kit.
+- `x[e]` with a computed key gives the operation `at`, and `x.*.y` gives the operation `pluck`. `hashFiles` and the functions of the run state (`success`, `always`, `cancelled`, `failure`) are operations that only GitHub evaluates.
 - A `uses:` step and a `run:` step are kinds of the namespace `github`. Only GitHub runs them. The runner of the core runs only procedure calls.
 - The function names of GitHub are not case-sensitive (`fromJson` and `fromJSON`). The profile reads both.
 - An `if:` without `${{ }}` is an expression too.
 - The add-on refuses YAML anchors in version 1. The corpus has none.
 - Each key that the add-on does not model stays in the layer `github/1`, thus the round trip keeps it.
 
-The corpus of the round trip is the reusable workflows of the template repository: 29 files, of which 15 are reusable, with 613 expressions. Only 6 expressions are in a `run:` script. 25 are in an `if:`, and 574 are in other values. Thus most expressions become blocks.
+The corpus of the round trip is the workflow files of the template repository: 29 files, of which 15 are reusable, with 613 expressions. Only 6 expressions are in a `run:` script. 25 are in an `if:`, and 574 are in other values. Thus most expressions become blocks.
+
+The result on 2026-12-05: the 670 values with expressions of the 29 files become documents (71 of them are templates), with no problem of the import. The 12 workflow files of this repository give 123 values. Each of the 41 files exports byte for byte, and new text from each document reads back to the same document. The check of the add-on finds no error in the 41 files.
 
 ## The builder (W3)
 
@@ -147,3 +152,4 @@ One critic read the facts before the design was final. These are the points agai
 | W5 | A feed between two workspaces as a workflow, on the runner. |
 | W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2. |
 | W7 | The first npm release of `@mark1russell7/workflow`. |
+| W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes. |

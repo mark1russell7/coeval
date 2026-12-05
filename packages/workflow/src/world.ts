@@ -19,27 +19,27 @@ const TRIGGERS: Namespace = {
   kinds: {
     manual: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { summary: text }, closed: true },
+      parts: { shape: "record", fields: { summary: text, layers: data }, closed: true },
       summary: "A person starts the workflow by a click, with the inputs of the workflow.",
     },
     schedule: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { cron: text, zone: text }, required: ["cron"], closed: true },
+      parts: { shape: "record", fields: { cron: text, zone: text, layers: data }, required: ["cron"], closed: true },
       summary: "The clock starts the workflow at each time of a cron line, in a time zone.",
     },
     event: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { event: text, types: { shape: "list", item: text }, when: term }, required: ["event"], closed: true },
+      parts: { shape: "record", fields: { event: text, types: { shape: "list", item: text }, when: term, layers: data }, required: ["event"], closed: true },
       summary: "An event of the host starts the workflow. The condition when selects the events.",
     },
     feed: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { from: text, collection: text, when: term }, required: ["from", "collection"], closed: true },
+      parts: { shape: "record", fields: { from: text, collection: text, when: term, layers: data }, required: ["from", "collection"], closed: true },
       summary: "A new or changed record of a collection of a workspace starts the workflow. This is a read of that workspace.",
     },
     call: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { summary: text }, closed: true },
+      parts: { shape: "record", fields: { summary: text, layers: data }, closed: true },
       summary: "Another workflow calls this workflow as a procedure, with its inputs and its outputs.",
     },
   },
