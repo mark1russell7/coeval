@@ -993,6 +993,13 @@ export default function WorkflowBuilder({ store, workspace }: WorkflowBuilderPro
   const [catalogSource, setCatalogSource] = useState(SAMPLE_SOURCE);
   const [mode, setMode] = useState<Mode>("general");
   const [savedId, setSavedId] = useState<string | undefined>(undefined);
+  // A host can give another workspace with the open workflow (the update of mountBuilder). The workflow moves to it, and the next Save makes a new saved workflow there.
+  const [placed, setPlaced] = useState(workspace);
+  if (workspace !== placed) {
+    setPlaced(workspace);
+    setSavedId(undefined);
+    if (workspace !== undefined && mode === "general") setDoc(setIn(doc, ["value", "workspace"], workspace));
+  }
   const procedures = useMemo(() => proceduresOfCatalog(catalog), [catalog]);
   const [importProblems, setImportProblems] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<Selection | undefined>(undefined);
