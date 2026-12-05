@@ -11,6 +11,8 @@ import {
   type RunnerProcedure,
   type StartRequest,
   RUN_MACHINE,
+  RunHeld,
+  RecordConflict,
   STEP_MACHINE,
   memoryStore,
   workflowRunner,
@@ -54,6 +56,7 @@ function host(overrides: Partial<RunnerOptions> = {}, script: Record<string, (ca
     store: memoryStore(),
     clock,
     wall: () => clock.now(),
+    holder: "test",
     ...overrides,
   };
   return { options, calls, asked, clock, runner: workflowRunner(options) };
@@ -393,5 +396,95 @@ describe("the queue", () => {
     expect(queue.offer({ ...manual(), trigger: { kind: "manual", id: "m-2" } })).toMatchObject({ accepted: false, why: "full" });
     expect((await queue.next()).status).toBe("succeeded");
     expect(queue.offer({ ...manual(), trigger: { kind: "manual", id: "m-2" } }).accepted).toBe(true);
+  });
+});
+
+describe("the recovery of open runs", () => {
+  /** The record of a run that stopped after its first effect started, with a lease of `holder` until `until`. */
+  async function stopped(holder: string, until: number) {
+    const full = await host().runner.start(manual());
+    const open = full.entries.findIndex((e) => e.type === "effect-start");
+    const store = memoryStore();
+    const kept = full.entries.slice(0, open).filter((e) => e.type !== "lease");
+    [...kept, { type: "lease", holder, until, time: 0 } satisfies RunEntry].forEach((entry, seq) => store.append(full.run, seq, entry));
+    return { run: full.run, store };
+  }
+
+  test("a recovery resumes an open run after the end of its lease", async () => {
+    const { run, store } = await stopped("old", 1_000_000 - 1);
+    const { runner, calls } = host({ store, holder: "new" });
+    const report = await runner.recover();
+    expect(report.held).toEqual([]);
+    expect(report.failed).toEqual([]);
+    expect(report.resumed).toEqual([{ run, status: "succeeded", why: "Each job succeeded or was skipped." }]);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(store.open?.()).toEqual([]);
+  });
+
+  test("a live lease of another runner keeps the run from a second runner", async () => {
+    const { run, store } = await stopped("other", 1_000_000 + 30_000);
+    const { runner, calls } = host({ store, holder: "new" });
+    const report = await runner.recover();
+    expect(report.resumed).toEqual([]);
+    expect(report.held).toEqual([{ run, holder: "other", until: 1_030_000 }]);
+    expect(calls).toEqual([]);
+    await expect(runner.resume(run)).rejects.toBeInstanceOf(RunHeld);
+  });
+
+  test("the holder of a lease resumes its run at once after a restart", async () => {
+    const { store } = await stopped("same", 1_000_000 + 30_000);
+    const report = await host({ store, holder: "same" }).runner.recover();
+    expect(report.resumed.map((r) => r.status)).toEqual(["succeeded"]);
+  });
+
+  test("a runner renews its lease during a long call, and writes nothing after the end", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    const { runner, clock } = host({ limits: { lease: 3000 } }, { "git.clone": () => new Promise((resolve) => (finish = resolve)) });
+    const pending = runner.start(manual(oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } })));
+    for (let i = 0; i < 10; i++) await clock.advance(1000);
+    finish({ folder: "/w" });
+    const result = await pending;
+    expect(result.status, result.why).toBe("succeeded");
+    const leases = result.entries.filter((e) => e.type === "lease");
+    expect(leases.length).toBeGreaterThanOrEqual(4);
+    expect(result.entries.at(-1)?.type).toBe("end");
+    for (let i = 0; i < 5; i++) await clock.advance(1000);
+    expect(result.entries.at(-1)?.type).toBe("end");
+    checkTrace(result.entries);
+  });
+
+  test("a call trigger deeper than the bound is refused with no call, and each call tells its depth", async () => {
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const deep = host();
+    const refused = await deep.runner.start({ doc, owner: "technical", trigger: { kind: "call", id: "c-1", caller: "technical", depth: 9 } });
+    expect(refused.status).toBe("refused");
+    expect(deep.calls).toEqual([]);
+    const near = host();
+    const ran = await near.runner.start({ doc, owner: "technical", trigger: { kind: "call", id: "c-2", caller: "technical", depth: 2 } });
+    expect(ran.status, ran.why).toBe("succeeded");
+    expect(near.calls.map((call) => call.depth)).toEqual([2]);
+  });
+
+  test("a runner that loses its lease stops its call in flight, and writes nothing more", async () => {
+    const store = memoryStore();
+    let seen: AbortSignal | undefined;
+    const { runner, clock } = host({ store, limits: { lease: 3000 } }, {
+      "git.clone": (call) =>
+        new Promise((_, reject) => {
+          seen = call.signal;
+          call.signal.addEventListener("abort", () => reject(call.signal.reason));
+        }),
+    });
+    const pending = runner.start(manual(oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } })));
+    await clock.advance(10);
+    const [run] = (await store.open?.()) ?? [];
+    if (run === undefined) throw new Error("no open run");
+    const length = (await store.read(run)).length;
+    await store.append(run, length, { type: "lease", holder: "other", until: 1_000_000 + 60_000, time: 1_000_010 });
+    await clock.advance(1000);
+    expect(seen?.aborted).toBe(true);
+    await expect(pending).rejects.toBeInstanceOf(RecordConflict);
+    const entries = await store.read(run);
+    expect(entries.at(-1)).toMatchObject({ type: "lease", holder: "other" });
   });
 });

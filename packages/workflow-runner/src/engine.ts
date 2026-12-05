@@ -6,7 +6,7 @@ import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type ProcedureInfo, checkWorkflow, workflowMachine } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
-import type { Outcome, RunEntry, RunStatus, RunStore, StepStatus, TriggerEvent } from "./record.ts";
+import { type Outcome, type RunEntry, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
 export interface RunnerProcedure extends ProcedureInfo {
@@ -29,6 +29,11 @@ export interface ProcedureCall {
   readonly try: number;
   /** The workspace that runs the workflow. */
   readonly workspace: string;
+  /**
+   * The depth of the run in a chain of calls. A host that starts a workflow from this call gives it this depth plus 1.
+   * The host takes the depth from this field, not from the inputs of the call.
+   */
+  readonly depth: number;
   /** The signal of the time limit of the step. */
   readonly signal: AbortSignal;
 }
@@ -56,6 +61,10 @@ export interface RunnerLimits {
   readonly outcomeBytes?: number;
   /** The most job instances that run at the same time. The default is 8. */
   readonly jobs?: number;
+  /** The time of a lease on a run, in milliseconds. The runner renews it after each third of this time. The default is 60000. */
+  readonly lease?: number;
+  /** The most depth of a call trigger. A deeper chain of calls is refused. The default is 8. */
+  readonly callDepth?: number;
 }
 
 /** The ports of the runner. The runner names no host: the host gives each port. */
@@ -83,6 +92,11 @@ export interface RunnerOptions {
   readonly callNamespaces?: readonly string[];
   /** The limits. */
   readonly limits?: RunnerLimits;
+  /**
+   * The id of this runner in the leases of the runs. A runner with the same id resumes its runs at once after a restart.
+   * Another runner waits for the end of the lease. The default is a new random id.
+   */
+  readonly holder?: string;
 }
 
 /** A request to start a run. */
@@ -111,8 +125,26 @@ export interface WorkflowRunner {
   readonly runIdOf: (request: StartRequest) => string;
   /** This function starts a run. A request with a run id that has a record resumes that run. */
   readonly start: (request: StartRequest) => Promise<RunResult>;
-  /** This function resumes a run from its record. The record holds the document, thus a changed document makes no change. */
+  /**
+   * This function resumes a run from its record. The record holds the document, thus a changed document makes no change.
+   * A live lease of another runner gives the error `RunHeld`.
+   */
   readonly resume: (run: string) => Promise<RunResult>;
+  /** This function resumes each open run of the store with no live lease of another runner. The store must give `open`. */
+  readonly recover: (options?: RecoverOptions) => Promise<RecoverReport>;
+}
+
+/** The options of a recovery. */
+export interface RecoverOptions {
+  /** The most runs that resume at the same time. The default is 4. */
+  readonly concurrency?: number;
+}
+
+/** The report of a recovery: the runs that ended, the runs that another runner holds, and the runs that failed to resume. */
+export interface RecoverReport {
+  readonly resumed: readonly { readonly run: string; readonly status: RunStatus; readonly why: string }[];
+  readonly held: readonly { readonly run: string; readonly holder: string; readonly until: number }[];
+  readonly failed: readonly { readonly run: string; readonly why: string }[];
 }
 
 type Rec = Readonly<Record<string, unknown>>;
@@ -217,7 +249,7 @@ function defaultsOf(doc: unknown): Record<string, unknown> {
   return out;
 }
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8 };
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8 };
 
 /**
  * This function makes a runner of workflows. The runner records each run in the store, and each record is the log of
@@ -232,6 +264,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
   const wall = options.wall ?? Date.now;
   const namespaces = ["procedure", ...(options.callNamespaces ?? [])];
   const callCaps: readonly Cap[] = namespaces.map((namespace) => [namespace]);
+  const holder = options.holder ?? `runner-${globalThis.crypto.randomUUID()}`;
 
   const runIdOf = (request: StartRequest): string =>
     canonicalHash({ doc: canonicalHash(request.doc), owner: request.owner, trigger: { kind: request.trigger.kind, id: request.trigger.id } });
@@ -261,7 +294,33 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     if (first?.type !== "start") throw new Error(`The run ${id} has no record.`);
     const prior = priorOf(entries);
     if (prior.end !== undefined) return { run: id, status: prior.end.status, why: prior.end.why, entries };
+    const lease = entries.findLast((entry) => entry.type === "lease");
+    if (lease !== undefined && lease.holder !== holder && lease.until > wall()) throw new RunHeld(id, lease.holder, lease.until);
     return new Run(id, first, entries, prior).go();
+  }
+
+  async function recover(recoverOptions: RecoverOptions = {}): Promise<RecoverReport> {
+    if (options.store.open === undefined) throw new Error("The store gives no list of open runs: it has no function open.");
+    const waiting = [...(await options.store.open())];
+    const resumed: { run: string; status: RunStatus; why: string }[] = [];
+    const held: { run: string; holder: string; until: number }[] = [];
+    const failed: { run: string; why: string }[] = [];
+    const worker = async (): Promise<void> => {
+      for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
+        try {
+          const result = await resume(id);
+          resumed.push({ run: id, status: result.status, why: result.why });
+        } catch (error) {
+          if (error instanceof RunHeld) held.push({ run: id, holder: error.holder, until: error.until });
+          // Another runner wrote the record first: it holds the run now.
+          else if (error instanceof RecordConflict) held.push({ run: id, holder: "another runner", until: wall() });
+          else failed.push({ run: id, why: error instanceof Error ? error.message : String(error) });
+        }
+      }
+    };
+    const width = Math.max(1, Math.floor(recoverOptions.concurrency ?? 4));
+    await Promise.all(Array.from({ length: width }, worker));
+    return { resumed, held, failed };
   }
 
   /** One run: its writer, its state and its jobs. */
@@ -270,6 +329,12 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private runState: string;
     private halt: { readonly status: "refused" | "in-doubt"; readonly why: string } | undefined;
     private failed = false;
+    private ended = false;
+    private renewal: (() => void) | undefined;
+    /** The end of the last lease that this runner wrote. */
+    private leaseUntil = 0;
+    /** This signal aborts when the runner loses the lease: each call in flight then stops. */
+    private readonly lost = new AbortController();
     private readonly event: unknown;
     private readonly doc: unknown;
 
@@ -293,8 +358,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     /** This function appends one entry. The appends of one run go in one order, and a conflict stops the run. */
     private write(entry: RunEntry): Promise<void> {
       const next = this.tail.then(async () => {
+        if (this.ended) throw new Error(`The record of the run ${this.id} has its end.`);
         await options.store.append(this.id, this.entries.length, entry);
         this.entries.push(entry);
+        if (entry.type === "end") this.ended = true;
       });
       this.tail = next.catch(() => undefined);
       return next;
@@ -328,7 +395,44 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return answer;
     }
 
+    /** This function takes the lease of the run, and renews it after each third of its time until the end. */
+    // The fence of the store keeps the record safe: a second writer gets RecordConflict at its next append. The lease only
+    // keeps two runners from the same run, and the lost signal stops the calls in flight of a runner that lost it.
+    private async lease(): Promise<void> {
+      const take = async (): Promise<void> => {
+        const until = wall() + limits.lease;
+        await this.write({ type: "lease", holder, until, time: wall() });
+        this.leaseUntil = until;
+      };
+      await take();
+      const lose = (why: string): void => {
+        this.renewal = undefined;
+        this.lost.abort(new Error(why));
+      };
+      const renew = (): void => {
+        if (this.ended || this.lost.signal.aborted) return;
+        this.renewal = options.clock.after(Math.max(1, Math.floor(limits.lease / 3)), renew);
+        take().catch((error: unknown) => {
+          if (this.ended) return;
+          // A conflict tells that another runner wrote the record: it holds the run. Do not read the record again and retry.
+          if (error instanceof RecordConflict) lose(`Another runner took the run ${this.id}.`);
+          // A failure of the store keeps the run until its last lease ends.
+          else if (wall() >= this.leaseUntil) lose(`The lease of the run ${this.id} ended, because the store refused each renewal.`);
+        });
+      };
+      this.renewal = options.clock.after(Math.max(1, Math.floor(limits.lease / 3)), renew);
+    }
+
     async go(): Promise<RunResult> {
+      await this.lease();
+      try {
+        return await this.body();
+      } finally {
+        this.renewal?.();
+      }
+    }
+
+    private async body(): Promise<RunResult> {
       if (this.runState !== "queued" && this.runState !== "running") {
         // A crash after the last transition of the run and before its end: the end follows the transition.
         const status = this.runState as RunStatus;
@@ -377,6 +481,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         return this.finish("refuse", "refused", `The document names the workspace ${JSON.stringify(this.first.workspace)}, and the workspace ${this.first.owner} holds it.`);
       }
       const trigger = this.first.trigger;
+      const depth = trigger.depth ?? 0;
+      if (!Number.isInteger(depth) || depth < 0 || depth > limits.callDepth) {
+        return this.finish("refuse", "refused", `The depth of the call trigger is ${String(depth)}. It must be a whole number from 0 to ${String(limits.callDepth)}.`);
+      }
       if (trigger.kind === "feed") {
         const answer = await this.ask("trigger", "read", trigger.from);
         if (!answer.ok) return this.finish("refuse", "refused", `The feed cannot read ${String(trigger.from)}: ${answer.why}`);
@@ -565,6 +673,9 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     /** One try of a step. */
     private async attempt(instance: string, s: Rec, scope: Rec, attempt: number, deadline?: number): Promise<{ kind: "ok"; value: unknown } | { kind: "fail" | "expired"; why: string } | { kind: "halt"; status: "refused" | "in-doubt"; why: string }> {
       const controller = new AbortController();
+      const stop = (): void => controller.abort(this.lost.signal.reason);
+      if (this.lost.signal.aborted) stop();
+      else this.lost.signal.addEventListener("abort", stop, { once: true });
       const own = typeof s["timeout"] === "number" ? s["timeout"] * 1000 : Infinity;
       const left = deadline === undefined ? Infinity : Math.max(0, deadline - options.clock.now());
       const timeout = Math.min(own, left) === Infinity ? undefined : Math.min(own, left);
@@ -595,6 +706,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         return { kind: "ok", value: ran.result.value };
       } finally {
         cancel?.();
+        this.lost.signal.removeEventListener("abort", stop);
       }
     }
 
@@ -643,7 +755,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       open.add(at);
       let outcome: Outcome;
       try {
-        const value = options.redact(await options.call({ procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, signal }));
+        const value = options.redact(await options.call({ procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, depth: this.first.trigger.depth ?? 0, signal }));
         const bytes = JSON.stringify(value ?? null).length;
         outcome = bytes > limits.outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(limits.outcomeBytes)}.` } : { ok: true, value: value ?? null };
       } catch (error) {
@@ -659,5 +771,5 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
   }
 
-  return { runIdOf, start, resume };
+  return { runIdOf, start, resume, recover };
 }

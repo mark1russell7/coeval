@@ -213,3 +213,8 @@ One critic read the facts before the design was final. These are the points agai
 | W25 | The builder entry on npm. A host serves it, and the built copy goes. |
 | W26 | The mode from the document, the difference of a new catalog, nested workspace inputs and a check of each value. |
 | W27 | The starts and the jobs of the general mode: starts from a catalog of the host, jobs with no runner label. |
+| W28 | Starter workflows by task in a gallery. Each one opens in the builder with its blanks marked. |
+| W29 | The run graph: each job and step of a live or past run with its state, time and outcome. |
+| W30 | Value edges between jobs and between workflows, picked from lists. |
+| W31 | A waiting run releases its lease, and a nonce finds two processes with one runner id. |
+| W32 | A run budget for each workspace stops a loop through a feed. |
