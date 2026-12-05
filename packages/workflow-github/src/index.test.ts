@@ -1,0 +1,193 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { checkGitHub, fromGitHub, parseExpression, printExpression, sameJson, splitText, toGitHub, toGitHubObject } from "./index.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const corpus = (folder: string): [string, string][] =>
+  readdirSync(folder)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()
+    .map((name) => [name, readFileSync(join(folder, name), "utf8")]);
+const TEMPLATE = corpus(join(here, "..", "corpus", "template"));
+const OWN = corpus(join(here, "..", "..", "..", ".github", "workflows"));
+const ALL = [...TEMPLATE.map(([name, text]) => [`template/${name}`, text] as const), ...OWN.map(([name, text]) => [`own/${name}`, text] as const)];
+
+const doc = (text: string): unknown => {
+  const result = parseExpression(text);
+  if (!result.ok) throw new Error(result.issue.message);
+  return result.doc;
+};
+
+/** This function removes the source texts from the layer, thus the export makes new text. */
+function withoutSource(value: unknown): unknown {
+  const copy = structuredClone(value) as { value: { layers: { github: Record<string, unknown> } } };
+  delete copy.value.layers.github["source"];
+  delete copy.value.layers.github["texts"];
+  return copy;
+}
+
+describe("GitHub expressions", () => {
+  it("reads contexts, secrets, operators and functions", () => {
+    expect(doc("inputs.version")).toEqual({ type: "ref", value: ["names", "inputs", "version"] });
+    expect(doc("secrets.NPM_TOKEN")).toEqual({ type: "secret", value: "NPM_TOKEN" });
+    expect(doc("github.event.pull_request.head.repo.full-name")).toEqual({
+      type: "ref",
+      value: ["names", "github", "event", "pull_request", "head", "repo", "full-name"],
+    });
+    expect(doc("a && b && c")).toEqual({ type: "and", value: [doc("a"), doc("b"), doc("c")] });
+    expect(doc("!cancelled() && (x == 'y' || z != 1)")).toEqual({
+      type: "and",
+      value: [
+        { type: ["ops", "not"], value: [{ type: ["ops", "cancelled"], value: [] }] },
+        { type: "or", value: [{ type: ["ops", "eq"], value: [doc("x"), "y"] }, { type: ["ops", "ne"], value: [doc("z"), 1] }] },
+      ],
+    });
+    expect(doc("fromJson(steps.plan.outputs.list)")).toEqual({ type: ["ops", "fromJSON"], value: [doc("steps.plan.outputs.list")] });
+    expect(doc("matrix['node']")).toEqual(doc("matrix.node"));
+    expect(doc("fromJSON(x)[0]")).toEqual({ type: ["ops", "at"], value: [doc("fromJSON(x)"), 0] });
+    expect(doc("github.event.commits.*.message")).toEqual({ type: ["ops", "pluck"], value: [doc("github.event.commits"), "message"] });
+    expect(doc("'it''s'")).toEqual({ type: "lit", value: "it's" });
+    expect(doc("true")).toEqual({ type: "lit", value: true });
+  });
+
+  it("gives the offset of a problem", () => {
+    expect(parseExpression("a &&")).toMatchObject({ ok: false });
+    expect(parseExpression("nope(1)")).toMatchObject({ ok: false, issue: { offset: 0 } });
+    expect(parseExpression("'open")).toMatchObject({ ok: false, issue: { offset: 0 } });
+  });
+
+  it("prints a document that reads back to the same document", () => {
+    for (const text of [
+      "a && (b || c)",
+      "(a && b) || c",
+      "!(a == b)",
+      "x[inputs.key].y",
+      "format('{0}-{1}', matrix.os, 'it''s')",
+      "github.event.commits.*.message",
+      "a < 1 && b >= 2",
+    ]) {
+      const first = doc(text);
+      expect(doc(printExpression(first)), text).toEqual(first);
+    }
+  });
+
+  it("splits a text at each expression, and a }} in a quoted text does not end it", () => {
+    expect(splitText("v${{ inputs.v }}-${{ format('}}') }}")).toEqual([
+      { text: "v" },
+      { source: " inputs.v ", offset: 4 },
+      { text: "-" },
+      { source: " format('}}') ", offset: 20 },
+    ]);
+    expect(splitText("${{ open")).toBeUndefined();
+  });
+});
+
+describe("the import", () => {
+  it("maps a small workflow to the kinds of the core", () => {
+    const text = [
+      "name: Test",
+      "on:",
+      "  push:",
+      "    branches: [main]",
+      "  workflow_dispatch:",
+      "    inputs:",
+      "      level: { type: string, default: low }",
+      "jobs:",
+      "  test:",
+      "    if: github.event_name == 'push'",
+      "    strategy:",
+      "      matrix:",
+      "        node: [24, 26]",
+      "    steps:",
+      "      - uses: actions/checkout@v5",
+      "      - id: run",
+      "        run: echo ${{ matrix.node }}",
+      "        env:",
+      "          TOKEN: ${{ secrets.TOKEN }}",
+      "",
+    ].join("\n");
+    const result = fromGitHub(text, { file: "test.yml" });
+    expect(result.ok).toBe(true);
+    const value = (result.doc as { value: Record<string, unknown> }).value;
+    expect(value["triggers"]).toMatchObject([{ type: ["trigger", "event"], value: { event: "push" } }, { type: ["trigger", "manual"] }]);
+    expect(value["inputs"]).toEqual({ level: { type: "string", default: "low", on: ["manual"] } });
+    const job = (value["jobs"] as Record<string, { value: Record<string, unknown> }>)["test"]?.value;
+    expect(job?.["if"]).toEqual({ type: ["ops", "eq"], value: [doc("github.event_name"), "push"] });
+    expect(job?.["matrix"]).toEqual({ type: "matrix", value: { axes: { node: [24, 26] } } });
+    expect(job?.["steps"]).toMatchObject([
+      { value: { do: { type: ["github", "action"], value: { uses: "actions/checkout@v5" } } } },
+      {
+        value: {
+          id: "run",
+          do: { type: ["github", "run"], value: { script: { type: "template", value: ["echo ", doc("matrix.node")] } } },
+          env: { TOKEN: { type: "secret", value: "TOKEN" } },
+        },
+      },
+    ]);
+    expect(checkGitHub(result.doc).filter((issue) => issue.level === "error")).toEqual([]);
+    expect(toGitHub(result.doc)).toBe(text);
+  });
+
+  it("refuses anchors and a text that is not a map", () => {
+    expect(fromGitHub("a: &x 1\nb: *x\n").ok).toBe(false);
+    expect(fromGitHub("- 1\n").ok).toBe(false);
+    expect(fromGitHub("a: [\n").ok).toBe(false);
+  });
+
+  it("keeps the comments and the form of the other values after an edit", () => {
+    const text = "# The release.\nname: Release\non: push\njobs:\n  go:\n    runs-on: ubuntu-latest # The runner.\n    steps:\n      - run: |\n          echo one\n          echo two\n      - run: echo ${{ inputs.a }}\n";
+    const result = fromGitHub(text);
+    const edited = structuredClone(result.doc) as unknown as { value: { jobs: { go: { value: { steps: { value: { do: { value: { script: unknown } } } }[] } } } } };
+    const step = edited.value.jobs.go.value.steps[1];
+    if (step === undefined) throw new Error("The step is absent.");
+    step.value.do.value.script = { type: "template", value: ["echo ", doc("inputs.b")] };
+    const out = toGitHub(edited);
+    expect(out).toContain("# The release.");
+    expect(out).toContain("# The runner.");
+    expect(out).toContain("run: |\n          echo one\n          echo two\n");
+    expect(out).toContain("echo ${{ inputs.b }}");
+  });
+});
+
+describe("the round trip of the corpus", () => {
+  it("has the files", () => {
+    expect(TEMPLATE.length).toBe(29);
+    expect(OWN.length).toBeGreaterThan(0);
+  });
+
+  it.each(ALL)("%s: the import has no error, and the export gives the same text", (_name, text) => {
+    const result = fromGitHub(text);
+    expect(result.issues.filter((issue) => issue.level === "error")).toEqual([]);
+    expect(result.ok).toBe(true);
+    expect(sameJson(toGitHubObject(result.doc), parse(text))).toBe(true);
+    expect(toGitHub(result.doc)).toBe(text);
+  });
+
+  it.each(ALL)("%s: new text from the document reads back to the same document", (_name, text) => {
+    const first = withoutSource(fromGitHub(text).doc);
+    const again = fromGitHub(toGitHub(first));
+    expect(again.ok).toBe(true);
+    expect(withoutSource(again.doc)).toEqual(first);
+  });
+
+  it.each(ALL)("%s: the check of the add-on finds no error", (_name, text) => {
+    const errors = checkGitHub(fromGitHub(text).doc).filter((issue) => issue.level === "error");
+    expect(errors).toEqual([]);
+  });
+
+  it("makes most expressions blocks: few stay text", () => {
+    let blocks = 0;
+    let texts = 0;
+    for (const [, text] of TEMPLATE) {
+      const result = fromGitHub(text);
+      texts += result.issues.filter((issue) => issue.message.includes("stays a text")).length;
+      const layer = (result.doc as unknown as { value: { layers: { github: { texts: Record<string, string[]> } } } }).value.layers.github;
+      blocks += Object.values(layer.texts).reduce((sum, list) => sum + list.length, 0);
+    }
+    expect(texts).toBe(0);
+    expect(blocks).toBeGreaterThan(400);
+  });
+});

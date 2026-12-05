@@ -6267,3 +6267,20 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 **The case against.** `WORKFLOW.md` gives each point of the critic and its answer.
 
 **SemVer.** A new private package at 0.1.0. No package that exists changes.
+
+## D223 (2026-12-05): the GitHub add-on keeps the source tree, and a secret has a presence test
+
+**Context.** The builder shows a GitHub workflow as blocks, and a person edits it. An edit must not lose the comments, the block texts and the keys that the core does not model. The workflows of the corpus test if a secret is set (`secrets.KEY != ''`).
+
+**Decision.**
+
+- The add-on is the package `packages/workflow-github`. `fromGitHub` reads with the `yaml` package, and the layer `github` of the workflow keeps the source text.
+- `toGitHub` gives the source text when the document did not change. After an edit, it changes only the edited values of the source tree.
+- Each expression keeps its source text in the layer. The export prints the source text again when the document of the expression did not change.
+- The add-on has its own parser of GitHub expressions. This is a shortcut with an end: row W8 extends the syntax kit, and then the grammar becomes a profile.
+- A secret can be a value of `env` or an input of a call of a namespace that a host names. A presence test can also hold it: `eq` or `ne` of a secret and the empty text. The presence test reads one bit, and the host answers it.
+- The check option `openSecrets` permits a secret with no declaration. GitHub gives the secrets of the repository.
+
+**The case against.** A second parser of one grammar drifts from the syntax kit. The answer: row W8 removes it, and the round-trip tests of the corpus hold its behavior until then.
+
+**SemVer.** A new private package at 0.1.0. The workflow package gets new optional options (`callNamespaces`, `openSecrets`) and the new exports `workflowMachineWith` and `isPresenceTest`. It is not released yet.

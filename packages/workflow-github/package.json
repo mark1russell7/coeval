@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json.schemastore.org/package",
+  "name": "@mark1russell7/workflow-github",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@mark1russell7/cue": "^2.1.1",
+    "@types/node": "^26.6.4",
+    "@vitest/coverage-v8": "^5.0.3",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.3"
+  },
+  "description": "The GitHub Actions add-on of the workflow language: it reads and writes the YAML of GitHub, and each GitHub expression becomes a document.",
+  "dependencies": {
+    "@mark1russell7/coeval": "workspace:*",
+    "@mark1russell7/workflow": "workspace:*",
+    "yaml": "^2.9.1"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mark1russell7/coeval.git",
+    "directory": "packages/workflow-github"
+  }
+}

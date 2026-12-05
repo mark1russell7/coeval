@@ -36,6 +36,19 @@ describe("checkWorkflow", () => {
     const codes = checkWorkflow(doc).map((issue) => issue.code);
     expect(codes).toEqual(expect.arrayContaining(["secret-place", "secret-unknown", "secret-ref"]));
   });
+  it("permits a secret in env and in a presence test, and an open secret when the host says so", () => {
+    const doc = clone(SAMPLE_WORKFLOW);
+    const job = doc.value.jobs.release.value;
+    const secret = { type: "secret", value: "REGISTRY_TOKEN" };
+    job.env = { TOKEN: secret };
+    job.if = { type: ["ops", "ne"], value: [secret, ""] };
+    expect(checkWorkflow(doc)).toEqual([]);
+    job.if = { type: ["ops", "ne"], value: [secret, "x"] };
+    expect(checkWorkflow(doc).map((issue) => issue.code)).toEqual(["secret-place"]);
+    job.if = { type: ["ops", "eq"], value: [{ type: "lit", value: "" }, { type: "secret", value: "OTHER" }] };
+    expect(checkWorkflow(doc).map((issue) => issue.code)).toEqual(["secret-unknown"]);
+    expect(checkWorkflow(doc, { openSecrets: true })).toEqual([]);
+  });
   it("asks the grants of the workspace for a feed and for a call that writes a workspace", () => {
     const doc = clone(SAMPLE_WORKFLOW);
     doc.value.workspace = "join";

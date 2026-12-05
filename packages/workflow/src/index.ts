@@ -1,5 +1,5 @@
 export { WORKFLOW_FORMAT, WORKFLOW_WORLD } from "./world.ts";
-export { type SecretRef, WORKFLOW_LANGUAGE, WORKFLOW_OPS, WORKFLOW_VERSION, expandMatrix, isSecretRef, workflowMachine } from "./language.ts";
+export { type SecretRef, WORKFLOW_LANGUAGE, WORKFLOW_OPS, WORKFLOW_VERSION, expandMatrix, isSecretRef, workflowMachine, workflowMachineWith } from "./language.ts";
 export {
   type Access,
   type AccessAnswer,
@@ -11,6 +11,7 @@ export {
   type WorkflowNode,
   callPath,
   checkWorkflow,
+  isPresenceTest,
   workflowGraph,
 } from "./check.ts";
 export { SAMPLE_WORKFLOW } from "./sample.ts";
