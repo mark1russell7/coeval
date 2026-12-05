@@ -1,0 +1,158 @@
+import type { Kind, Namespace, PartShape as Shape, WorldPart } from "@mark1russell7/coeval";
+
+/** The name of the format of a workflow document. */
+export const WORKFLOW_FORMAT = "workflow/1";
+
+const text: Shape = { shape: "text" };
+/** An expression: a document, or a bare JSON value that is a literal. */
+const term: Shape = { shape: "term", of: "lit" };
+/** A document of the workflow: a trigger, a job, a step or a call. */
+const node: Shape = { shape: "term" };
+const data: Shape = { shape: "none" };
+const terms: Shape = { shape: "map", item: term };
+
+/**
+ * The kinds of a trigger. A trigger is data, but a filter or a condition in it is a document. An add-on adds a trigger
+ * kind to the namespace `trigger`, for example the events of one host.
+ */
+const TRIGGERS: Namespace = {
+  kinds: {
+    manual: {
+      verbs: { eval: "workflow.trigger" },
+      parts: { shape: "record", fields: { summary: text }, closed: true },
+      summary: "A person starts the workflow by a click, with the inputs of the workflow.",
+    },
+    schedule: {
+      verbs: { eval: "workflow.trigger" },
+      parts: { shape: "record", fields: { cron: text, zone: text }, required: ["cron"], closed: true },
+      summary: "The clock starts the workflow at each time of a cron line, in a time zone.",
+    },
+    event: {
+      verbs: { eval: "workflow.trigger" },
+      parts: { shape: "record", fields: { event: text, types: { shape: "list", item: text }, when: term }, required: ["event"], closed: true },
+      summary: "An event of the host starts the workflow. The condition when selects the events.",
+    },
+    feed: {
+      verbs: { eval: "workflow.trigger" },
+      parts: { shape: "record", fields: { from: text, collection: text, when: term }, required: ["from", "collection"], closed: true },
+      summary: "A new or changed record of a collection of a workspace starts the workflow. This is a read of that workspace.",
+    },
+    call: {
+      verbs: { eval: "workflow.trigger" },
+      parts: { shape: "record", fields: { summary: text }, closed: true },
+      summary: "Another workflow calls this workflow as a procedure, with its inputs and its outputs.",
+    },
+  },
+};
+
+/**
+ * The namespace `procedure`: each document under it is a call of a procedure. The keys after `procedure` are the path of the
+ * procedure, for example `["procedure", "git", "clone"]`. The value is the record of the inputs, and each input is a
+ * document. A call is on the run side, and its effect has the kind of its path, thus a grant names procedures.
+ */
+const PROCEDURES: Namespace = {
+  kinds: {},
+  fallback: {
+    verbs: { eval: "workflow.call" },
+    parts: { shape: "record", fields: {}, rest: term },
+    side: "run",
+    effects: "type",
+    summary: "A call of a procedure. The path after procedure names the procedure, and the value holds its inputs.",
+  },
+};
+
+const step: Kind = {
+  verbs: { eval: "workflow.step" },
+  parts: {
+    shape: "record",
+    fields: {
+      id: text,
+      name: text,
+      if: term,
+      do: node,
+      env: terms,
+      retry: data,
+      timeout: { shape: "number", min: 0 },
+      continue: { shape: "one", values: [true, false] },
+      layers: data,
+    },
+    required: ["do"],
+    closed: true,
+  },
+  summary: "One step of a job: a call of a procedure, with a condition, a retry rule and a time limit.",
+};
+
+const job: Kind = {
+  verbs: { eval: "workflow.job" },
+  parts: {
+    shape: "record",
+    fields: {
+      name: text,
+      needs: { shape: "list", item: text },
+      if: term,
+      matrix: node,
+      env: terms,
+      steps: { shape: "list", item: node },
+      outputs: terms,
+      timeout: { shape: "number", min: 0 },
+      layers: data,
+    },
+    required: ["steps"],
+    closed: true,
+  },
+  summary: "A job: steps in order. The jobs run at the same time, unless one needs another.",
+};
+
+const matrix: Kind = {
+  verbs: { eval: "workflow.matrix" },
+  parts: { shape: "record", fields: { axes: terms, include: term, exclude: term, parallel: { shape: "number", whole: true, min: 1 } }, closed: true },
+  summary: "A job runs one time for each combination of the values of its axes.",
+};
+
+const workflow: Kind = {
+  verbs: { eval: "workflow.workflow" },
+  parts: {
+    shape: "record",
+    fields: {
+      name: text,
+      summary: text,
+      workspace: text,
+      triggers: { shape: "list", item: node },
+      inputs: data,
+      secrets: data,
+      env: terms,
+      jobs: { shape: "map", item: node },
+      outputs: terms,
+      layers: data,
+    },
+    required: ["name", "workspace", "triggers", "jobs"],
+    closed: true,
+  },
+  summary: "A workflow: its triggers, its inputs, the names of its secrets, and its jobs. It belongs to one workspace.",
+};
+
+/**
+ * The world of the workflow language. The formula kit of the kernel gives the expressions: `lit`, `ref`, `if`,
+ * `and`, `or` and the operations. This world adds the structure, the calls, the text templates and the secrets.
+ */
+export const WORKFLOW_WORLD: WorldPart = {
+  kinds: {
+    workflow,
+    job,
+    step,
+    matrix,
+    trigger: TRIGGERS,
+    procedure: PROCEDURES,
+    template: {
+      verbs: { eval: "workflow.template" },
+      parts: { shape: "list", of: "lit" },
+      pure: true,
+      summary: "A text with documents in it. Each text part stays, and each document gives its value as text.",
+    },
+    secret: {
+      verbs: { eval: "workflow.secret" },
+      pure: true,
+      summary: "A reference to a secret by its name. It never holds the value, and only a call can use it.",
+    },
+  },
+};
