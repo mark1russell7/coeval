@@ -287,11 +287,11 @@ function literal(value: unknown): string {
   throw new TypeError(`The value ${JSON.stringify(value)} has no text in a GitHub expression.`);
 }
 
-function stepText(key: unknown): string {
+function pathKeyText(key: unknown): string {
   return typeof key === "string" && NAME.test(key) ? `.${key}` : `[${literal(key)}]`;
 }
 
-function printAt(doc: unknown, min: number): string {
+function printGitHubExpr(doc: unknown, min: number): string {
   if (!isEnvelope(doc)) return literal(doc);
   const type = Array.isArray(doc.type) ? doc.type.join(".") : String(doc.type);
   const args = Array.isArray(doc.value) ? doc.value : [];
@@ -301,29 +301,29 @@ function printAt(doc: unknown, min: number): string {
       return literal(doc.value);
     case "ref": {
       const [, root, ...steps] = args;
-      return `${String(root)}${steps.map(stepText).join("")}`;
+      return `${String(root)}${steps.map(pathKeyText).join("")}`;
     }
     case "secret":
-      return `secrets${stepText(doc.value)}`;
+      return `secrets${pathKeyText(doc.value)}`;
     case "and":
     case "or": {
       const prec = type === "and" ? 2 : 1;
-      return group(prec, args.map((arg) => printAt(arg, prec + 1)).join(type === "and" ? " && " : " || "));
+      return group(prec, args.map((arg) => printGitHubExpr(arg, prec + 1)).join(type === "and" ? " && " : " || "));
     }
     case "ops.not":
-      return group(PREC_NOT, `!${printAt(args[0], PREC_NOT)}`);
+      return group(PREC_NOT, `!${printGitHubExpr(args[0], PREC_NOT)}`);
     case "ops.at":
-      return `${printAt(args[0], PREC_POSTFIX)}${isEnvelope(args[1]) ? `[${printAt(args[1], 1)}]` : stepText(args[1])}`;
+      return `${printGitHubExpr(args[0], PREC_POSTFIX)}${isEnvelope(args[1]) ? `[${printGitHubExpr(args[1], 1)}]` : pathKeyText(args[1])}`;
     case "ops.pluck":
-      return `${printAt(args[0], PREC_POSTFIX)}.*${args.slice(1).map(stepText).join("")}`;
+      return `${printGitHubExpr(args[0], PREC_POSTFIX)}.*${args.slice(1).map(pathKeyText).join("")}`;
     default: {
       const kind = type.startsWith("ops.") ? type.slice(4) : type;
       const symbol = SYMBOL_OF[kind];
       if (symbol !== undefined) {
         const prec = (BINARY[symbol] as { prec: number }).prec;
-        return group(prec, `${printAt(args[0], prec)} ${symbol} ${printAt(args[1], prec + 1)}`);
+        return group(prec, `${printGitHubExpr(args[0], prec)} ${symbol} ${printGitHubExpr(args[1], prec + 1)}`);
       }
-      if (type.startsWith("ops.")) return `${kind}(${args.map((arg) => printAt(arg, 1)).join(", ")})`;
+      if (type.startsWith("ops.")) return `${kind}(${args.map((arg) => printGitHubExpr(arg, 1)).join(", ")})`;
       throw new TypeError(`The kind ${type} has no text in a GitHub expression.`);
     }
   }
@@ -337,7 +337,7 @@ function printAt(doc: unknown, min: number): string {
  * @returns The text.
  */
 export function printExpression(doc: unknown): string {
-  return printAt(doc, 1);
+  return printGitHubExpr(doc, 1);
 }
 
 /** One part of a text with expressions: a text part, or an expression with its source text. */
