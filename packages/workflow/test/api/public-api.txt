@@ -8,7 +8,12 @@
 
 type Access: build/index.d.ts#Access
 type AccessAnswer: build/index.d.ts#AccessAnswer
+type Catalog: build/index.d.ts#Catalog
+type CatalogEntry: build/index.d.ts#CatalogEntry
+type CatalogField: build/index.d.ts#CatalogField
 type EditResult: build/index.d.ts#EditResult
+type FieldKind: build/index.d.ts#FieldKind
+MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
 type ProcedureInfo: build/index.d.ts#ProcedureInfo
 type RefChoice: build/index.d.ts#RefChoice
 SAMPLE_WORKFLOW: build/index.d.ts#SAMPLE_WORKFLOW
@@ -27,13 +32,19 @@ type WorkflowScope: build/index.d.ts#WorkflowScope
 addJob: build/index.d.ts#addJob
 addStep: build/index.d.ts#addStep
 callPath: build/index.d.ts#callPath
+catalogOfManifest: build/index.d.ts#catalogOfManifest
 checkWorkflow: build/index.d.ts#checkWorkflow
+emptyValueOf: build/index.d.ts#emptyValueOf
 expandMatrix: build/index.d.ts#expandMatrix
+fieldsOfSchema: build/index.d.ts#fieldsOfSchema
 freeId: build/index.d.ts#freeId
 getIn: build/index.d.ts#getIn
+grantsUnknown: build/index.d.ts#grantsUnknown
 isPresenceTest: build/index.d.ts#isPresenceTest
 isSecretRef: build/index.d.ts#isSecretRef
 moveStep: build/index.d.ts#moveStep
+procedureStep: build/index.d.ts#procedureStep
+proceduresOfCatalog: build/index.d.ts#proceduresOfCatalog
 refChoices: build/index.d.ts#refChoices
 removeJob: build/index.d.ts#removeJob
 renameJob: build/index.d.ts#renameJob
@@ -55,6 +66,38 @@ interface AccessAnswer {
   readonly why: string;
 }
 
+### build/index.d.ts#Catalog
+interface Catalog {
+  readonly hash?: string;
+  readonly entries: readonly CatalogEntry[];
+  readonly problems: readonly string[];
+}
+
+### build/index.d.ts#CatalogEntry
+interface CatalogEntry {
+  readonly key: string;
+  readonly path: readonly string[];
+  readonly description?: string;
+  readonly tags: readonly string[];
+  readonly fields: readonly CatalogField[];
+  readonly info: ProcedureInfo & {
+    readonly idempotent?: boolean;
+  };
+  readonly readOnly: boolean;
+  readonly destructive: boolean;
+}
+
+### build/index.d.ts#CatalogField
+interface CatalogField {
+  readonly name: string;
+  readonly kind: FieldKind;
+  readonly required: boolean;
+  readonly description?: string;
+  readonly choices?: readonly (string | number | boolean)[];
+  readonly default?: unknown;
+  readonly workspace?: "read" | "write";
+}
+
 ### build/index.d.ts#EditResult
 type EditResult = {
   readonly ok: true;
@@ -63,6 +106,12 @@ type EditResult = {
   readonly ok: false;
   readonly why: string;
 };
+
+### build/index.d.ts#FieldKind
+type FieldKind = "text" | "number" | "integer" | "boolean" | "choice" | "list" | "record" | "any";
+
+### build/index.d.ts#MANIFEST_FORMAT
+export declare const MANIFEST_FORMAT = "procedures.manifest/1";
 
 ### build/index.d.ts#ProcedureInfo
 interface ProcedureInfo {
@@ -298,17 +347,29 @@ export declare function addStep(doc: unknown, job: string, step: unknown, index?
 ### build/index.d.ts#callPath
 export declare function callPath(doc: unknown): string;
 
+### build/index.d.ts#catalogOfManifest
+export declare function catalogOfManifest(manifest: unknown): Catalog;
+
 ### build/index.d.ts#checkWorkflow
 export declare function checkWorkflow(doc: unknown, options?: WorkflowCheckOptions): readonly WorkflowIssue[];
 
+### build/index.d.ts#emptyValueOf
+export declare function emptyValueOf(field: CatalogField): unknown;
+
 ### build/index.d.ts#expandMatrix
 export declare function expandMatrix(axes: Readonly<Record<string, unknown>>, include?: readonly unknown[], exclude?: readonly unknown[]): Record<string, unknown>[];
+
+### build/index.d.ts#fieldsOfSchema
+export declare function fieldsOfSchema(schema: unknown): readonly CatalogField[];
 
 ### build/index.d.ts#freeId
 export declare function freeId(taken: Iterable<string>, base: string): string;
 
 ### build/index.d.ts#getIn
 export declare function getIn(doc: unknown, at: readonly Key[]): unknown;
+
+### build/index.d.ts#grantsUnknown
+export declare function grantsUnknown(catalog: Catalog): readonly CatalogEntry[];
 
 ### build/index.d.ts#isPresenceTest
 export declare function isPresenceTest(doc: unknown): boolean;
@@ -318,6 +379,14 @@ export declare function isSecretRef(value: unknown): value is SecretRef;
 
 ### build/index.d.ts#moveStep
 export declare function moveStep(doc: unknown, job: string, from: number, to: number): unknown;
+
+### build/index.d.ts#procedureStep
+export declare function procedureStep(entry: CatalogEntry, id?: string): unknown;
+
+### build/index.d.ts#proceduresOfCatalog
+export declare function proceduresOfCatalog(catalog: Catalog): Readonly<Record<string, ProcedureInfo & {
+  readonly idempotent?: boolean;
+}>>;
 
 ### build/index.d.ts#refChoices
 export declare function refChoices(doc: unknown, at: readonly Key[], host?: readonly RefChoice[]): RefChoice[];

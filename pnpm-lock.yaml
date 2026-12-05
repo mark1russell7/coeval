@@ -328,6 +328,9 @@ importers:
       '@mark1russell7/coeval':
         specifier: workspace:*
         version: link:../core
+      '@mark1russell7/optional':
+        specifier: ^1.6.0
+        version: 1.6.0
     devDependencies:
       '@mark1russell7/cue':
         specifier: ^2.1.1
@@ -1202,10 +1205,6 @@ packages:
 
   '@mark1russell7/layout-contract@0.12.1':
     resolution: {integrity: sha512-baMXbeSJSCY11F55tcIBmiKjq4a0gVOPAEkohjXJjsECcXrx4kbrRho3ZDwpnSNY9pRz0zXcKUOO8KjzKoMuuQ==}
-    engines: {node: '>=22.12'}
-
-  '@mark1russell7/optional@1.5.1':
-    resolution: {integrity: sha512-UoxSaeYsIr1sf6KHFwdNZiweD9scysg0Gip5UD01qwcPjtQz+9q6sUahY0UESVJCljrhTQJTOQFT449VWVrXDQ==}
     engines: {node: '>=22.12'}
 
   '@mark1russell7/optional@1.6.0':
@@ -3772,7 +3771,7 @@ snapshots:
   '@mark1russell7/collections@0.12.5(zod@4.6.7)':
     dependencies:
       '@mark1russell7/algebra': 0.9.18(zod@4.6.7)
-      '@mark1russell7/optional': 1.5.1
+      '@mark1russell7/optional': 1.6.0
       '@mark1russell7/rigor-statistics': 0.2.42
     transitivePeerDependencies:
       - zod
@@ -3808,8 +3807,6 @@ snapshots:
       '@mark1russell7/typeset': 0.8.1(zod@4.6.7)
     transitivePeerDependencies:
       - zod
-
-  '@mark1russell7/optional@1.5.1': {}
 
   '@mark1russell7/optional@1.6.0': {}
 

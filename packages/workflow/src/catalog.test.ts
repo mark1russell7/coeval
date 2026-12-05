@@ -1,0 +1,118 @@
+import { describe, expect, test } from "vitest";
+import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, grantsUnknown, procedureStep, proceduresOfCatalog } from "./index.ts";
+
+const MANIFEST = {
+  format: MANIFEST_FORMAT,
+  hash: "h-1",
+  procedures: [
+    {
+      path: ["git", "clone"],
+      key: "git.clone",
+      description: "Clone a repository.",
+      tags: ["git"],
+      effects: { writes: ["fs"], idempotent: true },
+      input: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: "The address of the repository." },
+          depth: { type: "integer", default: 1 },
+          branch: { type: ["string", "null"] },
+        },
+        required: ["url"],
+      },
+    },
+    {
+      path: ["record", "copy"],
+      key: "record.copy",
+      effects: { writes: ["records"] },
+      input: {
+        type: "object",
+        properties: { from: { type: "string", "x-workspace": "read" }, to: { type: "string", "x-workspace": "write" }, mode: { enum: ["copy", "link"] }, keep: { type: "boolean" } },
+        required: ["from", "to"],
+      },
+    },
+    { path: ["fs", "read"], key: "fs.read", effects: { writes: [] }, input: { type: "object", properties: { files: { type: "array" }, query: { type: "object" }, any: {} } } },
+    { path: [], key: "bad" },
+    { path: ["git", "clone"], key: "git.clone" },
+  ],
+};
+
+describe("the guards of the catalog", () => {
+  test("a path with a name of the prototype is not valid, and a destructive procedure is not idempotent", () => {
+    const catalog = catalogOfManifest({
+      format: MANIFEST_FORMAT,
+      procedures: [
+        { path: ["constructor"] },
+        { path: ["a", "__proto__"] },
+        { path: ["fs", "remove"], effects: { writes: ["filesystem"], idempotent: true, destructive: true } },
+      ],
+    });
+    expect(catalog.entries.map((entry) => entry.key)).toEqual(["fs.remove"]);
+    expect(catalog.problems).toHaveLength(2);
+    expect(catalog.entries[0]?.info.idempotent).toBeUndefined();
+    expect(catalog.entries[0]?.destructive).toBe(true);
+    expect(grantsUnknown(catalog).map((entry) => entry.key)).toEqual(["fs.remove"]);
+  });
+
+  test("the check finds no procedure at a name of the prototype", () => {
+    const doc = { type: "workflow", value: { jobs: { main: { type: "job", value: { steps: [{ type: "step", value: { id: "a", do: { type: ["procedure", "toString"], value: {} } } }] } } } } };
+    const issues = checkWorkflow(doc, { procedures: {} });
+    expect(issues.map((issue) => issue.code)).toContain("procedure-unknown");
+  });
+});
+
+describe("a catalog from a manifest", () => {
+  const catalog = catalogOfManifest(MANIFEST);
+
+  test("each entry keeps its order, and a bad or a second entry is a problem", () => {
+    expect(catalog.hash).toBe("h-1");
+    expect(catalog.entries.map((e) => e.key)).toEqual(["git.clone", "record.copy", "fs.read"]);
+    expect(catalog.problems).toEqual(["The entry 3 has no valid path.", "The procedure git.clone occurs two times."]);
+  });
+
+  test("the fields come from the input schema", () => {
+    const [clone, copy, read] = catalog.entries;
+    expect(clone?.fields.map((f) => [f.name, f.kind, f.required])).toEqual([
+      ["url", "text", true],
+      ["depth", "integer", false],
+      ["branch", "text", false],
+    ]);
+    expect(copy?.fields.find((f) => f.name === "mode")?.choices).toEqual(["copy", "link"]);
+    expect(read?.fields.map((f) => f.kind)).toEqual(["list", "record", "any"]);
+    expect(read?.readOnly).toBe(true);
+    expect(clone?.readOnly).toBe(false);
+  });
+
+  test("the facts of the check and the runner come from the schema and the effects", () => {
+    expect(proceduresOfCatalog(catalog)).toEqual({
+      "git.clone": { required: ["url"], idempotent: true },
+      "record.copy": { required: ["from", "to"], workspaces: { read: ["from"], write: ["to"] } },
+      "fs.read": {},
+    });
+  });
+
+  test("a value that is not a manifest gives no entry and one problem", () => {
+    for (const value of [null, 3, {}, { format: "other", procedures: [] }, { format: MANIFEST_FORMAT }]) {
+      const empty = catalogOfManifest(value);
+      expect(empty.entries).toEqual([]);
+      expect(empty.problems).toHaveLength(1);
+    }
+  });
+
+  test("a new step of an entry fills each required input, and the check accepts it", () => {
+    const [clone, copy] = catalog.entries;
+    if (clone === undefined || copy === undefined) throw new Error("no entry");
+    expect(procedureStep(clone, "get")).toEqual({ type: "step", value: { id: "get", do: { type: ["procedure", "git", "clone"], value: { url: "" } } } });
+    expect(emptyValueOf({ name: "n", kind: "choice", required: true, choices: ["copy"] })).toBe("copy");
+    const doc = {
+      type: "workflow",
+      value: { name: "W", workspace: "w", triggers: [{ type: ["trigger", "manual"], value: {} }], jobs: { only: { type: "job", value: { steps: [procedureStep(clone, "get")] } } } },
+    };
+    const errors = checkWorkflow(doc, { procedures: proceduresOfCatalog(catalog) }).filter((issue) => issue.level === "error");
+    expect(errors).toEqual([]);
+    // A step with no required input is an error of the check.
+    const bare = { type: "step", value: { id: "get", do: { type: ["procedure", "git", "clone"], value: {} } } };
+    const missing = checkWorkflow({ ...doc, value: { ...doc.value, jobs: { only: { type: "job", value: { steps: [bare] } } } } }, { procedures: proceduresOfCatalog(catalog) });
+    expect(missing.some((issue) => issue.level === "error")).toBe(true);
+  });
+});

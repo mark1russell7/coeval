@@ -10,7 +10,8 @@
     "preview": "astro preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p tsconfig.json && astro sync && tsc -p tsconfig.test.json"
+    "typecheck": "tsc -p tsconfig.json && astro sync && tsc -p tsconfig.test.json",
+    "build:builder": "vite build -c vite.builder.config.ts"
   },
   "devDependencies": {
     "@mark1russell7/cue": "^2.1.1",

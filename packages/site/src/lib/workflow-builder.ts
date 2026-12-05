@@ -1,13 +1,13 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { emptyBoard, readBoard, type Board, type BoardShape } from "@mark1russell7/board";
 import { cornersRouter, curveOf, toSvgPath } from "@mark1russell7/highways";
-import { getIn, setIn, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, procedureStep, setIn, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "@mark1russell7/workflow-github";
 import { layers, layout, node } from "ireko";
 
 /**
- * The logic of the workflow builder page, with no React. The page shows a GitHub workflow as a form of blocks, a
- * diagram of its jobs and its YAML. Each change is an edit of the workflow document, thus the three views agree.
+ * The logic of the workflow builder page, with no React. The page shows a workflow as a form of blocks, a diagram of
+ * its jobs, its document and its YAML. Each change is an edit of the workflow document, thus the views agree.
  */
 
 export type Key = string | number;
@@ -213,7 +213,31 @@ export function workflowStepTitle(step: unknown): string {
   const script = getIn(step, ["value", "do", "value", "script"]);
   if (typeof script === "string") return `Run ${script.split("\n")[0] ?? ""}`;
   const kind = getIn(step, ["value", "do", "type"]);
+  if (Array.isArray(kind) && kind[0] === "procedure") return `Call ${kind.slice(1).join(".")}`;
   return Array.isArray(kind) ? kind.join(".") : "A step";
+}
+
+/** This function gives the key of the procedure of a step, for example `git.clone`, or `undefined` for another step. */
+export function stepProcedure(step: unknown): string | undefined {
+  const kind = getIn(step, ["value", "do", "type"]);
+  return Array.isArray(kind) && kind[0] === "procedure" && kind.length > 1 ? kind.slice(1).join(".") : undefined;
+}
+
+/**
+ * This function gives a new general workflow: a manual start and one job with one call of the first procedure of
+ * the catalog. A general workflow names no GitHub fact.
+ */
+export function newGeneralWorkflow(catalog: Catalog): unknown {
+  const first = catalog.entries[0];
+  return {
+    type: "workflow",
+    value: {
+      name: "My workflow",
+      workspace: "default",
+      triggers: [{ type: ["trigger", "manual"], value: {} }],
+      jobs: { main: { type: "job", value: { steps: first === undefined ? [] : [procedureStep(first, first.path[first.path.length - 1])] } } },
+    },
+  };
 }
 
 /** A job in the diagram: its box and its counts. */
@@ -337,6 +361,10 @@ export function stepPlaces(step: unknown): readonly { readonly at: Path; readonl
   const out: { at: Path; label: string }[] = [];
   const inputs = getIn(step, ["value", "do", "value", "with"]);
   if (isRecord(inputs)) for (const key of Object.keys(inputs)) out.push({ at: ["value", "do", "value", "with", key], label: key });
+  // A call of a procedure: each input of the call is a place.
+  const kind = getIn(step, ["value", "do", "type"]);
+  const call = getIn(step, ["value", "do", "value"]);
+  if (Array.isArray(kind) && kind[0] === "procedure" && isRecord(call)) for (const key of Object.keys(call)) out.push({ at: ["value", "do", "value", key], label: key });
   const env = getIn(step, ["value", "env"]);
   if (isRecord(env)) for (const key of Object.keys(env)) out.push({ at: ["value", "env", key], label: `env ${key}` });
   return out;
