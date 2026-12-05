@@ -208,3 +208,6 @@ One critic read the facts before the design was final. These are the points agai
 | W20 | The first npm release of `@mark1russell7/workflow-runner`. |
 | W21 | Schedules: the fire times of a cron text come from the home of schedules, and a loop of the service starts each run. |
 | W22 | Recovery: at its start, the service resumes each open run under a lease. A bound limits the depth of call triggers. |
+| W24 | The client marks each workspace input with `x-workspace`, and the sample catalog comes from a released manifest. |
+| W25 | The builder entry on npm. A host serves it, and the built copy goes. |
+| W26 | The mode from the document, the difference of a new catalog, nested workspace inputs and a check of each value. |

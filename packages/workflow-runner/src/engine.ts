@@ -602,7 +602,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
     private idempotent(at: string): boolean {
       const name = this.procedureAt.get(at);
-      return name !== undefined && options.procedures[name]?.idempotent === true;
+      return name !== undefined && Object.hasOwn(options.procedures, name) && options.procedures[name]?.idempotent === true;
     }
 
     /** One effect: the replay of its record, or the grant check and the live call. */
@@ -623,7 +623,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       if (!namespaces.includes(namespace)) return refuse(`The effect ${effect.kind} is not a call.`);
       const name = (namespace === "procedure" ? effect.path.slice(1) : effect.path).map(String).join(".");
       this.procedureAt.set(at, name);
-      const info = options.procedures[name];
+      // An own key only: a path such as `constructor` names no procedure.
+      const info = Object.hasOwn(options.procedures, name) ? options.procedures[name] : undefined;
       if (info === undefined) return refuse(`No procedure ${name} is known, thus no grant covers it.`);
       if (!isRecord(effect.payload)) return refuse(`The inputs of ${name} are not a record.`);
       const payload = effect.payload;

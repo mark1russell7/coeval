@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, procedureStep, proceduresOfCatalog } from "./index.ts";
+import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, grantsUnknown, procedureStep, proceduresOfCatalog } from "./index.ts";
 
 const MANIFEST = {
   format: MANIFEST_FORMAT,
@@ -36,6 +36,30 @@ const MANIFEST = {
     { path: ["git", "clone"], key: "git.clone" },
   ],
 };
+
+describe("the guards of the catalog", () => {
+  test("a path with a name of the prototype is not valid, and a destructive procedure is not idempotent", () => {
+    const catalog = catalogOfManifest({
+      format: MANIFEST_FORMAT,
+      procedures: [
+        { path: ["constructor"] },
+        { path: ["a", "__proto__"] },
+        { path: ["fs", "remove"], effects: { writes: ["filesystem"], idempotent: true, destructive: true } },
+      ],
+    });
+    expect(catalog.entries.map((entry) => entry.key)).toEqual(["fs.remove"]);
+    expect(catalog.problems).toHaveLength(2);
+    expect(catalog.entries[0]?.info.idempotent).toBeUndefined();
+    expect(catalog.entries[0]?.destructive).toBe(true);
+    expect(grantsUnknown(catalog).map((entry) => entry.key)).toEqual(["fs.remove"]);
+  });
+
+  test("the check finds no procedure at a name of the prototype", () => {
+    const doc = { type: "workflow", value: { jobs: { main: { type: "job", value: { steps: [{ type: "step", value: { id: "a", do: { type: ["procedure", "toString"], value: {} } } }] } } } } };
+    const issues = checkWorkflow(doc, { procedures: {} });
+    expect(issues.map((issue) => issue.code)).toContain("procedure-unknown");
+  });
+});
 
 describe("a catalog from a manifest", () => {
   const catalog = catalogOfManifest(MANIFEST);

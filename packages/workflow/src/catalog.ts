@@ -29,10 +29,12 @@ export interface CatalogEntry {
   readonly description?: string;
   readonly tags: readonly string[];
   readonly fields: readonly CatalogField[];
-  /** The facts that the check and the runner read: the required inputs, the workspace inputs and the idempotence. */
+  /** The facts that the check and the runner read: the needed inputs, the workspace inputs and the idempotence. */
   readonly info: ProcedureInfo & { readonly idempotent?: boolean };
   /** True: the procedure changes nothing (its effects have an empty list of writes). */
   readonly readOnly: boolean;
+  /** This value is true when the manifest tells that the procedure removes or replaces data. */
+  readonly destructive: boolean;
 }
 
 /** A catalog of procedures. A problem names an entry that the catalog cannot read. */
@@ -92,8 +94,14 @@ export function fieldsOfSchema(schema: unknown): readonly CatalogField[] {
   });
 }
 
+/** The most entries that a catalog keeps. */
+const MAX_ENTRIES = 5000;
+
+/** The parts of a path that are names of the object prototype. A path with one of them is not valid. */
+const UNSAFE_PARTS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
 /**
- * This function reads a procedure manifest into a catalog. It never throws: an entry that it cannot read becomes a
+ * This function reads a procedure manifest into a catalog. It does not throw: an entry that it cannot read becomes a
  * problem. The catalog keeps the order of the manifest.
  */
 export function catalogOfManifest(manifest: unknown): Catalog {
@@ -105,7 +113,11 @@ export function catalogOfManifest(manifest: unknown): Catalog {
   const seen = new Set<string>();
   manifest["procedures"].forEach((value: unknown, index: number) => {
     const path = isRecord(value) ? textsOf(value["path"]) : [];
-    if (!isRecord(value) || path.length === 0 || path.some((part) => part === "" || part.includes("."))) {
+    if (entries.length >= MAX_ENTRIES) {
+      if (index === MAX_ENTRIES) problems.push(`The manifest has more than ${String(MAX_ENTRIES)} procedures. The catalog keeps the first ${String(MAX_ENTRIES)}.`);
+      return;
+    }
+    if (!isRecord(value) || path.length === 0 || path.some((part) => part === "" || part.includes(".") || UNSAFE_PARTS.has(part))) {
       problems.push(`The entry ${String(index)} has no valid path.`);
       return;
     }
@@ -130,9 +142,11 @@ export function catalogOfManifest(manifest: unknown): Catalog {
       info: {
         ...(required.length > 0 ? { required } : {}),
         ...(read.length + write.length > 0 ? { workspaces: { ...(read.length > 0 ? { read } : {}), ...(write.length > 0 ? { write } : {}) } } : {}),
-        ...(effects["idempotent"] === true ? { idempotent: true } : {}),
+        // A destructive procedure is not idempotent, whatever its manifest says.
+        ...(effects["idempotent"] === true && effects["destructive"] !== true ? { idempotent: true } : {}),
       },
       readOnly: Array.isArray(effects["writes"]) && effects["writes"].length === 0,
+      destructive: effects["destructive"] === true,
     });
   });
   const hash = textOf(manifest["hash"]);
@@ -142,6 +156,14 @@ export function catalogOfManifest(manifest: unknown): Catalog {
 /** This function gives the procedures of a catalog in the form that `checkWorkflow` and the runner read. */
 export function proceduresOfCatalog(catalog: Catalog): Readonly<Record<string, ProcedureInfo & { readonly idempotent?: boolean }>> {
   return Object.fromEntries(catalog.entries.map((entry) => [entry.key, entry.info]));
+}
+
+/**
+ * This function gives the entries that change a thing but name no workspace input. The grant check cannot see the
+ * workspaces of such a call. Row W24 adds the keyword `x-workspace` to the schemas of the client.
+ */
+export function grantsUnknown(catalog: Catalog): readonly CatalogEntry[] {
+  return catalog.entries.filter((entry) => !entry.readOnly && entry.info.workspaces === undefined);
 }
 
 /** This function gives the first value of a new field: its default, its first choice, or an empty value of its kind. */
@@ -164,7 +186,7 @@ export function emptyValueOf(field: CatalogField): unknown {
   }
 }
 
-/** This function gives a new step that calls a procedure of the catalog. Each required input gets its first value. */
+/** This function gives a new step that calls a procedure of the catalog. Each needed input gets its first value. */
 export function procedureStep(entry: CatalogEntry, id?: string): unknown {
   const inputs = Object.fromEntries(entry.fields.filter((f) => f.required).map((f) => [f.name, emptyValueOf(f)]));
   return { type: "step", value: { ...(id === undefined ? {} : { id }), do: { type: ["procedure", ...entry.path], value: inputs } } };

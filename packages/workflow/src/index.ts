@@ -24,6 +24,7 @@ export {
   type FieldKind,
   MANIFEST_FORMAT,
   catalogOfManifest,
+  grantsUnknown,
   emptyValueOf,
   fieldsOfSchema,
   procedureStep,

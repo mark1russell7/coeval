@@ -308,7 +308,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   }
 
   function checkCall(path: string, inputsOfCall: Record_, at: readonly Key[]): void {
-    const info = options.procedures === undefined ? undefined : options.procedures[path];
+    const info = options.procedures === undefined || !Object.hasOwn(options.procedures, path) ? undefined : options.procedures[path];
     if (options.procedures !== undefined && info === undefined) {
       warn("procedure-unknown", at, `No procedure has the path ${path}.`);
       return;

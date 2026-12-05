@@ -6384,3 +6384,38 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A retry loop in the runner beside the retry of `service` gives two paths. | Accepted. The delay comes from `backoffDelay`, and the wait uses the clock of the step machine. |
 
 **SemVer.** The new package is private and not on npm. The other packages do not change.
+
+## D226 (2026-12-05): a general step calls a procedure of a catalog, and a host keeps the saved workflows
+
+**The decision.**
+
+- The builder has a general mode, and it is the mode of a new workflow. A step calls a procedure of a catalog: `do: {type: ["procedure", ...path], value: inputs}`.
+- The GitHub mode stays for the samples and for pasted YAML. The YAML is the second view, and the document is the first view of a general workflow.
+- The catalog comes from the manifest of the client, `procedures.manifest/1`. The function `catalogOfManifest` reads it and does not throw. A bad entry becomes a problem.
+- The facts of the check come from the schema of each input: `required` gives the needed inputs, and the keyword `x-workspace` gives the workspace inputs.
+- The public site has a sample catalog with names of the client. A form loads the live manifest of a host.
+- A host mounts the builder with `mountBuilder` and gives a store port: `list`, `save` and `remove`. The builder keeps no workflow of its own.
+- A save refuses a document with a value that looks like a secret. A workflow holds the names of its secrets only, and the runner gets each value from its host.
+
+**Limits.**
+
+- The client does not mark its workspace inputs yet. The builder shows the procedures that change data and name no workspace input, and it tells that the check cannot see their grants. Row W24 adds the keyword.
+- The tab of a host loads a built copy of the builder from its own folder. Row W25 releases the entry on npm. The host then serves it, and the copy goes.
+- The mode comes from the start choice, not from the document. A load of a new catalog does not show what changed for the open document. A nested workspace input is not read. A needed input starts with an empty value that the check accepts. Row W26 has these items.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The grant facts come from an optional keyword. With no keyword, the check sees no workspace input, and "No problem" hides that. | Accepted in part. The builder names each such procedure and tells that the check does not cover its grants. The runner keeps its own facts from its host. Row W24 adds the keyword. |
+| A path, for example `constructor`, finds a function of the object prototype in a plain record of procedures. | Accepted. The check and the runner read own keys only. The catalog refuses the parts `__proto__`, `constructor` and `prototype`. A test holds each case. |
+| A manifest can tell that a destructive procedure is idempotent. A retry then repeats a removal. | Accepted. A destructive procedure is not idempotent in the catalog, and the picker shows the tag "removes data". |
+| A hostile manifest can be very large. | Accepted. A load reads at most 5,000,000 characters, and a catalog keeps at most 5,000 entries. |
+| The load sends cookies to the same site, has no time limit, and a failure gives an unclear message. | Accepted. The load sends no cookie and no referrer, stops after 15 seconds, and tells the probable cause of a failure. |
+| A catalog can change under a saved document. | Accepted as row W26: the builder shows the difference, and the document keeps the hash of its catalog. |
+| The mode comes from a menu, not from the document. | Accepted as row W26: the mode comes from the steps of the document. |
+| A nested input or a `$ref` hides `x-workspace`. | Accepted as row W26. The client writes flat inputs today. |
+| A needed input with an empty value passes the check. | Accepted as row W26: the check of each value against its schema. |
+| A field `workspaceInputs` that each entry of a new manifest format must have is simpler than a keyword. | Rejected at this time. A keyword on the input schema keeps one source for each input, and the client can add it with no new format. Row W24 asks the home of typed calls. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH (before 1.0.0, a new export is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: a lookup of a procedure reads own keys only.
