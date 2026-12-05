@@ -1,5 +1,23 @@
 # @mark1russell7/workflow-runner
 
+## 0.2.0
+
+### Minor Changes
+
+- 4375234: A trigger has the new optional fields `event`, `type` and `collection`, and an expression reads them as `event.event`, `event.type`, `event.from` and `event.collection`. The run id holds the name of an event or the collection of a feed, thus two events with one id start two runs. A trigger without these fields keeps its run id.
+  
+  The runner gives its limit of tries to `checkWorkflow` and has no second retry check. A document with a time limit of 0 or a retry wait past the bound of the check is `invalid` in this version.
+  
+  MINOR: a document that ran before can be `invalid` in this version.
+
+### Patch Changes
+
+- 9322131: A lookup of a procedure reads own keys only. A path, for example `constructor`, names no procedure, and the run refuses it.
+- f30fc44: The runner resumes open runs under a lease. A `lease` entry in the run record holds a run for one runner, and the runner renews it during the run. `resume` gives the error `RunHeld` when another runner holds a live lease. The new function `recover` resumes each open run of a store that gives `open`. A trigger has a call depth: the runner refuses a depth above the limit `callDepth` (default 8), and each procedure call gets the depth.
+- Updated dependencies [83c3880]
+- Updated dependencies [4375234]
+  - @mark1russell7/workflow@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes
