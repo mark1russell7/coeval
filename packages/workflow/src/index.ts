@@ -17,5 +17,17 @@ export {
   workflowGraph,
 } from "./check.ts";
 export { SAMPLE_WORKFLOW } from "./sample.ts";
+export {
+  type Catalog,
+  type CatalogEntry,
+  type CatalogField,
+  type FieldKind,
+  MANIFEST_FORMAT,
+  catalogOfManifest,
+  emptyValueOf,
+  fieldsOfSchema,
+  procedureStep,
+  proceduresOfCatalog,
+} from "./catalog.ts";
 export { addJob, addStep, freeId, getIn, moveStep, refChoices, removeJob, renameJob, setIn, setNeed } from "./edit.ts";
 export type { EditResult, RefChoice } from "./edit.ts";
