@@ -6326,3 +6326,61 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The positions of a new null have no source, and the ids of the board change with the order of the jobs. The page loads `highways` at once. | Correct, and these are small. Row W12 has them. |
 
 **SemVer.** The two packages are private and not on npm. They get new exports, and no export changes.
+
+## D225 (2026-12-05): the runner keeps one record for each run, and each effect asks the grant check
+
+**Context.** Row W4 is the runner of workflows. A step is one call of a procedure. A run must survive a crash, refuse an effect with no grant, and keep no secret value. The plan text of W4 also named a new row of the kernel.
+
+**Decision.**
+
+- The runner is a new package, `@mark1russell7/workflow-runner`. The package `workflow` stays free of the runner, thus the builder page does not load it.
+- The state machines of a run (`RUN_MACHINE`) and of a step (`STEP_MACHINE`) are data of `@mark1russell7/algebra`. The runner records each transition, and a test checks each trace with `replay`.
+- The record of a run is append-only, and it is also the log of a resume. The store port refuses an append at a wrong place (`RecordConflict`). Thus two runners cannot write one run.
+- The first entry holds the document, its hash, the owner workspace, the trigger and the inputs. A resume reads the document from the record, not from the store of the host.
+- The address of an effect is the job, the hash of the matrix row, the step id, the try and the address of the kernel. A step without an id makes the run `invalid`.
+- The idempotency key has no try number. Thus each try and each resume of one effect sends the same key, and the host can remove a second call.
+- The runner writes `effect-start` before a call and `effect-end` after it. A start with no end is in doubt.
+- In doubt, the runner calls again only for a procedure with `idempotent: true`. For another procedure, the step and the run end as `in-doubt`.
+- A time limit that ends with an open effect of such a procedure also gives `in-doubt`.
+- The resume needs no new row of the kernel. The `perform` port of the kernel already takes any function. The runner gives a function that answers from the record first.
+- The workspace of a run comes from the owner of the host. When the field `workspace` of the document names another workspace, the run ends as `refused`.
+- Each effect asks the grant check for each workspace input of its procedure. The facts come from the same `ProcedureInfo` as `checkWorkflow`, and the runner reads the evaluated payload.
+- An unknown procedure, a target that is not a text, a throw of the check and a deny each refuse the effect. The runner records each answer.
+- A refusal ends the run as `refused`. No retry and no `continue` changes it.
+- A feed trigger asks a read of its source at each delivery. A call trigger asks if the caller can write to the owner.
+- The parts `if`, `matrix`, `env` and `outputs` evaluate with no capability. Thus only the field `do` of a step can call a procedure.
+- A necessary `redact` port removes each secret value from each payload, outcome, error text, trigger event and input before the record.
+- The limits: 256 matrix rows, a retry needs `tries` up to 10, 1 MB for one outcome, and 8 jobs at the same time. A job `timeout` ends each step of the job.
+- The retry waits use the clock of algebra and `backoffDelay` of `@mark1russell7/service`. The record holds the due time of each wait.
+- The entry `/service` has `runQueue`: a queue with a bound on the `Channel` of `@mark1russell7/service`. It refuses a duplicate run and a full queue.
+- The run id is the hash of the document hash, the owner and the trigger event. Thus a schedule boundary or an event id gives one run, also after a second delivery.
+
+**Alternatives.**
+
+- The runner in the package `workflow` with an entry `/run`. Then the package depends on `algebra` and `service`, and the builder page loads both.
+- A resumer in the kernel next to `replayer`. The runner keys the record by its own address, thus a kernel helper adds code and no power.
+- A new key for each try. Then the host cannot remove a second call of a try that timed out.
+- The document names its grant targets. Then a document can hide a target. The catalog of the host is the one source.
+
+**Limits.**
+
+- The host gives the fire times of a schedule. No home has a cron parser yet. Row W21 asks the home of schedules for one, and the shortcut ends with it.
+- An in-doubt effect ends its run. Row W18 adds a `reconcile` port. It asks the host if the effect happened.
+- The record keeps each outcome. Row W19 moves a large outcome to a blob store and adds retention rules.
+- A run that crashed stays open until a host resumes it. Row W22 resumes open runs at the start, under a lease, and bounds the depth of call triggers.
+- The package is private. Row W20 is its first npm release.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The field `workspace` of the document is text that its author writes. A grant that trusts it trusts the author. | Accepted. The owner of the host gives the workspace. A difference ends the run as `refused`, and the record holds both. |
+| A procedure that is not in the catalog, a computed target and a call in a condition each pass the grant check. | Accepted. Each one refuses. Only the field `do` has a capability, and a feed asks its read again at each delivery. |
+| A crash between a call and its record calls the procedure two times. A time limit hides the same problem. | Accepted. `effect-start` and `effect-end` frame each call. A start with no end calls again only for an idempotent procedure, else the run is `in-doubt`. |
+| A resume of a changed document or of a new matrix order gives other addresses. The replay then calls again. | Accepted. The record holds the document, a matrix row has the hash of its values, and each step needs an id. |
+| A secret can leak through an outcome, an error text or a trigger event. | Accepted. The `redact` port is necessary, and a test searches the whole record for a canary value. |
+| Two deliveries of one event start two runs. | Accepted. The run id comes from the event, and the store fences each append. |
+| A matrix, a retry, an outcome or a queue with no bound can stop the host. | Accepted for the matrix, the retry, the outcome, the jobs and the queue. Rows W19 and W22 have the retention and the call depth. |
+| A retry loop in the runner beside the retry of `service` gives two paths. | Accepted. The delay comes from `backoffDelay`, and the wait uses the clock of the step machine. |
+
+**SemVer.** The new package is private and not on npm. The other packages do not change.

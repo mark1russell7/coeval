@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json.schemastore.org/package",
+  "name": "@mark1russell7/workflow-runner",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@mark1russell7/cue": "^2.1.1",
+    "@types/node": "^26.6.4",
+    "@vitest/coverage-v8": "^5.0.3",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.3"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./service": "./src/service.ts",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "description": "The runner of a workflow document: the order of the jobs, a grant check at each effect, a record of each run, and a resume that replays its record.",
+  "dependencies": {
+    "@mark1russell7/algebra": "^0.9.18",
+    "@mark1russell7/coeval": "workspace:*",
+    "@mark1russell7/optional": "^1.6.0",
+    "@mark1russell7/rigor-generators": "^0.2.10",
+    "@mark1russell7/service": "^0.13.7",
+    "@mark1russell7/workflow": "workspace:*"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mark1russell7/coeval.git",
+    "directory": "packages/workflow-runner"
+  }
+}

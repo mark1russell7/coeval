@@ -414,7 +414,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W1 | The workflow document, its kinds, its checks (`checkWorkflow`) and its graph (`workflowGraph`), in the package `packages/workflow` | done (2026-12-05, D222) | |
 | W2 | The GitHub add-on `packages/workflow-github`: import and export of YAML with the source tree kept, a round trip on the corpus (41 files, byte for byte), each GitHub expression as a document | done (2026-12-05, D223) | W1 |
 | W3 | The builder: a live page of the site, with triggers, jobs and steps by clicks, the data by drag and drop, each expression as a block, the diagram of the jobs, and the YAML. The GitHub add-on finds a script injection and moves the value to `env` | done (2026-12-05, D224) | W2 |
-| W4 | The runner on the service runner: a state machine for each run, record and replay by step id, a `perform` that replays and then runs live, the grant check at each effect | next | W1 |
+| W4 | The runner `packages/workflow-runner`: the state machines of a run and a step as data, one append-only record for each run, a resume from the record, `effect-start` and `effect-end` around each call, the grant check at each effect, a necessary redaction, limits, and a queue with a bound | done (2026-12-05, D225) | W1 |
 | W5 | A feed between two workspaces as a workflow on the runner | next | W4 |
 | W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2 | later, in the repository of conventions | W2 |
 | W7 | The first npm release of `@mark1russell7/workflow` and `@mark1russell7/workflow-github` 0.1.0. The packages have a build and a `publishConfig` as the core has | waiting (on the release owner: the bootstrap of two new packages) | W1, W2 |
@@ -422,6 +422,16 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | next | W3 |
 | W11 | The check knows the outputs of a step, and the scope of each key follows the table of contexts of GitHub | next | W3 |
 | W12 | The builder: board ids from the job ids, a source position for a new null, and `highways` loaded only when the diagram shows | later | W3 |
+| W13 | The builder as an entry that mounts in each page. A host keeps its workflows in its store and runs them with W4 | next | W3, W4 |
+| W14 | A general mode of the builder: a step picks a procedure from the live catalog, and its inputs come from its schema. The YAML becomes one view | next | W3, W4 |
+| W15 | Vex formulas in steps, conditions and inputs | later | W14 |
+| W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | later | W4, W14 |
+| W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | later | W4 |
+| W18 | A `reconcile` port: the host tells if an in-doubt effect happened, and the run continues | later | W4 |
+| W19 | A blob store for large outcomes, and retention rules for the records of runs | later | W4 |
+| W20 | The first npm release of `@mark1russell7/workflow-runner` | later (on the release owner) | W4, W7 |
+| W21 | Schedules: the fire times of a cron text come from the home of schedules, and a loop of the service starts each run. Until then the host gives the fire times | waiting (on the home of schedules: a cron parser) | W4 |
+| W22 | Recovery: at its start, the service resumes each open run under a lease. A bound limits the depth of call triggers | next | W4 |
 
 ## The research
 
