@@ -16,6 +16,11 @@ export interface TriggerEvent {
   readonly from?: string;
   /** For a call: the workspace of the caller. */
   readonly caller?: string;
+  /**
+   * For a call: the count of the runs above this run in the chain of calls. A start by a person, a schedule or a source has
+   * the depth 0. The host gives the depth of the calling run plus 1.
+   */
+  readonly depth?: number;
 }
 
 /** The outcome of one effect, after the redaction of the host. */
@@ -41,7 +46,8 @@ export type RunEntry =
   | { readonly type: "effect-end"; readonly at: string; readonly outcome: Outcome; readonly time: number }
   | { readonly type: "step-end"; readonly instance: string; readonly status: StepStatus; readonly value?: unknown; readonly time: number }
   | { readonly type: "job-end"; readonly instance: string; readonly status: StepStatus; readonly outputs?: unknown; readonly time: number }
-  | { readonly type: "end"; readonly status: RunStatus; readonly why: string; readonly time: number };
+  | { readonly type: "end"; readonly status: RunStatus; readonly why: string; readonly time: number }
+  | { readonly type: "lease"; readonly holder: string; readonly until: number; readonly time: number };
 
 /** The answer of a store to an append that another writer took first. */
 export class RecordConflict extends Error {
@@ -71,6 +77,30 @@ export interface RunStore {
   readonly append: (run: string, seq: number, entry: RunEntry) => Promise<void> | void;
   /** This function gives the entries of a run in their order. A run with no record gives an empty list. */
   readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
+  /** This function gives the ids of the runs with no `end` entry. The recovery of a runner reads it. */
+  readonly open?: () => Promise<readonly string[]> | readonly string[];
+}
+
+/** The answer of a resume of a run that another runner holds: its lease is live. */
+export class RunHeld extends Error {
+  /** The holder of the lease. */
+  readonly holder: string;
+  /** The wall time at the end of the lease, in milliseconds. */
+  readonly until: number;
+
+  /**
+   * This constructor makes the error.
+   *
+   * @param run - The run id.
+   * @param holder - The holder of the lease.
+   * @param until - The wall time at the end of the lease.
+   */
+  constructor(run: string, holder: string, until: number) {
+    super(`The runner ${holder} holds the run ${run} until ${new Date(until).toISOString()}.`);
+    this.name = "RunHeld";
+    this.holder = holder;
+    this.until = until;
+  }
 }
 
 /** A store in memory, for tests and for a host with no durable store. Each entry is a copy as JSON. */
@@ -84,6 +114,7 @@ export function memoryStore(): RunStore & { readonly runs: () => readonly string
       records.set(run, list);
     },
     read: (run) => [...(records.get(run) ?? [])],
+    open: () => [...records].filter(([, list]) => !list.some((entry) => entry.type === "end")).map(([run]) => run),
     runs: () => [...records.keys()],
   };
 }

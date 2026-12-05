@@ -6419,3 +6419,38 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A field `workspaceInputs` that each entry of a new manifest format must have is simpler than a keyword. | Rejected at this time. A keyword on the input schema keeps one source for each input, and the client can add it with no new format. Row W24 asks the home of typed calls. |
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH (before 1.0.0, a new export is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: a lookup of a procedure reads own keys only.
+
+## D227 (2026-12-05): a run record holds the lease of its run, and a bound limits the depth of call triggers
+
+**The decision.**
+
+- A run record holds the lease of its run as entries: `{type: "lease", holder, until, time}`. The lease needs no new port and no lock service.
+- The fenced append of the store keeps the record safe. A second writer gets `RecordConflict` at its next append. The lease only keeps two runners from work on the same run.
+- `resume` takes the lease. A live lease of another runner gives the error `RunHeld`. The runner renews its lease after each third of its time, through the one queue of the appends of the run.
+- A conflict of a renewal tells that another runner holds the run. The runner then aborts its calls in flight, and does not read the record again to try again. A failure of the store keeps the run until its last lease ends.
+- `recover` resumes each open run of a store that gives `open`, with a bound on the runs at the same time (default 4). It reports the runs that ended, the runs that another runner holds, and the runs that failed.
+- The id of a runner (`holder`) is a random id by default. A host that gives a stable id resumes its own runs at once after a restart.
+- A trigger has a call depth: 0 for a person, a schedule or a feed. The runner refuses a depth above the limit `callDepth` (default 8) with no call. Each procedure call gets the depth, and a host that starts a run from a call gives it this depth plus 1.
+- A host takes the depth from the call, not from the inputs of the call. The depth is a guard against loops of calls, not a security limit.
+
+**Limits.**
+
+- A runner renews its lease during the whole run, also when the run waits for a long time. The record then grows by one entry after each third of the lease. Row W31 releases the lease while a run waits.
+- Two live processes with the same stable id both pass the lease check. The fence still keeps the record safe. Row W31 adds a nonce for each process and a warning.
+- The depth does not see a loop through the outside world. A workflow writes a value, and a feed sees it. The feed then starts the workflow at depth 0. The depth also does not limit the runs that one run starts. Row W32 adds a run budget for each workspace.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The fence already makes a second writer safe. The lease only gives liveness. | Accepted. The decision says it, and the runner gives up a run at a conflict. It does not read the record again and try again. |
+| The renewal timer and a step can append at the same sequence number in one process. | Not a fault here. Each append of a run goes through one queue (`write`), the renewal too. |
+| A swallowed failure of a renewal hides a lost lease. | Accepted. A conflict of a renewal aborts the calls in flight. A failure of the store stops the run when its last lease ends. A test holds it. |
+| A call in flight finishes after another runner takes the run, and its result is lost. | Accepted. The lost lease aborts the signal of each call in flight. The new runner marks the effect as in doubt, so the outcome stays correct. |
+| A skew of the clocks of two runners can give a live run to a second runner. | Accepted as a low risk. The skew must be near the time of the lease (60 seconds). The fence keeps the record safe in that case. |
+| The renewals make the record grow on a run that waits for days. | Accepted as row W31. |
+| One stable id in two live processes turns off the lease. | Accepted as row W31. It is an error of the configuration, and the fence limits the damage. |
+| A caller can give depth 0. A loop through a feed and a wide tree of runs pass the bound. | Accepted. The host takes the depth from the call. Row W32 adds a run budget for each workspace. |
+| A separate store for leases is cleaner. | Rejected. The lease in the record shares one sequence with the steps, so the fence covers it with no second token. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH, because before 1.0.0 a new feature is a PATCH. The new parts are the function `recover`, the error `RunHeld` and the optional port `open`. The limits `lease` and `callDepth` and the field `depth` of a call are also new.

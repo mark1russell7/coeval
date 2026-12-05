@@ -12,7 +12,10 @@ type Outcome: build/engine.chunk.d.ts#Outcome
 type ProcedureCall: build/engine.chunk.d.ts#ProcedureCall
 RUN_MACHINE: build/index.d.ts#RUN_MACHINE
 RecordConflict: build/engine.chunk.d.ts#RecordConflict
+type RecoverOptions: build/engine.chunk.d.ts#RecoverOptions
+type RecoverReport: build/engine.chunk.d.ts#RecoverReport
 type RunEntry: build/engine.chunk.d.ts#RunEntry
+RunHeld: build/engine.chunk.d.ts#RunHeld
 type RunResult: build/engine.chunk.d.ts#RunResult
 type RunStatus: build/engine.chunk.d.ts#RunStatus
 type RunStore: build/engine.chunk.d.ts#RunStore
@@ -65,6 +68,7 @@ interface ProcedureCall {
   readonly key: string;
   readonly try: number;
   readonly workspace: string;
+  readonly depth: number;
   readonly signal: AbortSignal;
 }
 
@@ -72,6 +76,29 @@ interface ProcedureCall {
 declare class RecordConflict extends Error {
   readonly length: number;
   constructor(run: string, seq: number, length: number);
+}
+
+### build/engine.chunk.d.ts#RecoverOptions
+interface RecoverOptions {
+  readonly concurrency?: number;
+}
+
+### build/engine.chunk.d.ts#RecoverReport
+interface RecoverReport {
+  readonly resumed: readonly {
+    readonly run: string;
+    readonly status: RunStatus;
+    readonly why: string;
+  }[];
+  readonly held: readonly {
+    readonly run: string;
+    readonly holder: string;
+    readonly until: number;
+  }[];
+  readonly failed: readonly {
+    readonly run: string;
+    readonly why: string;
+  }[];
 }
 
 ### build/engine.chunk.d.ts#RunEntry
@@ -138,7 +165,19 @@ type RunEntry = {
   readonly status: RunStatus;
   readonly why: string;
   readonly time: number;
+} | {
+  readonly type: "lease";
+  readonly holder: string;
+  readonly until: number;
+  readonly time: number;
 };
+
+### build/engine.chunk.d.ts#RunHeld
+declare class RunHeld extends Error {
+  readonly holder: string;
+  readonly until: number;
+  constructor(run: string, holder: string, until: number);
+}
 
 ### build/engine.chunk.d.ts#RunResult
 interface RunResult {
@@ -155,6 +194,7 @@ type RunStatus = "succeeded" | "failed" | "refused" | "invalid" | "in-doubt" | "
 interface RunStore {
   readonly append: (run: string, seq: number, entry: RunEntry) => Promise<void> | void;
   readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
+  readonly open?: () => Promise<readonly string[]> | readonly string[];
 }
 
 ### build/engine.chunk.d.ts#RunnerLimits
@@ -163,6 +203,8 @@ interface RunnerLimits {
   readonly tries?: number;
   readonly outcomeBytes?: number;
   readonly jobs?: number;
+  readonly lease?: number;
+  readonly callDepth?: number;
 }
 
 ### build/engine.chunk.d.ts#RunnerOptions
@@ -177,6 +219,7 @@ interface RunnerOptions {
   readonly machine?: Machine;
   readonly callNamespaces?: readonly string[];
   readonly limits?: RunnerLimits;
+  readonly holder?: string;
 }
 
 ### build/engine.chunk.d.ts#RunnerProcedure
@@ -202,6 +245,7 @@ interface TriggerEvent {
   readonly data?: unknown;
   readonly from?: string;
   readonly caller?: string;
+  readonly depth?: number;
 }
 
 ### build/engine.chunk.d.ts#WorkflowRunner
@@ -209,6 +253,7 @@ interface WorkflowRunner {
   readonly runIdOf: (request: StartRequest) => string;
   readonly start: (request: StartRequest) => Promise<RunResult>;
   readonly resume: (run: string) => Promise<RunResult>;
+  readonly recover: (options?: RecoverOptions) => Promise<RecoverReport>;
 }
 
 ### build/engine.chunk.d.ts#memoryStore
