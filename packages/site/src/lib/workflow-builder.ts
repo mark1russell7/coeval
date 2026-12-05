@@ -1,3 +1,4 @@
+import { isRecord } from "@mark1russell7/coeval";
 import { emptyBoard, readBoard, type Board, type BoardShape } from "@mark1russell7/board";
 import { cornersRouter, curveOf, toSvgPath } from "@mark1russell7/highways";
 import { getIn, setIn, type WorkflowIssue } from "@mark1russell7/workflow";
@@ -58,7 +59,6 @@ const OPS: Readonly<Record<string, { readonly label: string; readonly infix?: tr
   pluck: { label: "each" },
 };
 
-const isRec = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** This function gives the text of an expression document, or `undefined` when the add-on cannot print it. */
 export function expressionText(doc: unknown): string | undefined {
@@ -81,7 +81,7 @@ export function blockOf(doc: unknown): Block {
   if (typeof doc === "string") return { shape: "text", value: doc, valueAt: [] };
   if (typeof doc === "number") return { shape: "number", value: doc, valueAt: [] };
   if (typeof doc === "boolean") return { shape: "bool", value: doc, valueAt: [] };
-  if (isRec(doc)) {
+  if (isRecord(doc)) {
     const { type, value } = doc;
     if (type === "lit") {
       if (typeof value === "string") return { shape: "text", value, valueAt: ["value"] };
@@ -196,7 +196,7 @@ export const TRIGGER_CHOICES: readonly { readonly id: string; readonly label: st
 /** This function gives the words of a trigger, for example `On a push`. */
 export function triggerText(trigger: unknown): string {
   const kind = getIn(trigger, ["type", 1]);
-  const value = isRec(getIn(trigger, ["value"])) ? (getIn(trigger, ["value"]) as Readonly<Record<string, unknown>>) : {};
+  const value = isRecord(getIn(trigger, ["value"])) ? (getIn(trigger, ["value"]) as Readonly<Record<string, unknown>>) : {};
   if (kind === "manual") return "On a click";
   if (kind === "schedule") return `On a time: ${String(value["cron"])}`;
   if (kind === "call") return "When another workflow calls it";
@@ -260,7 +260,7 @@ const ROOT = "workflow:root";
  */
 export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom"): JobDiagram {
   const jobs = getIn(doc, ["value", "jobs"]);
-  const entries = isRec(jobs) ? Object.entries(jobs) : [];
+  const entries = isRecord(jobs) ? Object.entries(jobs) : [];
   if (entries.length === 0) return { boxes: [], routes: [], width: 0, height: 0 };
   const ids = new Set(entries.map(([id]) => id));
   const needs = entries.flatMap(([id, job]) => {
@@ -336,9 +336,9 @@ export const edit = (doc: unknown, at: Path, value: unknown): unknown => setIn(d
 export function stepPlaces(step: unknown): readonly { readonly at: Path; readonly label: string }[] {
   const out: { at: Path; label: string }[] = [];
   const inputs = getIn(step, ["value", "do", "value", "with"]);
-  if (isRec(inputs)) for (const key of Object.keys(inputs)) out.push({ at: ["value", "do", "value", "with", key], label: key });
+  if (isRecord(inputs)) for (const key of Object.keys(inputs)) out.push({ at: ["value", "do", "value", "with", key], label: key });
   const env = getIn(step, ["value", "env"]);
-  if (isRec(env)) for (const key of Object.keys(env)) out.push({ at: ["value", "env", key], label: `env ${key}` });
+  if (isRecord(env)) for (const key of Object.keys(env)) out.push({ at: ["value", "env", key], label: `env ${key}` });
   return out;
 }
 
@@ -351,12 +351,12 @@ export function expressionsOf(doc: unknown): readonly { readonly at: Path; reado
   };
   const each = (at: Path) => {
     const value = getIn(doc, at);
-    if (isRec(value)) for (const key of Object.keys(value)) add([...at, key]);
+    if (isRecord(value)) for (const key of Object.keys(value)) add([...at, key]);
   };
   each(["value", "env"]);
   each(["value", "outputs"]);
   const jobs = getIn(doc, ["value", "jobs"]);
-  for (const id of isRec(jobs) ? Object.keys(jobs) : []) {
+  for (const id of isRecord(jobs) ? Object.keys(jobs) : []) {
     const job: Path = ["value", "jobs", id, "value"];
     add([...job, "if"]);
     each([...job, "env"]);

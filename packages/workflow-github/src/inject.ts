@@ -180,7 +180,7 @@ function scriptPlaces(doc: unknown): ScriptPlace[] {
   return places;
 }
 
-const textOf = (path: readonly unknown[]): string => path.slice(1).map(String).join(".");
+const refPathText = (path: readonly unknown[]): string => path.slice(1).map(String).join(".");
 const samePath = (a: readonly Key[], b: readonly Key[]): boolean => a.length === b.length && a.every((key, index) => key === b[index]);
 
 /** This function tells if a script has a text part with `${{`: an expression that no reader read. */
@@ -209,7 +209,7 @@ export function scriptInjections(doc: unknown): WorkflowIssue[] {
     const refs = unsafeRefs(place.script);
     if (refs.length === 0) return [];
     const outside = refs.some((ref) => readTrust(ref) === "outside");
-    const names = [...new Set(refs.map(textOf))].join(", ");
+    const names = [...new Set(refs.map(refPathText))].join(", ");
     const issue: WorkflowIssue = {
       level: outside ? "error" : "warning",
       code: "script-injection",

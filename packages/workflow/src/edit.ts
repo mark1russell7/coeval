@@ -210,8 +210,8 @@ export interface RefChoice {
   readonly doc: unknown;
 }
 
-const ref = (...path: string[]): unknown => ({ type: "ref", value: ["names", ...path] });
-const choice = (group: string, ...path: string[]): RefChoice => ({ group, label: path.join("."), doc: ref(...path) });
+const nameRef = (...path: string[]): unknown => ({ type: "ref", value: ["names", ...path] });
+const choice = (group: string, ...path: string[]): RefChoice => ({ group, label: path.join("."), doc: nameRef(...path) });
 
 /**
  * This function gives the paths into the result of each step that the references of the document read, for example
