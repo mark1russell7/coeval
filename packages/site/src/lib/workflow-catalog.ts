@@ -1,4 +1,5 @@
-import { MANIFEST_FORMAT, type Catalog, type CatalogEntry, catalogOfManifest } from "@mark1russell7/workflow";
+import { isRecord } from "@mark1russell7/coeval";
+import { MANIFEST_FORMAT, STARTS_FORMAT, type Catalog, type CatalogEntry, type Starts, catalogOfManifest, startsOf } from "@mark1russell7/workflow";
 
 const object = (properties: Readonly<Record<string, unknown>>, required: readonly string[] = []) => ({ type: "object", properties, required });
 
@@ -90,7 +91,16 @@ export const MAX_MANIFEST_TEXT = 5_000_000;
  * referrer, and it stops after 15 seconds. A failure becomes a problem, not an error.
  */
 export async function loadCatalog(address: string, fetcher: typeof fetch = fetch): Promise<Catalog> {
-  const fail = (problem: string): Catalog => ({ entries: [], problems: [problem] });
+  const read = await loadDocument(address, fetcher);
+  return read.ok ? catalogOfManifest(read.doc) : { entries: [], problems: [read.problem] };
+}
+
+/**
+ * This function loads a JSON document from an address: the document, or the field `output` or `result` of the answer
+ * of a call. The load sends no cookie and no referrer, and it stops after 15 seconds.
+ */
+async function loadDocument(address: string, fetcher: typeof fetch): Promise<{ readonly ok: true; readonly doc: unknown } | { readonly ok: false; readonly problem: string }> {
+  const fail = (problem: string) => ({ ok: false, problem }) as const;
   let response: Response;
   try {
     response = await fetcher(address, { headers: { accept: "application/json" }, credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15_000) });
@@ -107,5 +117,53 @@ export async function loadCatalog(address: string, fetcher: typeof fetch = fetch
     return fail("The answer is not JSON.");
   }
   const inner = typeof body === "object" && body !== null ? ((body as Record<string, unknown>)["output"] ?? (body as Record<string, unknown>)["result"]) : undefined;
-  return catalogOfManifest(inner ?? body);
+  return { ok: true, doc: inner ?? body };
 }
+
+/** The result of a load of a catalog of a host: a catalog of procedures, a catalog of starts, or a problem. */
+export type HostCatalog = { readonly kind: "procedures"; readonly catalog: Catalog } | { readonly kind: "starts"; readonly starts: Starts } | { readonly kind: "problem"; readonly problem: string };
+
+/**
+ * This function loads a catalog of a host and reads it by its field `format`. A document of the format
+ * `workflow.starts/1` is a catalog of starts. Each other document goes to the reader of a manifest of procedures.
+ */
+export async function loadHostCatalog(address: string, fetcher: typeof fetch = fetch): Promise<HostCatalog> {
+  const read = await loadDocument(address, fetcher);
+  if (!read.ok) return { kind: "problem", problem: read.problem };
+  if (isRecord(read.doc) && read.doc["format"] === STARTS_FORMAT) return { kind: "starts", starts: startsOf(read.doc) };
+  const catalog = catalogOfManifest(read.doc);
+  return catalog.entries.length === 0 ? { kind: "problem", problem: catalog.problems.join(" ") || "The manifest has no procedure." } : { kind: "procedures", catalog };
+}
+
+const schemaOf = (properties: Readonly<Record<string, unknown>>) => ({ type: "object", properties });
+
+/**
+ * A sample catalog of starts for the public site: two events of a host and two feeds of a workspace. A host gives
+ * the live catalog of a workspace.
+ */
+export const SAMPLE_STARTS_DOC = {
+  format: STARTS_FORMAT,
+  events: [
+    {
+      event: "message",
+      title: "A message",
+      description: "A person sends a message to the workspace, or answers one.",
+      types: ["new", "reply"],
+      data: schemaOf({ from: { type: "string" }, subject: { type: "string" }, text: { type: "string" } }),
+    },
+    {
+      event: "release",
+      title: "A release",
+      description: "A package of the workspace gets a new version.",
+      types: ["published", "withdrawn"],
+      data: schemaOf({ package: { type: "string" }, version: { type: "string" } }),
+    },
+  ],
+  feeds: [
+    { workspace: "team", collection: "tasks", title: "A task of the team", record: schemaOf({ title: { type: "string" }, status: { type: "string" }, owner: { type: "string" } }) },
+    { workspace: "team", collection: "notes", title: "A note of the team", record: schemaOf({ title: { type: "string" }, text: { type: "string" } }) },
+  ],
+};
+
+/** The sample catalog of starts. */
+export const SAMPLE_STARTS: Starts = startsOf(SAMPLE_STARTS_DOC);
