@@ -8,16 +8,24 @@
 
 type Access: build/index.d.ts#Access
 type AccessAnswer: build/index.d.ts#AccessAnswer
+BASE_STARTS: build/index.d.ts#BASE_STARTS
 type Catalog: build/index.d.ts#Catalog
 type CatalogEntry: build/index.d.ts#CatalogEntry
 type CatalogField: build/index.d.ts#CatalogField
 type EditResult: build/index.d.ts#EditResult
 type FieldKind: build/index.d.ts#FieldKind
 MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
+MAX_WAIT_SECONDS: build/index.d.ts#MAX_WAIT_SECONDS
 type ProcedureInfo: build/index.d.ts#ProcedureInfo
 type RefChoice: build/index.d.ts#RefChoice
 SAMPLE_WORKFLOW: build/index.d.ts#SAMPLE_WORKFLOW
+STARTS_FORMAT: build/index.d.ts#STARTS_FORMAT
+STARTS_LIMIT: build/index.d.ts#STARTS_LIMIT
 type SecretRef: build/index.d.ts#SecretRef
+type StartEntry: build/index.d.ts#StartEntry
+type StartKind: build/index.d.ts#StartKind
+type Starts: build/index.d.ts#Starts
+TRIES_WARNING: build/index.d.ts#TRIES_WARNING
 WORKFLOW_FORMAT: build/index.d.ts#WORKFLOW_FORMAT
 WORKFLOW_LANGUAGE: build/index.d.ts#WORKFLOW_LANGUAGE
 WORKFLOW_OPS: build/index.d.ts#WORKFLOW_OPS
@@ -51,6 +59,9 @@ renameJob: build/index.d.ts#renameJob
 scopeAt: build/index.d.ts#scopeAt
 setIn: build/index.d.ts#setIn
 setNeed: build/index.d.ts#setNeed
+startKey: build/index.d.ts#startKey
+startKeyOf: build/index.d.ts#startKeyOf
+startsOf: build/index.d.ts#startsOf
 workflowGraph: build/index.d.ts#workflowGraph
 workflowMachine: build/index.d.ts#workflowMachine
 workflowMachineWith: build/index.d.ts#workflowMachineWith
@@ -65,6 +76,9 @@ interface AccessAnswer {
   readonly ok: boolean;
   readonly why: string;
 }
+
+### build/index.d.ts#BASE_STARTS
+export declare const BASE_STARTS: readonly StartEntry[];
 
 ### build/index.d.ts#Catalog
 interface Catalog {
@@ -112,6 +126,9 @@ type FieldKind = "text" | "number" | "integer" | "boolean" | "choice" | "list" |
 
 ### build/index.d.ts#MANIFEST_FORMAT
 export declare const MANIFEST_FORMAT = "procedures.manifest/1";
+
+### build/index.d.ts#MAX_WAIT_SECONDS
+export declare const MAX_WAIT_SECONDS = 2147483;
 
 ### build/index.d.ts#ProcedureInfo
 interface ProcedureInfo {
@@ -266,10 +283,39 @@ export declare const SAMPLE_WORKFLOW: {
   };
 };
 
+### build/index.d.ts#STARTS_FORMAT
+export declare const STARTS_FORMAT = "workflow.starts/1";
+
+### build/index.d.ts#STARTS_LIMIT
+export declare const STARTS_LIMIT = 5e3;
+
 ### build/index.d.ts#SecretRef
 interface SecretRef {
   readonly secret: string;
 }
+
+### build/index.d.ts#StartEntry
+interface StartEntry {
+  readonly key: string;
+  readonly kind: StartKind;
+  readonly label: string;
+  readonly description: string;
+  readonly trigger: unknown;
+  readonly types: readonly string[];
+  readonly fields: readonly CatalogField[];
+}
+
+### build/index.d.ts#StartKind
+type StartKind = "manual" | "schedule" | "event" | "feed" | "call" | (string & {});
+
+### build/index.d.ts#Starts
+interface Starts {
+  readonly entries: readonly StartEntry[];
+  readonly problems: readonly string[];
+}
+
+### build/index.d.ts#TRIES_WARNING
+export declare const TRIES_WARNING = 10;
 
 ### build/index.d.ts#WORKFLOW_FORMAT
 export declare const WORKFLOW_FORMAT = "workflow/1";
@@ -294,6 +340,9 @@ interface WorkflowCheckOptions {
   readonly hostNames?: readonly string[];
   readonly callNamespaces?: readonly string[];
   readonly openSecrets?: boolean;
+  readonly starts?: readonly StartEntry[];
+  readonly unknownStart?: "warning" | "error";
+  readonly maxTries?: number;
 }
 
 ### build/index.d.ts#WorkflowEdge
@@ -405,6 +454,15 @@ export declare function setIn(doc: unknown, at: readonly Key[], value: unknown):
 
 ### build/index.d.ts#setNeed
 export declare function setNeed(doc: unknown, job: string, need: string, on: boolean): EditResult;
+
+### build/index.d.ts#startKey
+export declare function startKey(kind: StartKind, ...parts: readonly string[]): string;
+
+### build/index.d.ts#startKeyOf
+export declare function startKeyOf(trigger: unknown): string | undefined;
+
+### build/index.d.ts#startsOf
+export declare function startsOf(doc: unknown): Starts;
 
 ### build/index.d.ts#workflowGraph
 export declare function workflowGraph(doc: unknown): WorkflowGraph;
