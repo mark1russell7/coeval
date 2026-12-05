@@ -1,11 +1,11 @@
 {
   "$schema": "https://json.schemastore.org/package",
   "name": "@mark1russell7/workflow-runner",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
+    "build": "tsdown",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
@@ -21,6 +21,27 @@
     ".": "./src/index.ts",
     "./service": "./src/service.ts",
     "./package.json": "./package.json"
+  },
+  "files": [
+    "build",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "main": "./build/index.js",
+    "types": "./build/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./build/index.d.ts",
+        "default": "./build/index.js"
+      },
+      "./service": {
+        "types": "./build/service.d.ts",
+        "default": "./build/service.js"
+      },
+      "./package.json": "./package.json"
+    }
   },
   "sideEffects": false,
   "description": "The runner of a workflow document: the order of the jobs, a grant check at each effect, a record of each run, and a resume that replays its record.",

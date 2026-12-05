@@ -429,7 +429,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | later | W4 |
 | W18 | A `reconcile` port: the host tells if an in-doubt effect happened, and the run continues | later | W4 |
 | W19 | A blob store for large outcomes, and retention rules for the records of runs | later | W4 |
-| W20 | The first npm release of `@mark1russell7/workflow-runner` | waiting (on the release owner: the package has its bootstrap, its version PR is next) | W4, W7 |
+| W20 | The first npm release of `@mark1russell7/workflow-runner`: the build, the files and a changeset (0.1.0) | waiting (on the release: the bootstrap is on npm, and the version PR #477 merged on 2026-12-05) | W4, W7 |
 | W21 | Schedules: the fire times of a cron text come from the home of schedules, and a loop of the service starts each run. Until then the host gives the fire times | waiting (on the home of schedules: a cron parser) | W4 |
 | W22 | Recovery: at its start, the service resumes each open run under a lease. A bound limits the depth of call triggers | next | W4 |
 | W24 | The client marks each input that names a workspace with `x-workspace` in its schemas. Then the grant check of a live catalog knows each workspace input, and the sample catalog comes from a released manifest | waiting (on the home of typed calls) | W14 |
