@@ -68,7 +68,8 @@ export function secretValuesIn(doc: unknown): readonly { readonly at: string; re
 
 /** This function gives a new id for a saved workflow, from its name and the time. */
 export function savedId(name: string, now: Date): string {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "workflow";
+  // One split on runs of other characters: linear in the length of the name, with no trim pattern that backtracks.
+  const base = name.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word !== "").join("-").slice(0, 40) || "workflow";
   return `${base}-${now.getTime().toString(36)}`;
 }
 

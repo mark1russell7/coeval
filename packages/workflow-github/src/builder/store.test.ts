@@ -14,6 +14,8 @@ describe("the store of saved workflows", () => {
   test("an id comes from the name and the time, and a document with no name gets a default name", () => {
     expect(savedId("Deploy the site!", new Date(0))).toBe("deploy-the-site-0");
     expect(savedId("***", new Date(0))).toBe("workflow-0");
+    expect(savedId("--a--b--", new Date(0))).toBe("a-b-0");
+    expect(savedId(`a${"-".repeat(100_000)}!`, new Date(0))).toBe("a-0");
     expect(nameOf({ value: { name: "  Nightly  " } })).toBe("Nightly");
     expect(nameOf({ value: {} })).toBe("My workflow");
   });
