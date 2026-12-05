@@ -1,0 +1,95 @@
+# The audit of the conventions check: it finds each public repository that does not run the full check in CI.
+# `scripts/conventions-audit/main.ts` reads the root package.json and the workflow files of the default branch of each
+# public repository of the account that is not archived. A repository is covered when a workflow that a push or a pull
+# request starts runs the full check: the job of reusable-ci.yml with the script check:conventions in its input
+# scripts (or in the default list), or a step that starts the script or the command. A check with --rule is partial.
+# A fork and a repository with no package.json are out of scope. The audit also counts the console calls in the sources
+# of each repository, from the tarball of its default branch, with the functions of the rule no-console. It compares each
+# count with the report of the last scheduled run of main. The summary of the run has a table of the gaps, and a table of
+# the counts, their changes and the baselines of the rule no-console. The artifact conventions-audit has
+# conventions-audit.json. One run takes about 8 reads for each repository, thus it stays under the limit of the token
+# of GitHub Actions, 1000 reads each hour.
+# The scheduled run fails when the audit could not read a repository. A gap gives a warning until the day FAILS_FROM,
+# and from that day it fails the run. A rise of the console calls in a repository with no baseline gives a warning
+# until the day CONSOLE_FAILS_FROM, and from that day it fails the run. An entry of scripts/conventions-audit/exceptions.json covers a gap of one
+# repository to its last day, with its reason. The audit is not a gate of pull requests. To test a change, start the
+# workflow by hand on its branch, with strict false.
+name: Conventions audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      repos:
+        description: "The repositories to examine, with commas. Empty: each public repository of the account that is not archived."
+        type: string
+        default: ""
+      strict:
+        description: "true: the run fails when the audit could not read a repository, or, from FAILS_FROM, when a repository has a gap."
+        type: boolean
+        default: true
+  # Each day
+  schedule:
+    - cron: "27 7 * * *"
+
+permissions: {}
+
+# A run of main finishes: a newer run of main waits for it. A newer run of another ref cancels the run of that ref.
+concurrency:
+  group: conventions-audit-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # The download of the report of the last run
+      actions: read
+    steps:
+      # A full checkout and the install of the root: scripts/lib/gh.ts takes its retry from @mark1russell7/service.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: mark1russell7/template/.github/actions/setup-pnpm@70f126c78c99415b9d00c3b2a0f1e7dac8d3eb5d # main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: mark1russell7/template/.github/actions/pnpm-install@1cb892c0df07b7907424c270be8de2a1bc6a191d # main
+      # The counts of the last scheduled run of main. With no such run or no artifact, each count is a first count.
+      - name: The report of the last run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow conventions-audit.yml --branch main --event schedule --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$id" ]; then
+            echo "No scheduled run of main: each count is a first count."
+          elif ! gh run download "$id" -R "$GITHUB_REPOSITORY" -n conventions-audit -D "$RUNNER_TEMP/previous"; then
+            echo "::warning title=Conventions audit%3A last run::Run $id has no artifact conventions-audit, so each count is a first count."
+          fi
+      - name: Conventions audit
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOS: ${{ inputs.repos }}
+          # Until this day, a gap gives a warning and the run stays green. From this day, a gap fails the run.
+          FAILS_FROM: "2026-12-16"
+          # Until this day, a rise of the console calls with no baseline gives a warning. From this day, it fails the run.
+          CONSOLE_FAILS_FROM: "2026-12-16"
+          # The schedule is strict. A start by hand is strict when its input strict is true.
+          STRICT: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.strict) }}
+        run: |
+          set -euo pipefail
+          args=(--repos "$REPOS" --fails-from "$FAILS_FROM" --console-fails-from "$CONSOLE_FAILS_FROM" --previous "$RUNNER_TEMP/previous/conventions-audit.json" --out "$RUNNER_TEMP/conventions-audit")
+          if [ "$STRICT" = "true" ]; then args+=(--strict); fi
+          node scripts/conventions-audit/main.ts "${args[@]}"
+      - name: The report of the audit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: conventions-audit
+          path: ${{ runner.temp }}/conventions-audit
+          if-no-files-found: warn

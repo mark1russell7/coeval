@@ -39,8 +39,12 @@ export interface WorkflowCheckOptions {
   readonly access?: Access;
   /** The procedures that a step can call, by the path with dots, for example `git.clone`. Without it, each path is known. */
   readonly procedures?: Readonly<Record<string, ProcedureInfo>>;
-  /** The names of the roots and of the names that the host adds, for example the functions of a host. */
+  /** The names that the host binds, for example the contexts of a host. A reference to such a name is always valid. */
   readonly hostNames?: readonly string[];
+  /** The namespaces of calls, besides `procedure`. An input of such a call can hold a secret. */
+  readonly callNamespaces?: readonly string[];
+  /** With `true`, a secret needs no declaration: the host gives the secrets of the workspace. The default is `false`. */
+  readonly openSecrets?: boolean;
 }
 
 const ID = /^[A-Za-z_][A-Za-z0-9_-]*$/;
@@ -68,19 +72,44 @@ function refsIn(value: unknown, at: readonly Key[], out: { path: readonly unknow
   return out;
 }
 
-/** This function gives the secret documents in a value, and tells if each one is an input of a call. */
-function secretsIn(value: unknown, at: readonly Key[], inCall: boolean, out: { name: unknown; at: readonly Key[]; inCall: boolean }[] = []): { name: unknown; at: readonly Key[]; inCall: boolean }[] {
-  if (Array.isArray(value)) value.forEach((item, index) => secretsIn(item, [...at, index], false, out));
+const isEmptyText = (doc: unknown): boolean => doc === "" || (isEnvelope(doc) && doc.type === "lit" && doc.value === "");
+const isSecretDoc = (doc: unknown): boolean => isRecord(doc) && doc["type"] === "secret";
+
+/**
+ * This function tells if a document is the test of the presence of a secret: `eq` or `ne` of a secret and the empty
+ * text. The test reads one bit, not the value. The host answers it.
+ *
+ * @param doc - The document.
+ * @returns `true` for a presence test.
+ */
+export function isPresenceTest(doc: unknown): boolean {
+  if (!isEnvelope(doc) || !Array.isArray(doc.type) || doc.type.length !== 2 || doc.type[0] !== "ops") return false;
+  if (doc.type[1] !== "eq" && doc.type[1] !== "ne") return false;
+  const args = doc.value;
+  if (!Array.isArray(args) || args.length !== 2) return false;
+  return (isSecretDoc(args[0]) && isEmptyText(args[1])) || (isSecretDoc(args[1]) && isEmptyText(args[0]));
+}
+
+/**
+ * This function gives the secret documents in a value, and tells if each one is in a permitted place. A place is
+ * permitted in the value of a call, in a map `env` and in a presence test, through plain records and lists only. Another document around
+ * the secret, for example a template or an operation, makes the place not permitted.
+ */
+function secretsIn(value: unknown, at: readonly Key[], allowed: boolean, calls: ReadonlySet<string>, out: { name: unknown; at: readonly Key[]; inCall: boolean }[] = []): { name: unknown; at: readonly Key[]; inCall: boolean }[] {
+  if (Array.isArray(value)) value.forEach((item, index) => secretsIn(item, [...at, index], allowed, calls, out));
   else if (isRecord(value)) {
     if (value["type"] === "secret") {
-      out.push({ name: value["value"], at, inCall });
+      out.push({ name: value["value"], at, inCall: allowed });
       return out;
     }
-    const call = isEnvelope(value) && Array.isArray(value.type) && value.type[0] === "procedure";
-    for (const [key, item] of Object.entries(value)) {
-      if (call && key === "value" && isRecord(item)) for (const [input, doc] of Object.entries(item)) secretsIn(doc, [...at, "value", input], true, out);
-      else secretsIn(item, [...at, key], false, out);
+    if (isEnvelope(value)) {
+      const head = Array.isArray(value.type) ? value.type[0] : value.type;
+      // A presence test compares a secret with the empty text. It reads one bit, not the value.
+      const call = isPresenceTest(value) || (typeof head === "string" && calls.has(head));
+      secretsIn(value.value, [...at, "value"], call, calls, out);
+      return out;
     }
+    for (const [key, item] of Object.entries(value)) secretsIn(item, [...at, key], key === "env" ? true : allowed, calls, out);
   }
   return out;
 }
@@ -190,7 +219,10 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     const matrix = j["matrix"];
     let axes: ReadonlySet<string> | "any" | undefined;
     if (matrix !== undefined) {
-      const m = isEnvelope(matrix) ? recordOr(matrix.value) : {};
+      const isMatrix = isEnvelope(matrix) && matrix.type === "matrix";
+      const m = isMatrix ? recordOr(matrix.value) : {};
+      // A computed matrix can have each key.
+      if (!isMatrix) axes = "any";
       const keys = new Set(Object.keys(recordOr(m["axes"])));
       // A row of include can add a key. A computed include can add each key.
       const include = m["include"];
@@ -259,9 +291,10 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   }
 
   // The secrets: each one is declared, and only a call reads it.
-  for (const secret of secretsIn(value, root, false)) {
-    if (typeof secret.name === "string" && !secretNames.has(secret.name)) error("secret-unknown", secret.at, `The workflow declares no secret ${secret.name}.`);
-    if (!secret.inCall) error("secret-place", secret.at, "A secret can only be an input of a call. A text, a condition or an output cannot hold it.");
+  const calls = new Set(["procedure", ...(options.callNamespaces ?? [])]);
+  for (const secret of secretsIn(value, root, false, calls)) {
+    if (options.openSecrets !== true && typeof secret.name === "string" && !secretNames.has(secret.name)) error("secret-unknown", secret.at, `The workflow declares no secret ${secret.name}.`);
+    if (!secret.inCall) error("secret-place", secret.at, "A secret can only be an input of a call, a value of env or a test of its presence (secret != ''). A text, a condition or an output cannot hold it.");
   }
   return issues;
 }
