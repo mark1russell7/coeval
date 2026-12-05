@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
+import { STARTS_FORMAT } from "@mark1russell7/workflow";
 import { mountBuilder, type MountedBuilder, type SavedWorkflow, type WorkflowStore } from "./index.tsx";
 
 // The mount API of the entry /builder: mount, update and unmount, and the one style element of each root.
@@ -77,5 +78,17 @@ describe("mountBuilder", () => {
     const bar = host.querySelector(".wfb-saved");
     expect(bar?.getAttribute("aria-label")).toBe("The saved workflows of the workspace team");
     expect(host.querySelector("figure.wfb")).toBe(figure);
+  });
+  it("mount and update give the catalog of starts of a host to the builder", async () => {
+    const one = { format: STARTS_FORMAT, events: [{ event: "deploy", title: "A deploy", types: ["done"] }], feeds: [] };
+    const { host, mounted } = await mount({ starts: one });
+    const tags = (): string[] => [...host.querySelectorAll(".wfb-card .wfb-tag")].map((tag) => tag.textContent ?? "");
+    expect(host.textContent).toContain("The starts of the workspace, from the host.");
+    expect(tags()).toContain("1 event or feed");
+    const three = { ...one, feeds: [{ workspace: "team", collection: "tasks" }, { workspace: "team", collection: "notes" }] };
+    await act(async () => mounted.update({ starts: three }));
+    expect(tags()).toContain("3 events and feeds");
+    await act(async () => mounted.update({}));
+    expect(host.textContent).toContain("Sample starts: two events and two feeds.");
   });
 });

@@ -92,6 +92,7 @@ interface SavedWorkflow {
 interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
   readonly workspace?: string;
+  readonly starts?: unknown;
 }
 
 ### build/builder.d.ts#WorkflowStore

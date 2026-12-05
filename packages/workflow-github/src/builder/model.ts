@@ -1,7 +1,7 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { emptyBoard, readBoard, type Board, type BoardShape } from "@mark1russell7/board";
 import { cornersRouter, curveOf, toSvgPath } from "@mark1russell7/highways";
-import { type Catalog, getIn, procedureStep, setIn, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, procedureStep, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
 import { layers, layout, node } from "ireko";
 
@@ -186,22 +186,70 @@ export function newWorkflow(): unknown {
 }
 
 /** The triggers that a person can add. */
-export const TRIGGER_CHOICES: readonly { readonly id: string; readonly label: string; readonly make: () => unknown }[] = [
-  { id: "push", label: "a push", make: () => ({ type: ["trigger", "event"], value: { event: "push" } }) },
-  { id: "pull_request", label: "a pull request", make: () => ({ type: ["trigger", "event"], value: { event: "pull_request" } }) },
-  { id: "manual", label: "a click", make: () => ({ type: ["trigger", "manual"], value: {} }) },
-  { id: "schedule", label: "a time", make: () => ({ type: ["trigger", "schedule"], value: { cron: "0 6 * * 1" } }) },
+/**
+ * The catalog of starts of a GitHub workflow: the base starts and some events of GitHub, with their types. A start
+ * that the catalog does not hold stays valid in the YAML.
+ */
+export const GITHUB_STARTS: Starts = startsOf({
+  format: STARTS_FORMAT,
+  events: [
+    { event: "push", title: "A push", description: "A push of commits or tags to the repository." },
+    { event: "pull_request", title: "A pull request", description: "A change of a pull request.", types: ["opened", "synchronize", "reopened", "closed", "labeled", "ready_for_review"] },
+    { event: "release", title: "A release", description: "A change of a release.", types: ["published", "created", "released", "prereleased"] },
+    { event: "issues", title: "An issue", description: "A change of an issue.", types: ["opened", "edited", "closed", "reopened", "labeled"] },
+    { event: "workflow_run", title: "A run of another workflow", description: "A run of another workflow starts or ends.", types: ["requested", "in_progress", "completed"] },
+  ],
+});
+
+/** The groups of the start picker, in their order. */
+const START_GROUPS: readonly { readonly label: string; readonly kinds: readonly string[] }[] = [
+  { label: "A person, a time or a call", kinds: ["manual", "schedule", "call"] },
+  { label: "An event of the host", kinds: ["event"] },
+  { label: "A record of a workspace", kinds: ["feed"] },
 ];
+
+/** This function gives the entries of a catalog of starts in the groups of the picker. A group with no entry is not in the list. */
+export function startGroups(entries: readonly StartEntry[]): readonly { readonly label: string; readonly entries: readonly StartEntry[] }[] {
+  const known = new Set(START_GROUPS.flatMap((group) => group.kinds));
+  const groups = [...START_GROUPS, { label: "Other starts", kinds: [] }].map((group) => ({
+    label: group.label,
+    entries: entries.filter((entry) => (group.kinds.length === 0 ? !known.has(entry.kind) : group.kinds.includes(entry.kind))),
+  }));
+  return groups.filter((group) => group.entries.length > 0);
+}
+
+/** This function gives the entry of the catalog that a trigger uses, or `undefined` when the catalog does not hold it. */
+export function startEntryOf(starts: Starts, trigger: unknown): StartEntry | undefined {
+  const key = startKeyOf(trigger);
+  return key === undefined ? undefined : starts.entries.find((entry) => entry.key === key);
+}
+
+/** This function gives a new trigger for a start of the catalog: a copy of its trigger document. */
+export function newTrigger(entry: StartEntry): unknown {
+  return JSON.parse(JSON.stringify(entry.trigger)) as unknown;
+}
 
 /** This function gives the words of a trigger, for example `On a push`. */
 export function triggerText(trigger: unknown): string {
   const kind = getIn(trigger, ["type", 1]);
   const value = isRecord(getIn(trigger, ["value"])) ? (getIn(trigger, ["value"]) as Readonly<Record<string, unknown>>) : {};
+  const types = Array.isArray(value["types"]) && value["types"].length > 0 ? `: ${value["types"].map(String).join(", ")}` : "";
   if (kind === "manual") return "On a click";
   if (kind === "schedule") return `On a time: ${String(value["cron"])}`;
   if (kind === "call") return "When another workflow calls it";
-  if (kind === "event") return `On the event ${String(value["event"]).replaceAll("_", " ")}`;
+  if (kind === "event") return `On the event ${String(value["event"]).replaceAll("_", " ")}${types}`;
+  if (kind === "feed") return `On a record of ${String(value["collection"])} in the workspace ${String(value["from"])}`;
   return `On ${String(kind)}`;
+}
+
+/**
+ * The time zones that the browser knows, for the list of a schedule. A browser without `Intl.supportedValuesOf` gives
+ * only UTC.
+ */
+export function timeZones(): readonly string[] {
+  const read = (Intl as { readonly supportedValuesOf?: (key: string) => readonly string[] }).supportedValuesOf;
+  const zones = typeof read === "function" ? read("timeZone") : [];
+  return zones.includes("UTC") ? zones : ["UTC", ...zones];
 }
 
 /** This function gives the words of a step: its name, its action or the first line of its script. */
@@ -221,6 +269,102 @@ export function workflowStepTitle(step: unknown): string {
 export function stepProcedure(step: unknown): string | undefined {
   const kind = getIn(step, ["value", "do", "type"]);
   return Array.isArray(kind) && kind[0] === "procedure" && kind.length > 1 ? kind.slice(1).join(".") : undefined;
+}
+
+/** A unit of a time limit in the builder. The document holds seconds. */
+export interface TimeUnit {
+  readonly id: "s" | "min" | "h";
+  readonly one: string;
+  readonly many: string;
+  readonly seconds: number;
+}
+
+const SECONDS: TimeUnit = { id: "s", one: "second", many: "seconds", seconds: 1 };
+
+/** The units of a time limit, from the smallest. */
+export const TIME_UNITS: readonly TimeUnit[] = [SECONDS, { id: "min", one: "minute", many: "minutes", seconds: 60 }, { id: "h", one: "hour", many: "hours", seconds: 3600 }];
+
+/** This function gives the largest unit that divides a time in seconds, for example minutes for 600. */
+export function unitOf(seconds: number): TimeUnit {
+  return [...TIME_UNITS].reverse().find((unit) => seconds > 0 && seconds % unit.seconds === 0) ?? SECONDS;
+}
+
+/** This function gives the words of a time in seconds, for example `10 minutes` or `90 seconds`. */
+export function timeText(seconds: number): string {
+  const unit = unitOf(seconds);
+  const amount = seconds / unit.seconds;
+  return `${String(amount)} ${amount === 1 ? unit.one : unit.many}`;
+}
+
+/** A value of an axis of a matrix that the builder edits. */
+export type AxisValue = string | number | boolean;
+
+/** One axis of a matrix. `values` is undefined when the axis is an expression, not a list of values. */
+export interface MatrixAxis {
+  readonly name: string;
+  readonly values: readonly AxisValue[] | undefined;
+}
+
+const isAxisValue = (value: unknown): value is AxisValue => typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+
+/**
+ * This function gives the axes of the matrix of a job, in their order. An axis is a list of values: a JSON list, or a
+ * `lit` or `list` document that holds one. Each other axis is an expression.
+ */
+export function matrixAxes(job: unknown): readonly MatrixAxis[] {
+  const axes = getIn(job, ["value", "matrix", "value", "axes"]);
+  if (!isRecord(axes)) return [];
+  return Object.entries(axes).map(([name, axis]) => {
+    const kind = getIn(axis, ["type"]);
+    const value = kind === "lit" || kind === "list" ? getIn(axis, ["value"]) : axis;
+    return { name, values: Array.isArray(value) && value.every(isAxisValue) ? value : undefined };
+  });
+}
+
+/**
+ * This function gives the count of the runs of a job: the product of the counts of the values of the axes of its
+ * matrix. It gives undefined when an axis is an expression or the matrix has `include` or `exclude`. Then only the run
+ * knows the count.
+ */
+export function matrixRuns(job: unknown): number | undefined {
+  const matrix = getIn(job, ["value", "matrix"]);
+  if (matrix === undefined) return 1;
+  if (getIn(matrix, ["type"]) !== "matrix" || getIn(matrix, ["value", "include"]) !== undefined || getIn(matrix, ["value", "exclude"]) !== undefined) return undefined;
+  const axes = matrixAxes(job);
+  if (axes.some((axis) => axis.values === undefined)) return undefined;
+  return axes.reduce((count, axis) => count * (axis.values?.length ?? 0), 1);
+}
+
+/**
+ * This function reads a typed value of an axis. A JSON number, `true` and `false` become that value, and each other
+ * text stays a text. Thus `18` is the number 18, as in the matrix of a YAML file.
+ */
+export function axisValueOf(text: string): AxisValue {
+  const clean = text.trim();
+  if (clean === "true") return true;
+  if (clean === "false") return false;
+  if (/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(clean)) return Number(clean);
+  return clean;
+}
+
+/** The retry rule of a new step: three tries, a first wait of 1 second, and each next wait two times longer. */
+export const NEW_RETRY = { tries: 3, delay: 1, factor: 2 } as const;
+
+/**
+ * This function gives the words of a retry rule. A missing wait is 1 second and a missing factor is 2, as in the
+ * runner.
+ */
+export function retryText(retry: unknown): string {
+  const tries = getIn(retry, ["tries"]);
+  const delay = getIn(retry, ["delay"]);
+  const factor = getIn(retry, ["factor"]);
+  const cap = getIn(retry, ["cap"]);
+  const first = typeof delay === "number" ? delay : 1;
+  const grow = typeof factor === "number" ? factor : 2;
+  const parts = [`At most ${typeof tries === "number" ? String(tries) : "?"} tries.`, `The first wait is ${timeText(first)}`];
+  parts[1] += grow === 1 ? ", and each next wait is the same" : `, and each next wait is ${String(grow)} times longer`;
+  parts[1] += typeof cap === "number" ? `, up to ${timeText(cap)}.` : ".";
+  return parts.join(" ");
 }
 
 /**

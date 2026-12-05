@@ -30,6 +30,11 @@ export interface WorkflowStore {
 export interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
   readonly workspace?: string;
+  /**
+   * The catalog of starts of the workspace, of the format `workflow.starts/1`: its events and its feeds. Without it,
+   * the builder shows a sample catalog.
+   */
+  readonly starts?: unknown;
 }
 
 /** The forms of known secret values: tokens of GitHub, npm, Slack, OpenAI and Anthropic, and keys of AWS and of private key files. */

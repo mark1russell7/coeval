@@ -243,7 +243,10 @@ interface TriggerEvent {
   readonly kind: string;
   readonly id: string;
   readonly data?: unknown;
+  readonly event?: string;
+  readonly type?: string;
   readonly from?: string;
+  readonly collection?: string;
   readonly caller?: string;
   readonly depth?: number;
 }

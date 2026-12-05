@@ -38,6 +38,23 @@ Each trigger is a kind of the namespace `trigger`.
 
 An add-on adds its own trigger kinds to the namespace.
 
+### Starts (W27)
+
+A host gives the starts of a workspace as a catalog of the format `workflow.starts/1`. D228 has the decision and the case against.
+
+```json
+{
+  "format": "workflow.starts/1",
+  "events": [{ "event": "push", "title": "A push", "types": ["branch", "tag"], "data": { "type": "object", "properties": { "ref": { "type": "string" } } } }],
+  "feeds": [{ "workspace": "product", "collection": "ideas", "record": { "type": "object", "properties": { "title": { "type": "string" } } } }]
+}
+```
+
+- `startsOf(doc)` reads a catalog. It does not throw, and it keeps the good parts. The catalog always holds the base starts: a click, a time and a call.
+- The key of a start is the JSON text of its kind and its parts, for example `["feed","product","ideas"]`. `startKeyOf(trigger)` gives the key of a trigger.
+- The host filters the catalog by the read grants of the workspace. The reader computes no hash.
+- The builder offers the top-level fields of the data of a start to the condition `when`.
+
 ### Jobs and steps
 
 A job is `{ type: "job", value }`. It has `steps` in order, and `needs`: the ids of the jobs that run before it. Jobs with no need between them run at the same time. A job can have a condition `if`, a `matrix`, `env`, `outputs` and a `timeout`.
@@ -85,6 +102,10 @@ A secret is the document `{ type: "secret", value: "NAME" }`. Its value is a fro
 - Each secret is declared, and only an input of a call holds it.
 - Each cron line has five fields.
 - With a catalog of procedures, each call names a known procedure and gives the inputs that the procedure must have.
+- With a catalog of starts (option `starts`), each trigger is a start of the catalog. Each type of an event is a type of that event. The level is a warning, or an error with `unknownStart: "error"`.
+- A retry is `{ tries, delay, factor, cap }`. `tries` is a whole number of 1 or more, up to the limit `maxTries` of a runner. Each amount is a finite number of 0 or more.
+- A time limit is in seconds, and it is above 0. A wait and a time limit are at most 2,147,483 seconds. A retry with no cap whose last wait is longer is an error.
+- An axis of a matrix with no value gives a warning: the job runs zero times.
 - The grant check of the workspaces checks each feed trigger and each call with a workspace input. A feed needs a read grant. A call needs a read or a write grant. A computed workspace input gives a warning, and the runner checks it at the run.
 
 The grant check is a parameter: `(from, access, target) => { ok, why }`. The host binds its model of the workspaces. The package imports no model.
@@ -120,6 +141,12 @@ The page holds only its view. The rules are in the packages (D224):
 - The result of a step has no declared shape. Thus the tray offers only the reads of a step that the document already makes.
 - `ireko` puts each job after the jobs that it needs, and the corner router of `@mark1russell7/highways` routes each need. **Download as a board** gives the diagram as a document of `@mark1russell7/board`.
 - A typed script goes through `readText` of the add-on when the field loses the focus. Thus each `${{ }}` of the script becomes a document, and the check sees it.
+- The picker of a start reads the catalog of starts (W27). The host gives it in the prop `starts`, or the catalog panel loads it.
+- A load of the panel reads the field `format`. A document of `workflow.starts/1` is a catalog of starts. Each other document is a manifest of procedures.
+- The sample starts are not facts of a host. Thus a live manifest of procedures removes them, and the base starts stay.
+- A start shows the fields of its kind. A schedule has a cron line and a time zone. An event has its types. An event or a feed has a condition `when`. A click or a call has a summary.
+- The builder does not check a cron line. The schedule model of the home of schedules gives that check and the next times (W21).
+- The run rules of a job or a step are in a folded part: the time limit, the matrix, the retry rule and `continue`.
 
 ### Script injection
 
@@ -158,6 +185,9 @@ The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one c
 - An unknown procedure or a refused grant makes no call, and the run ends as `refused`.
 - A feed trigger asks for a read of its source workspace before the first effect. Example: a join workspace reads one workspace and writes in a second workspace. It can copy a record and send a notice. It can do nothing more. A test of the runner holds this case.
 - The host gives a `redact` port. No secret value enters the record.
+- A trigger can give the name and the type of its event, and the workspace and the collection of its feed. An expression reads them as `event.event`, `event.type`, `event.from` and `event.collection`. `event.name` is the kind of the trigger.
+- The run id is the hash of the document, the owner, the kind and the id of the trigger, and its event or its collection. Two events with one id thus start two runs.
+- The runner gives its limit of tries to `checkWorkflow`. One rule checks each retry.
 - `runQueue` (the entry `/service`) holds the runs that wait, with a bound. It refuses a duplicate and a full queue.
 
 | Status of a run | Meaning |

@@ -10,10 +10,16 @@ export interface TriggerEvent {
   readonly kind: string;
   /** The id of the event, for example the id of a delivery or the time of a schedule boundary. */
   readonly id: string;
-  /** The data of the event. A reference reads it as `event`. */
+  /** The data of the event. A reference reads it as `event.data`. */
   readonly data?: unknown;
+  /** For an event: the name of the event, for example `push`. A reference reads it as `event.event`. */
+  readonly event?: string;
+  /** For an event: its type, for example `opened`. A reference reads it as `event.type`. */
+  readonly type?: string;
   /** For a feed: the workspace that the feed reads. */
   readonly from?: string;
+  /** For a feed: the collection that the feed reads. */
+  readonly collection?: string;
   /** For a call: the workspace of the caller. */
   readonly caller?: string;
   /**
