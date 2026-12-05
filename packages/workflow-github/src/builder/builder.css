@@ -1,0 +1,863 @@
+/*
+ * The style sheet of the workflow builder. It has no palette: each color is a custom property that the host page gives.
+ * The site of coeval gives the values from its theme. A host page gives them from its own tokens.
+ *
+ * The host gives these colors. Each one has a light and a dark value in the host, if the host has a dark theme.
+ * --color-surface, --color-surface-sunken, --color-ink, --color-ink-secondary, --color-ink-muted, --color-rule,
+ * --color-control-border, --color-accent: the page, the text, the lines and the controls.
+ * --ce-names, --ce-run, --ce-derive, --ce-derive-wash, --ce-caps, --ce-focus, --ce-event, --ce-world, --ce-move,
+ * --ce-answer-wash, --ce-stop-wash: the meanings of the parts of a workflow.
+ *
+ * The host can give these optional values: --font-mono (the font of the code) and --sl-nav-height (the height of a fixed bar
+ * at the top of the page). The sizes (--space-*, --text-*, --radius) have values in the root of the builder.
+ * The test builder-css.test.ts holds this list to the sheet, and holds the sheet free of a palette.
+ */
+
+/* The sizes of the builder. A size is not a color, so the builder keeps its own values. */
+.wfb {
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1.0625rem;
+  --radius: 6px;
+}
+
+/* ------------------------------------------------------------------------------------- the frame */
+
+.wfb {
+  container-type: inline-size;
+  margin-block: var(--space-6);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+}
+
+.wfb * {
+  box-sizing: border-box;
+}
+
+.wfb-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  align-items: center;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.wfb-bar-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.wfb-bar-label {
+  color: var(--color-ink-muted);
+}
+
+.wfb-panel-title {
+  margin: 0 0 var(--space-3);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.wfb-caption {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-rule);
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-secondary);
+  line-height: 1.5;
+}
+
+.wfb-caption strong {
+  color: var(--color-ink);
+}
+
+/* ------------------------------------------------------------------------------------- controls */
+
+.wfb-btn {
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wfb-btn:hover {
+  background: var(--color-surface-sunken);
+}
+
+.wfb-btn[aria-pressed="true"] {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-surface);
+}
+
+.wfb-btn[data-variant="primary"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-surface);
+}
+
+.wfb-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wfb-btn:disabled:hover {
+  background: var(--color-surface);
+}
+
+.wfb-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------------------------- the parts */
+/* Colors: names (a value that the workflow reads) is blue, the run state is magenta, a secret is violet,
+   a problem is red with a "!" mark, the selected place is green with a pressed handle. */
+
+.wfb-grid {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-4);
+}
+
+@container (min-width: 50rem) {
+  .wfb-grid {
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .wfb-side {
+    position: sticky;
+    top: calc(var(--sl-nav-height, 4rem) + var(--space-3));
+    max-height: calc(100vh - var(--sl-nav-height, 4rem) - var(--space-6));
+    overflow: auto;
+  }
+}
+
+.wfb-form,
+.wfb-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.wfb-section,
+.wfb-job,
+.wfb-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.wfb-job {
+  border-left: 4px solid var(--ce-derive);
+  scroll-margin-top: calc(var(--sl-nav-height, 4rem) + var(--space-4));
+}
+
+.wfb-job-head,
+.wfb-card-head,
+.wfb-row,
+.wfb-needs,
+.wfb-triggers,
+.wfb-place-row,
+.wfb-add-named {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.wfb-card-head {
+  justify-content: space-between;
+}
+
+.wfb-card-head .wfb-panel-title {
+  margin: 0;
+}
+
+.wfb-job-id {
+  flex: 1 1 8rem;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-base, 1rem);
+  font-weight: 600;
+}
+
+.wfb-job-id:hover,
+.wfb-job-id:focus {
+  border-color: var(--color-control-border);
+}
+
+.wfb-job-meta {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--color-ink-muted);
+}
+
+.wfb-place-label {
+  color: var(--color-ink-muted);
+  font-size: var(--text-xs, 0.8rem);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.wfb-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wfb-field > span {
+  color: var(--color-ink-muted);
+  font-size: var(--text-xs, 0.8rem);
+}
+
+.wfb-lit,
+.wfb-select,
+.wfb-script {
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.wfb-lit {
+  max-width: 100%;
+}
+
+.wfb-script {
+  width: 100%;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs, 0.8rem);
+  resize: vertical;
+}
+
+.wfb-add {
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-3);
+  border: 1px dashed var(--color-control-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-ink-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wfb-add:hover {
+  border-style: solid;
+  color: var(--color-ink);
+}
+
+.wfb-add-job {
+  align-self: flex-start;
+}
+
+.wfb-mini {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-control-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink-secondary);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.wfb-need,
+.wfb-chip,
+.wfb-trigger {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-control-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--text-xs, 0.8rem);
+}
+
+.wfb-need,
+.wfb-chip {
+  cursor: pointer;
+}
+
+.wfb-need[aria-pressed="true"] {
+  border-color: var(--ce-derive);
+  background: var(--ce-derive-wash);
+  font-weight: 600;
+}
+
+.wfb-need[aria-pressed="true"]::before {
+  content: "✓";
+}
+
+.wfb-chip[data-kind="ref"] {
+  border-color: var(--ce-names);
+  color: var(--ce-names);
+  font-family: var(--font-mono, monospace);
+}
+
+.wfb-chip[data-kind="status"] {
+  border-color: var(--ce-run);
+  color: var(--ce-run);
+}
+
+.wfb-chip[data-kind="secret"] {
+  border-color: var(--ce-caps);
+  color: var(--ce-caps);
+}
+
+.wfb-chip[draggable="true"] {
+  cursor: grab;
+}
+
+.wfb-chip:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* The blocks of an expression. */
+
+.wfb-place {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.wfb-block {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+  max-width: 100%;
+  padding: 2px var(--space-2) 2px 2px;
+  border: 1px solid var(--color-rule);
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--color-surface-sunken);
+  vertical-align: middle;
+}
+
+.wfb-block .wfb-block {
+  background: var(--color-surface);
+}
+
+.wfb-block[data-shape="ref"] {
+  border-color: var(--ce-names);
+}
+
+.wfb-block[data-shape="secret"] {
+  border-color: var(--ce-caps);
+}
+
+.wfb-block[data-op="success"],
+.wfb-block[data-op="always"],
+.wfb-block[data-op="failure"],
+.wfb-block[data-op="cancelled"] {
+  border-color: var(--ce-run);
+}
+
+.wfb-block[data-selected] {
+  outline: 2px solid var(--ce-focus);
+  outline-offset: 1px;
+}
+
+.wfb-handle {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  min-height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+}
+
+.wfb-handle svg {
+  fill: currentColor;
+}
+
+.wfb-handle:hover,
+.wfb-handle[aria-pressed="true"] {
+  background: var(--ce-focus);
+  color: var(--color-surface);
+}
+
+.wfb-handle:focus-visible,
+.wfb-mini:focus-visible,
+.wfb-add:focus-visible,
+.wfb-chip:focus-visible,
+.wfb-need:focus-visible,
+.wfb-bool:focus-visible,
+.wfb-problem-link:focus-visible,
+.wfb-box:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.wfb-run {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.wfb-op {
+  color: var(--color-ink-secondary);
+  font-size: var(--text-xs, 0.8rem);
+  font-weight: 600;
+}
+
+.wfb-ref {
+  color: var(--ce-names);
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-xs, 0.8rem);
+  overflow-wrap: anywhere;
+}
+
+.wfb-secret-mark {
+  color: var(--ce-caps);
+  font-size: var(--text-xs, 0.8rem);
+  font-weight: 600;
+}
+
+.wfb-secret-mark::before {
+  content: "🔒︎ ";
+}
+
+.wfb-bool {
+  min-height: 1.75rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wfb-block .wfb-lit {
+  min-height: 1.75rem;
+  padding: 0 var(--space-1);
+  font-size: var(--text-xs, 0.8rem);
+}
+
+.wfb-empty {
+  color: var(--color-ink-muted);
+  font-style: italic;
+}
+
+.wfb-code {
+  overflow-wrap: anywhere;
+}
+
+/* The steps. */
+
+.wfb-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: wfb-step;
+}
+
+.wfb-step {
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  counter-increment: wfb-step;
+  scroll-margin-top: calc(var(--sl-nav-height, 4rem) + var(--space-4));
+}
+
+.wfb-step summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: 2.5rem;
+  padding: var(--space-1) var(--space-3);
+  cursor: pointer;
+}
+
+.wfb-step summary::before {
+  content: counter(wfb-step);
+  min-width: 1.25rem;
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wfb-step-title {
+  flex: 1 1 8rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wfb-step-kind {
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--color-surface-sunken);
+  color: var(--color-ink-secondary);
+  font-size: var(--text-xs, 0.8rem);
+}
+
+.wfb-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: 1px solid var(--color-rule);
+}
+
+/* The general mode: the picker of a procedure, the inputs of a call and the catalog. */
+
+.wfb-note {
+  margin: 0;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-sm, 0.875rem);
+}
+
+.wfb-tag {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-rule);
+  border-radius: 999px;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-xs, 0.8rem);
+  white-space: nowrap;
+}
+
+.wfb-need-mark {
+  color: var(--color-ink-secondary);
+}
+
+.wfb-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wfb-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.wfb-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wfb-picker-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wfb-picker-item:hover,
+.wfb-picker-item:focus-visible {
+  border-color: var(--color-ink-secondary);
+}
+
+.wfb-picker-words {
+  flex-basis: 100%;
+  color: var(--color-ink-secondary);
+  font-size: var(--text-sm, 0.875rem);
+}
+
+.wfb-views {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* Problems. */
+
+.wfb-count {
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--ce-event);
+  color: var(--color-surface);
+  font-size: var(--text-xs, 0.8rem);
+  font-weight: 600;
+}
+
+.wfb-count::before {
+  content: "! ";
+}
+
+.wfb-problems,
+.wfb-all-problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs, 0.8rem);
+}
+
+.wfb-problems li,
+.wfb-problem-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  color: var(--color-ink);
+}
+
+.wfb-import {
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.wfb-problem-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  background: var(--ce-event);
+  color: var(--color-surface);
+  font-weight: 700;
+  font-size: 0.7rem;
+}
+
+[data-level="warning"] .wfb-problem-mark {
+  background: var(--ce-world);
+}
+
+.wfb-problem-link {
+  width: 100%;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.wfb-problem-link:hover {
+  background: var(--color-surface-sunken);
+}
+
+.wfb-verdict {
+  padding: 0 var(--space-3);
+  border-radius: 999px;
+  background: var(--ce-event);
+  color: var(--color-surface);
+  font-weight: 600;
+  line-height: 1.8;
+}
+
+.wfb-verdict[data-ok] {
+  background: var(--ce-focus);
+}
+
+.wfb-message:empty {
+  display: none;
+}
+
+.wfb-message {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  background: var(--ce-stop-wash);
+  color: var(--color-ink);
+}
+
+/* A done action (a save, a remove) has the wash of an answer, not of a stop. */
+.wfb-message[data-tone="done"] {
+  background: var(--ce-answer-wash);
+}
+
+.wfb-hint {
+  margin: 0;
+  color: var(--color-ink-muted);
+}
+
+.wfb-paste {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-rule);
+}
+
+.wfb-paste .wfb-field {
+  align-self: stretch;
+}
+
+/* The tray of blocks: it stays at the bottom of the form while a person scrolls. */
+
+.wfb-tray {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-rule);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 -6px 18px rgb(0 0 0 / 0.12);
+}
+
+.wfb-tray-head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.wfb-tray-title {
+  margin: 0;
+}
+
+.wfb-tray-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-height: min(18rem, 45vh);
+  overflow: auto;
+}
+
+.wfb-tray-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.wfb-tray-group > .wfb-bar-label {
+  min-width: 4.5rem;
+  font-size: var(--text-xs, 0.8rem);
+}
+
+/* The diagram of the jobs. */
+
+.wfb-diagram {
+  overflow: auto;
+}
+
+.wfb-diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.wfb-need-line path:first-child {
+  stroke: var(--ce-move);
+  stroke-width: 1.75;
+}
+
+.wfb-need-line path:last-child {
+  fill: var(--ce-move);
+}
+
+.wfb-box {
+  cursor: pointer;
+}
+
+.wfb-box rect {
+  fill: var(--color-surface);
+  stroke: var(--ce-derive);
+  stroke-width: 1.5;
+}
+
+.wfb-box:hover rect,
+.wfb-box:focus-visible rect {
+  fill: var(--ce-derive-wash);
+}
+
+.wfb-box[data-error] rect {
+  stroke: var(--ce-event);
+  stroke-width: 2.5;
+  stroke-dasharray: 6 3;
+}
+
+.wfb-box-id {
+  fill: var(--color-ink);
+  font-family: var(--font-mono, monospace);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.wfb-box-meta {
+  fill: var(--color-ink-muted);
+  font-size: 12px;
+}
+
+.wfb-yaml {
+  max-height: 28rem;
+  margin: 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--color-surface-sunken);
+  font-size: var(--text-xs, 0.8rem);
+  line-height: 1.5;
+  white-space: pre;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wfb * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

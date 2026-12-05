@@ -35,7 +35,7 @@ header.header {
 }
 
 /* A page with a diagram gets a wide column. The prose keeps a short line, and the diagrams use the full width. */
-:root:has(.ce-figure) {
+:root:has(.ce-figure, .wfb) {
   --sl-content-width: 62rem;
 }
 

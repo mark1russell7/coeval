@@ -6,25 +6,41 @@
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./builder": "./src/builder/index.tsx",
+    "./builder/react": "./src/builder/WorkflowBuilder.tsx",
+    "./builder.css": "./src/builder/builder.css",
     "./package.json": "./package.json"
   },
   "files": [
     "build",
     "src",
-    "!src/**/*.test.ts"
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx"
   ],
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "scripts": {
-    "build": "tsdown",
+    "build": "vite build -c vite.builder.config.ts && tsdown",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "devDependencies": {
+    "@mark1russell7/board": "^0.1.0",
     "@mark1russell7/cue": "^2.1.1",
+    "@mark1russell7/highways": "^0.20.0",
     "@types/node": "^26.6.4",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
     "@vitest/coverage-v8": "^5.0.3",
+    "happy-dom": "^21.0.4",
+    "ireko": "^0.2.11",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
+    "vite": "^8.3.4",
     "vitest": "^5.0.3"
   },
   "description": "The GitHub Actions add-on of the workflow language: it reads and writes the YAML of GitHub, and each GitHub expression becomes a document.",
@@ -48,6 +64,11 @@
         "types": "./build/index.d.ts",
         "default": "./build/index.js"
       },
+      "./builder": {
+        "types": "./build/builder.d.ts",
+        "default": "./build/builder.js"
+      },
+      "./builder.css": "./build/builder.css",
       "./package.json": "./package.json"
     }
   }

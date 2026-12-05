@@ -2,11 +2,18 @@ import { MANIFEST_FORMAT, type Catalog, type CatalogEntry, catalogOfManifest } f
 
 const object = (properties: Readonly<Record<string, unknown>>, required: readonly string[] = []) => ({ type: "object", properties, required });
 
+/** The shape of the sample manifest: its format, its hash and its procedures. */
+export interface SampleManifest {
+  readonly format: string;
+  readonly hash: string;
+  readonly procedures: readonly Readonly<Record<string, unknown>>[];
+}
+
 /**
  * A sample manifest for the public site. Its paths and descriptions follow procedures of the client packages. Its
  * input schemas are a short form. A host gives the live manifest with the procedure `procedure.manifest`.
  */
-export const SAMPLE_MANIFEST = {
+export const SAMPLE_MANIFEST: SampleManifest = {
   format: MANIFEST_FORMAT,
   hash: "sample",
   procedures: [

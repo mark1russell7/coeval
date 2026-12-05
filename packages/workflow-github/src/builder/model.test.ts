@@ -1,11 +1,11 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { addJob, addStep, getIn, refChoices, setNeed } from "@mark1russell7/workflow";
-import { GITHUB_CONTEXT_CHOICES, checkGitHub, fromGitHub, toGitHub } from "@mark1russell7/workflow-github";
+import { GITHUB_CONTEXT_CHOICES, checkGitHub, fromGitHub, toGitHub } from "../index.ts";
 import { describe, expect, it } from "vitest";
-import { PALETTE, actionStep, blockOf, expressionsOf, githubJob, jobDiagram, jobsBoard, newWorkflow, runStep, type Block } from "./workflow-builder.ts";
+import { PALETTE, actionStep, blockOf, expressionsOf, githubJob, jobDiagram, jobsBoard, newWorkflow, runStep, type Block } from "./model.ts";
 
-const CORPUS = join(import.meta.dirname, "../../../workflow-github/corpus/template");
+const CORPUS = join(import.meta.dirname, "../../corpus/template");
 const files = readdirSync(CORPUS).filter((name) => name.endsWith(".yml"));
 
 /** This function gives each block of a document, with its children. */

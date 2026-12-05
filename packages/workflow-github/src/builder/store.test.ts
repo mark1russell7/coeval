@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { nameOf, savedId, secretValuesIn } from "./workflow-store.ts";
+import { nameOf, savedId, secretValuesIn } from "./store.ts";
 
 describe("the store of saved workflows", () => {
   test("a document with the name of a secret passes, and a value of a secret is found", () => {

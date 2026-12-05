@@ -26,6 +26,12 @@ export interface WorkflowStore {
   readonly remove: (id: string) => Promise<void>;
 }
 
+/** The props of the builder. A host with a store gets the bar of the saved workflows of its workspace. */
+export interface WorkflowBuilderProps {
+  readonly store?: WorkflowStore;
+  readonly workspace?: string;
+}
+
 /** The forms of known secret values: tokens of GitHub, npm, Slack, OpenAI and Anthropic, and keys of AWS and of private key files. */
 const SECRET_FORMS: readonly (readonly [string, RegExp])[] = [
   ["a GitHub token", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}/],

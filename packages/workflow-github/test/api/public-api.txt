@@ -36,7 +36,73 @@ splitText: build/index.d.ts#splitText
 toGitHub: build/index.d.ts#toGitHub
 toGitHubObject: build/index.d.ts#toGitHubObject
 
+## ./builder (build/builder.d.ts): names
+
+BUILDER_COLORS: build/builder.d.ts#BUILDER_COLORS
+BUILDER_CSS: build/builder.d.ts#BUILDER_CSS
+BUILDER_OPTIONAL: build/builder.d.ts#BUILDER_OPTIONAL
+MountOptions: build/builder.d.ts#MountOptions
+MountedBuilder: build/builder.d.ts#MountedBuilder
+type SavedMode: build/builder.d.ts#SavedMode
+type SavedWorkflow: build/builder.d.ts#SavedWorkflow
+type WorkflowBuilderProps: build/builder.d.ts#WorkflowBuilderProps
+type WorkflowStore: build/builder.d.ts#WorkflowStore
+mountBuilder: build/builder.d.ts#mountBuilder
+
+## ./builder.css: no declaration file for ./build/builder.css
+
+file ./builder.css: build/builder.css
+
 ## Declarations
+
+### build/builder.d.ts#BUILDER_COLORS
+export declare const BUILDER_COLORS: readonly string[];
+
+### build/builder.d.ts#BUILDER_CSS
+export declare const BUILDER_CSS: string;
+
+### build/builder.d.ts#BUILDER_OPTIONAL
+export declare const BUILDER_OPTIONAL: readonly string[];
+
+### build/builder.d.ts#MountOptions
+export interface MountOptions {
+  readonly styles?: boolean;
+}
+
+### build/builder.d.ts#MountedBuilder
+export interface MountedBuilder {
+  (): void;
+  readonly update: (props: WorkflowBuilderProps) => void;
+}
+
+### build/builder.d.ts#SavedMode
+type SavedMode = "general" | "github";
+
+### build/builder.d.ts#SavedWorkflow
+interface SavedWorkflow {
+  readonly id: string;
+  readonly name: string;
+  readonly mode: SavedMode;
+  readonly workspace: string;
+  readonly updated: string;
+  readonly doc: unknown;
+}
+
+### build/builder.d.ts#WorkflowBuilderProps
+interface WorkflowBuilderProps {
+  readonly store?: WorkflowStore;
+  readonly workspace?: string;
+}
+
+### build/builder.d.ts#WorkflowStore
+interface WorkflowStore {
+  readonly list: () => Promise<readonly SavedWorkflow[]>;
+  readonly save: (workflow: SavedWorkflow) => Promise<void>;
+  readonly remove: (id: string) => Promise<void>;
+}
+
+### build/builder.d.ts#mountBuilder
+export declare function mountBuilder(element: Element, props?: WorkflowBuilderProps, options?: MountOptions): MountedBuilder;
 
 ### build/index.d.ts#ExpressionIssue
 interface ExpressionIssue {
