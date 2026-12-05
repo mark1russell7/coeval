@@ -6520,3 +6520,25 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - One shadow has a fixed `rgb()` value. It is not a color of the palette, and it is the same in the light and the dark theme.
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH, because before 1.0.0 a new feature is a PATCH. The entries `./builder` and `./builder.css` are new. The root entry does not change.
+
+## D230 (2026-12-05): the host gives the catalog of procedures, and each entry names its package and its host
+
+**The decision.**
+
+- The builder takes the catalog of procedures of the host in a prop: `manifest` (a document) or `manifestUrl` (its address). It loads the address at the start (row W34).
+- Thus the default catalog of a host is the catalog of the host. The sample stays only for a page with no host, for example the site of coeval.
+- An entry of a manifest of the format `procedures.manifest/1` can have two optional text fields: `package` and `host`. The reader of `@mark1russell7/workflow` keeps them.
+- `package` is the package that defines the procedure. The picker groups the entries by it, or by the first part of the path.
+- `host` is the host that runs the procedure. The option `hosts` of `checkWorkflow` lists the hosts of the workspace. A step of a procedure of another host gets the warning `procedure-host` with the name of that host.
+- Thus a catalog can list each procedure of a family of packages, also a procedure that no host of the workspace runs yet. The warning tells this before a run.
+- The picker shows the packages first. A search reads all the entries and shows the first 8 matches.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The format belongs to the home of typed calls, not to this reader. | Accepted. The two fields are optional, thus a manifest without them stays valid. The home can add the fields to its type later. |
+| A catalog of each procedure lists procedures that the workspace cannot run. | Accepted. Each such entry shows its host in the picker, and the check gives a warning, not an error. |
+| A large manifest is slow to load. | Accepted. The reader keeps at most 5,000 entries, and the picker renders only the open package or 8 matches. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH. The fields, the option and the props are new and optional. Before 1.0.0, a new feature is a PATCH.

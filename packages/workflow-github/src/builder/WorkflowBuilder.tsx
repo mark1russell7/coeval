@@ -2,6 +2,7 @@ import { createContext, useContext, useDeferredValue, useEffect, useId, useMemo,
 import {
   BASE_STARTS,
   type Catalog,
+  catalogOfManifest,
   type CatalogEntry,
   type StartEntry,
   type Starts,
@@ -59,7 +60,7 @@ import {
   triggerText,
   type Path,
 } from "./model.ts";
-import { SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, loadHostCatalog } from "./catalog.ts";
+import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, nameOf, savedId as newSavedId, secretValuesIn } from "./store.ts";
 
@@ -90,6 +91,8 @@ interface Builder {
   readonly say: (text: string, tone?: MessageTone) => void;
   readonly mode: Mode;
   readonly catalog: Catalog;
+  /** The hosts of the workspace, from the props. Undefined: the builder does not compare hosts. */
+  readonly hosts: readonly string[] | undefined;
 }
 
 const BuilderContext = createContext<Builder | undefined>(undefined);
@@ -882,13 +885,71 @@ function ProcedureInputs({ at, procedure, entry }: { readonly at: Path; readonly
   );
 }
 
-/** The picker of a procedure of the catalog: a search and the first matches. A click adds a step that calls it. */
+/** The most matches of a search that the picker shows. */
+const PICKER_MATCHES = 8;
+
+/** One procedure of the picker: its key, its marks and its description. A click picks it. */
+function PickerItem({ entry, withPackage, onPick }: { readonly entry: CatalogEntry; readonly withPackage: boolean; readonly onPick: (entry: CatalogEntry) => void }) {
+  const { hosts } = useBuilder();
+  const away = hosts !== undefined && entry.host !== undefined && !hosts.includes(entry.host);
+  return (
+    <button type="button" className="wfb-picker-item" onClick={() => onPick(entry)}>
+      <code>{entry.key}</code>
+      {withPackage ? <span className="wfb-tag">{groupOf(entry)}</span> : null}
+      {entry.readOnly ? <span className="wfb-tag">reads only</span> : null}
+      {entry.destructive ? <span className="wfb-tag">removes data</span> : null}
+      {away ? (
+        <span className="wfb-tag" data-level="warning">
+          runs on {entry.host}
+        </span>
+      ) : null}
+      {entry.description === undefined ? null : <span className="wfb-picker-words">{entry.description}</span>}
+    </button>
+  );
+}
+
+/** One package of the picker: a button that opens the list of its procedures. */
+function PickerGroup({ group, onPick }: { readonly group: CatalogGroup; readonly onPick: (entry: CatalogEntry) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="wfb-picker-group" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <code>{group.name}</code>
+        <span className="wfb-tag">
+          {group.entries.length} {group.entries.length === 1 ? "procedure" : "procedures"}
+        </span>
+      </button>
+      {open ? (
+        <ul className="wfb-picker-list" aria-label={`The procedures of ${group.name}`}>
+          {group.entries.map((entry) => (
+            <li key={entry.key}>
+              <PickerItem entry={entry} withPackage={false} onPick={onPick} />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * The picker of a procedure of the catalog. With no search, it shows the packages, and each package opens its
+ * procedures. A search reads all the entries and shows the first matches. A click adds a step that calls the procedure.
+ */
 function ProcedurePicker({ job, onPick }: { readonly job: string; readonly onPick: (entry: CatalogEntry) => void }) {
   const { catalog } = useBuilder();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
-  const matches = filterCatalog(catalog, search);
-  const shown = matches.slice(0, 8);
+  const groups = useMemo(() => groupCatalog(catalog.entries), [catalog]);
+  const searching = search.trim() !== "";
+  const matches = searching ? filterCatalog(catalog, search) : catalog.entries;
+  const shown = matches.slice(0, PICKER_MATCHES);
+  const pick = (entry: CatalogEntry): void => {
+    onPick(entry);
+    setOpen(false);
+    setSearch("");
+  };
+  const count = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
   return (
     <div className="wfb-picker">
       <button type="button" className="wfb-add" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -897,28 +958,31 @@ function ProcedurePicker({ job, onPick }: { readonly job: string; readonly onPic
       {open ? (
         <div className="wfb-picker-body" role="group" aria-label={`Pick a procedure for the job ${job}`}>
           <input className="wfb-lit" type="search" placeholder="Search the catalog" aria-label="Search the catalog" value={search} onChange={(event) => setSearch(event.target.value)} />
-          <ul className="wfb-picker-list">
-            {shown.map((entry) => (
-              <li key={entry.key}>
-                <button
-                  type="button"
-                  className="wfb-picker-item"
-                  onClick={() => {
-                    onPick(entry);
-                    setOpen(false);
-                    setSearch("");
-                  }}
-                >
-                  <code>{entry.key}</code>
-                  {entry.readOnly ? <span className="wfb-tag">reads only</span> : null}
-                  {entry.destructive ? <span className="wfb-tag">removes data</span> : null}
-                  {entry.description === undefined ? null : <span className="wfb-picker-words">{entry.description}</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
+          {searching ? (
+            <ul className="wfb-picker-list" aria-label="The matches of the search">
+              {shown.map((entry) => (
+                <li key={entry.key}>
+                  <PickerItem entry={entry} withPackage onPick={pick} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="wfb-picker-list" aria-label="The packages of the catalog">
+              {groups.map((group) => (
+                <li key={group.name}>
+                  <PickerGroup group={group} onPick={pick} />
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="wfb-note" aria-live="polite">
-            {matches.length === 0 ? "No procedure matches." : matches.length > shown.length ? `${String(shown.length)} of ${String(matches.length)} matches. Type more words.` : `${String(matches.length)} ${matches.length === 1 ? "match" : "matches"}.`}
+            {!searching
+              ? `${count(catalog.entries.length, "procedure", "procedures")} in ${count(groups.length, "package", "packages")}. Open a package, or search all of them.`
+              : matches.length === 0
+                ? "No procedure matches."
+                : matches.length > shown.length
+                  ? `${String(shown.length)} of ${String(matches.length)} matches. Type more words.`
+                  : `${count(matches.length, "match", "matches")}.`}
           </p>
         </div>
       ) : null}
@@ -937,8 +1001,10 @@ function CatalogPanel(props: {
   readonly onLoad: (catalog: Catalog, source: string) => void;
   readonly onStarts: (starts: Starts, source: string) => void;
   readonly onSample: () => void;
+  /** The text of the button that gives the first catalog again: the samples, or the catalog of the host. */
+  readonly resetLabel: string;
 }) {
-  const { source, starts, startsSource, onLoad, onStarts, onSample } = props;
+  const { source, starts, startsSource, onLoad, onStarts, onSample, resetLabel } = props;
   const { catalog } = useBuilder();
   const unknown = useMemo(() => grantsUnknown(catalog), [catalog]);
   const [address, setAddress] = useState("");
@@ -992,7 +1058,7 @@ function CatalogPanel(props: {
           Load
         </button>
         <button type="button" className="wfb-btn" onClick={onSample}>
-          Use the samples
+          {resetLabel}
         </button>
       </form>
       {state === "" ? null : (
@@ -1007,6 +1073,18 @@ function CatalogPanel(props: {
 const SAMPLE_SOURCE = "A sample catalog. Its names come from the client packages. Load the manifest of your host for the live list.";
 const SAMPLE_STARTS_SOURCE = "Sample starts: two events and two feeds. Load the starts of your host for its live events and feeds.";
 const HOST_STARTS_SOURCE = "The starts of the workspace, from the host.";
+const HOST_SOURCE = "The catalog of the host: each procedure that it describes.";
+const LOADING_SOURCE = "The catalog of the host loads.";
+
+/** This function gives the first catalog and its source: the manifest of the host, an empty catalog while its address loads, or the sample. */
+function firstCatalog(manifest: unknown, manifestUrl: string | undefined): { readonly catalog: Catalog; readonly source: string } {
+  if (manifest !== undefined) {
+    const catalog = catalogOfManifest(manifest);
+    return { catalog, source: catalog.problems.length === 0 ? HOST_SOURCE : `${HOST_SOURCE} It has problems: ${catalog.problems.slice(0, 2).join(" ")}` };
+  }
+  if (manifestUrl !== undefined) return { catalog: EMPTY_CATALOG, source: LOADING_SOURCE };
+  return { catalog: SAMPLE_CATALOG, source: SAMPLE_SOURCE };
+}
 
 /** The document of the workflow as JSON: the main view of a general workflow. */
 function DocumentView({ doc }: { readonly doc: unknown }) {
@@ -1457,14 +1535,41 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace, starts: hostStarts }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
+  // A host catalog gives a new workflow with no step: the first entry of a large catalog is not a good first step.
+  const hostCatalog = manifest !== undefined || manifestUrl !== undefined;
   const [doc, setDoc] = useState<unknown>(() => {
-    const first = startDoc("new").doc;
+    const first = startDoc("new", hostCatalog ? EMPTY_CATALOG : SAMPLE_CATALOG).doc;
     return workspace === undefined ? first : setIn(first, ["value", "workspace"], workspace);
   });
-  const [catalog, setCatalog] = useState<Catalog>(SAMPLE_CATALOG);
-  const [catalogSource, setCatalogSource] = useState(SAMPLE_SOURCE);
+  // The catalog of procedures: the manifest of the host, the manifest at its address, or the sample. New props replace a loaded catalog.
+  const [catalog, setCatalog] = useState<Catalog>(() => firstCatalog(manifest, manifestUrl).catalog);
+  const [catalogSource, setCatalogSource] = useState(() => firstCatalog(manifest, manifestUrl).source);
+  const [given, setGiven] = useState({ manifest, manifestUrl });
+  const [loads, setLoads] = useState(0);
+  if (given.manifest !== manifest || given.manifestUrl !== manifestUrl) {
+    setGiven({ manifest, manifestUrl });
+    const next = firstCatalog(manifest, manifestUrl);
+    setCatalog(next.catalog);
+    setCatalogSource(next.source);
+  }
+  useEffect(() => {
+    if (manifest !== undefined || manifestUrl === undefined) return;
+    let current = true;
+    loadCatalog(manifestUrl)
+      .then((loaded) => {
+        if (!current) return;
+        setCatalog(loaded);
+        setCatalogSource(loaded.entries.length === 0 ? `The catalog of the host did not load. ${loaded.problems.join(" ")}` : loaded.problems.length === 0 ? HOST_SOURCE : `${HOST_SOURCE} It has problems: ${loaded.problems.slice(0, 2).join(" ")}`);
+      })
+      .catch((error: unknown) => {
+        if (current) setCatalogSource(`The catalog of the host did not load. ${error instanceof Error ? error.message : String(error)}`);
+      });
+    return () => {
+      current = false;
+    };
+  }, [manifest, manifestUrl, loads]);
   const [mode, setMode] = useState<Mode>("general");
   const [savedId, setSavedId] = useState<string | undefined>(undefined);
   // A host can give another workspace with the open workflow (the update of mountBuilder). The workflow moves to it, and the next Save makes a new saved workflow there.
@@ -1494,7 +1599,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts }
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
   const live = useDeferredValue(doc);
-  const issues = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures, starts: starts.entries }) : checkGitHub(live)), [live, mode, procedures, starts]);
+  const issues = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures, starts: starts.entries, ...(hosts === undefined ? {} : { hosts }) }) : checkGitHub(live)), [live, mode, procedures, starts, hosts]);
   const startCatalog = mode === "general" ? starts : GITHUB_STARTS;
   const messageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -1520,6 +1625,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts }
     say,
     mode,
     catalog,
+    hosts,
   };
   const jobs = keysOf(getIn(doc, ["value", "jobs"]));
   const triggers = getIn(doc, ["value", "triggers"]);
@@ -1686,7 +1792,18 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts }
                   setStarts(next);
                   setStartsSource(source);
                 }}
+                resetLabel={hostCatalog ? "Use the catalog of the host" : "Use the samples"}
                 onSample={() => {
+                  if (hostCatalog) {
+                    // The host gave the catalog and the starts: the button gives them again, not the samples.
+                    const first = firstCatalog(manifest, manifestUrl);
+                    setCatalog(first.catalog);
+                    setCatalogSource(first.source);
+                    setLoads((n) => n + 1);
+                    setStarts(hostStarts === undefined ? { entries: BASE_STARTS, problems: [] } : startsOf(hostStarts));
+                    setStartsSource(hostStarts === undefined ? "The base starts only. Load the starts of the host for its events and feeds." : HOST_STARTS_SOURCE);
+                    return;
+                  }
                   setCatalog(SAMPLE_CATALOG);
                   setCatalogSource(SAMPLE_SOURCE);
                   setStarts(SAMPLE_STARTS);

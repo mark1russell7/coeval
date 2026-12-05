@@ -93,6 +93,9 @@ interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
   readonly workspace?: string;
   readonly starts?: unknown;
+  readonly manifest?: unknown;
+  readonly manifestUrl?: string;
+  readonly hosts?: readonly string[];
 }
 
 ### build/builder.d.ts#WorkflowStore

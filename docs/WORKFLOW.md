@@ -144,6 +144,9 @@ The page holds only its view. The rules are in the packages (D224):
 - The picker of a start reads the catalog of starts (W27). The host gives it in the prop `starts`, or the catalog panel loads it.
 - A load of the panel reads the field `format`. A document of `workflow.starts/1` is a catalog of starts. Each other document is a manifest of procedures.
 - The sample starts are not facts of a host. Thus a live manifest of procedures removes them, and the base starts stay.
+- The host gives its catalog of procedures in the prop `manifest` or `manifestUrl` (W34). Then a person types no address, and the builder shows no sample.
+- The picker groups the procedures by package. Its search reads all the entries and shows the first 8 matches.
+- An entry of a manifest can name its package and its host. With the prop `hosts`, a step of a procedure of another host gets the warning `procedure-host`.
 - A start shows the fields of its kind. A schedule has a cron line and a time zone. An event has its types. An event or a feed has a condition `when`. A click or a call has a summary.
 - The builder does not check a cron line. The schedule model of the home of schedules gives that check and the next times (W21).
 - The run rules of a job or a step are in a folded part: the time limit, the matrix, the retry rule and `continue`.

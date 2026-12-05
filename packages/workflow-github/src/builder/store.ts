@@ -35,6 +35,18 @@ export interface WorkflowBuilderProps {
    * the builder shows a sample catalog.
    */
   readonly starts?: unknown;
+  /**
+   * The catalog of procedures of the host: a manifest of the format `procedures.manifest/1`. It goes before
+   * `manifestUrl`. Without the two, the builder shows a sample catalog.
+   */
+  readonly manifest?: unknown;
+  /** The address of the manifest of the host. The builder loads it when it starts, thus a person types no address. */
+  readonly manifestUrl?: string;
+  /**
+   * The hosts that run procedures for the workspace. A step that calls a procedure of another host gets a warning.
+   * Without it, the check does not compare hosts.
+   */
+  readonly hosts?: readonly string[];
 }
 
 /** The forms of known secret values: tokens of GitHub, npm, Slack, OpenAI and Anthropic, and keys of AWS and of private key files. */

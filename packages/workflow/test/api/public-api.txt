@@ -93,6 +93,8 @@ interface CatalogEntry {
   readonly path: readonly string[];
   readonly description?: string;
   readonly tags: readonly string[];
+  readonly package?: string;
+  readonly host?: string;
   readonly fields: readonly CatalogField[];
   readonly info: ProcedureInfo & {
     readonly idempotent?: boolean;
@@ -137,6 +139,7 @@ interface ProcedureInfo {
     readonly write?: readonly string[];
   };
   readonly required?: readonly string[];
+  readonly host?: string;
 }
 
 ### build/index.d.ts#RefChoice
@@ -337,6 +340,7 @@ interface WorkflowCheckOptions {
   readonly machine?: Machine;
   readonly access?: Access;
   readonly procedures?: Readonly<Record<string, ProcedureInfo>>;
+  readonly hosts?: readonly string[];
   readonly hostNames?: readonly string[];
   readonly callNamespaces?: readonly string[];
   readonly openSecrets?: boolean;
