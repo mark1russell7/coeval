@@ -435,6 +435,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W24 | The client marks each input that names a workspace with `x-workspace` in its schemas. Then the grant check of a live catalog knows each workspace input, and the sample catalog comes from a released manifest | waiting (on the home of typed calls) | W14 |
 | W25 | The builder entry on npm. A host serves it, and the built copy in the folder of the host goes | next | W14 |
 | W26 | The builder after the critic of D226: the mode from the document, the difference after a load of a catalog, the hash of the catalog in the document, nested workspace inputs, and a check of each value against its schema | next | W14 |
+| W27 | The starts and the jobs of the general mode. A start comes from a catalog of the events, feeds and calls of the host, or from a schedule. A job has needs, a condition, a matrix, a retry and a time limit, and it runs with the grants of its workspace, with no runner label | next | W14, W4 |
 
 ## The research
 

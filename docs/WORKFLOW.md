@@ -211,3 +211,4 @@ One critic read the facts before the design was final. These are the points agai
 | W24 | The client marks each workspace input with `x-workspace`, and the sample catalog comes from a released manifest. |
 | W25 | The builder entry on npm. A host serves it, and the built copy goes. |
 | W26 | The mode from the document, the difference of a new catalog, nested workspace inputs and a check of each value. |
+| W27 | The starts and the jobs of the general mode: starts from a catalog of the host, jobs with no runner label. |
