@@ -31,7 +31,7 @@ export function isSecretRef(value: unknown): value is SecretRef {
 
 const ok = (value: unknown): Result => ({ ok: true, value });
 
-function textOf(value: unknown): string | undefined {
+function scalarText(value: unknown): string | undefined {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (value === null) return "";
@@ -51,49 +51,49 @@ const OPS: Readonly<Record<string, (...args: unknown[]) => unknown>> = {
     noSecret("contains", args);
     const [where, what] = args;
     if (Array.isArray(where)) return where.some((item) => item === what);
-    const a = textOf(where);
-    const b = textOf(what);
+    const a = scalarText(where);
+    const b = scalarText(what);
     if (a === undefined || b === undefined) throw new TypeError("contains takes a list or a text, and a value.");
     return a.toLowerCase().includes(b.toLowerCase());
   },
   startsWith: (...args) => {
     noSecret("startsWith", args);
-    const [a, b] = args.map(textOf);
+    const [a, b] = args.map(scalarText);
     if (a === undefined || b === undefined) throw new TypeError("startsWith takes two texts.");
     return a.toLowerCase().startsWith(b.toLowerCase());
   },
   endsWith: (...args) => {
     noSecret("endsWith", args);
-    const [a, b] = args.map(textOf);
+    const [a, b] = args.map(scalarText);
     if (a === undefined || b === undefined) throw new TypeError("endsWith takes two texts.");
     return a.toLowerCase().endsWith(b.toLowerCase());
   },
   join: (...args) => {
     noSecret("join", args);
     const [list, separator = ","] = args;
-    const by = textOf(separator) ?? ",";
-    if (!Array.isArray(list)) return textOf(list) ?? "";
-    return list.map((item) => textOf(item) ?? "").join(by);
+    const by = scalarText(separator) ?? ",";
+    if (!Array.isArray(list)) return scalarText(list) ?? "";
+    return list.map((item) => scalarText(item) ?? "").join(by);
   },
   toJSON: (...args) => {
     noSecret("toJSON", args);
     return JSON.stringify(args[0] ?? null, null, 2);
   },
   fromJSON: (...args) => {
-    const text = textOf(args[0]);
+    const text = scalarText(args[0]);
     if (text === undefined) throw new TypeError("fromJSON takes a text.");
     return JSON.parse(text) as unknown;
   },
   format: (...args) => {
     noSecret("format", args);
     const [pattern, ...values] = args;
-    const text = textOf(pattern);
+    const text = scalarText(pattern);
     if (text === undefined) throw new TypeError("format takes a text first.");
     return text.replace(/\{\{|\}\}|\{(\d+)\}/g, (match, index: string | undefined) => {
       if (match === "{{") return "{";
       if (match === "}}") return "}";
       const value = values[Number(index)];
-      return textOf(value) ?? JSON.stringify(value);
+      return scalarText(value) ?? JSON.stringify(value);
     });
   },
 };
@@ -141,7 +141,7 @@ const EVALUATORS: Readonly<Record<string, Evaluator>> = {
       const result = part.evaluate();
       if (!result.ok) return result;
       if (isSecretRef(result.value)) return fail("#VALUE!", "A secret cannot be part of a text. Give it to a call as an input.");
-      const text = textOf(result.value);
+      const text = scalarText(result.value);
       out += text ?? JSON.stringify(result.value);
     }
     return ok(out);
