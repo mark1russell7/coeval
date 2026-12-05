@@ -1,0 +1,17 @@
+# @mark1russell7/workflow
+
+A workflow as a document of coeval: triggers, jobs, steps that call procedures, the data between the steps, conditions, matrices and references to secrets.
+
+```ts
+import { SAMPLE_WORKFLOW, checkWorkflow, workflowGraph, workflowMachine } from "@mark1russell7/workflow";
+
+const issues = checkWorkflow(SAMPLE_WORKFLOW); // [] for a good workflow
+const graph = workflowGraph(SAMPLE_WORKFLOW); // the nodes, the edges and the layers of the jobs
+const machine = workflowMachine(); // the kernel machine of the language
+```
+
+- `checkWorkflow` gives each problem with its JSON path. It takes a grant check of the workspaces and a catalog of procedures as options.
+- `workflowGraph` gives the triggers, the jobs and the steps, with the edges of the needs and of the data.
+- `workflowMachine` gives the machine for `check`, `prepare` and `run` of the kernel. A call of a procedure is one effect, with the path of the procedure as its kind.
+
+The design is in [`docs/WORKFLOW.md`](../../docs/WORKFLOW.md).

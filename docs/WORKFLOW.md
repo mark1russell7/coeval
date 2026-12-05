@@ -1,0 +1,149 @@
+# The workflow language
+
+This file is the design of the workflow language of coeval. The package is `packages/workflow` (`@mark1russell7/workflow`). The roadmap rows are W1 to W7, and the decision is D222.
+
+## The goal
+
+A workflow is a declarative document. A person builds it with clicks. A runner starts it from a trigger, and each step calls a procedure. The same document shows as a diagram, as a form of blocks and as the YAML of a host.
+
+The core names no host. GitHub Actions is the first add-on. It reads and writes the YAML of GitHub, and it shows each GitHub expression as a block.
+
+## The document
+
+A workflow is the document `{ type: "workflow", value }`. Its value has these fields:
+
+| Field | What it holds |
+| --- | --- |
+| `name`, `summary` | The text of the workflow. |
+| `workspace` | The id of the workspace of the workflow. The workflow runs with the grants of this workspace only. |
+| `triggers` | A list of trigger documents. |
+| `inputs` | The inputs of the workflow, as data: a type, a default and a description for each one. |
+| `secrets` | The names of the secrets of the workflow. It holds names, not values. |
+| `env` | Values for each job, as expressions. |
+| `jobs` | A map of job documents, by id. |
+| `outputs` | The outputs of the workflow, as expressions over the jobs. |
+| `layers` | The data of add-ons, for example the facts of one host that the core does not model. |
+
+### Triggers
+
+Each trigger is a kind of the namespace `trigger`.
+
+| Kind | Starts the workflow when |
+| --- | --- |
+| `["trigger", "manual"]` | A person clicks. |
+| `["trigger", "schedule"]` | A time of a cron line comes, in a time zone. |
+| `["trigger", "event"]` | An event of the host comes. The condition `when` selects the events. |
+| `["trigger", "feed"]` | A record of a collection of a workspace is new or changed. This is a read of that workspace. |
+| `["trigger", "call"]` | Another workflow calls this workflow. |
+
+An add-on adds its own trigger kinds to the namespace.
+
+### Jobs and steps
+
+A job is `{ type: "job", value }`. It has `steps` in order, and `needs`: the ids of the jobs that run before it. Jobs with no need between them run at the same time. A job can have a condition `if`, a `matrix`, `env`, `outputs` and a `timeout`.
+
+A step is `{ type: "step", value }`. Its field `do` holds one call. A step can also have an `id`, a `name`, a condition `if`, `env`, a `retry` rule, a `timeout` and `continue` (the job continues after a failure of the step).
+
+### Calls
+
+A call is a document of the namespace `procedure`. The keys after `procedure` are the path of the procedure:
+
+```json
+{ "type": ["procedure", "git", "clone"], "value": { "branch": "main" } }
+```
+
+Each input is an expression. A call is on the run side, and its effect has the kind of its path: `procedure.git.clone`. Thus a capability names procedures, and a run without the capability of a call refuses the call.
+
+### Expressions
+
+An expression is a document of the formula kit of the kernel: `lit`, `ref`, `if`, `and`, `or`, `let` and the operations. A bare JSON value in the position of an expression is a literal. The workflow language adds the operations `contains`, `startsWith`, `endsWith`, `join`, `toJSON`, `fromJSON` and `format`. A text with values in it is a `template`:
+
+```json
+{ "type": "template", "value": ["Release on ", { "type": "ref", "value": ["names", "inputs", "channel"] }] }
+```
+
+A reference reads a name or the event. The names are `inputs`, `env`, `matrix`, `job`, `steps` (only the earlier steps of the job), `needs` (only the jobs in `needs`) and `jobs` (only in the outputs of the workflow).
+
+### Secrets
+
+A secret is the document `{ type: "secret", value: "NAME" }`. Its value is a frozen reference `{ secret: "NAME" }`, not the value of the secret. These rules keep the value out of each record:
+
+- Only an input of a call can hold a secret. The check refuses a secret in a text, a condition or an output.
+- A template and each operation refuse a secret. No evaluation gives its value as text.
+- The effect of a call holds the reference. The host of the procedure reads the secret at the boundary of the procedure, thus no log and no replay holds the value.
+- A reference to `names.secrets` is an error. A secret is not a name.
+
+## The checks
+
+`checkWorkflow(doc, options)` gives each problem with its JSON path. It does not throw.
+
+- The kernel `check` checks the kinds, the shapes, the operations and the names.
+- The ids of jobs and steps are valid, and the ids of the steps of a job are unique.
+- Each need names a job, and no cycle of needs exists (the kernel `cycles`).
+- Each reference reads a name that its position can read. A step reads only the earlier steps, and a job reads only the jobs that it needs.
+- Each secret is declared, and only an input of a call holds it.
+- Each cron line has five fields.
+- With a catalog of procedures, each call names a known procedure and gives the inputs that the procedure must have.
+- The grant check of the workspaces checks each feed trigger and each call with a workspace input. A feed needs a read grant. A call needs a read or a write grant. A computed workspace input gives a warning, and the runner checks it at the run.
+
+The grant check is a parameter: `(from, access, target) => { ok, why }`. The host binds its model of the workspaces. The package imports no model.
+
+`workflowGraph(doc)` gives the nodes (triggers, jobs and steps), the edges (`start`, `needs`, `next` and `data`) and the layers of the jobs in the order of their needs. The data edges come from the references, thus the builder shows each value that moves between two steps.
+
+## The GitHub add-on (W2)
+
+The add-on reads the YAML of a GitHub workflow into a workflow document, and it writes the document back as YAML.
+
+- The parser is the `yaml` package, with `parseDocument`. The add-on keeps the tree of the source in its layer. The export changes only the nodes of the edits. Thus an unchanged file exports byte for byte, and an edited file keeps its comments.
+- A GitHub expression `${{ ... }}` is a document of the formula kit. Its grammar is a profile of the syntax kit of coeval (C15). The node keeps its source text, and the export prints that text again unless an edit changed the node.
+- A `uses:` step and a `run:` step are kinds of the namespace `github`. Only GitHub runs them. The runner of the core runs only procedure calls.
+- The function names of GitHub are not case-sensitive (`fromJson` and `fromJSON`). The profile reads both.
+- An `if:` without `${{ }}` is an expression too.
+- The add-on refuses YAML anchors in version 1. The corpus has none.
+- Each key that the add-on does not model stays in the layer `github/1`, thus the round trip keeps it.
+
+The corpus of the round trip is the reusable workflows of the template repository: 29 files, of which 15 are reusable, with 613 expressions. Only 6 expressions are in a `run:` script. 25 are in an `if:`, and 574 are in other values. Thus most expressions become blocks.
+
+## The builder (W3)
+
+The builder is a live page of the site. A person adds triggers, jobs and steps by clicks, connects the data with drag and drop, and sees the YAML. Each expression is a block, not typed code. The builder leads with a form of blocks, and the diagram of the jobs is the second view. The diagram uses the layout of graphs and the routes of edges of the shared packages. The page works at the widths 1280 and 390, in the light and the dark theme, with a keyboard and with reduced motion.
+
+## The runner (W4)
+
+The runner starts a workflow from its triggers on the service runner of the shared packages. The state machine of each run and of each step is data. Each step is one effect, thus record and replay of the kernel serve the runs.
+
+- The address of an effect is the id of its step and its try number, not its place in the document. Each run keeps the hash of the document.
+- A resumed run replays the effects of its log, then it runs live. The kernel gets a `perform` that replays first and then runs (a new row of the kernel).
+- Each call gets an idempotency key: the run id, the step id and the try number.
+- The runner asks the grant check at each effect that reads or writes a workspace, and at the subscription of a feed. It records each answer. With no grant, it refuses.
+- The record of a run holds the run id, the hash of the document, the workspace, the grant answers, the trigger event and the inputs.
+- For each effect, the record holds its address, its procedure, its times and its outcome. The payload keeps each secret as a reference.
+- The record also holds the final status of the run.
+
+## The case against
+
+One critic read the facts before the design was final. These are the points against it, and the answer to each one.
+
+| Point | Answer |
+| --- | --- |
+| The address of an effect is its place in the document. An edit of the document moves each address, thus a replay fails. | The runner keys each effect by step id and try number, and it keeps the hash of the document of each run. |
+| `replayer` gives `#REPLAY!` for an effect that is not in the log. Thus a resumed run cannot continue live. | A kernel row adds a `perform` that replays and then runs live (W4). |
+| A schedule of the kernel makes a node of the run side a sink. Thus a schedule cannot carry the data between steps. | The runner uses a schedule only for the parts that derive. The steps run in the order of the jobs. |
+| The law of the syntax kit is `parse(print(doc)) = doc`. An import needs `print(parse(text)) = text`. | Each expression node keeps its source text, and the export prints it unless an edit changed it. |
+| A YAML round trip loses comments and the form of block texts. The corpus has 1197 comment lines and 163 block texts. | The add-on keeps the tree of the source and changes only the edited nodes. |
+| `${{ github.event.* }}` in a `run:` script is a script injection. | The builder moves such a value to `env:`, and the script reads the variable. Today only 6 expressions of the corpus are in a script. |
+| A visual builder with a graph is hard to use at the width of a phone. | The builder leads with a form of blocks. The graph stays simple. |
+| A second reader of GitHub expressions exists in the conventions package. Two readers drift. | The coeval profile is the one home of the grammar. A row (W6) moves the reader of the conventions package onto it. |
+| A secret can leak through a text, a log or a replay. | Only an input of a call holds a secret, as a reference. A test searches each output of a run for a canary secret. |
+
+## The rows
+
+| ID | Item |
+| --- | --- |
+| W1 | The document, its kinds, its checks and its graph, as the package `@mark1russell7/workflow`. This file. |
+| W2 | The GitHub add-on: import and export of YAML, a round trip on the corpus, each expression as a block. |
+| W3 | The builder: a live page of the site. |
+| W4 | The runner on the service runner, with record, replay and the grant check. |
+| W5 | A feed between two workspaces as a workflow, on the runner. |
+| W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2. |
+| W7 | The first npm release of `@mark1russell7/workflow`. |

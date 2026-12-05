@@ -405,6 +405,20 @@ Since 2026-10-24, the work of each language on its integration happens in the re
 | M17 | The formula language of render reads and writes its text through a profile of the syntax kit (D41), not its own parser | later, in the repository of the language | C15 |
 | M18 | The spreadsheet formula syntax of Vex and the algebra syntax of another language become profiles of the syntax kit (D41) | later, in the repositories of the languages | C15 |
 
+## The workflow language
+
+A workflow is a document of a language of coeval: its triggers, its jobs, its steps that call procedures, and the data between them. [`WORKFLOW.md`](WORKFLOW.md) gives the design and the case against it (D222).
+
+| ID | Item | Status | Depends on |
+| --- | --- | --- | --- |
+| W1 | The workflow document, its kinds, its checks (`checkWorkflow`) and its graph (`workflowGraph`), in the package `packages/workflow` | done (2026-12-05, D222) | |
+| W2 | The GitHub add-on: import and export of YAML with the source tree kept, a round trip on the corpus of reusable workflows, each GitHub expression as a document of a syntax profile | in progress | W1 |
+| W3 | The builder: a live page of the site, with triggers, jobs and steps by clicks, the data by drag and drop, each expression as a block, and the YAML | next | W2 |
+| W4 | The runner on the service runner: a state machine for each run, record and replay by step id, a `perform` that replays and then runs live, the grant check at each effect | next | W1 |
+| W5 | A feed between two workspaces as a workflow on the runner | next | W4 |
+| W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2 | later, in the repository of conventions | W2 |
+| W7 | The first npm release of `@mark1russell7/workflow` | waiting (on the release owner) | W1 |
+
 ## The research
 
 Each study answers one research question and ranks its proposals. The folder `docs/research/` keeps the studies, and its [README](research/README.md) lists them.

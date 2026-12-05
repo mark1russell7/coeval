@@ -6235,3 +6235,35 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - A long record gives a long message. The add-on chooses a short text if it needs one.
 
 **SemVer.** A new optional field of the type `RecordsJoinOptions`. No export that exists changes. Before 1.0.0, a feature increases PATCH: 0.38.3.
+
+## D222 (2026-12-05): a workflow is a document of a language of coeval
+
+**Context.** A person builds a workflow with clicks, and a runner starts it. GitHub Actions is one host of workflows, but a workflow of the owner also calls procedures and reads the records of workspaces. A builder needs one document under the form, the diagram and the YAML.
+
+**Decision.**
+
+- A workflow is the document `{ type: "workflow", value }` of the language `workflow`, in the package `packages/workflow` (`@mark1russell7/workflow`).
+- The kinds are `workflow`, `job`, `step`, `matrix`, `template`, `secret`, the namespace `trigger` and the namespace `procedure`.
+- A step calls one procedure. The call is a document of the namespace `procedure`, on the run side. Its effect has the kind of its path, thus a capability names procedures.
+- The namespace is `procedure`, not `call`. The formula kit has a kind `call` for a function call, and the merge refuses a kind and a namespace with one name.
+- An expression is a document of the formula kit. A bare JSON value in its position is a literal (`of: "lit"`).
+- A secret is a reference by name. Only an input of a call holds it, and no evaluation gives it as text.
+- Each workflow belongs to one workspace, and it runs with the grants of that workspace only. The grant check is a parameter of the check and of the runner. The package imports no model of workspaces.
+- GitHub Actions is an add-on. Its YAML is an import and an export, and the facts of GitHub stay in a layer.
+
+**Alternatives.**
+
+- The YAML of GitHub as the document. Then each host needs the rules of GitHub, and a procedure call has no form.
+- A new schema with no kernel. Then the check, the effects, record and replay and the syntax kit need a second copy.
+- A secret as a name in the context. Then a template or an operation can give its value as text.
+
+**Why.** The kernel already gives the check, the effects with capabilities, record and replay, the graph analysis and the syntax kit. The language adds only the kinds of a workflow.
+
+**Limits.**
+
+- The core runner runs only procedure calls. A `uses:` or `run:` step of GitHub runs only on GitHub.
+- The check reads the names of a reference by its position. A computed workspace input gets its grant check at the run.
+
+**The case against.** `WORKFLOW.md` gives each point of the critic and its answer.
+
+**SemVer.** A new private package at 0.1.0. No package that exists changes.

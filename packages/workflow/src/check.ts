@@ -1,0 +1,354 @@
+import { type Key, type Machine, type NodeGraph, check, cycles, isEnvelope, isRecord, nodeLayers } from "@mark1russell7/coeval";
+import { workflowMachine } from "./language.ts";
+
+/** One problem of a workflow, at the JSON path of its value. */
+export interface WorkflowIssue {
+  readonly level: "error" | "warning";
+  /** A stable code, for example `needs-unknown`. A kernel issue keeps its code, for example `#NAME?`. */
+  readonly code: string;
+  /** The keys from the root JSON value of the document to the value with the problem. */
+  readonly at: readonly Key[];
+  readonly message: string;
+}
+
+/** The answer of a grant check: `ok`, and the words of the reason. */
+export interface AccessAnswer {
+  readonly ok: boolean;
+  readonly why: string;
+}
+
+/**
+ * The grant check of the workspaces: can the workspace `from` read or write the workspace `target`? The host binds its
+ * model of the workspaces. A workflow runs with the grants of its own workspace only.
+ */
+export type Access = (from: string, access: "read" | "write", target: string) => AccessAnswer;
+
+/** The facts of one procedure for a check. */
+export interface ProcedureInfo {
+  /** The inputs that name a workspace, by the access of the call to that workspace. */
+  readonly workspaces?: { readonly read?: readonly string[]; readonly write?: readonly string[] };
+  /** The names of the inputs that the procedure needs. */
+  readonly required?: readonly string[];
+}
+
+/** The options of `checkWorkflow`. */
+export interface WorkflowCheckOptions {
+  /** The machine. The default is `workflowMachine()`. An add-on gives the machine with its language. */
+  readonly machine?: Machine;
+  /** The grant check. Without it, the check finds no grant problem. */
+  readonly access?: Access;
+  /** The procedures that a step can call, by the path with dots, for example `git.clone`. Without it, each path is known. */
+  readonly procedures?: Readonly<Record<string, ProcedureInfo>>;
+  /** The names of the roots and of the names that the host adds, for example the functions of a host. */
+  readonly hostNames?: readonly string[];
+}
+
+const ID = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+const CRON_FIELD = /^(\*|\d+(-\d+)?)(\/\d+)?(,(\*|\d+(-\d+)?)(\/\d+)?)*$|^[A-Za-z]{3}(-[A-Za-z]{3})?$/;
+
+type Record_ = Readonly<Record<string, unknown>>;
+const recordOr = (value: unknown): Record_ => (isRecord(value) ? value : {});
+const listOr = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
+/** The names that an expression at a position can read, besides the root `event`. */
+interface Scope {
+  readonly names: ReadonlySet<string>;
+  readonly steps?: ReadonlySet<string>;
+  readonly needs?: ReadonlySet<string>;
+  readonly matrix?: ReadonlySet<string> | "any" | undefined;
+}
+
+/** This function gives the reference paths in a document: each envelope `ref` and its path. */
+function refsIn(value: unknown, at: readonly Key[], out: { path: readonly unknown[]; at: readonly Key[] }[] = []): { path: readonly unknown[]; at: readonly Key[] }[] {
+  if (Array.isArray(value)) value.forEach((item, index) => refsIn(item, [...at, index], out));
+  else if (isRecord(value)) {
+    if (value["type"] === "ref" && Array.isArray(value["value"])) out.push({ path: value["value"], at });
+    for (const [key, item] of Object.entries(value)) refsIn(item, [...at, key], out);
+  }
+  return out;
+}
+
+/** This function gives the secret documents in a value, and tells if each one is an input of a call. */
+function secretsIn(value: unknown, at: readonly Key[], inCall: boolean, out: { name: unknown; at: readonly Key[]; inCall: boolean }[] = []): { name: unknown; at: readonly Key[]; inCall: boolean }[] {
+  if (Array.isArray(value)) value.forEach((item, index) => secretsIn(item, [...at, index], false, out));
+  else if (isRecord(value)) {
+    if (value["type"] === "secret") {
+      out.push({ name: value["value"], at, inCall });
+      return out;
+    }
+    const call = isEnvelope(value) && Array.isArray(value.type) && value.type[0] === "procedure";
+    for (const [key, item] of Object.entries(value)) {
+      if (call && key === "value" && isRecord(item)) for (const [input, doc] of Object.entries(item)) secretsIn(doc, [...at, "value", input], true, out);
+      else secretsIn(item, [...at, key], false, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * This function checks a workflow document. It gives each problem with its JSON path, and it does not throw.
+ *
+ * - The kernel checks the kinds, the shapes and the operations (`check`).
+ * - The workflow rules check the ids, the needs of the jobs and their cycles, and each reference of each expression.
+ * - They also check the secrets, the cron lines and the grants of the workspace.
+ *
+ * @param doc - The document `{ type: "workflow", value }`.
+ * @param options - The machine, the grant check and the procedures.
+ * @returns The problems. An empty list means a good workflow.
+ */
+export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}): readonly WorkflowIssue[] {
+  const issues: WorkflowIssue[] = [];
+  const error = (code: string, at: readonly Key[], message: string): void => void issues.push({ level: "error", code, at, message });
+  const warn = (code: string, at: readonly Key[], message: string): void => void issues.push({ level: "warning", code, at, message });
+  if (!isEnvelope(doc) || doc.type !== "workflow" || !isRecord(doc.value)) {
+    error("workflow-form", [], "A workflow is the document { type: \"workflow\", value: { name, workspace, triggers, jobs } }.");
+    return issues;
+  }
+  const machine = options.machine ?? workflowMachine();
+  const names = ["inputs", "env", "steps", "needs", "job", "jobs", "matrix", ...(options.hostNames ?? [])];
+  for (const issue of check(machine, doc, { names })) {
+    // A kernel issue has the JSON path of its value when it has one, else the place through the parts.
+    error(issue.code, issue.at ?? issue.place, issue.reason);
+  }
+  const value = doc.value;
+  const root: readonly Key[] = ["value"];
+  const workspace = typeof value["workspace"] === "string" ? value["workspace"] : "";
+  const inputs = new Set(Object.keys(recordOr(value["inputs"])));
+  const secretNames = new Set(Object.keys(recordOr(value["secrets"])));
+  const jobs = recordOr(value["jobs"]);
+  const jobIds = new Set(Object.keys(jobs));
+  const hostNames = options.hostNames ?? [];
+
+  const checkRefs = (expr: unknown, at: readonly Key[], scope: Scope): void => {
+    for (const ref of refsIn(expr, at)) {
+      const [first, name, key] = ref.path;
+      if (first === "event") continue;
+      if (first !== "names") {
+        error("ref-root", ref.at, `A workflow reads only names and the event. The root ${JSON.stringify(first)} is not one.`);
+        continue;
+      }
+      if (typeof name !== "string") continue;
+      if (hostNames.includes(name)) continue;
+      if (name === "secrets") {
+        error("secret-ref", ref.at, "A secret is not a name. Use a document { type: \"secret\", value: NAME } as an input of a call.");
+        continue;
+      }
+      if (!scope.names.has(name)) {
+        error("ref-name", ref.at, `The name ${name} is not available here. Here a workflow can read: ${[...scope.names].join(", ") || "only the event"}.`);
+        continue;
+      }
+      if (typeof key !== "string") continue;
+      if (name === "inputs" && !inputs.has(key)) error("ref-input", ref.at, `The workflow has no input ${key}.`);
+      if (name === "steps" && scope.steps !== undefined && !scope.steps.has(key)) error("ref-step", ref.at, `No earlier step of this job has the id ${key}.`);
+      if (name === "needs" && scope.needs !== undefined && !scope.needs.has(key)) error("ref-needs", ref.at, `The job does not need the job ${key}. Add ${key} to its needs.`);
+      if (name === "jobs" && !jobIds.has(key)) error("ref-job", ref.at, `The workflow has no job ${key}.`);
+      if (name === "matrix" && scope.matrix !== undefined && scope.matrix !== "any" && !scope.matrix.has(key)) error("ref-matrix", ref.at, `The matrix of the job has no axis ${key}.`);
+    }
+  };
+
+  // The triggers.
+  listOr(value["triggers"]).forEach((trigger, index) => {
+    const at = [...root, "triggers", index];
+    if (!isEnvelope(trigger)) return;
+    const data = recordOr(trigger.value);
+    const kind = Array.isArray(trigger.type) ? trigger.type.join(".") : String(trigger.type);
+    if (kind === "trigger.schedule" && typeof data["cron"] === "string") {
+      const fields = data["cron"].trim().split(/\s+/);
+      if (fields.length !== 5 || !fields.every((field) => CRON_FIELD.test(field))) {
+        error("cron", [...at, "value", "cron"], `A cron line has five fields: minute, hour, day, month and weekday. ${JSON.stringify(data["cron"])} is not one.`);
+      }
+    }
+    if (kind === "trigger.feed" && typeof data["from"] === "string" && options.access !== undefined) {
+      const answer = options.access(workspace, "read", data["from"]);
+      if (!answer.ok) error("grant", [...at, "value", "from"], `The workspace ${workspace} cannot read ${data["from"]}: ${answer.why}`);
+    }
+    if (data["when"] !== undefined) checkRefs(data["when"], [...at, "value", "when"], { names: new Set() });
+  });
+  if (listOr(value["triggers"]).length === 0) warn("triggers-none", [...root, "triggers"], "The workflow has no trigger, thus nothing starts it.");
+
+  const top: Scope = { names: new Set(["inputs"]) };
+  for (const [key, expr] of Object.entries(recordOr(value["env"]))) checkRefs(expr, [...root, "env", key], top);
+  for (const [key, expr] of Object.entries(recordOr(value["outputs"]))) checkRefs(expr, [...root, "outputs", key], { names: new Set(["inputs", "jobs"]) });
+
+  // The jobs.
+  const graph = new Map<string, { edges: { to: string; lazy: boolean }[] }>();
+  for (const [id, job] of Object.entries(jobs)) {
+    const at = [...root, "jobs", id];
+    if (!ID.test(id)) error("job-id", at, `A job id has letters, digits, _ and -, and it does not start with a digit or -. ${JSON.stringify(id)} does not.`);
+    if (!isEnvelope(job) || job.type !== "job") {
+      error("job-form", at, "A job is the document { type: \"job\", value: { steps } }.");
+      continue;
+    }
+    const j = recordOr(job.value);
+    const needs = listOr(j["needs"]).filter((need): need is string => typeof need === "string");
+    graph.set(id, { edges: needs.map((to) => ({ to, lazy: false })) });
+    needs.forEach((need, index) => {
+      if (need === id) error("needs-self", [...at, "value", "needs", index], `The job ${id} cannot need itself.`);
+      else if (!jobIds.has(need)) error("needs-unknown", [...at, "value", "needs", index], `The workflow has no job ${need}.`);
+    });
+    const needSet = new Set(needs);
+    const matrix = j["matrix"];
+    let axes: ReadonlySet<string> | "any" | undefined;
+    if (matrix !== undefined) {
+      const m = isEnvelope(matrix) ? recordOr(matrix.value) : {};
+      const keys = new Set(Object.keys(recordOr(m["axes"])));
+      // A row of include can add a key. A computed include can add each key.
+      const include = m["include"];
+      if (include !== undefined) {
+        if (isEnvelope(include) && include.type === "list" && Array.isArray(include.value)) {
+          for (const row of include.value) if (isEnvelope(row) && row.type === "record") for (const k of Object.keys(recordOr(row.value))) keys.add(k);
+        } else axes = "any";
+      }
+      axes ??= keys;
+      checkRefs(matrix, [...at, "value", "matrix"], { names: new Set(["inputs", "needs"]), needs: needSet });
+    }
+    const jobScope = (steps: ReadonlySet<string>): Scope => ({
+      names: new Set(["inputs", "env", "needs", "job", ...(axes === undefined ? [] : ["matrix"]), ...(steps.size > 0 ? ["steps"] : [])]),
+      steps,
+      needs: needSet,
+      matrix: axes,
+    });
+    if (j["if"] !== undefined) checkRefs(j["if"], [...at, "value", "if"], { ...jobScope(new Set()), names: new Set(["inputs", "env", "needs", "job", ...(axes === undefined ? [] : ["matrix"])]) });
+    for (const [key, expr] of Object.entries(recordOr(j["env"]))) checkRefs(expr, [...at, "value", "env", key], jobScope(new Set()));
+    const seen = new Set<string>();
+    listOr(j["steps"]).forEach((step, index) => {
+      const sat = [...at, "value", "steps", index];
+      if (!isEnvelope(step) || step.type !== "step") {
+        error("step-form", sat, "A step is the document { type: \"step\", value: { do } }.");
+        return;
+      }
+      const s = recordOr(step.value);
+      const scope = jobScope(new Set(seen));
+      for (const field of ["if", "do", "env"] as const) if (s[field] !== undefined) checkRefs(s[field], [...sat, "value", field], scope);
+      const call = s["do"];
+      if (isEnvelope(call) && Array.isArray(call.type) && call.type[0] === "procedure") checkCall(call.type.slice(1).join("."), recordOr(call.value), [...sat, "value", "do"]);
+      if (typeof s["id"] === "string") {
+        if (!ID.test(s["id"])) error("step-id", [...sat, "value", "id"], `A step id has letters, digits, _ and -. ${JSON.stringify(s["id"])} does not.`);
+        else if (seen.has(s["id"])) error("step-id-twice", [...sat, "value", "id"], `Two steps of the job ${id} have the id ${s["id"]}.`);
+        seen.add(s["id"]);
+      }
+    });
+    if (listOr(j["steps"]).length === 0) warn("steps-none", [...at, "value", "steps"], `The job ${id} has no step.`);
+    for (const [key, expr] of Object.entries(recordOr(j["outputs"]))) checkRefs(expr, [...at, "value", "outputs", key], jobScope(seen));
+  }
+
+  function checkCall(path: string, inputsOfCall: Record_, at: readonly Key[]): void {
+    const info = options.procedures === undefined ? undefined : options.procedures[path];
+    if (options.procedures !== undefined && info === undefined) {
+      warn("procedure-unknown", at, `No procedure has the path ${path}.`);
+      return;
+    }
+    for (const name of info?.required ?? []) if (!(name in inputsOfCall)) error("input-missing", [...at, "value"], `The procedure ${path} needs the input ${name}.`);
+    if (options.access === undefined) return;
+    for (const access of ["read", "write"] as const) {
+      for (const name of info?.workspaces?.[access] ?? []) {
+        const target = inputsOfCall[name];
+        if (typeof target !== "string") {
+          warn("grant-at-run", [...at, "value", name], `The input ${name} is computed, thus the runner checks the grant at the run.`);
+          continue;
+        }
+        const answer = options.access(workspace, access, target);
+        if (!answer.ok) error("grant", [...at, "value", name], `The workspace ${workspace} cannot ${access} ${target}: ${answer.why}`);
+      }
+    }
+  }
+
+  // The cycles of the needs.
+  for (const cycle of cycles(graph as NodeGraph<string>)) {
+    if (cycle.certain) error("needs-cycle", [...root, "jobs", cycle.nodes[0] as string, "value", "needs"], `The jobs ${cycle.nodes.join(", ")} need each other in a cycle.`);
+  }
+
+  // The secrets: each one is declared, and only a call reads it.
+  for (const secret of secretsIn(value, root, false)) {
+    if (typeof secret.name === "string" && !secretNames.has(secret.name)) error("secret-unknown", secret.at, `The workflow declares no secret ${secret.name}.`);
+    if (!secret.inCall) error("secret-place", secret.at, "A secret can only be an input of a call. A text, a condition or an output cannot hold it.");
+  }
+  return issues;
+}
+
+/** One node of the graph of a workflow. */
+export interface WorkflowNode {
+  readonly id: string;
+  readonly kind: "trigger" | "job" | "step";
+  /** The job of a step. */
+  readonly job?: string;
+  readonly label: string;
+  /** The JSON path of the node in the document. */
+  readonly at: readonly Key[];
+}
+
+/** One edge of the graph of a workflow. `needs` orders two jobs, `data` carries a value, `start` joins a trigger to a job. */
+export interface WorkflowEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: "needs" | "data" | "start" | "next";
+}
+
+/** The graph of a workflow: its nodes, its edges, and the layers of its jobs in the order of their needs. */
+export interface WorkflowGraph {
+  readonly nodes: readonly WorkflowNode[];
+  readonly edges: readonly WorkflowEdge[];
+  readonly layers: readonly (readonly string[])[];
+}
+
+function labelOf(value: Record_, fallback: string): string {
+  return typeof value["name"] === "string" && value["name"] !== "" ? value["name"] : fallback;
+}
+
+/** This function gives the text of the path of a call, for example `git.clone`, or an empty text. */
+export function callPath(doc: unknown): string {
+  return isEnvelope(doc) && Array.isArray(doc.type) && doc.type[0] === "procedure" ? doc.type.slice(1).join(".") : "";
+}
+
+/**
+ * This function gives the graph of a workflow from its document. The data edges come from the references of the
+ * expressions. Thus the graph shows each value that moves from a step or a job to another.
+ *
+ * @param doc - The workflow document.
+ * @returns The nodes, the edges, and the layers of the jobs.
+ */
+export function workflowGraph(doc: unknown): WorkflowGraph {
+  const nodes: WorkflowNode[] = [];
+  const edges: WorkflowEdge[] = [];
+  if (!isEnvelope(doc) || !isRecord(doc.value)) return { nodes, edges, layers: [] };
+  const value = doc.value;
+  const jobs = recordOr(value["jobs"]);
+  const jobGraph = new Map<string, { edges: { to: string; lazy: boolean }[] }>();
+  listOr(value["triggers"]).forEach((trigger, index) => {
+    const kind = isEnvelope(trigger) && Array.isArray(trigger.type) ? String(trigger.type[1]) : "trigger";
+    const data = isEnvelope(trigger) ? recordOr(trigger.value) : {};
+    const detail = typeof data["event"] === "string" ? data["event"] : typeof data["cron"] === "string" ? data["cron"] : typeof data["from"] === "string" ? data["from"] : "";
+    nodes.push({ id: `trigger:${index}`, kind: "trigger", label: detail === "" ? kind : `${kind}: ${detail}`, at: ["value", "triggers", index] });
+  });
+  for (const [id, job] of Object.entries(jobs)) {
+    const j = isEnvelope(job) ? recordOr(job.value) : {};
+    const needs = listOr(j["needs"]).filter((need): need is string => typeof need === "string" && need in jobs);
+    jobGraph.set(id, { edges: needs.map((to) => ({ to, lazy: false })) });
+    nodes.push({ id: `job:${id}`, kind: "job", label: labelOf(j, id), at: ["value", "jobs", id] });
+    for (const need of needs) edges.push({ from: `job:${need}`, to: `job:${id}`, kind: "needs" });
+    if (needs.length === 0) listOr(value["triggers"]).forEach((_, index) => edges.push({ from: `trigger:${index}`, to: `job:${id}`, kind: "start" }));
+    const stepIds = new Map<string, string>();
+    let previous: string | undefined;
+    listOr(j["steps"]).forEach((step, index) => {
+      const s = isEnvelope(step) ? recordOr(step.value) : {};
+      const node = `step:${id}:${index}`;
+      const path = callPath(s["do"]);
+      nodes.push({ id: node, kind: "step", job: id, label: labelOf(s, typeof s["id"] === "string" ? s["id"] : path || `step ${index + 1}`), at: ["value", "jobs", id, "value", "steps", index] });
+      edges.push({ from: previous ?? `job:${id}`, to: node, kind: "next" });
+      previous = node;
+      const seen = new Set<string>();
+      for (const ref of refsIn(step, [])) {
+        const [first, name, key] = ref.path;
+        if (first !== "names" || typeof key !== "string") continue;
+        const from = name === "steps" ? stepIds.get(key) : name === "needs" && key in jobs ? `job:${key}` : undefined;
+        if (from !== undefined && !seen.has(from)) {
+          seen.add(from);
+          edges.push({ from, to: node, kind: "data" });
+        }
+      }
+      if (typeof s["id"] === "string") stepIds.set(s["id"], node);
+    });
+  }
+  const layers = nodeLayers(jobGraph as NodeGraph<string>);
+  return { nodes, edges, layers };
+}
