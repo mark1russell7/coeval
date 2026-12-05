@@ -1,0 +1,347 @@
+# The public API of @mark1russell7/workflow
+#
+# The names of each entry of the exports field, and the declaration of each name, without comments
+# and private members. The command `api-report check` compares this file with the built .d.ts files.
+# To accept a change of the API, start the build, then `api-report update`, and review the diff.
+
+## . (build/index.d.ts): names
+
+type Access: build/index.d.ts#Access
+type AccessAnswer: build/index.d.ts#AccessAnswer
+type EditResult: build/index.d.ts#EditResult
+type ProcedureInfo: build/index.d.ts#ProcedureInfo
+type RefChoice: build/index.d.ts#RefChoice
+SAMPLE_WORKFLOW: build/index.d.ts#SAMPLE_WORKFLOW
+type SecretRef: build/index.d.ts#SecretRef
+WORKFLOW_FORMAT: build/index.d.ts#WORKFLOW_FORMAT
+WORKFLOW_LANGUAGE: build/index.d.ts#WORKFLOW_LANGUAGE
+WORKFLOW_OPS: build/index.d.ts#WORKFLOW_OPS
+WORKFLOW_VERSION: build/index.d.ts#WORKFLOW_VERSION
+WORKFLOW_WORLD: build/index.d.ts#WORKFLOW_WORLD
+type WorkflowCheckOptions: build/index.d.ts#WorkflowCheckOptions
+type WorkflowEdge: build/index.d.ts#WorkflowEdge
+type WorkflowGraph: build/index.d.ts#WorkflowGraph
+type WorkflowIssue: build/index.d.ts#WorkflowIssue
+type WorkflowNode: build/index.d.ts#WorkflowNode
+type WorkflowScope: build/index.d.ts#WorkflowScope
+addJob: build/index.d.ts#addJob
+addStep: build/index.d.ts#addStep
+callPath: build/index.d.ts#callPath
+checkWorkflow: build/index.d.ts#checkWorkflow
+expandMatrix: build/index.d.ts#expandMatrix
+freeId: build/index.d.ts#freeId
+getIn: build/index.d.ts#getIn
+isPresenceTest: build/index.d.ts#isPresenceTest
+isSecretRef: build/index.d.ts#isSecretRef
+moveStep: build/index.d.ts#moveStep
+refChoices: build/index.d.ts#refChoices
+removeJob: build/index.d.ts#removeJob
+renameJob: build/index.d.ts#renameJob
+scopeAt: build/index.d.ts#scopeAt
+setIn: build/index.d.ts#setIn
+setNeed: build/index.d.ts#setNeed
+workflowGraph: build/index.d.ts#workflowGraph
+workflowMachine: build/index.d.ts#workflowMachine
+workflowMachineWith: build/index.d.ts#workflowMachineWith
+
+## Declarations
+
+### build/index.d.ts#Access
+type Access = (from: string, access: "read" | "write", target: string) => AccessAnswer;
+
+### build/index.d.ts#AccessAnswer
+interface AccessAnswer {
+  readonly ok: boolean;
+  readonly why: string;
+}
+
+### build/index.d.ts#EditResult
+type EditResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
+
+### build/index.d.ts#ProcedureInfo
+interface ProcedureInfo {
+  readonly workspaces?: {
+    readonly read?: readonly string[];
+    readonly write?: readonly string[];
+  };
+  readonly required?: readonly string[];
+}
+
+### build/index.d.ts#RefChoice
+interface RefChoice {
+  readonly group: string;
+  readonly label: string;
+  readonly doc: unknown;
+}
+
+### build/index.d.ts#SAMPLE_WORKFLOW
+export declare const SAMPLE_WORKFLOW: {
+  readonly type: "workflow";
+  readonly value: {
+    readonly name: "Build and release";
+    readonly summary: "It builds the package on two versions, and it releases it when a person asks.";
+    readonly workspace: "technical";
+    readonly triggers: readonly [{
+      readonly type: readonly ["trigger", "event"];
+      readonly value: {
+        readonly event: "push";
+      };
+    }, {
+      readonly type: readonly ["trigger", "manual"];
+      readonly value: {
+        readonly summary: "Release now";
+      };
+    }];
+    readonly inputs: {
+      readonly channel: {
+        readonly type: "choice";
+        readonly options: readonly ["latest", "next"];
+        readonly default: "latest";
+        readonly description: "The channel of the release.";
+      };
+    };
+    readonly secrets: {
+      readonly REGISTRY_TOKEN: {
+        readonly description: "The token of the registry.";
+        readonly required: true;
+      };
+    };
+    readonly jobs: {
+      readonly build: {
+        readonly type: "job";
+        readonly value: {
+          readonly name: "Build";
+          readonly matrix: {
+            readonly type: "matrix";
+            readonly value: {
+              readonly axes: {
+                readonly version: {
+                  readonly type: "list";
+                  readonly value: readonly [20, 22];
+                };
+              };
+            };
+          };
+          readonly steps: readonly [{
+            readonly type: "step";
+            readonly value: {
+              readonly id: "source";
+              readonly name: "Get the source";
+              readonly do: {
+                readonly type: readonly ["procedure", "git", "clone"];
+                readonly value: {
+                  readonly branch: "main";
+                };
+              };
+            };
+          }, {
+            readonly type: "step";
+            readonly value: {
+              readonly id: "test";
+              readonly name: "Test";
+              readonly do: {
+                readonly type: readonly ["procedure", "pnpm", "test"];
+                readonly value: {
+                  readonly cwd: {
+                    readonly type: "ref";
+                    readonly value: readonly ["names", "steps", "source", "folder"];
+                  };
+                  readonly version: {
+                    readonly type: "ref";
+                    readonly value: readonly ["names", "matrix", "version"];
+                  };
+                };
+              };
+            };
+          }];
+          readonly outputs: {
+            readonly folder: {
+              readonly type: "ref";
+              readonly value: readonly ["names", "steps", "source", "folder"];
+            };
+          };
+        };
+      };
+      readonly release: {
+        readonly type: "job";
+        readonly value: {
+          readonly name: "Release";
+          readonly needs: readonly ["build"];
+          readonly if: {
+            readonly type: readonly ["ops", "eq"];
+            readonly value: readonly [{
+              readonly type: "ref";
+              readonly value: readonly ["event", "name"];
+            }, "manual"];
+          };
+          readonly steps: readonly [{
+            readonly type: "step";
+            readonly value: {
+              readonly id: "publish";
+              readonly name: "Publish";
+              readonly do: {
+                readonly type: readonly ["procedure", "npm", "publish"];
+                readonly value: {
+                  readonly cwd: {
+                    readonly type: "ref";
+                    readonly value: readonly ["names", "needs", "build", "outputs", "folder"];
+                  };
+                  readonly tag: {
+                    readonly type: "ref";
+                    readonly value: readonly ["names", "inputs", "channel"];
+                  };
+                  readonly token: {
+                    readonly type: "secret";
+                    readonly value: "REGISTRY_TOKEN";
+                  };
+                  readonly note: {
+                    readonly type: "template";
+                    readonly value: readonly ["Release on the channel ", {
+                      readonly type: "ref";
+                      readonly value: readonly ["names", "inputs", "channel"];
+                    }];
+                  };
+                };
+              };
+            };
+          }];
+        };
+      };
+    };
+  };
+};
+
+### build/index.d.ts#SecretRef
+interface SecretRef {
+  readonly secret: string;
+}
+
+### build/index.d.ts#WORKFLOW_FORMAT
+export declare const WORKFLOW_FORMAT = "workflow/1";
+
+### build/index.d.ts#WORKFLOW_LANGUAGE
+export declare const WORKFLOW_LANGUAGE: Language;
+
+### build/index.d.ts#WORKFLOW_OPS
+export declare const WORKFLOW_OPS: FormulaProfile;
+
+### build/index.d.ts#WORKFLOW_VERSION
+export declare const WORKFLOW_VERSION = "0.1.0";
+
+### build/index.d.ts#WORKFLOW_WORLD
+export declare const WORKFLOW_WORLD: WorldPart;
+
+### build/index.d.ts#WorkflowCheckOptions
+interface WorkflowCheckOptions {
+  readonly machine?: Machine;
+  readonly access?: Access;
+  readonly procedures?: Readonly<Record<string, ProcedureInfo>>;
+  readonly hostNames?: readonly string[];
+  readonly callNamespaces?: readonly string[];
+  readonly openSecrets?: boolean;
+}
+
+### build/index.d.ts#WorkflowEdge
+interface WorkflowEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: "needs" | "data" | "start" | "next";
+}
+
+### build/index.d.ts#WorkflowGraph
+interface WorkflowGraph {
+  readonly nodes: readonly WorkflowNode[];
+  readonly edges: readonly WorkflowEdge[];
+  readonly layers: readonly (readonly string[])[];
+}
+
+### build/index.d.ts#WorkflowIssue
+interface WorkflowIssue {
+  readonly level: "error" | "warning";
+  readonly code: string;
+  readonly at: readonly Key$1[];
+  readonly message: string;
+}
+
+### build/index.d.ts#WorkflowNode
+interface WorkflowNode {
+  readonly id: string;
+  readonly kind: "trigger" | "job" | "step";
+  readonly job?: string;
+  readonly label: string;
+  readonly at: readonly Key$1[];
+}
+
+### build/index.d.ts#WorkflowScope
+interface WorkflowScope {
+  readonly names: ReadonlySet<string>;
+  readonly steps?: ReadonlySet<string>;
+  readonly needs?: ReadonlySet<string>;
+  readonly matrix?: ReadonlySet<string> | "any" | undefined;
+}
+
+### build/index.d.ts#addJob
+export declare function addJob(doc: unknown, base: string, steps: readonly unknown[]): {
+  readonly doc: unknown;
+  readonly id: string;
+};
+
+### build/index.d.ts#addStep
+export declare function addStep(doc: unknown, job: string, step: unknown, index?: number): unknown;
+
+### build/index.d.ts#callPath
+export declare function callPath(doc: unknown): string;
+
+### build/index.d.ts#checkWorkflow
+export declare function checkWorkflow(doc: unknown, options?: WorkflowCheckOptions): readonly WorkflowIssue[];
+
+### build/index.d.ts#expandMatrix
+export declare function expandMatrix(axes: Readonly<Record<string, unknown>>, include?: readonly unknown[], exclude?: readonly unknown[]): Record<string, unknown>[];
+
+### build/index.d.ts#freeId
+export declare function freeId(taken: Iterable<string>, base: string): string;
+
+### build/index.d.ts#getIn
+export declare function getIn(doc: unknown, at: readonly Key[]): unknown;
+
+### build/index.d.ts#isPresenceTest
+export declare function isPresenceTest(doc: unknown): boolean;
+
+### build/index.d.ts#isSecretRef
+export declare function isSecretRef(value: unknown): value is SecretRef;
+
+### build/index.d.ts#moveStep
+export declare function moveStep(doc: unknown, job: string, from: number, to: number): unknown;
+
+### build/index.d.ts#refChoices
+export declare function refChoices(doc: unknown, at: readonly Key[], host?: readonly RefChoice[]): RefChoice[];
+
+### build/index.d.ts#removeJob
+export declare function removeJob(doc: unknown, id: string): unknown;
+
+### build/index.d.ts#renameJob
+export declare function renameJob(doc: unknown, from: string, to: string): EditResult;
+
+### build/index.d.ts#scopeAt
+export declare function scopeAt(doc: unknown, at: readonly Key$1[]): WorkflowScope | undefined;
+
+### build/index.d.ts#setIn
+export declare function setIn(doc: unknown, at: readonly Key[], value: unknown): unknown;
+
+### build/index.d.ts#setNeed
+export declare function setNeed(doc: unknown, job: string, need: string, on: boolean): EditResult;
+
+### build/index.d.ts#workflowGraph
+export declare function workflowGraph(doc: unknown): WorkflowGraph;
+
+### build/index.d.ts#workflowMachine
+export declare function workflowMachine(...more: readonly Language[]): Machine;
+
+### build/index.d.ts#workflowMachineWith
+export declare function workflowMachineWith(profile: FormulaProfile, ...more: readonly Language[]): Machine;
