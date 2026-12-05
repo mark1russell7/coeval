@@ -6455,3 +6455,45 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A separate store for leases is cleaner. | Rejected. The lease in the record shares one sequence with the steps, so the fence covers it with no second token. |
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH, because before 1.0.0 a new feature is a PATCH. The new parts are the function `recover`, the error `RunHeld` and the optional port `open`. The limits `lease` and `callDepth` and the field `depth` of a call are also new.
+
+## D228 (2026-12-05): a catalog of starts for each workspace, and one check of the retry rule
+
+**The decision.**
+
+- A host gives the starts of a workspace as a document of the new format `workflow.starts/1`. It lists the events with their types and the JSON Schema of their data, and the feeds (a workspace and a collection) with the JSON Schema of a record.
+- The format is separate from the manifest of procedures. A manifest is the same for each workspace of a host. The starts of a workspace depend on its read grants, thus the host filters them for each workspace.
+- `startsOf(doc)` reads a catalog and does not throw. Each bad part gives a problem, and the reader keeps the good parts. The catalog always holds the base starts: a click, a time and a call.
+- The key of a start is the JSON text of its kind and its parts, for example `["feed","product","ideas"]`. A separator in a name thus cannot make two starts share a key.
+- The reader computes no hash of the catalog. A claimed hash in the document is not a fact. Row W26 adds the hash of the catalogs to the workflow document.
+- The JSON Schema of the data of a start gives only its top-level fields, for the picker of the condition `when`.
+- With the option `starts`, `checkWorkflow` gives `event-unknown`, `event-type-unknown`, `feed-unknown` or `start-unknown` for a trigger that the catalog does not have. The level is a warning in a builder. The save check of a host gives the option `unknownStart: "error"`.
+- The trigger of a run has new optional fields: `event`, `type` and `collection`. An expression reads them as `event.event`, `event.type`, `event.from` and `event.collection`. `event.name` stays the kind of the trigger.
+- The run id also holds the name of the event, or the workspace and the collection of a feed. Two events with one delivery id thus start two runs. A trigger without these fields keeps the run id of before.
+- The check holds the retry rule, and the runner gives it its limit of tries (`maxTries`). The runner has no second copy, thus each problem shows one time. With no limit, more than 10 tries give a warning.
+- Each amount of a retry and each time limit is a finite number. A time limit of 0 is an error. A wait or a time limit is at most 2,147,483 seconds, approximately 24 days. A retry with no cap whose last wait is longer is an error.
+- An axis of a matrix with no value gives a warning, because the job then runs zero times.
+
+**Limits.**
+
+- The id of a delivery of a feed comes from the host. One change of a record must give one id, also after a second delivery. A set of records from two collections is not one feed. Row W33 gives the rule, with W5.
+- The builder shows no fire times of a schedule. Row W21 gives the fire times, from the home of schedules.
+- The real clock of algebra waits in steps past the bound of `setTimeout`. Thus the bound of a wait is not a guard of a timer. The runner holds the lease of a run during each wait, and a longer wait is a schedule.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A hash that the catalog claims is not a fact. A reader that trusts it hides a change. | Accepted. The reader computes no hash. Row W26 keeps the hash of the catalogs in the document. |
+| A key of joined texts lets two starts share a key, for example `a.b` with `c` and `a` with `b.c`. | Accepted. A key is the JSON text of a list. A test holds the case. |
+| A run cannot see the name of its event: `event.name` is the kind only. | Accepted. The trigger and the value `event` get `event`, `type` and `collection`. The run id holds the name too. |
+| The id rule of a feed delivery is not in the catalog. Two deliveries of one change can start two runs. | Accepted as a limit. The rule belongs to the host and to W5. Row W33 gives it. |
+| A full form of the schema of the data is too much for a picker. | Accepted. The catalog keeps the top-level fields only. |
+| An unknown start in a builder must not block an edit, but a host must not save it. | Accepted. The default level is a warning, and the option `unknownStart` gives an error. |
+| A live catalog after the sample keeps the sample starts, thus a person picks a start that the host does not have. | Accepted. A live load drops the sample, and only the base starts stay. |
+| The starts of GitHub and the starts of a host are different sets. | Accepted. Each mode of the builder has its own catalog of starts. |
+| The runner and the check can disagree on the retry rule. | Accepted. The check holds the rule, and the runner gives its limit. |
+| `NaN` and an infinity pass the check of a retry. | Accepted. Each amount is finite. A test holds each case. |
+| A wait and a time limit have no upper bound. | Accepted. The bound is 2,147,483 seconds. The real clock already waits in steps, thus the reason is the lease, not the timer. |
+| A time limit of 0 stops each step at once. | Accepted. It is an error. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-runner` get MINOR. Before 1.0.0, a breaking change raises MINOR. A document with a time limit of 0 or a wait past the bound passed the check before. With this change, it gets an error. The runner then gives `invalid` for a document that it ran before.

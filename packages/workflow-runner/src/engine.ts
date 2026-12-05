@@ -221,8 +221,11 @@ function jobOrder(jobs: Rec): readonly string[] | undefined {
   return order;
 }
 
-/** The problems that make a document `invalid` for the runner, besides the errors of `checkWorkflow`. */
-function runnerProblems(doc: unknown, limits: Required<RunnerLimits>): readonly string[] {
+/**
+ * The problems that make a document `invalid` for the runner, besides the errors of `checkWorkflow`. The check holds the
+ * retry rule, with the limit of tries of the runner.
+ */
+function runnerProblems(doc: unknown): readonly string[] {
   const problems: string[] = [];
   const jobs = fieldsOrEmpty(valueOf(doc)["jobs"]);
   if (jobOrder(jobs) === undefined) problems.push("The needs of the jobs have a cycle or name no job.");
@@ -230,16 +233,33 @@ function runnerProblems(doc: unknown, limits: Required<RunnerLimits>): readonly 
     listOf(valueOf(job)["steps"]).forEach((step, index) => {
       const s = valueOf(step);
       if (typeof s["id"] !== "string") problems.push(`The step ${String(index + 1)} of the job ${id} has no id. The runner addresses each effect by the step id.`);
-      const retry = s["retry"];
-      if (retry !== undefined) {
-        const r = fieldsOrEmpty(retry);
-        const tries = r["tries"];
-        if (typeof tries !== "number" || !Number.isInteger(tries) || tries < 1 || tries > limits.tries) problems.push(`The retry of the step ${String(s["id"])} of the job ${id} needs tries: a whole number from 1 to ${String(limits.tries)}.`);
-        for (const key of ["delay", "factor", "cap"]) if (r[key] !== undefined && (typeof r[key] !== "number" || (r[key] as number) < 0)) problems.push(`The retry ${key} of the step ${String(s["id"])} of the job ${id} must be a number of 0 or more.`);
-      }
     });
   }
   return problems;
+}
+
+/** This function gives the fields of a trigger that are present among `keys`, for a record with no undefined value. */
+function present(trigger: TriggerEvent, keys: readonly ("event" | "type" | "from" | "collection")[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of keys) {
+    const value = trigger[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * This function gives the source of a trigger for the run id: the kind and the id of the trigger. It adds the name of an
+ * event or the collection of a feed when the trigger has one. Two events with one id and two names thus get two runs. A trigger without
+ * these fields keeps the run id of before.
+ */
+function sourceOf(trigger: TriggerEvent): Record<string, string> {
+  return { kind: trigger.kind, id: trigger.id, ...present(trigger, trigger.collection === undefined ? ["event"] : ["event", "from", "collection"]) };
+}
+
+/** This function gives the value that an expression reads as `event`: the kind as `name`, the id, the data and the source. */
+function eventValueOf(trigger: TriggerEvent): Readonly<Record<string, unknown>> {
+  return { name: trigger.kind, id: trigger.id, data: trigger.data ?? null, ...present(trigger, ["event", "type", "from", "collection"]) };
 }
 
 /** The default value of each input of a document that has one. */
@@ -267,7 +287,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
   const holder = options.holder ?? `runner-${globalThis.crypto.randomUUID()}`;
 
   const runIdOf = (request: StartRequest): string =>
-    canonicalHash({ doc: canonicalHash(request.doc), owner: request.owner, trigger: { kind: request.trigger.kind, id: request.trigger.id } });
+    canonicalHash({ doc: canonicalHash(request.doc), owner: request.owner, trigger: sourceOf(request.trigger) });
 
   async function start(request: StartRequest): Promise<RunResult> {
     const id = runIdOf(request);
@@ -352,7 +372,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       let state = "queued";
       for (const entry of entries) if (entry.type === "transition" && entry.machine === "workflow.run") state = entry.to;
       this.runState = state;
-      this.event = { name: first.trigger.kind, id: first.trigger.id, data: first.trigger.data ?? null };
+      this.event = eventValueOf(first.trigger);
     }
 
     /** This function appends one entry. The appends of one run go in one order, and a conflict stops the run. */
@@ -471,10 +491,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     /** The checks before the first effect: the document, the owner and the trigger. */
     private async precheck(): Promise<RunResult | undefined> {
       const problems = [
-        ...checkWorkflow(this.doc, { machine, procedures: options.procedures, callNamespaces: options.callNamespaces ?? [] })
+        ...checkWorkflow(this.doc, { machine, procedures: options.procedures, callNamespaces: options.callNamespaces ?? [], maxTries: limits.tries })
           .filter((issue) => issue.level === "error")
           .map((issue) => `${issue.code}: ${issue.message}`),
-        ...runnerProblems(this.doc, limits),
+        ...runnerProblems(this.doc),
       ];
       if (problems.length > 0) return this.finish("reject", "invalid", problems.join(" "));
       if (this.first.workspace !== this.first.owner) {

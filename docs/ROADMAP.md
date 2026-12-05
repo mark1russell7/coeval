@@ -430,17 +430,18 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W18 | A `reconcile` port: the host tells if an in-doubt effect happened, and the run continues | later | W4 |
 | W19 | A blob store for large outcomes, and retention rules for the records of runs | later | W4 |
 | W20 | The first npm release of `@mark1russell7/workflow-runner`: the build, the files and a changeset (0.1.0) | waiting (on the release: the bootstrap is on npm, and the version PR #477 merged on 2026-12-05) | W4, W7 |
-| W21 | Schedules: the fire times of a cron text come from the home of schedules, and a loop of the service starts each run. Until then the host gives the fire times | waiting (on the home of schedules: a cron parser) | W4 |
+| W21 | Schedules: the fire times of a cron text come from the home of schedules, and a loop of the service starts each run. Until then the host gives the fire times. The builder then shows the next fire times of a schedule | waiting (on the home of schedules: a cron parser) | W4 |
 | W22 | Recovery: at its start, the service resumes each open run under a lease. A bound limits the depth of call triggers | done (2026-12-05, D227) | W4 |
 | W24 | The client marks each input that names a workspace with `x-workspace` in its schemas. Then the grant check of a live catalog knows each workspace input, and the sample catalog comes from a released manifest | waiting (on the home of typed calls) | W14 |
 | W25 | The builder entry on npm. A host serves it, and the built copy in the folder of the host goes | next | W14 |
-| W26 | The builder after the critic of D226: the mode from the document, the difference after a load of a catalog, the hash of the catalog in the document, nested workspace inputs, and a check of each value against its schema | next | W14 |
-| W27 | The starts and the jobs of the general mode. A start comes from a catalog of the events, feeds and calls of the host, or from a schedule. A job has needs, a condition, a matrix, a retry and a time limit, and it runs with the grants of its workspace, with no runner label | next | W14, W4 |
+| W26 | The builder after the critic of D226: the mode from the document, the difference after a load of a catalog, the hash of the catalog of procedures and of the catalog of starts (D228) in the document, nested workspace inputs, and a check of each value against its schema | next | W14 |
+| W27 | The starts and the jobs of the general mode. A start comes from a catalog of the events, feeds and calls of the host, or from a schedule. A job has needs, a condition, a matrix, a retry and a time limit, and it runs with the grants of its workspace, with no runner label | in progress (D228: the catalog of starts and the check of retries and time limits) | W14, W4 |
 | W28 | Starter workflows: a gallery of starters by task (build and push an image, a test on each push, a release, a check on a schedule, a notice on a failure). Each one opens in the builder with its blanks marked, and a workspace can save its own starter | next | W27 |
 | W29 | The run graph: the graph of the builder from a run record, with the state, the time and the outcome of each job and step. A live run changes as its record grows, and a past run replays | next | W4, W14 |
 | W30 | Value edges between jobs and between workflows: a job declares its outputs, and another job or workflow takes them. A person picks the workflow or the job from a list, then the value. The check refuses an edge to a value that does not exist | next | W27, W29 |
 | W31 | Leases after D227: a run that waits for a long time releases its lease, and a nonce for each process finds two live processes with one runner id | next | W22 |
 | W32 | A run budget for each workspace: a limit of the runs that start in a time, so a loop through a feed or a wide tree of runs stops | next | W22 |
+| W33 | The id of a feed delivery (D228): one change of a record gives one id, also after a second delivery, so it starts one run. A set of records from two collections is not one feed | next | W5, W27 |
 
 ## The research
 
