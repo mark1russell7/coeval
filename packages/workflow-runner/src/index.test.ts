@@ -204,6 +204,74 @@ describe("the grant check", () => {
   });
 });
 
+/**
+ * The feed of a join workspace (W23). The join `a-b` reads `a` and writes `b`, and it has no other grant. An idea that is
+ * ready in `a` starts the feed: one step copies it into the join, and one step sends a notice to `b`.
+ */
+describe("the feed of a join workspace", () => {
+  const JOIN: Record<string, readonly ["read" | "write", string][]> = { "a-b": [["read", "a"], ["write", "b"]] };
+  const joinAccess = (request: AccessRequest) =>
+    request.target === request.from || (JOIN[request.from] ?? []).some(([access, target]) => access === request.access && target === request.target)
+      ? { ok: true, why: "grant" }
+      : { ok: false, why: "no grant" };
+  const procedures: Record<string, RunnerProcedure> = {
+    "record.copy": { workspaces: { read: ["from"], write: ["to"] } },
+    "notice.send": { workspaces: { write: ["to"] } },
+  };
+  const script = { "record.copy": () => ({ copied: true }), "notice.send": () => ({ sent: true }) };
+  const idea = { type: "ref", value: ["event", "data", "id"] };
+
+  function feed(copyTo = "a-b", noticeTo = "b", from = "a"): unknown {
+    const steps = [
+      { type: "step", value: { id: "copy", do: { type: ["procedure", "record", "copy"], value: { from, to: copyTo, id: idea } } } },
+      { type: "step", value: { id: "notice", do: { type: ["procedure", "notice", "send"], value: { to: noticeTo, about: idea } } } },
+    ];
+    return {
+      type: "workflow",
+      value: { name: "Feed", workspace: "a-b", triggers: [{ type: ["trigger", "feed"], value: { from, collection: "ideas" } }], jobs: { only: { type: "job", value: { steps } } } },
+    };
+  }
+  const ready = (doc: unknown, from = "a", id = "idea-7"): StartRequest => ({ doc, owner: "a-b", trigger: { kind: "feed", id, from, data: { id } } });
+
+  test("a ready idea gives one copy in the join and one notice, and the same event gives no second copy", async () => {
+    const { runner, calls } = host({ procedures, access: joinAccess }, script);
+    const first = await runner.start(ready(feed()));
+    expect(first.status, first.why).toBe("succeeded");
+    expect(calls.map((call) => [call.procedure.join("."), call.inputs["id"] ?? call.inputs["about"], call.workspace])).toEqual([
+      ["record.copy", "idea-7", "a-b"],
+      ["notice.send", "idea-7", "a-b"],
+    ]);
+    checkTrace(first.entries);
+    const again = await runner.start(ready(feed()));
+    expect(again.run).toBe(first.run);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("the join cannot read b, write a or read a workspace that it does not join", async () => {
+    const cases: readonly (readonly [unknown, string, readonly string[]])[] = [
+      // The notice to a is a write in a: the copy runs, then the run stops before the notice.
+      [feed("a-b", "a"), "a", ["record.copy"]],
+      [feed("a"), "a", []],
+      [feed("a-b", "b", "b"), "b", []],
+      [feed("a-b", "b", "c"), "c", []],
+    ];
+    for (const [doc, from, made] of cases) {
+      const { runner, calls } = host({ procedures, access: joinAccess }, script);
+      const result = await runner.start(ready(doc, from));
+      expect(result.status, result.why).toBe("refused");
+      expect(calls.map((call) => call.procedure.join("."))).toEqual(made);
+    }
+  });
+
+  test("a second workspace that holds the same document gets its own run", async () => {
+    const { runner } = host({ procedures, access: joinAccess }, script);
+    const a = await runner.start(ready(feed()));
+    const other = await runner.start({ ...ready(feed()), owner: "c" });
+    expect(other.status).toBe("refused");
+    expect(other.run).not.toBe(a.run);
+  });
+});
+
 describe("the limits", () => {
   test("a step with no id makes the run invalid", async () => {
     const { runner, calls } = host();

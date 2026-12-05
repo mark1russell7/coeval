@@ -156,6 +156,7 @@ The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one c
 - A call with a start and no end is in doubt. Only a procedure with `idempotent: true` gets a second call. Else the run ends as `in-doubt`.
 - The workspace of a run comes from the host. Each effect asks the grant check for each workspace input of its procedure, and the record holds each answer.
 - An unknown procedure or a refused grant makes no call, and the run ends as `refused`.
+- A feed trigger asks for a read of its source workspace before the first effect. Example: a join workspace reads one workspace and writes in a second workspace. It can copy a record and send a notice. It can do nothing more. A test of the runner holds this case.
 - The host gives a `redact` port. No secret value enters the record.
 - `runQueue` (the entry `/service`) holds the runs that wait, with a bound. It refuses a duplicate and a full queue.
 
