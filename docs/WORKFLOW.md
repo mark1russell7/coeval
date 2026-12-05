@@ -146,15 +146,26 @@ GitHub puts the value of each `${{ }}` into the text of a script before the shel
 
 ## The runner (W4)
 
-The runner starts a workflow from its triggers on the service runner of the shared packages. The state machine of each run and of each step is data. Each step is one effect, thus record and replay of the kernel serve the runs.
+The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one call of a procedure. D225 has the decision and the case against.
 
-- The address of an effect is the id of its step and its try number, not its place in the document. Each run keeps the hash of the document.
-- A resumed run replays the effects of its log, then it runs live. The kernel gets a `perform` that replays first and then runs (a new row of the kernel).
-- Each call gets an idempotency key: the run id, the step id and the try number.
-- The runner asks the grant check at each effect that reads or writes a workspace, and at the subscription of a feed. It records each answer. With no grant, it refuses.
-- The record of a run holds the run id, the hash of the document, the workspace, the grant answers, the trigger event and the inputs.
-- For each effect, the record holds its address, its procedure, its times and its outcome. The payload keeps each secret as a reference.
-- The record also holds the final status of the run.
+- The state machines of a run and of a step are data of algebra (`RUN_MACHINE`, `STEP_MACHINE`). A test checks each recorded trace against them.
+- Each run has one append-only record. Its first entry holds the document, its hash, the owner workspace, the trigger and the inputs.
+- The record is also the log of a resume. A resume answers each recorded effect from the record, then it runs live.
+- The address of an effect is the job, the hash of the matrix row, the step id, the try and the address of the kernel.
+- Each call gets an idempotency key: the run id, the step and the address. The key has no try number.
+- A call with a start and no end is in doubt. Only a procedure with `idempotent: true` gets a second call. Else the run ends as `in-doubt`.
+- The workspace of a run comes from the host. Each effect asks the grant check for each workspace input of its procedure, and the record holds each answer.
+- An unknown procedure or a refused grant makes no call, and the run ends as `refused`.
+- The host gives a `redact` port. No secret value enters the record.
+- `runQueue` (the entry `/service`) holds the runs that wait, with a bound. It refuses a duplicate and a full queue.
+
+| Status of a run | Meaning |
+| --- | --- |
+| `succeeded` | Each job succeeded or was skipped. |
+| `failed` | A step failed or timed out, and no `continue` covered it. |
+| `refused` | The owner, a trigger or a grant refused the run. |
+| `invalid` | The document has an error. No effect happened. |
+| `in-doubt` | A call has no outcome, and its procedure does not remove a second call. |
 
 ## The case against
 
@@ -184,3 +195,16 @@ One critic read the facts before the design was final. These are the points agai
 | W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2. |
 | W7 | The first npm release of `@mark1russell7/workflow`. |
 | W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes. |
+| W10 | The guard of script injection reads more places that run text. |
+| W11 | The check knows the outputs of a step and the table of contexts of GitHub. |
+| W12 | Small fixes of the builder: board ids, null positions and a lazy load of `highways`. |
+| W13 | The builder as an entry that mounts in each page, with the workflows of a host kept in its store and run by W4. |
+| W14 | A general mode of the builder: a step picks a procedure from the live catalog, and its inputs come from its schema. |
+| W15 | Vex formulas in steps, conditions and inputs. |
+| W16 | A sample workflow that searches cited sources with BM25, asks a language model and cites each source. |
+| W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first. |
+| W18 | A `reconcile` port: the host tells if an in-doubt effect happened. |
+| W19 | A blob store for large outcomes, and retention rules for the records. |
+| W20 | The first npm release of `@mark1russell7/workflow-runner`. |
+| W21 | Schedules: the fire times of a cron text come from the home of schedules, and a loop of the service starts each run. |
+| W22 | Recovery: at its start, the service resumes each open run under a lease. A bound limits the depth of call triggers. |

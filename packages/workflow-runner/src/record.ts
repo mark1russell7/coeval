@@ -1,0 +1,89 @@
+/** The final status of a run. */
+export type RunStatus = "succeeded" | "failed" | "refused" | "invalid" | "in-doubt" | "cancelled";
+
+/** The final status of a step. */
+export type StepStatus = "succeeded" | "skipped" | "failed" | "timed-out" | "refused" | "in-doubt" | "cancelled";
+
+/** The event that started a run. `id` makes the run id: the same event gives the same run. */
+export interface TriggerEvent {
+  /** The kind of the trigger: `manual`, `schedule`, `event`, `feed` or `call`. */
+  readonly kind: string;
+  /** The id of the event, for example the id of a delivery or the time of a schedule boundary. */
+  readonly id: string;
+  /** The data of the event. A reference reads it as `event`. */
+  readonly data?: unknown;
+  /** For a feed: the workspace that the feed reads. */
+  readonly from?: string;
+  /** For a call: the workspace of the caller. */
+  readonly caller?: string;
+}
+
+/** The outcome of one effect, after the redaction of the host. */
+export type Outcome = { readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly code: string; readonly why: string };
+
+/** One entry of the record of a run. The record is append-only, and it is also the log of a resume. */
+export type RunEntry =
+  | {
+      readonly type: "start";
+      readonly run: string;
+      readonly docHash: string;
+      readonly doc: unknown;
+      readonly owner: string;
+      readonly workspace: unknown;
+      readonly trigger: TriggerEvent;
+      readonly inputs: unknown;
+      readonly time: number;
+    }
+  | { readonly type: "grant"; readonly at: string; readonly from: string; readonly access: "read" | "write"; readonly target: string; readonly ok: boolean; readonly why: string; readonly time: number }
+  | { readonly type: "transition"; readonly machine: "workflow.run" | "workflow.step"; readonly instance: string; readonly from: string; readonly on: string; readonly to: string; readonly time: number; readonly due?: number }
+  | { readonly type: "rows"; readonly job: string; readonly rows: readonly unknown[]; readonly time: number }
+  | { readonly type: "effect-start"; readonly at: string; readonly key: string; readonly try: number; readonly procedure: string; readonly payload: unknown; readonly time: number }
+  | { readonly type: "effect-end"; readonly at: string; readonly outcome: Outcome; readonly time: number }
+  | { readonly type: "step-end"; readonly instance: string; readonly status: StepStatus; readonly value?: unknown; readonly time: number }
+  | { readonly type: "job-end"; readonly instance: string; readonly status: StepStatus; readonly outputs?: unknown; readonly time: number }
+  | { readonly type: "end"; readonly status: RunStatus; readonly why: string; readonly time: number };
+
+/** The answer of a store to an append that another writer took first. */
+export class RecordConflict extends Error {
+  /** The count of the entries that the store holds. */
+  readonly length: number;
+
+  /**
+   * This constructor makes the error.
+   *
+   * @param run - The run id.
+   * @param seq - The place that the writer asked for.
+   * @param length - The count of the entries that the store holds.
+   */
+  constructor(run: string, seq: number, length: number) {
+    super(`The record of the run ${run} has ${String(length)} entries, not ${String(seq)}. Another runner writes it.`);
+    this.name = "RecordConflict";
+    this.length = length;
+  }
+}
+
+/**
+ * The store of the records of the runs. An append gives the place of the entry. When the record has another length,
+ * the store refuses with `RecordConflict`. Thus two runners cannot write one run (a fenced append).
+ */
+export interface RunStore {
+  /** This function appends one entry at the place `seq`, or it refuses with `RecordConflict`. */
+  readonly append: (run: string, seq: number, entry: RunEntry) => Promise<void> | void;
+  /** This function gives the entries of a run in their order. A run with no record gives an empty list. */
+  readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
+}
+
+/** A store in memory, for tests and for a host with no durable store. Each entry is a copy as JSON. */
+export function memoryStore(): RunStore & { readonly runs: () => readonly string[] } {
+  const records = new Map<string, RunEntry[]>();
+  return {
+    append(run, seq, entry) {
+      const list = records.get(run) ?? [];
+      if (seq !== list.length) throw new RecordConflict(run, seq, list.length);
+      list.push(JSON.parse(JSON.stringify(entry)) as RunEntry);
+      records.set(run, list);
+    },
+    read: (run) => [...(records.get(run) ?? [])],
+    runs: () => [...records.keys()],
+  };
+}

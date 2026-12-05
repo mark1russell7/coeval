@@ -1,0 +1,661 @@
+import { transitionOn } from "@mark1russell7/algebra";
+import type { Clock } from "@mark1russell7/algebra/clock";
+import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
+import { canonicalHash } from "@mark1russell7/rigor-generators";
+import { backoffDelay } from "@mark1russell7/service/backoff";
+import { type ProcedureInfo, checkWorkflow, workflowMachine } from "@mark1russell7/workflow";
+import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
+import type { Outcome, RunEntry, RunStatus, RunStore, StepStatus, TriggerEvent } from "./record.ts";
+
+/** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
+export interface RunnerProcedure extends ProcedureInfo {
+  /**
+   * `true` when the procedure removes a second call with the same key. Then the runner calls again after a crash or a
+   * time limit. Without it, an effect with no outcome ends the step as `in-doubt`.
+   */
+  readonly idempotent?: boolean;
+}
+
+/** One call of a procedure, for the host. */
+export interface ProcedureCall {
+  /** The path of the procedure, for example `["git", "clone"]`. */
+  readonly procedure: readonly string[];
+  /** The inputs. A secret stays a reference: the host reads its value. */
+  readonly inputs: Readonly<Record<string, unknown>>;
+  /** The idempotency key: the same for each try and each resume of one effect. */
+  readonly key: string;
+  /** The number of the try, from 1. */
+  readonly try: number;
+  /** The workspace that runs the workflow. */
+  readonly workspace: string;
+  /** The signal of the time limit of the step. */
+  readonly signal: AbortSignal;
+}
+
+/** One question to the grant check. */
+export interface AccessRequest {
+  readonly from: string;
+  readonly access: "read" | "write";
+  readonly target: string;
+}
+
+/** The answer of the grant check. */
+export interface AccessAnswer {
+  readonly ok: boolean;
+  readonly why: string;
+}
+
+/** The limits of the runner. A document over a limit is `invalid`, and an outcome over its limit fails its step. */
+export interface RunnerLimits {
+  /** The most rows of one matrix. The default is 256. */
+  readonly matrix?: number;
+  /** The most tries of one step. The default is 10. */
+  readonly tries?: number;
+  /** The most bytes of one outcome as JSON. The default is 1000000. */
+  readonly outcomeBytes?: number;
+  /** The most job instances that run at the same time. The default is 8. */
+  readonly jobs?: number;
+}
+
+/** The ports of the runner. The runner names no host: the host gives each port. */
+export interface RunnerOptions {
+  /** The facts of each procedure, by its path with dots. A call of a procedure that is not here is refused. */
+  readonly procedures: Readonly<Record<string, RunnerProcedure>>;
+  /** The host does one call. A throw is the failure of the call. */
+  readonly call: (call: ProcedureCall) => Promise<unknown>;
+  /** The grant check. A throw is a refusal. */
+  readonly access: (request: AccessRequest) => AccessAnswer | Promise<AccessAnswer>;
+  /**
+   * The redaction of the host: it removes the value of each secret from a value. The runner gives it each outcome, each
+   * error text, each payload and the trigger event, before the record and before a later step reads them.
+   */
+  readonly redact: (value: unknown) => unknown;
+  /** The store of the records. */
+  readonly store: RunStore;
+  /** The clock of the time limits and the retry waits. */
+  readonly clock: Clock;
+  /** The wall time of the record, in milliseconds. The default is `Date.now`. A due time of a retry uses it. */
+  readonly wall?: () => number;
+  /** The machine of the documents. The default is `workflowMachine()`. */
+  readonly machine?: Machine;
+  /** The namespaces of calls, besides `procedure`. */
+  readonly callNamespaces?: readonly string[];
+  /** The limits. */
+  readonly limits?: RunnerLimits;
+}
+
+/** A request to start a run. */
+export interface StartRequest {
+  /** The workflow document. */
+  readonly doc: unknown;
+  /** The workspace that holds the document, from the store of the host. The field `workspace` of the document must be the same. */
+  readonly owner: string;
+  /** The event that starts the run. */
+  readonly trigger: TriggerEvent;
+  /** The inputs of the run. */
+  readonly inputs?: Readonly<Record<string, unknown>>;
+}
+
+/** The end of a run. */
+export interface RunResult {
+  readonly run: string;
+  readonly status: RunStatus;
+  readonly why: string;
+  readonly entries: readonly RunEntry[];
+}
+
+/** The runner of a workflow. */
+export interface WorkflowRunner {
+  /** This function gives the run id of a request: the same document, owner and event give the same id. */
+  readonly runIdOf: (request: StartRequest) => string;
+  /** This function starts a run. A request with a run id that has a record resumes that run. */
+  readonly start: (request: StartRequest) => Promise<RunResult>;
+  /** This function resumes a run from its record. The record holds the document, thus a changed document makes no change. */
+  readonly resume: (run: string) => Promise<RunResult>;
+}
+
+type Rec = Readonly<Record<string, unknown>>;
+
+const recordOf = (value: unknown): Rec => (isRecord(value) ? value : {});
+const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+const valueOf = (doc: unknown): Rec => (isEnvelope(doc) ? recordOf(doc.value) : {});
+
+/** The error of a step that ends it at once: a refusal or a doubt. No retry and no `continue` changes it. */
+class Halt extends Error {
+  readonly status: "refused" | "in-doubt";
+
+  constructor(status: "refused" | "in-doubt", why: string) {
+    super(why);
+    this.status = status;
+  }
+}
+
+/** The error of a document part that the runner cannot evaluate. */
+class PartError extends Error {}
+
+/** The prior record of a run, as maps for a resume. */
+interface Prior {
+  readonly ends: ReadonlyMap<string, Outcome>;
+  readonly starts: ReadonlyMap<string, RunEntry & { readonly type: "effect-start" }>;
+  readonly steps: ReadonlyMap<string, RunEntry & { readonly type: "step-end" }>;
+  readonly jobs: ReadonlyMap<string, RunEntry & { readonly type: "job-end" }>;
+  readonly rows: ReadonlyMap<string, readonly unknown[]>;
+  readonly states: ReadonlyMap<string, { readonly state: string; readonly runs: number; readonly due?: number }>;
+  readonly end?: RunEntry & { readonly type: "end" };
+}
+
+function priorOf(entries: readonly RunEntry[]): Prior {
+  const ends = new Map<string, Outcome>();
+  const starts = new Map<string, RunEntry & { readonly type: "effect-start" }>();
+  const steps = new Map<string, RunEntry & { readonly type: "step-end" }>();
+  const jobs = new Map<string, RunEntry & { readonly type: "job-end" }>();
+  const rows = new Map<string, readonly unknown[]>();
+  const states = new Map<string, { state: string; runs: number; due?: number }>();
+  let end: (RunEntry & { readonly type: "end" }) | undefined;
+  for (const entry of entries) {
+    if (entry.type === "effect-start") starts.set(entry.at, entry);
+    else if (entry.type === "effect-end") ends.set(entry.at, entry.outcome);
+    else if (entry.type === "step-end") steps.set(entry.instance, entry);
+    else if (entry.type === "job-end") jobs.set(entry.instance, entry);
+    else if (entry.type === "rows") rows.set(entry.job, entry.rows);
+    else if (entry.type === "transition" && entry.machine === "workflow.step") {
+      const was = states.get(entry.instance) ?? { state: "pending", runs: 0 };
+      states.set(entry.instance, { state: entry.to, runs: was.runs + (entry.to === "running" ? 1 : 0), ...(entry.due === undefined ? {} : { due: entry.due }) });
+    } else if (entry.type === "end") end = entry;
+  }
+  return { ends, starts, steps, jobs, rows, states, ...(end === undefined ? {} : { end }) };
+}
+
+/** The short hash of a matrix row. The address of a row does not change when the order of the rows changes. */
+function rowKey(row: unknown): string {
+  return canonicalHash(row).slice(0, 12);
+}
+
+/** The order of the jobs: each job after its needs. A cycle or a missing need gives `undefined`. */
+function jobOrder(jobs: Rec): readonly string[] | undefined {
+  const order: string[] = [];
+  const state = new Map<string, "open" | "done">();
+  const visit = (id: string): boolean => {
+    if (state.get(id) === "done") return true;
+    if (state.get(id) === "open" || !(id in jobs)) return false;
+    state.set(id, "open");
+    for (const need of listOf(valueOf(jobs[id])["needs"])) if (typeof need !== "string" || !visit(need)) return false;
+    state.set(id, "done");
+    order.push(id);
+    return true;
+  };
+  for (const id of Object.keys(jobs)) if (!visit(id)) return undefined;
+  return order;
+}
+
+/** The problems that make a document `invalid` for the runner, besides the errors of `checkWorkflow`. */
+function runnerProblems(doc: unknown, limits: Required<RunnerLimits>): readonly string[] {
+  const problems: string[] = [];
+  const jobs = recordOf(valueOf(doc)["jobs"]);
+  if (jobOrder(jobs) === undefined) problems.push("The needs of the jobs have a cycle or name no job.");
+  for (const [id, job] of Object.entries(jobs)) {
+    listOf(valueOf(job)["steps"]).forEach((step, index) => {
+      const s = valueOf(step);
+      if (typeof s["id"] !== "string") problems.push(`The step ${String(index + 1)} of the job ${id} has no id. The runner addresses each effect by the step id.`);
+      const retry = s["retry"];
+      if (retry !== undefined) {
+        const r = recordOf(retry);
+        const tries = r["tries"];
+        if (typeof tries !== "number" || !Number.isInteger(tries) || tries < 1 || tries > limits.tries) problems.push(`The retry of the step ${String(s["id"])} of the job ${id} needs tries: a whole number from 1 to ${String(limits.tries)}.`);
+        for (const key of ["delay", "factor", "cap"]) if (r[key] !== undefined && (typeof r[key] !== "number" || (r[key] as number) < 0)) problems.push(`The retry ${key} of the step ${String(s["id"])} of the job ${id} must be a number of 0 or more.`);
+      }
+    });
+  }
+  return problems;
+}
+
+/** The default value of each input of a document that has one. */
+function defaultsOf(doc: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, input] of Object.entries(recordOf(valueOf(doc)["inputs"]))) if (isRecord(input) && "default" in input) out[name] = input["default"];
+  return out;
+}
+
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8 };
+
+/**
+ * This function makes a runner of workflows. The runner records each run in the store, and each record is the log of
+ * a resume. It refuses an effect that the grant check does not permit, and it records each answer.
+ *
+ * @param options - The ports and the limits.
+ * @returns The runner.
+ */
+export function workflowRunner(options: RunnerOptions): WorkflowRunner {
+  const machine = options.machine ?? workflowMachine();
+  const limits: Required<RunnerLimits> = { ...DEFAULT_LIMITS, ...options.limits };
+  const wall = options.wall ?? Date.now;
+  const namespaces = ["procedure", ...(options.callNamespaces ?? [])];
+  const callCaps: readonly Cap[] = namespaces.map((namespace) => [namespace]);
+
+  const runIdOf = (request: StartRequest): string =>
+    canonicalHash({ doc: canonicalHash(request.doc), owner: request.owner, trigger: { kind: request.trigger.kind, id: request.trigger.id } });
+
+  async function start(request: StartRequest): Promise<RunResult> {
+    const id = runIdOf(request);
+    const entries = await options.store.read(id);
+    if (entries.length > 0) return resume(id);
+    const start: RunEntry = {
+      type: "start",
+      run: id,
+      docHash: canonicalHash(request.doc),
+      doc: request.doc,
+      owner: request.owner,
+      workspace: valueOf(request.doc)["workspace"],
+      trigger: options.redact(request.trigger) as TriggerEvent,
+      inputs: options.redact({ ...defaultsOf(request.doc), ...request.inputs }),
+      time: wall(),
+    };
+    await options.store.append(id, 0, start);
+    return resume(id);
+  }
+
+  async function resume(id: string): Promise<RunResult> {
+    const entries = [...(await options.store.read(id))];
+    const first = entries[0];
+    if (first?.type !== "start") throw new Error(`The run ${id} has no record.`);
+    const prior = priorOf(entries);
+    if (prior.end !== undefined) return { run: id, status: prior.end.status, why: prior.end.why, entries };
+    return new Run(id, first, entries, prior).go();
+  }
+
+  /** One run: its writer, its state and its jobs. */
+  class Run {
+    private tail: Promise<void> = Promise.resolve();
+    private runState: string;
+    private halt: { readonly status: "refused" | "in-doubt"; readonly why: string } | undefined;
+    private failed = false;
+    private readonly event: unknown;
+    private readonly doc: unknown;
+
+    private readonly id: string;
+    private readonly first: RunEntry & { readonly type: "start" };
+    private readonly entries: RunEntry[];
+    private readonly prior: Prior;
+
+    constructor(id: string, first: RunEntry & { readonly type: "start" }, entries: RunEntry[], prior: Prior) {
+      this.id = id;
+      this.first = first;
+      this.entries = entries;
+      this.prior = prior;
+      this.doc = first.doc;
+      let state = "queued";
+      for (const entry of entries) if (entry.type === "transition" && entry.machine === "workflow.run") state = entry.to;
+      this.runState = state;
+      this.event = { name: first.trigger.kind, id: first.trigger.id, data: first.trigger.data ?? null };
+    }
+
+    /** This function appends one entry. The appends of one run go in one order, and a conflict stops the run. */
+    private write(entry: RunEntry): Promise<void> {
+      const next = this.tail.then(async () => {
+        await options.store.append(this.id, this.entries.length, entry);
+        this.entries.push(entry);
+      });
+      this.tail = next.catch(() => undefined);
+      return next;
+    }
+
+    private async move(event: string): Promise<void> {
+      const t = transitionOn(RUN_MACHINE, this.runState, event);
+      if (t === undefined) throw new Error(`The run machine has no transition on ${event} from ${this.runState}.`);
+      await this.write({ type: "transition", machine: "workflow.run", instance: this.id, from: this.runState, on: event, to: t.to, time: wall() });
+      this.runState = t.to;
+    }
+
+    private async finish(event: string, status: RunStatus, why: string): Promise<RunResult> {
+      await this.move(event);
+      await this.write({ type: "end", status, why, time: wall() });
+      return { run: this.id, status, why, entries: this.entries };
+    }
+
+    private async ask(at: string, access: "read" | "write", target: unknown, from = this.first.owner): Promise<AccessAnswer> {
+      let answer: AccessAnswer;
+      if (typeof target !== "string" || target === "") answer = { ok: false, why: "The target workspace is not a text." };
+      else {
+        try {
+          const given = await options.access({ from, access, target });
+          answer = isRecord(given) && given["ok"] === true ? { ok: true, why: String(given["why"] ?? "") } : { ok: false, why: String(recordOf(given)["why"] ?? "The grant check gave no grant.") };
+        } catch (error) {
+          answer = { ok: false, why: `The grant check failed: ${error instanceof Error ? error.message : String(error)}` };
+        }
+      }
+      await this.write({ type: "grant", at, from, access, target: typeof target === "string" ? target : JSON.stringify(target ?? null), ok: answer.ok, why: answer.why, time: wall() });
+      return answer;
+    }
+
+    async go(): Promise<RunResult> {
+      if (this.runState !== "queued" && this.runState !== "running") {
+        // A crash after the last transition of the run and before its end: the end follows the transition.
+        const status = this.runState as RunStatus;
+        await this.write({ type: "end", status, why: "The record ended after the last transition of the run.", time: wall() });
+        return { run: this.id, status, why: "The record ended after the last transition of the run.", entries: this.entries };
+      }
+      if (this.runState === "queued") {
+        const reject = await this.precheck();
+        if (reject !== undefined) return reject;
+        await this.move("start");
+      }
+      const jobs = recordOf(valueOf(this.doc)["jobs"]);
+      const order = jobOrder(jobs) ?? [];
+      const done = new Map<string, { status: StepStatus; outputs: unknown }>();
+      const running = new Map<string, Promise<void>>();
+      const waiting = [...order];
+      while (waiting.length > 0 || running.size > 0) {
+        for (const id of [...waiting]) {
+          if (running.size >= limits.jobs) break;
+          const needs = listOf(valueOf(jobs[id])["needs"]) as readonly string[];
+          if (!needs.every((need) => done.has(need))) continue;
+          waiting.splice(waiting.indexOf(id), 1);
+          const task = this.job(id, jobs[id], needs, done).then((end) => {
+            done.set(id, end);
+            running.delete(id);
+          });
+          running.set(id, task);
+        }
+        if (running.size > 0) await Promise.race(running.values());
+      }
+      if (this.halt !== undefined) return this.finish(this.halt.status === "refused" ? "refuse" : "doubt", this.halt.status, this.halt.why);
+      if (this.failed) return this.finish("fail", "failed", "A job failed.");
+      return this.finish("succeed", "succeeded", "Each job succeeded or was skipped.");
+    }
+
+    /** The checks before the first effect: the document, the owner and the trigger. */
+    private async precheck(): Promise<RunResult | undefined> {
+      const problems = [
+        ...checkWorkflow(this.doc, { machine, procedures: options.procedures, callNamespaces: options.callNamespaces ?? [] })
+          .filter((issue) => issue.level === "error")
+          .map((issue) => `${issue.code}: ${issue.message}`),
+        ...runnerProblems(this.doc, limits),
+      ];
+      if (problems.length > 0) return this.finish("reject", "invalid", problems.join(" "));
+      if (this.first.workspace !== this.first.owner) {
+        return this.finish("refuse", "refused", `The document names the workspace ${JSON.stringify(this.first.workspace)}, and the workspace ${this.first.owner} holds it.`);
+      }
+      const trigger = this.first.trigger;
+      if (trigger.kind === "feed") {
+        const answer = await this.ask("trigger", "read", trigger.from);
+        if (!answer.ok) return this.finish("refuse", "refused", `The feed cannot read ${String(trigger.from)}: ${answer.why}`);
+      }
+      if (trigger.kind === "call") {
+        const answer = await this.ask("trigger", "write", this.first.owner, typeof trigger.caller === "string" ? trigger.caller : "");
+        if (!answer.ok) return this.finish("refuse", "refused", `The caller ${String(trigger.caller)} cannot start a workflow of ${this.first.owner}: ${answer.why}`);
+      }
+      return undefined;
+    }
+
+    /** This function evaluates one part with no capability: a call in it gives `#CAP!`. */
+    private async part(doc: unknown, names: Rec): Promise<unknown> {
+      if (!isEnvelope(doc)) return doc;
+      const ran = await run(machine, doc, context({ names, event: this.event }), { perform: () => {
+        throw new Failure({ code: "#CAP!", reason: "Only the field do of a step can call a procedure." });
+      } });
+      if (!ran.result.ok) throw new PartError(`${ran.result.error.code} ${ran.result.error.reason}`);
+      return ran.result.value;
+    }
+
+    private async terms(record: unknown, names: Rec): Promise<Record<string, unknown>> {
+      const out: Record<string, unknown> = {};
+      for (const [key, doc] of Object.entries(recordOf(isEnvelope(record) && record.type === "record" ? record.value : record))) out[key] = await this.part(doc, names);
+      return out;
+    }
+
+    private async job(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<{ status: StepStatus; outputs: unknown }> {
+      const recorded = this.prior.jobs.get(id);
+      if (recorded !== undefined) return { status: recorded.status, outputs: recorded.outputs ?? {} };
+      const end = async (status: StepStatus, outputs: unknown = {}): Promise<{ status: StepStatus; outputs: unknown }> => {
+        await this.write({ type: "job-end", instance: id, status, ...(outputs === undefined ? {} : { outputs }), time: wall() });
+        return { status, outputs };
+      };
+      const j = valueOf(job);
+      if (this.halt !== undefined) return end("cancelled");
+      const needNames: Record<string, unknown> = {};
+      for (const need of needs) needNames[need] = { result: done.get(need)?.status, outputs: done.get(need)?.outputs ?? {} };
+      if (needs.some((need) => done.get(need)?.status !== "succeeded")) return end("skipped");
+      const inputs = this.first.inputs;
+      try {
+        const workflowEnv = await this.terms(valueOf(this.doc)["env"], { inputs });
+        const base = { inputs, needs: needNames };
+        if (j["if"] !== undefined && (await this.part(j["if"], { ...base, env: workflowEnv })) !== true) return end("skipped");
+        let rows = this.prior.rows.get(id);
+        if (rows === undefined && j["matrix"] !== undefined) {
+          const value = await this.part(j["matrix"], base);
+          if (!Array.isArray(value)) throw new PartError("The matrix gives no list of rows.");
+          if (value.length > limits.matrix) {
+            this.failed = true;
+            throw new PartError(`The matrix has ${String(value.length)} rows. The limit is ${String(limits.matrix)}.`);
+          }
+          rows = value;
+          await this.write({ type: "rows", job: id, rows: value, time: wall() });
+        }
+        const seen = new Map<string, number>();
+        const instances = rows === undefined ? [{ key: id, row: undefined }] : rows.map((row) => {
+          const hash = rowKey(row);
+          const count = (seen.get(hash) ?? 0) + 1;
+          seen.set(hash, count);
+          return { key: `${id}[${hash}${count > 1 ? `~${String(count)}` : ""}]`, row };
+        });
+        let status: StepStatus = "succeeded";
+        let outputs: unknown = {};
+        // The time limit of the job counts from its start in this process. Each step of the job ends by it.
+        const deadline = typeof j["timeout"] === "number" ? options.clock.now() + j["timeout"] * 1000 : undefined;
+        for (const instance of instances) {
+          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline);
+          if (ended.status !== "succeeded") status = ended.status;
+          outputs = ended.outputs;
+        }
+        if (status !== "succeeded") this.failed = true;
+        return end(status, outputs);
+      } catch (error) {
+        if (!(error instanceof PartError)) throw error;
+        this.failed = true;
+        return end("failed", { error: error.message });
+      }
+    }
+
+    /** One job instance: its steps in order. */
+    private async instance(key: string, j: Rec, base: Rec, workflowEnv: Rec, deadline: number | undefined): Promise<{ status: StepStatus; outputs: unknown }> {
+      const jobEnv = { ...workflowEnv, ...(await this.terms(j["env"], { ...base, env: workflowEnv })) };
+      const steps: Record<string, unknown> = {};
+      let failedBefore = false;
+      for (const step of listOf(j["steps"])) {
+        const s = valueOf(step);
+        const instance = `${key}/${String(s["id"])}`;
+        const status = await this.step(instance, s, { ...base, env: jobEnv, job: { status: failedBefore ? "failure" : "success" }, steps }, failedBefore, (value) => {
+          steps[String(s["id"])] = value;
+        }, deadline);
+        if (status === "failed" && s["continue"] !== true) failedBefore = true;
+        if (status === "timed-out" || status === "cancelled") failedBefore = true;
+        if (status === "refused" || status === "in-doubt") return { status, outputs: {} };
+      }
+      if (failedBefore) return { status: "failed", outputs: {} };
+      const outputs = await this.terms(j["outputs"], { ...base, env: jobEnv, steps });
+      return { status: "succeeded", outputs: options.redact(outputs) };
+    }
+
+    private async stepMove(instance: string, state: { value: string }, event: string, due?: number): Promise<void> {
+      const t = transitionOn(STEP_MACHINE, state.value, event);
+      if (t === undefined) throw new Error(`The step machine has no transition on ${event} from ${state.value}.`);
+      await this.write({ type: "transition", machine: "workflow.step", instance, from: state.value, on: event, to: t.to, time: wall(), ...(due === undefined ? {} : { due }) });
+      state.value = t.to;
+    }
+
+    private async stepEnd(instance: string, status: StepStatus, value?: unknown): Promise<StepStatus> {
+      await this.write({ type: "step-end", instance, status, ...(value === undefined ? {} : { value }), time: wall() });
+      return status;
+    }
+
+    /** One step: its condition, its tries, its time limit, and the grant check at each effect. */
+    private async step(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline?: number): Promise<StepStatus> {
+      const recorded = this.prior.steps.get(instance);
+      if (recorded !== undefined) {
+        if (recorded.status === "succeeded") keep(recorded.value);
+        return recorded.status;
+      }
+      const was = this.prior.states.get(instance);
+      const state = { value: was?.state ?? "pending" };
+      const env = { ...recordOf(names["env"]), ...(await this.terms(s["env"], names)) };
+      const scope = { ...names, env };
+      if (this.halt !== undefined || (state.value === "pending" && deadline !== undefined && options.clock.now() >= deadline)) {
+        await this.stepMove(instance, state, "cancel");
+        return this.stepEnd(instance, "cancelled");
+      }
+      if (state.value !== "pending" && state.value !== "running" && state.value !== "waiting") {
+        // A crash after the last transition of the step and before its end: the end follows the transition.
+        if (state.value !== "succeeded") return this.stepEnd(instance, state.value as StepStatus, { why: "The record ended after the last transition of the step." });
+        const outcome = await this.attempt(instance, s, scope, Math.max(was?.runs ?? 1, 1));
+        if (outcome.kind !== "ok") throw new Error(`The step ${instance} succeeded in its record, and its replay gives no value.`);
+        const value = options.redact(outcome.value);
+        keep(value);
+        return this.stepEnd(instance, "succeeded", value);
+      }
+      if (state.value === "pending") {
+        const go = s["if"] === undefined ? !failedBefore : (await this.part(s["if"], scope)) === true;
+        if (!go) {
+          await this.stepMove(instance, state, "skip");
+          return this.stepEnd(instance, "skipped");
+        }
+      }
+      const retry = recordOf(s["retry"]);
+      const tries = typeof retry["tries"] === "number" ? retry["tries"] : 1;
+      let attempt = was?.runs ?? 0;
+      if (state.value === "waiting") {
+        await this.wait((was?.due ?? wall()) - wall());
+        await this.stepMove(instance, state, "due");
+      } else if (state.value === "pending") {
+        await this.stepMove(instance, state, "run");
+        attempt += 1;
+      }
+      // A resume in the state running continues the same try: its effects replay, and an open effect is in doubt.
+      if (attempt === 0) attempt = 1;
+      for (;;) {
+        const outcome = await this.attempt(instance, s, scope, attempt, deadline);
+        if (outcome.kind === "ok") {
+          await this.stepMove(instance, state, "succeed");
+          const value = options.redact(outcome.value);
+          keep(value);
+          return this.stepEnd(instance, "succeeded", value);
+        }
+        if (outcome.kind === "halt") {
+          this.halt ??= { status: outcome.status, why: outcome.why };
+          await this.stepMove(instance, state, outcome.status === "refused" ? "refuse" : "doubt");
+          return this.stepEnd(instance, outcome.status, { why: outcome.why });
+        }
+        if (attempt >= tries || this.halt !== undefined) {
+          await this.stepMove(instance, state, outcome.kind === "expired" ? "expire" : "fail");
+          return this.stepEnd(instance, outcome.kind === "expired" ? "timed-out" : "failed", { why: outcome.why });
+        }
+        const delay = backoffDelay({ base: 1000 * Number(retry["delay"] ?? 1), factor: Number(retry["factor"] ?? 2), ...(retry["cap"] === undefined ? {} : { cap: 1000 * Number(retry["cap"]) }) }, attempt);
+        await this.stepMove(instance, state, "retry", wall() + delay);
+        await this.wait(delay);
+        await this.stepMove(instance, state, "due");
+        attempt += 1;
+      }
+    }
+
+    private wait(ms: number): Promise<void> {
+      if (ms <= 0) return Promise.resolve();
+      return new Promise((resolve) => options.clock.after(ms, resolve));
+    }
+
+    /** One try of a step. */
+    private async attempt(instance: string, s: Rec, scope: Rec, attempt: number, deadline?: number): Promise<{ kind: "ok"; value: unknown } | { kind: "fail" | "expired"; why: string } | { kind: "halt"; status: "refused" | "in-doubt"; why: string }> {
+      const controller = new AbortController();
+      const own = typeof s["timeout"] === "number" ? s["timeout"] * 1000 : Infinity;
+      const left = deadline === undefined ? Infinity : Math.max(0, deadline - options.clock.now());
+      const timeout = Math.min(own, left) === Infinity ? undefined : Math.min(own, left);
+      let expired = false;
+      const cancel = timeout === undefined ? undefined : options.clock.after(timeout, () => {
+        expired = true;
+        controller.abort(new Error("The time limit of the step ended."));
+      });
+      const open = new Set<string>();
+      let halt: Halt | undefined;
+      const perform = async (effect: Effect): Promise<unknown> => {
+        try {
+          return await this.effect(instance, attempt, effect, controller.signal, open);
+        } catch (error) {
+          if (error instanceof Halt) halt ??= error;
+          throw error;
+        }
+      };
+      try {
+        const ran = await run(machine, s["do"], context({ names: scope, event: this.event, caps: callCaps }), { perform, signal: controller.signal });
+        if (halt !== undefined) return { kind: "halt", status: halt.status, why: halt.message };
+        if (expired) {
+          const doubt = [...open].find((at) => !this.idempotent(at));
+          if (doubt !== undefined) return { kind: "halt", status: "in-doubt", why: `The time limit ended while the effect ${doubt} ran. Its procedure does not remove a second call.` };
+          return { kind: "expired", why: "The time limit of the step ended." };
+        }
+        if (!ran.result.ok) return { kind: "fail", why: `${ran.result.error.code} ${String(options.redact(ran.result.error.reason))}` };
+        return { kind: "ok", value: ran.result.value };
+      } finally {
+        cancel?.();
+      }
+    }
+
+    private readonly procedureAt = new Map<string, string>();
+
+    private idempotent(at: string): boolean {
+      const name = this.procedureAt.get(at);
+      return name !== undefined && options.procedures[name]?.idempotent === true;
+    }
+
+    /** One effect: the replay of its record, or the grant check and the live call. */
+    private async effect(instance: string, attempt: number, effect: Effect, signal: AbortSignal, open: Set<string>): Promise<unknown> {
+      const address = effect.address ?? `#${String(effect.index)}`;
+      const at = `${instance}@${String(attempt)}/${address}`;
+      const key = `${this.id}/${instance}/${address}`;
+      const ended = this.prior.ends.get(at);
+      if (ended !== undefined) {
+        if (ended.ok) return ended.value;
+        throw new Failure({ code: ended.code as `#${string}`, reason: ended.why });
+      }
+      const refuse = async (why: string): Promise<never> => {
+        await this.write({ type: "effect-end", at, outcome: { ok: false, code: "#GRANT!", why }, time: wall() });
+        throw new Halt("refused", why);
+      };
+      const namespace = String(effect.path[0]);
+      if (!namespaces.includes(namespace)) return refuse(`The effect ${effect.kind} is not a call.`);
+      const name = (namespace === "procedure" ? effect.path.slice(1) : effect.path).map(String).join(".");
+      this.procedureAt.set(at, name);
+      const info = options.procedures[name];
+      if (info === undefined) return refuse(`No procedure ${name} is known, thus no grant covers it.`);
+      if (!isRecord(effect.payload)) return refuse(`The inputs of ${name} are not a record.`);
+      const payload = effect.payload;
+      for (const access of ["read", "write"] as const) {
+        for (const input of info.workspaces?.[access] ?? []) {
+          const answer = await this.ask(at, access, payload[input]);
+          if (!answer.ok) return refuse(`The workspace ${this.first.owner} cannot ${access} ${JSON.stringify(payload[input] ?? null)} (the input ${input} of ${name}): ${answer.why}`);
+        }
+      }
+      if (this.prior.starts.has(at) && info.idempotent !== true) {
+        throw new Halt("in-doubt", `The effect ${at} started before and has no outcome. The procedure ${name} does not remove a second call.`);
+      }
+      if (!this.prior.starts.has(at)) {
+        await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: wall() });
+      }
+      open.add(at);
+      let outcome: Outcome;
+      try {
+        const value = options.redact(await options.call({ procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, signal }));
+        const bytes = JSON.stringify(value ?? null).length;
+        outcome = bytes > limits.outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(limits.outcomeBytes)}.` } : { ok: true, value: value ?? null };
+      } catch (error) {
+        if (signal.aborted) throw error;
+        const code = error instanceof Failure ? error.error.code : "#CALL!";
+        const why = error instanceof Failure ? error.error.reason : error instanceof Error ? error.message : String(error);
+        outcome = { ok: false, code, why: String(options.redact(why)) };
+      }
+      await this.write({ type: "effect-end", at, outcome, time: wall() });
+      open.delete(at);
+      if (outcome.ok) return outcome.value;
+      throw new Failure({ code: outcome.code as `#${string}`, reason: outcome.why });
+    }
+  }
+
+  return { runIdOf, start, resume };
+}

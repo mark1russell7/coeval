@@ -1,0 +1,329 @@
+import { machineProblems } from "@mark1russell7/algebra";
+import { fakeClock } from "@mark1russell7/algebra/clock";
+import { replay } from "@mark1russell7/algebra/replay";
+import { SAMPLE_WORKFLOW } from "@mark1russell7/workflow";
+import { describe, expect, test } from "vitest";
+import {
+  type AccessRequest,
+  type ProcedureCall,
+  type RunEntry,
+  type RunnerOptions,
+  type RunnerProcedure,
+  type StartRequest,
+  RUN_MACHINE,
+  STEP_MACHINE,
+  memoryStore,
+  workflowRunner,
+} from "./index.ts";
+import { runQueue } from "./service.ts";
+
+const CANARY = "s3cr3t-CANARY-7d1f";
+
+/** A scripted host: each procedure gives a fixed answer, and the host counts the calls. */
+function host(overrides: Partial<RunnerOptions> = {}, script: Record<string, (call: ProcedureCall) => unknown> = {}) {
+  const calls: ProcedureCall[] = [];
+  const asked: AccessRequest[] = [];
+  const clock = fakeClock(1_000_000);
+  const procedures: Record<string, RunnerProcedure> = {
+    "git.clone": { idempotent: true },
+    "pnpm.test": { idempotent: true },
+    "npm.publish": { idempotent: true },
+    "repo.write": { workspaces: { write: ["repo"] } },
+  };
+  const answers: Record<string, (call: ProcedureCall) => unknown> = {
+    "git.clone": () => ({ folder: "/work/source" }),
+    "pnpm.test": (call) => ({ passed: true, version: call.inputs["version"] }),
+    // The host reads the secret and leaks it in its answer: the runner must redact it.
+    "npm.publish": (call) => ({ published: "1.0.0", log: `token ${CANARY} used for ${String(call.inputs["tag"])}` }),
+    "repo.write": () => ({ written: true }),
+    ...script,
+  };
+  const options: RunnerOptions = {
+    procedures,
+    call: async (call) => {
+      calls.push(call);
+      const answer = answers[call.procedure.join(".")];
+      if (answer === undefined) throw new Error("no script");
+      return answer(call);
+    },
+    access: (request) => {
+      asked.push(request);
+      return request.target === request.from ? { ok: true, why: "self" } : { ok: false, why: "no grant" };
+    },
+    redact: (value) => JSON.parse(JSON.stringify(value ?? null).split(CANARY).join("***")) as unknown,
+    store: memoryStore(),
+    clock,
+    wall: () => clock.now(),
+    ...overrides,
+  };
+  return { options, calls, asked, clock, runner: workflowRunner(options) };
+}
+
+const manual = (doc: unknown = SAMPLE_WORKFLOW, owner = "technical"): StartRequest => ({ doc, owner, trigger: { kind: "manual", id: "m-1" } });
+
+function checkTrace(entries: readonly RunEntry[]): void {
+  const runs = entries.flatMap((e) => (e.type === "transition" && e.machine === "workflow.run" ? [e] : []));
+  const steps = entries.flatMap((e) => (e.type === "transition" && e.machine === "workflow.step" ? [e] : []));
+  expect(replay(RUN_MACHINE, runs)).toEqual([]);
+  expect(replay(STEP_MACHINE, steps)).toEqual([]);
+}
+
+/** A workflow of one job with one step. */
+function oneStep(step: Record<string, unknown>, workspace = "technical"): unknown {
+  return {
+    type: "workflow",
+    value: { name: "One", workspace, triggers: [{ type: ["trigger", "manual"], value: {} }], jobs: { only: { type: "job", value: { steps: [{ type: "step", value: { id: "s", ...step } }] } } } },
+  };
+}
+
+describe("the machines", () => {
+  test("the run and step machines have no problem", () => {
+    expect(machineProblems(RUN_MACHINE)).toEqual([]);
+    expect(machineProblems(STEP_MACHINE)).toEqual([]);
+  });
+});
+
+describe("a run", () => {
+  test("the sample runs each matrix row, then the release, and the trace fits the machines", async () => {
+    const { runner, calls } = host();
+    const result = await runner.start(manual());
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls.map((c) => c.procedure.join("."))).toEqual(["git.clone", "pnpm.test", "git.clone", "pnpm.test", "npm.publish"]);
+    expect(calls.filter((c) => c.procedure[1] === "test").map((c) => c.inputs["version"])).toEqual([20, 22]);
+    const publish = calls.at(-1);
+    expect(publish?.inputs["token"]).toEqual({ secret: "REGISTRY_TOKEN" });
+    expect(publish?.inputs["cwd"]).toBe("/work/source");
+    expect(publish?.inputs["tag"]).toBe("latest");
+    checkTrace(result.entries);
+  });
+
+  test("no secret value enters the record", async () => {
+    const { runner } = host();
+    const result = await runner.start(manual());
+    expect(JSON.stringify(result.entries)).not.toContain(CANARY);
+    expect(JSON.stringify(result.entries)).toContain("***");
+  });
+
+  test("the same event gives the same run, and a second start gives the recorded end with no call", async () => {
+    const { runner, calls } = host();
+    const first = await runner.start(manual());
+    const count = calls.length;
+    const second = await runner.start(manual());
+    expect(second.run).toBe(first.run);
+    expect(second.status).toBe("succeeded");
+    expect(calls.length).toBe(count);
+  });
+
+  test("a resume from each prefix of the record calls only the effects with no end", async () => {
+    const full = await host().runner.start(manual());
+    const ends = (entries: readonly RunEntry[]) => entries.filter((e) => e.type === "effect-end").length;
+    const total = ends(full.entries);
+    for (let cut = 1; cut < full.entries.length; cut++) {
+      const store = memoryStore();
+      full.entries.slice(0, cut).forEach((entry, seq) => store.append(full.run, seq, entry));
+      const { runner, calls } = host({ store });
+      const resumed = await runner.resume(full.run);
+      expect(resumed.status, `cut ${String(cut)}`).toBe("succeeded");
+      expect(calls.length, `cut ${String(cut)}`).toBe(total - ends(full.entries.slice(0, cut)));
+      checkTrace(resumed.entries);
+    }
+  });
+
+  test("an open effect of a procedure that does not remove a second call ends the run in doubt, with no call", async () => {
+    const doc = oneStep({ do: { type: ["procedure", "repo", "write"], value: { repo: "technical" } } });
+    const full = await host().runner.start(manual(doc));
+    expect(full.status).toBe("succeeded");
+    const open = full.entries.findIndex((e) => e.type === "effect-start");
+    const store = memoryStore();
+    full.entries.slice(0, open + 1).forEach((entry, seq) => store.append(full.run, seq, entry));
+    const { runner, calls } = host({ store });
+    const resumed = await runner.resume(full.run);
+    expect(resumed.status).toBe("in-doubt");
+    expect(calls).toEqual([]);
+    checkTrace(resumed.entries);
+  });
+});
+
+describe("the grant check", () => {
+  test("a refused grant makes no call and ends the run as refused", async () => {
+    const { runner, calls, asked } = host();
+    const doc = oneStep({ do: { type: ["procedure", "repo", "write"], value: { repo: "product" } } });
+    const result = await runner.start(manual(doc));
+    expect(result.status, result.why).toBe("refused");
+    expect(calls).toEqual([]);
+    expect(asked).toEqual([{ from: "technical", access: "write", target: "product" }]);
+    expect(result.entries.find((e) => e.type === "grant")).toMatchObject({ ok: false, target: "product" });
+    checkTrace(result.entries);
+  });
+
+  test("continue does not mask a refusal", async () => {
+    const { runner, calls } = host();
+    const doc = oneStep({ continue: true, do: { type: ["procedure", "repo", "write"], value: { repo: "product" } } });
+    expect((await runner.start(manual(doc))).status).toBe("refused");
+    expect(calls).toEqual([]);
+  });
+
+  test("a computed target is asked at the run", async () => {
+    const { runner, asked } = host();
+    const doc = oneStep({ do: { type: ["procedure", "repo", "write"], value: { repo: { type: "template", value: ["tech", "nical"] } } } });
+    expect((await runner.start(manual(doc))).status).toBe("succeeded");
+    expect(asked).toEqual([{ from: "technical", access: "write", target: "technical" }]);
+  });
+
+  test("an unknown procedure makes no call", async () => {
+    const { runner, calls } = host();
+    const result = await runner.start(manual(oneStep({ do: { type: ["procedure", "shell", "run"], value: { argv: ["rm"] } } })));
+    expect(result.status, result.why).toBe("refused");
+    expect(calls).toEqual([]);
+  });
+
+  test("the owner of the document decides its workspace", async () => {
+    const { runner, calls } = host();
+    const result = await runner.start(manual(oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } }, "product"), "technical"));
+    expect(result.status, result.why).toBe("refused");
+    expect(calls).toEqual([]);
+  });
+
+  test("a call trigger asks whether the caller can write to the owner", async () => {
+    const { runner, calls } = host();
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const result = await runner.start({ doc, owner: "technical", trigger: { kind: "call", id: "c-1", caller: "product" } });
+    expect(result.status, result.why).toBe("refused");
+    expect(calls).toEqual([]);
+  });
+
+  test("a condition cannot call a procedure", async () => {
+    const { runner, calls } = host();
+    const doc = oneStep({ if: { type: ["procedure", "git", "clone"], value: {} }, do: { type: ["procedure", "git", "clone"], value: {} } });
+    const result = await runner.start(manual(doc));
+    expect(result.status).not.toBe("succeeded");
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("the limits", () => {
+  test("a step with no id makes the run invalid", async () => {
+    const { runner, calls } = host();
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } }) as { value: { jobs: { only: { value: { steps: { value: Record<string, unknown> }[] } } } } };
+    delete doc.value.jobs.only.value.steps[0]?.value["id"];
+    const result = await runner.start(manual(doc));
+    expect(result.status).toBe("invalid");
+    expect(result.why).toContain("has no id");
+    expect(calls).toEqual([]);
+  });
+
+  test("a retry with no tries makes the run invalid", async () => {
+    const { runner } = host();
+    const result = await runner.start(manual(oneStep({ retry: { delay: 1 }, do: { type: ["procedure", "git", "clone"], value: {} } })));
+    expect(result.status).toBe("invalid");
+    expect(result.why).toContain("needs tries");
+  });
+
+  test("a retry waits on the clock and records its due time", async () => {
+    let failures = 2;
+    const { runner, calls, clock } = host({}, {
+      "git.clone": () => {
+        if (failures-- > 0) throw new Error(`flaky ${CANARY}`);
+        return { folder: "/w" };
+      },
+    });
+    const pending = runner.start(manual(oneStep({ retry: { tries: 3, delay: 1 }, do: { type: ["procedure", "git", "clone"], value: {} } })));
+    for (let i = 0; i < 20; i++) await clock.advance(1000);
+    const result = await pending;
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls.map((c) => c.try)).toEqual([1, 2, 3]);
+    expect(new Set(calls.map((c) => c.key)).size).toBe(1);
+    expect(result.entries.filter((e) => e.type === "transition" && e.on === "retry").every((e) => e.type === "transition" && typeof e.due === "number")).toBe(true);
+    expect(JSON.stringify(result.entries)).not.toContain(CANARY);
+    checkTrace(result.entries);
+  });
+});
+
+describe("the time limits", () => {
+  const hang = (call: ProcedureCall): Promise<unknown> =>
+    new Promise((_resolve, reject) => {
+      call.signal.addEventListener("abort", () => {
+        reject(new Error("aborted"));
+      });
+    });
+
+  async function timed(doc: unknown, script: Record<string, (call: ProcedureCall) => unknown>) {
+    const { runner, calls, clock } = host({}, script);
+    const pending = runner.start(manual(doc));
+    for (let i = 0; i < 10; i++) await clock.advance(1000);
+    return { result: await pending, calls };
+  }
+
+  test("a time limit on an effect that a second call repeats ends the run in doubt", async () => {
+    const { result } = await timed(oneStep({ timeout: 2, do: { type: ["procedure", "repo", "write"], value: { repo: "technical" } } }), { "repo.write": hang });
+    expect(result.status, result.why).toBe("in-doubt");
+    checkTrace(result.entries);
+  });
+
+  test("a time limit on an idempotent effect ends the step as timed out", async () => {
+    const { result } = await timed(oneStep({ timeout: 2, do: { type: ["procedure", "git", "clone"], value: {} } }), { "git.clone": hang });
+    expect(result.status, result.why).toBe("failed");
+    expect(result.entries.find((e) => e.type === "step-end")).toMatchObject({ status: "timed-out" });
+    checkTrace(result.entries);
+  });
+
+  test("the time limit of a job ends its steps", async () => {
+    const doc = {
+      type: "workflow",
+      value: {
+        name: "Test",
+        workspace: "technical",
+        triggers: [{ type: ["trigger", "manual"], value: {} }],
+        jobs: {
+          only: {
+            type: "job",
+            value: {
+              timeout: 3,
+              steps: [
+                { type: "step", value: { id: "a", do: { type: ["procedure", "git", "clone"], value: {} } } },
+                { type: "step", value: { id: "b", do: { type: ["procedure", "pnpm", "test"], value: {} } } },
+              ],
+            },
+          },
+        },
+      },
+    };
+    const { result, calls } = await timed(doc, { "git.clone": hang });
+    expect(result.status, result.why).toBe("failed");
+    expect(calls.map((c) => c.procedure.join("."))).toEqual(["git.clone"]);
+    checkTrace(result.entries);
+  });
+
+  test("a job after a skipped job is skipped", async () => {
+    const step = { type: "step", value: { id: "a", do: { type: ["procedure", "git", "clone"], value: {} } } };
+    const doc = {
+      type: "workflow",
+      value: {
+        name: "Test",
+        workspace: "technical",
+        triggers: [{ type: ["trigger", "manual"], value: {} }],
+        jobs: {
+          first: { type: "job", value: { if: false, steps: [step] } },
+          second: { type: "job", value: { needs: ["first"], steps: [step] } },
+        },
+      },
+    };
+    const { runner, calls } = host();
+    const result = await runner.start(manual(doc));
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls).toEqual([]);
+    expect(result.entries.filter((e) => e.type === "job-end").map((e) => e.type === "job-end" && e.status)).toEqual(["skipped", "skipped"]);
+  });
+});
+
+describe("the queue", () => {
+  test("a queue refuses a duplicate and a full queue", async () => {
+    const { runner } = host();
+    const queue = runQueue(runner, 1);
+    expect(queue.offer(manual()).accepted).toBe(true);
+    expect(queue.offer(manual())).toMatchObject({ accepted: false, why: "duplicate" });
+    expect(queue.offer({ ...manual(), trigger: { kind: "manual", id: "m-2" } })).toMatchObject({ accepted: false, why: "full" });
+    expect((await queue.next()).status).toBe("succeeded");
+    expect(queue.offer({ ...manual(), trigger: { kind: "manual", id: "m-2" } }).accepted).toBe(true);
+  });
+});
