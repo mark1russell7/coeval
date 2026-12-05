@@ -1,0 +1,247 @@
+# The public API of @mark1russell7/workflow-runner
+#
+# The names of each entry of the exports field, and the declaration of each name, without comments
+# and private members. The command `api-report check` compares this file with the built .d.ts files.
+# To accept a change of the API, start the build, then `api-report update`, and review the diff.
+
+## . (build/index.d.ts): names
+
+type AccessAnswer: build/engine.chunk.d.ts#AccessAnswer
+type AccessRequest: build/engine.chunk.d.ts#AccessRequest
+type Outcome: build/engine.chunk.d.ts#Outcome
+type ProcedureCall: build/engine.chunk.d.ts#ProcedureCall
+RUN_MACHINE: build/index.d.ts#RUN_MACHINE
+RecordConflict: build/engine.chunk.d.ts#RecordConflict
+type RunEntry: build/engine.chunk.d.ts#RunEntry
+type RunResult: build/engine.chunk.d.ts#RunResult
+type RunStatus: build/engine.chunk.d.ts#RunStatus
+type RunStore: build/engine.chunk.d.ts#RunStore
+type RunnerLimits: build/engine.chunk.d.ts#RunnerLimits
+type RunnerOptions: build/engine.chunk.d.ts#RunnerOptions
+type RunnerProcedure: build/engine.chunk.d.ts#RunnerProcedure
+STEP_MACHINE: build/index.d.ts#STEP_MACHINE
+type StartRequest: build/engine.chunk.d.ts#StartRequest
+type StepStatus: build/engine.chunk.d.ts#StepStatus
+type TriggerEvent: build/engine.chunk.d.ts#TriggerEvent
+type WorkflowRunner: build/engine.chunk.d.ts#WorkflowRunner
+memoryStore: build/engine.chunk.d.ts#memoryStore
+workflowRunner: build/engine.chunk.d.ts#workflowRunner
+
+## ./service (build/service.d.ts): names
+
+OfferAnswer: build/service.d.ts#OfferAnswer
+RunQueue: build/service.d.ts#RunQueue
+runQueue: build/service.d.ts#runQueue
+
+## Declarations
+
+### build/engine.chunk.d.ts#AccessAnswer
+interface AccessAnswer {
+  readonly ok: boolean;
+  readonly why: string;
+}
+
+### build/engine.chunk.d.ts#AccessRequest
+interface AccessRequest {
+  readonly from: string;
+  readonly access: "read" | "write";
+  readonly target: string;
+}
+
+### build/engine.chunk.d.ts#Outcome
+type Outcome = {
+  readonly ok: true;
+  readonly value: unknown;
+} | {
+  readonly ok: false;
+  readonly code: string;
+  readonly why: string;
+};
+
+### build/engine.chunk.d.ts#ProcedureCall
+interface ProcedureCall {
+  readonly procedure: readonly string[];
+  readonly inputs: Readonly<Record<string, unknown>>;
+  readonly key: string;
+  readonly try: number;
+  readonly workspace: string;
+  readonly signal: AbortSignal;
+}
+
+### build/engine.chunk.d.ts#RecordConflict
+declare class RecordConflict extends Error {
+  readonly length: number;
+  constructor(run: string, seq: number, length: number);
+}
+
+### build/engine.chunk.d.ts#RunEntry
+type RunEntry = {
+  readonly type: "start";
+  readonly run: string;
+  readonly docHash: string;
+  readonly doc: unknown;
+  readonly owner: string;
+  readonly workspace: unknown;
+  readonly trigger: TriggerEvent;
+  readonly inputs: unknown;
+  readonly time: number;
+} | {
+  readonly type: "grant";
+  readonly at: string;
+  readonly from: string;
+  readonly access: "read" | "write";
+  readonly target: string;
+  readonly ok: boolean;
+  readonly why: string;
+  readonly time: number;
+} | {
+  readonly type: "transition";
+  readonly machine: "workflow.run" | "workflow.step";
+  readonly instance: string;
+  readonly from: string;
+  readonly on: string;
+  readonly to: string;
+  readonly time: number;
+  readonly due?: number;
+} | {
+  readonly type: "rows";
+  readonly job: string;
+  readonly rows: readonly unknown[];
+  readonly time: number;
+} | {
+  readonly type: "effect-start";
+  readonly at: string;
+  readonly key: string;
+  readonly try: number;
+  readonly procedure: string;
+  readonly payload: unknown;
+  readonly time: number;
+} | {
+  readonly type: "effect-end";
+  readonly at: string;
+  readonly outcome: Outcome;
+  readonly time: number;
+} | {
+  readonly type: "step-end";
+  readonly instance: string;
+  readonly status: StepStatus;
+  readonly value?: unknown;
+  readonly time: number;
+} | {
+  readonly type: "job-end";
+  readonly instance: string;
+  readonly status: StepStatus;
+  readonly outputs?: unknown;
+  readonly time: number;
+} | {
+  readonly type: "end";
+  readonly status: RunStatus;
+  readonly why: string;
+  readonly time: number;
+};
+
+### build/engine.chunk.d.ts#RunResult
+interface RunResult {
+  readonly run: string;
+  readonly status: RunStatus;
+  readonly why: string;
+  readonly entries: readonly RunEntry[];
+}
+
+### build/engine.chunk.d.ts#RunStatus
+type RunStatus = "succeeded" | "failed" | "refused" | "invalid" | "in-doubt" | "cancelled";
+
+### build/engine.chunk.d.ts#RunStore
+interface RunStore {
+  readonly append: (run: string, seq: number, entry: RunEntry) => Promise<void> | void;
+  readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
+}
+
+### build/engine.chunk.d.ts#RunnerLimits
+interface RunnerLimits {
+  readonly matrix?: number;
+  readonly tries?: number;
+  readonly outcomeBytes?: number;
+  readonly jobs?: number;
+}
+
+### build/engine.chunk.d.ts#RunnerOptions
+interface RunnerOptions {
+  readonly procedures: Readonly<Record<string, RunnerProcedure>>;
+  readonly call: (call: ProcedureCall) => Promise<unknown>;
+  readonly access: (request: AccessRequest) => AccessAnswer | Promise<AccessAnswer>;
+  readonly redact: (value: unknown) => unknown;
+  readonly store: RunStore;
+  readonly clock: Clock;
+  readonly wall?: () => number;
+  readonly machine?: Machine;
+  readonly callNamespaces?: readonly string[];
+  readonly limits?: RunnerLimits;
+}
+
+### build/engine.chunk.d.ts#RunnerProcedure
+interface RunnerProcedure extends ProcedureInfo {
+  readonly idempotent?: boolean;
+}
+
+### build/engine.chunk.d.ts#StartRequest
+interface StartRequest {
+  readonly doc: unknown;
+  readonly owner: string;
+  readonly trigger: TriggerEvent;
+  readonly inputs?: Readonly<Record<string, unknown>>;
+}
+
+### build/engine.chunk.d.ts#StepStatus
+type StepStatus = "succeeded" | "skipped" | "failed" | "timed-out" | "refused" | "in-doubt" | "cancelled";
+
+### build/engine.chunk.d.ts#TriggerEvent
+interface TriggerEvent {
+  readonly kind: string;
+  readonly id: string;
+  readonly data?: unknown;
+  readonly from?: string;
+  readonly caller?: string;
+}
+
+### build/engine.chunk.d.ts#WorkflowRunner
+interface WorkflowRunner {
+  readonly runIdOf: (request: StartRequest) => string;
+  readonly start: (request: StartRequest) => Promise<RunResult>;
+  readonly resume: (run: string) => Promise<RunResult>;
+}
+
+### build/engine.chunk.d.ts#memoryStore
+declare function memoryStore(): RunStore & {
+  readonly runs: () => readonly string[];
+};
+
+### build/engine.chunk.d.ts#workflowRunner
+declare function workflowRunner(options: RunnerOptions): WorkflowRunner;
+
+### build/index.d.ts#RUN_MACHINE
+export declare const RUN_MACHINE: Machine;
+
+### build/index.d.ts#STEP_MACHINE
+export declare const STEP_MACHINE: Machine;
+
+### build/service.d.ts#OfferAnswer
+export type OfferAnswer = {
+  readonly accepted: true;
+  readonly run: string;
+} | {
+  readonly accepted: false;
+  readonly run: string;
+  readonly why: "duplicate" | "full" | "closed";
+};
+
+### build/service.d.ts#RunQueue
+export interface RunQueue {
+  readonly offer: (request: StartRequest) => OfferAnswer;
+  readonly next: () => Promise<RunResult>;
+  readonly close: () => void;
+  readonly size: () => number;
+}
+
+### build/service.d.ts#runQueue
+export declare function runQueue(runner: WorkflowRunner, capacity: number): RunQueue;
