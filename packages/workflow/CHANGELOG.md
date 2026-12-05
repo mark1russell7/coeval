@@ -1,0 +1,7 @@
+# @mark1russell7/workflow
+
+## 0.1.0
+
+### Minor Changes
+
+- 3bd5266: The first release of the workflow language and of its GitHub add-on (W7, D223, D224). `@mark1russell7/workflow` gives the workflow documents, their checks and their edits. `@mark1russell7/workflow-github` reads and writes GitHub Actions YAML, and finds a script injection.
