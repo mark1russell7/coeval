@@ -9,9 +9,13 @@ export {
   type WorkflowGraph,
   type WorkflowIssue,
   type WorkflowNode,
+  type WorkflowScope,
   callPath,
   checkWorkflow,
   isPresenceTest,
+  scopeAt,
   workflowGraph,
 } from "./check.ts";
 export { SAMPLE_WORKFLOW } from "./sample.ts";
+export { addJob, addStep, freeId, getIn, moveStep, refChoices, removeJob, renameJob, setIn, setNeed } from "./edit.ts";
+export type { EditResult, RefChoice } from "./edit.ts";

@@ -113,6 +113,37 @@ The result on 2026-12-05: the 670 values with expressions of the 29 files become
 
 The builder is a live page of the site. A person adds triggers, jobs and steps by clicks, connects the data with drag and drop, and sees the YAML. Each expression is a block, not typed code. The builder leads with a form of blocks, and the diagram of the jobs is the second view. The diagram uses the layout of graphs and the routes of edges of the shared packages. The page works at the widths 1280 and 390, in the light and the dark theme, with a keyboard and with reduced motion.
 
+The page holds only its view. The rules are in the packages (D224):
+
+- `packages/workflow` gives the edits (`addJob`, `removeJob`, `renameJob`, `setNeed`, `addStep`, `moveStep`, `setIn`). `setNeed` refuses a need that makes a cycle, and `renameJob` changes each reference to the job.
+- `scopeAt` gives the names that a place can read. The check uses the same function. `refChoices` gives the values of the tray from this scope, thus each choice passes the check.
+- The result of a step has no declared shape. Thus the tray offers only the reads of a step that the document already makes.
+- `ireko` puts each job after the jobs that it needs, and the corner router of `@mark1russell7/highways` routes each need. **Download as a board** gives the diagram as a document of `@mark1russell7/board`.
+- A typed script goes through `readText` of the add-on when the field loses the focus. Thus each `${{ }}` of the script becomes a document, and the check sees it.
+
+### Script injection
+
+GitHub puts the value of each `${{ }}` into the text of a script before the shell reads it. A value that a person outside the repository writes can thus become a command. The add-on finds this case, and one click corrects it.
+
+- `scriptInjections` examines the `run` of each step and the `script` input of `actions/github-script`. `checkGitHub` gives its problems.
+- A list of full paths gives the safe reads: hashes, ids, run counters and names that GitHub limits to safe characters. Each other read is unsafe.
+- A read of `github.event` or `github.head_ref` comes from outside the repository. It gives the error `script-injection`. A function of such a read, for example `toJSON(github.event)`, gives it too.
+- Each other unsafe read gives the warning `script-injection`: an input, the output of a step, a value of `env` and `github.ref_name`. A caller can put an outside value in it.
+- A script with a text `${{` that no reader read gives the error `raw-expression`. A typed script with an open `${{` gives it.
+- `moveToEnv` puts each unsafe part in the `env` of the step. The script then reads the variable, and the form of the read follows the open quote at the place.
+- A new variable takes no name of the `env` of the step, of the job or of the workflow. A name that starts with `GITHUB_`, `RUNNER_` or `ACTIONS_` gets the prefix `V_`.
+
+| Language | Outside a quote | In `"` | In `'` | In a backtick |
+| --- | --- | --- | --- | --- |
+| `bash`, `sh` | `"${X}"` | `${X}` | `'"${X}"'` | |
+| `pwsh` | `"${env:X}"` | `${env:X}` | refused | |
+| JavaScript | `process.env.X` | `" + process.env.X + "` | `' + process.env.X + '` | `${process.env.X}` |
+
+- The shell comes from the step, then from `defaults.run.shell` of the job and of the workflow, then from `runs-on`. A Windows runner starts `pwsh`, and another runner starts `bash`.
+- The move refuses a `runs-on` with `${{ }}`, `cmd` and `python`. `cmd` expands `%X%` before it reads the line, thus a variable is not safe there.
+- The scanner skips comments. Before a part that it does not read, the move refuses and the error stays. In a shell, these parts are a heredoc, `$'...'`, `$(` and a backtick. In JavaScript, they are `${` and a `/` that can start a regular expression.
+- A test runs each moved script in `bash` and in `node` with hostile values. No value runs as code.
+
 ## The runner (W4)
 
 The runner starts a workflow from its triggers on the service runner of the shared packages. The state machine of each run and of each step is data. Each step is one effect, thus record and replay of the kernel serve the runs.
@@ -136,7 +167,7 @@ One critic read the facts before the design was final. These are the points agai
 | A schedule of the kernel makes a node of the run side a sink. Thus a schedule cannot carry the data between steps. | The runner uses a schedule only for the parts that derive. The steps run in the order of the jobs. |
 | The law of the syntax kit is `parse(print(doc)) = doc`. An import needs `print(parse(text)) = text`. | Each expression node keeps its source text, and the export prints it unless an edit changed it. |
 | A YAML round trip loses comments and the form of block texts. The corpus has 1197 comment lines and 163 block texts. | The add-on keeps the tree of the source and changes only the edited nodes. |
-| `${{ github.event.* }}` in a `run:` script is a script injection. | The builder moves such a value to `env:`, and the script reads the variable. Today only 6 expressions of the corpus are in a script. |
+| `${{ github.event.* }}` in a `run:` script is a script injection. | `checkGitHub` gives the error `script-injection`, and `moveToEnv` moves such a value to `env:`. The script reads the variable (D224). The corpus has no such script. |
 | A visual builder with a graph is hard to use at the width of a phone. | The builder leads with a form of blocks. The graph stays simple. |
 | A second reader of GitHub expressions exists in the conventions package. Two readers drift. | The coeval profile is the one home of the grammar. A row (W6) moves the reader of the conventions package onto it. |
 | A secret can leak through a text, a log or a replay. | Only an input of a call holds a secret, as a reference. A test searches each output of a run for a canary secret. |

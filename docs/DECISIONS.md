@@ -6284,3 +6284,45 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 **The case against.** A second parser of one grammar drifts from the syntax kit. The answer: row W8 removes it, and the round-trip tests of the corpus hold its behavior until then.
 
 **SemVer.** A new private package at 0.1.0. The workflow package gets new optional options (`callNamespaces`, `openSecrets`) and the new exports `workflowMachineWith` and `isPresenceTest`. It is not released yet.
+
+## D224 (2026-12-05): the builder holds only its view, and the GitHub add-on refuses a script injection
+
+**Context.** Row W3 is a live builder page. A person builds a workflow with clicks, and each expression is a block. The page needs edits, a scope for each place, a diagram of the jobs and the YAML. A script of GitHub that reads `${{ github.event.* }}` is a script injection, and the case against D222 promised that the builder corrects it.
+
+**Decision.**
+
+- The edits are in `packages/workflow` (`edit.ts`): `addJob`, `removeJob`, `renameJob`, `setNeed`, `addStep`, `moveStep`, `getIn` and `setIn`. `setNeed` refuses a cycle. `renameJob` changes the needs and each reference.
+- `scopeAt(doc, at)` gives the scope of a place, and the check uses it. `refChoices` builds the tray from it, thus each offered value passes the check.
+- The result of a step has no declared shape. `refChoices` thus offers the reads that the document already makes.
+- The diagram uses `ireko` for the layers and the corner router of `@mark1russell7/highways` for the needs. The board export uses new ids (`job-N`, `need-N`), because a board id permits only 40 characters of `[A-Za-z0-9_-]`.
+- `toGitHub` prints a new null as an empty value (`workflow_dispatch:`). A parsed null keeps its source text.
+- `readText` of the add-on reads a typed text with the rules of the import. The page uses it when a script field loses the focus.
+- The add-on finds a script injection (`scriptInjections`, the problem `script-injection` of `checkGitHub`). A list of full paths gives the safe reads, and each other read is unsafe.
+- A read of `github.event` or `github.head_ref` is an error. Each other unsafe read is a warning. A script with a text `${{` that no reader read is the error `raw-expression`.
+- `moveToEnv` moves each unsafe part to `env`, and the read follows the shell and the open quote. Before a part that the scanner does not read, it refuses. `WORKFLOW.md` has the table.
+
+**Alternatives.**
+
+- The edits and the scope in the site. Then the check and the tray drift, and a second builder copies them.
+- A warning for a script injection. GitHub runs the script all the same, thus it is an error.
+- One form of the read for each shell, with no quote state. In single quotes, `bash` does not expand a variable, and in a JavaScript text `process.env.X` is a text.
+
+**Limits.**
+
+- The quote scanner does not read heredocs, `$'...'`, `$(`, backticks, nested templates or regular expressions. Before such a part, the move refuses. The person moves the value by hand.
+- The move refuses `cmd`, `python` and a `runs-on` with `${{ }}`. The person sets a shell first.
+- `highways` is large. Only this page imports it.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The rule of untrusted reads is a list of bad keys. Keys, for example `github.event.inputs.id` and `client_payload.sha`, pass. A function of the event, for example `toJSON(github.event)`, also passes. | Accepted. A list of full paths gives the safe reads. Each other read is unsafe: a read from outside is an error, and an input, a step output, `env` and `github.ref_name` are warnings. |
+| The quote scanner misreads a comment, a heredoc, `$(`, a backtick, `$'...'` or a JavaScript regular expression. The move then writes unsafe code. | Accepted. The scanner skips comments. Before each other such part, the move refuses and the error stays. A test runs each moved script in `bash` and `node` with hostile values. |
+| A new name can hide a name of the `env` of the job or of the workflow, or take a name of the runner. | Accepted. A new name takes no name of the three levels, and a reserved prefix gets `V_`. |
+| A typed script with an open `${{` stays a text, and the export writes it as an expression that the check did not see. | Accepted. Such a script is the error `raw-expression`. A `name:` with `${{` stays a text and is no problem, because a name runs no code. |
+| Other places also run text: other `with:` inputs, writes to `$GITHUB_ENV`, and `pull_request_target` with a checkout of the head. | Correct, and not in this row. Row W10 adds these places. |
+| The check does not know the outputs of a step, and the scope does not follow the table of contexts of GitHub for each key. | Correct. Row W11 checks the outputs of a step and each key against the table. |
+| The positions of a new null have no source, and the ids of the board change with the order of the jobs. The page loads `highways` at once. | Correct, and these are small. Row W12 has them. |
+
+**SemVer.** The two packages are private and not on npm. They get new exports, and no export changes.

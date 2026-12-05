@@ -11,7 +11,7 @@ import {
   fail,
   isRecord,
 } from "@mark1russell7/coeval";
-import { WORKFLOW_OPS, isSecretRef, workflowMachineWith } from "@mark1russell7/workflow";
+import { type RefChoice, WORKFLOW_OPS, isSecretRef, workflowMachineWith } from "@mark1russell7/workflow";
 
 /** The version of the GitHub add-on language. */
 export const GITHUB_VERSION = "0.1.0";
@@ -125,3 +125,18 @@ export const GITHUB_NAMES: readonly string[] = ["github", "vars", "runner", "str
 
 /** The call namespaces of GitHub: an input of such a call can hold a secret. */
 export const GITHUB_CALLS: readonly string[] = ["github"];
+
+/** The values of the GitHub contexts that a builder offers at each position, as reference documents. */
+export const GITHUB_CONTEXT_CHOICES: readonly RefChoice[] = [
+  ["github", "event_name"],
+  ["github", "ref"],
+  ["github", "ref_name"],
+  ["github", "sha"],
+  ["github", "actor"],
+  ["github", "repository"],
+  ["github", "run_id"],
+  ["github", "event", "pull_request", "number"],
+  ["github", "workspace"],
+  ["runner", "os"],
+  ["runner", "temp"],
+].map((path) => ({ group: String(path[0]), label: path.join("."), doc: { type: "ref", value: ["names", ...path] } }));

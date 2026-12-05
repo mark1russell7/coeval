@@ -200,6 +200,9 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D219 | `STD_OPS` is the standard table of operations of the formula kit: the operators of `STD_SYNTAX`, `floor`, `concat`, `text` and a lazy `coalesce`. Only `text` converts a value, and a result `NaN` gives `#NUM!` (L8). |
 | D220 | An option of `joinRecords`, the function `equal`, joins equal records of a key in two or more fragments. A different record is a fault, and the entry still imports nothing (L9). |
 | D221 | The option `text` of `joinRecords` gives the text of a record. With `equal`, the message of a fault then gives the record of each fragment, so the reader sees which field is different (L10). |
+| D222 | A workflow is a document of a language of coeval. A step calls one procedure, a secret is a reference, and each workflow runs with the grants of its workspace only (W1). |
+| D223 | The GitHub add-on keeps the source tree of the YAML, thus an edit keeps the comments. A secret can be in a presence test (W2). |
+| D224 | The edits and the scope of each place are in the workflow package, thus each value that the builder offers passes the check. The GitHub add-on refuses a script that reads an untrusted value with `${{ }}`, and it moves the value to `env` (W3). |
 
 ## Open
 
