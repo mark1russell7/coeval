@@ -1,8 +1,8 @@
-import ci from "../../../workflow-github/corpus/template/ci.yml?raw";
-import pages from "../../../workflow-github/corpus/template/pages.yml?raw";
-import reusableCi from "../../../workflow-github/corpus/template/reusable-ci.yml?raw";
-import security from "../../../workflow-github/corpus/template/security.yml?raw";
-import lockfile from "../../../workflow-github/corpus/template/reusable-lockfile.yml?raw";
+import ci from "../../corpus/template/ci.yml?raw";
+import pages from "../../corpus/template/pages.yml?raw";
+import reusableCi from "../../corpus/template/reusable-ci.yml?raw";
+import security from "../../corpus/template/security.yml?raw";
+import lockfile from "../../corpus/template/reusable-lockfile.yml?raw";
 
 /** A workflow file of the corpus of the GitHub add-on, for the builder page. */
 export interface WorkflowSample {

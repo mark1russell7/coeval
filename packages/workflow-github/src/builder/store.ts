@@ -26,6 +26,17 @@ export interface WorkflowStore {
   readonly remove: (id: string) => Promise<void>;
 }
 
+/** The props of the builder. A host with a store gets the bar of the saved workflows of its workspace. */
+export interface WorkflowBuilderProps {
+  readonly store?: WorkflowStore;
+  readonly workspace?: string;
+  /**
+   * The catalog of starts of the workspace, of the format `workflow.starts/1`: its events and its feeds. Without it,
+   * the builder shows a sample catalog.
+   */
+  readonly starts?: unknown;
+}
+
 /** The forms of known secret values: tokens of GitHub, npm, Slack, OpenAI and Anthropic, and keys of AWS and of private key files. */
 const SECRET_FORMS: readonly (readonly [string, RegExp])[] = [
   ["a GitHub token", /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}/],
@@ -57,7 +68,8 @@ export function secretValuesIn(doc: unknown): readonly { readonly at: string; re
 
 /** This function gives a new id for a saved workflow, from its name and the time. */
 export function savedId(name: string, now: Date): string {
-  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "workflow";
+  // One split on runs of other characters: linear in the length of the name, with no trim pattern that backtracks.
+  const base = name.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word !== "").join("-").slice(0, 40) || "workflow";
   return `${base}-${now.getTime().toString(36)}`;
 }
 

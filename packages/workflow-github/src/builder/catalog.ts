@@ -3,11 +3,18 @@ import { MANIFEST_FORMAT, STARTS_FORMAT, type Catalog, type CatalogEntry, type S
 
 const object = (properties: Readonly<Record<string, unknown>>, required: readonly string[] = []) => ({ type: "object", properties, required });
 
+/** The shape of the sample manifest: its format, its hash and its procedures. */
+export interface SampleManifest {
+  readonly format: string;
+  readonly hash: string;
+  readonly procedures: readonly Readonly<Record<string, unknown>>[];
+}
+
 /**
  * A sample manifest for the public site. Its paths and descriptions follow procedures of the client packages. Its
  * input schemas are a short form. A host gives the live manifest with the procedure `procedure.manifest`.
  */
-export const SAMPLE_MANIFEST = {
+export const SAMPLE_MANIFEST: SampleManifest = {
   format: MANIFEST_FORMAT,
   hash: "sample",
   procedures: [
@@ -137,11 +144,18 @@ export async function loadHostCatalog(address: string, fetcher: typeof fetch = f
 
 const schemaOf = (properties: Readonly<Record<string, unknown>>) => ({ type: "object", properties });
 
+/** The type of the sample catalog of starts: the events of a host and the feeds of a workspace, of the format `workflow.starts/1`. */
+export interface SampleStarts {
+  readonly format: string;
+  readonly events: readonly Readonly<Record<string, unknown>>[];
+  readonly feeds: readonly Readonly<Record<string, unknown>>[];
+}
+
 /**
  * A sample catalog of starts for the public site: two events of a host and two feeds of a workspace. A host gives
  * the live catalog of a workspace.
  */
-export const SAMPLE_STARTS_DOC = {
+export const SAMPLE_STARTS_DOC: SampleStarts = {
   format: STARTS_FORMAT,
   events: [
     {

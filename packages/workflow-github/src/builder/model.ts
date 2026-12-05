@@ -2,7 +2,7 @@ import { isRecord } from "@mark1russell7/coeval";
 import { emptyBoard, readBoard, type Board, type BoardShape } from "@mark1russell7/board";
 import { cornersRouter, curveOf, toSvgPath } from "@mark1russell7/highways";
 import { type Catalog, getIn, procedureStep, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
-import { printExpression } from "@mark1russell7/workflow-github";
+import { printExpression } from "../index.ts";
 import { layers, layout, node } from "ireko";
 
 /**

@@ -6497,3 +6497,26 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A time limit of 0 stops each step at once. | Accepted. It is an error. |
 
 **SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-runner` get MINOR. Before 1.0.0, a breaking change raises MINOR. A document with a time limit of 0 or a wait past the bound passed the check before. With this change, it gets an error. The runner then gives `invalid` for a document that it ran before.
+
+## D229 (2026-12-05): the builder is the entry `/builder` of the GitHub add-on, and its sheet has no palette
+
+**The decision.**
+
+- The workflow builder moves from the site to `packages/workflow-github/src/builder`. The entry `@mark1russell7/workflow-github/builder` gives `mountBuilder` on npm (row W25).
+- The home is the GitHub add-on, because the builder needs it and the core package of the language. The add-on already depends on that core, so the move adds no cycle.
+- A new package needs a first release by the owner. An entry of a published package needs only a changeset.
+- The build of the entry is one ES module with React and each other package in it. Thus a host page loads it with no import map and no bundler.
+- `mountBuilder` adds the sheet to the head of the page, or to the shadow root of the element. A host that serves only modules needs no separate CSS file. The sheet goes first, so the sheets of the host win.
+- The sheet `builder.css` has no hex color, no `:root` block and no dark block. The host page gives 19 colors as custom properties. A host with a dark theme gives the dark values.
+- The builder uses its own class names (`wfb-*`), not the names of the diagrams of the site. Thus a class of a host does not change the builder.
+- The props of `mountBuilder` and `update` are the props of the component. Thus the catalog of starts of D228 (`starts`) goes through them.
+- The site of coeval imports the component from the package. The theme of the site gives the colors.
+- The test `builder-css.test.ts` holds the sheet free of a palette and holds the list of colors to the sheet and the README. It replaces a palette strip step after the build in a host.
+
+**Limits.**
+
+- The module is large (1.3 MB, not compressed), because it holds React. A host with React of its own gets a second copy. A React entry for such a host is not part of this row.
+- The builder keeps the names `--color-*` and `--ce-*` of the site. A host maps its own tokens to these names.
+- One shadow has a fixed `rgb()` value. It is not a color of the palette, and it is the same in the light and the dark theme.
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH, because before 1.0.0 a new feature is a PATCH. The entries `./builder` and `./builder.css` are new. The root entry does not change.

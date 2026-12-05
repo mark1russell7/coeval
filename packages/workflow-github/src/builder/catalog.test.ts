@@ -1,7 +1,7 @@
 import { checkWorkflow, procedureStep, proceduresOfCatalog } from "@mark1russell7/workflow";
 import { describe, expect, test } from "vitest";
-import { newGeneralWorkflow, stepPlaces, stepProcedure, workflowStepTitle } from "./workflow-builder.ts";
-import { SAMPLE_CATALOG, SAMPLE_MANIFEST, filterCatalog, loadCatalog } from "./workflow-catalog.ts";
+import { newGeneralWorkflow, stepPlaces, stepProcedure, workflowStepTitle } from "./model.ts";
+import { SAMPLE_CATALOG, SAMPLE_MANIFEST, filterCatalog, loadCatalog } from "./catalog.ts";
 
 describe("the general mode of the builder", () => {
   test("the sample catalog reads with no problem", () => {

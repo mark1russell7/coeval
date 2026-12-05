@@ -4,7 +4,8 @@ description: Build a workflow with clicks. A step calls a procedure of a catalog
 tableOfContents: false
 ---
 
-import WorkflowBuilder from "../../components/WorkflowBuilder.tsx";
+import WorkflowBuilder from "@mark1russell7/workflow-github/builder/react";
+import "@mark1russell7/workflow-github/builder.css";
 
 A workflow is a document of coeval. This page edits the document. A step of a general workflow calls a procedure of a catalog. The GitHub add-on writes a GitHub workflow as YAML. You do not type code: each condition and each value is a set of blocks.
 
@@ -21,6 +22,7 @@ A workflow is a document of coeval. This page edits the document. A step of a ge
 
 ## What the page uses
 
+- The builder is the entry `@mark1russell7/workflow-github/builder`. A host page mounts it with `mountBuilder` and gives the colors of its theme.
 - `@mark1russell7/workflow` holds the document, the check, the edits and the scope of each place. The tray offers only the values that a place can read, thus each choice passes the check.
 - `@mark1russell7/workflow-github` reads and writes the YAML. An imported file keeps its comments, because the export changes only the edited nodes.
 - `ireko` puts each job after the jobs that it needs. The corner router of `@mark1russell7/highways` routes each need around the boxes.

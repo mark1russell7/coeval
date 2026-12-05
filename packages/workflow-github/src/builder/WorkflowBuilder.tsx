@@ -1,4 +1,4 @@
-import { createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent, type JSX, type ReactNode } from "react";
 import {
   BASE_STARTS,
   type Catalog,
@@ -24,7 +24,7 @@ import {
   type RefChoice,
   type WorkflowIssue,
 } from "@mark1russell7/workflow";
-import { GITHUB_CONTEXT_CHOICES, checkGitHub, fromGitHub, moveToEnv, readText, toGitHub } from "@mark1russell7/workflow-github";
+import { GITHUB_CONTEXT_CHOICES, checkGitHub, fromGitHub, moveToEnv, readText, toGitHub } from "../index.ts";
 import {
   GITHUB_STARTS,
   NEW_RETRY,
@@ -58,10 +58,12 @@ import {
   workflowStepTitle,
   triggerText,
   type Path,
-} from "../lib/workflow-builder.ts";
-import { SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, loadHostCatalog } from "../lib/workflow-catalog.ts";
-import { WORKFLOW_SAMPLES } from "../lib/workflow-samples.ts";
-import { type SavedWorkflow, type WorkflowStore, nameOf, savedId as newSavedId, secretValuesIn } from "../lib/workflow-store.ts";
+} from "./model.ts";
+import { SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, loadHostCatalog } from "./catalog.ts";
+import { WORKFLOW_SAMPLES } from "./samples.ts";
+import { type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, nameOf, savedId as newSavedId, secretValuesIn } from "./store.ts";
+
+export type { WorkflowBuilderProps } from "./store.ts";
 
 /** The mode of the builder: a general workflow calls procedures of a catalog, and a GitHub workflow is for Actions. */
 type Mode = "general" | "github";
@@ -136,7 +138,7 @@ function Problems({ at, exact = false }: { readonly at: Path; readonly exact?: b
           {issue.code === "script-injection" ? (
             <button
               type="button"
-              className="ce-btn"
+              className="wfb-btn"
               data-variant="primary"
               onClick={() => {
                 const moved = moveToEnv(doc, issue.at);
@@ -304,11 +306,11 @@ function Tray() {
           {selected === undefined ? "Select the handle of a value, or drag a block onto a value." : <>Put a block in <strong>{selected.label}</strong></>}
         </p>
         {selected === undefined ? (
-          <button type="button" className="ce-btn" aria-expanded={shown} onClick={() => setOpen(!open)}>
+          <button type="button" className="wfb-btn" aria-expanded={shown} onClick={() => setOpen(!open)}>
             {shown ? "Hide the blocks" : "Show the blocks"}
           </button>
         ) : (
-          <button type="button" className="ce-btn" onClick={() => select(undefined)}>
+          <button type="button" className="wfb-btn" onClick={() => select(undefined)}>
             Done
           </button>
         )}
@@ -317,7 +319,7 @@ function Tray() {
         <div className="wfb-tray-body">
           {selected === undefined ? null : (
             <div className="wfb-tray-group">
-              <span className="ce-bar-label">This value</span>
+              <span className="wfb-bar-label">This value</span>
               <button type="button" className="wfb-chip" onClick={() => pick({ type: ["ops", "not"], value: [getIn(doc, selected.at) ?? true] })}>
                 put it in not
               </button>
@@ -328,7 +330,7 @@ function Tray() {
           )}
           {valueGroups.map((group) => (
             <div key={`v-${group}`} className="wfb-tray-group">
-              <span className="ce-bar-label">{group}</span>
+              <span className="wfb-bar-label">{group}</span>
               {choices
                 .filter((choice) => choice.group === group)
                 .map((choice) => (
@@ -340,7 +342,7 @@ function Tray() {
           ))}
           {groups.map((group) => (
             <div key={group} className="wfb-tray-group">
-              <span className="ce-bar-label">{group}</span>
+              <span className="wfb-bar-label">{group}</span>
               {PALETTE.filter((item) => item.group === group).map((item) => (
                 <button
                   key={item.id}
@@ -705,13 +707,13 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
         </summary>
         <div className="wfb-step-body">
           <div className="wfb-row">
-            <button type="button" className="ce-btn" disabled={index === 0} aria-label={`Move the step ${title} up`} onClick={() => change(moveStep(doc, job, index, index - 1))}>
+            <button type="button" className="wfb-btn" disabled={index === 0} aria-label={`Move the step ${title} up`} onClick={() => change(moveStep(doc, job, index, index - 1))}>
               ↑ Up
             </button>
-            <button type="button" className="ce-btn" disabled={index === count - 1} aria-label={`Move the step ${title} down`} onClick={() => change(moveStep(doc, job, index, index + 1))}>
+            <button type="button" className="wfb-btn" disabled={index === count - 1} aria-label={`Move the step ${title} down`} onClick={() => change(moveStep(doc, job, index, index + 1))}>
               ↓ Down
             </button>
-            <button type="button" className="ce-btn" aria-label={`Remove the step ${title}`} onClick={() => change(setIn(doc, at, undefined))}>
+            <button type="button" className="wfb-btn" aria-label={`Remove the step ${title}`} onClick={() => change(setIn(doc, at, undefined))}>
               Remove
             </button>
           </div>
@@ -796,7 +798,7 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
           {list.length} {list.length === 1 ? "step" : "steps"}
           {errors > 0 ? <span className="wfb-count">{errors} {errors === 1 ? "problem" : "problems"}</span> : null}
         </span>
-        <button type="button" className="ce-btn" aria-label={`Remove the job ${id}`} onClick={() => change(removeJob(doc, id))}>
+        <button type="button" className="wfb-btn" aria-label={`Remove the job ${id}`} onClick={() => change(removeJob(doc, id))}>
           Remove
         </button>
       </header>
@@ -945,7 +947,7 @@ function CatalogPanel(props: {
   return (
     <section className="wfb-card" aria-label="The catalogs of procedures and starts">
       <div className="wfb-card-head">
-        <h3 className="ce-panel-title">The catalogs</h3>
+        <h3 className="wfb-panel-title">The catalogs</h3>
         <span className="wfb-tag">
           {catalog.entries.length} {catalog.entries.length === 1 ? "procedure" : "procedures"}
         </span>
@@ -986,10 +988,10 @@ function CatalogPanel(props: {
         }}
       >
         <input className="wfb-lit" type="url" required placeholder="The address of a catalog" aria-label="The address of a catalog of a host: procedures or starts" value={address} onChange={(event) => setAddress(event.target.value)} />
-        <button type="submit" className="ce-btn">
+        <button type="submit" className="wfb-btn">
           Load
         </button>
-        <button type="button" className="ce-btn" onClick={onSample}>
+        <button type="button" className="wfb-btn" onClick={onSample}>
           Use the samples
         </button>
       </form>
@@ -1034,7 +1036,7 @@ function Views({ doc }: { readonly doc: unknown }) {
       {shown === "document" ? (
         <section className="wfb-card" aria-label="The document of the workflow">
           <div className="wfb-card-head">
-            <h3 className="ce-panel-title">The document</h3>
+            <h3 className="wfb-panel-title">The document</h3>
           </div>
           <DocumentView doc={doc} />
         </section>
@@ -1066,12 +1068,12 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
   return (
     <section className="wfb-card" aria-label="The jobs in the order of their needs">
       <div className="wfb-card-head">
-        <h3 className="ce-panel-title">The jobs</h3>
-        <div className="ce-bar-group" role="group" aria-label="The direction of the diagram">
-          <button type="button" className="ce-btn" aria-pressed={side === "right"} onClick={() => setSide("right")}>
+        <h3 className="wfb-panel-title">The jobs</h3>
+        <div className="wfb-bar-group" role="group" aria-label="The direction of the diagram">
+          <button type="button" className="wfb-btn" aria-pressed={side === "right"} onClick={() => setSide("right")}>
             Across
           </button>
-          <button type="button" className="ce-btn" aria-pressed={side === "bottom"} onClick={() => setSide("bottom")}>
+          <button type="button" className="wfb-btn" aria-pressed={side === "bottom"} onClick={() => setSide("bottom")}>
             Down
           </button>
         </div>
@@ -1115,7 +1117,7 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
         </div>
       )}
       <div className="wfb-row">
-        <button type="button" className="ce-btn" disabled={diagram.boxes.length === 0} onClick={download}>
+        <button type="button" className="wfb-btn" disabled={diagram.boxes.length === 0} onClick={download}>
           Download as a board
         </button>
       </div>
@@ -1136,10 +1138,10 @@ function Yaml({ doc }: { readonly doc: unknown }) {
   return (
     <section className="wfb-card" aria-label="The YAML of the workflow">
       <div className="wfb-card-head">
-        <h3 className="ce-panel-title">The YAML for GitHub</h3>
+        <h3 className="wfb-panel-title">The YAML for GitHub</h3>
         <button
           type="button"
-          className="ce-btn"
+          className="wfb-btn"
           disabled={!text.ok}
           onClick={() => {
             void navigator.clipboard.writeText(text.text).then(() => {
@@ -1175,7 +1177,7 @@ function AllProblems({ issues }: { readonly issues: readonly WorkflowIssue[] }) 
   return (
     <section className="wfb-card" aria-label="The problems of the workflow">
       <div className="wfb-card-head">
-        <h3 className="ce-panel-title">The check</h3>
+        <h3 className="wfb-panel-title">The check</h3>
         <span className="wfb-verdict" data-ok={issues.length === 0 ? "" : undefined}>
           {issues.length === 0 ? "✓ No problem" : `${String(issues.length)} ${issues.length === 1 ? "problem" : "problems"}`}
         </span>
@@ -1348,17 +1350,6 @@ function StartPicker({ starts, count }: { readonly starts: Starts; readonly coun
   );
 }
 
-/** The props of the builder. A host with a store gets the bar of the saved workflows of its workspace. */
-export interface WorkflowBuilderProps {
-  readonly store?: WorkflowStore;
-  readonly workspace?: string;
-  /**
-   * The catalog of starts of the workspace, of the format `workflow.starts/1`: its events and its feeds. Without it,
-   * the builder shows a sample catalog.
-   */
-  readonly starts?: unknown;
-}
-
 /**
  * The bar of the saved workflows: open one, save the workflow on the page, or remove it. A save refuses a document
  * that holds a value that looks like a secret, because a workflow holds the names of its secrets only.
@@ -1419,9 +1410,9 @@ function SavedBar(props: {
   };
   const current = savedId;
   return (
-    <div className="ce-bar wfb-saved" role="group" aria-label={`The saved workflows of the workspace ${workspace}`}>
-      <label className="ce-bar-group">
-        <span className="ce-bar-label">Saved</span>
+    <div className="wfb-bar wfb-saved" role="group" aria-label={`The saved workflows of the workspace ${workspace}`}>
+      <label className="wfb-bar-group">
+        <span className="wfb-bar-label">Saved</span>
         <select
           className="wfb-select"
           value={current ?? ""}
@@ -1439,11 +1430,11 @@ function SavedBar(props: {
           ))}
         </select>
       </label>
-      <button type="button" className="ce-btn" data-variant="primary" disabled={busy} onClick={save}>
+      <button type="button" className="wfb-btn" data-variant="primary" disabled={busy} onClick={save}>
         {current === undefined ? "Save" : "Save changes"}
       </button>
       {current === undefined ? null : (
-        <button type="button" className="ce-btn" disabled={busy} onClick={remove}>
+        <button type="button" className="wfb-btn" disabled={busy} onClick={remove}>
           Remove
         </button>
       )}
@@ -1466,7 +1457,7 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace, starts: hostStarts }: WorkflowBuilderProps = {}) {
+export default function WorkflowBuilder({ store, workspace, starts: hostStarts }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
   const [doc, setDoc] = useState<unknown>(() => {
     const first = startDoc("new").doc;
@@ -1536,10 +1527,10 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts }
 
   return (
     <BuilderContext.Provider value={builder}>
-      <figure className="ce-figure wfb">
-        <div className="ce-bar">
-          <label className="ce-bar-group">
-            <span className="ce-bar-label">Start from</span>
+      <figure className="wfb">
+        <div className="wfb-bar">
+          <label className="wfb-bar-group">
+            <span className="wfb-bar-label">Start from</span>
             <select
               className="wfb-select"
               value={start}
@@ -1566,7 +1557,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts }
               ))}
             </select>
           </label>
-          <button type="button" className="ce-btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
+          <button type="button" className="wfb-btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
             Paste YAML
           </button>
           <span className="wfb-verdict" data-ok={issues.length === 0 ? "" : undefined} aria-live="polite">
@@ -1592,7 +1583,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts }
               <span>The YAML of a GitHub workflow</span>
               <textarea className="wfb-script" rows={8} value={pasted} onChange={(event) => setPasted(event.target.value)} />
             </label>
-            <button type="submit" className="ce-btn" data-variant="primary">
+            <button type="submit" className="wfb-btn" data-variant="primary">
               Read the YAML
             </button>
           </form>
@@ -1706,7 +1697,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts }
             <Views doc={live} />
           </div>
         </div>
-        <p className="ce-caption">
+        <p className="wfb-caption">
           Each change is an edit of one workflow document. The check, the diagram, the document and the YAML come from it, thus they always agree. A general step calls a procedure of the catalog, and its inputs come from the schema of the procedure. An imported file keeps its comments.
         </p>
       </figure>

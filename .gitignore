@@ -102,4 +102,3 @@ temp/
 
 # Astro
 .astro/
-dist-builder/

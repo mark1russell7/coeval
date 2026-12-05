@@ -1,5 +1,5 @@
 import { BASE_STARTS, MANIFEST_FORMAT, SAMPLE_WORKFLOW, STARTS_FORMAT, checkWorkflow, getIn, setIn, startsOf } from "@mark1russell7/workflow";
-import { fromGitHub, toGitHub } from "@mark1russell7/workflow-github";
+import { fromGitHub, toGitHub } from "../index.ts";
 import { describe, expect, it } from "vitest";
 import {
   GITHUB_STARTS,
@@ -14,8 +14,8 @@ import {
   timeZones,
   triggerText,
   unitOf,
-} from "./workflow-builder.ts";
-import { SAMPLE_MANIFEST, SAMPLE_STARTS, SAMPLE_STARTS_DOC, loadHostCatalog } from "./workflow-catalog.ts";
+} from "./model.ts";
+import { SAMPLE_MANIFEST, SAMPLE_STARTS, SAMPLE_STARTS_DOC, loadHostCatalog } from "./catalog.ts";
 
 const answer = (body: unknown, status = 200) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 

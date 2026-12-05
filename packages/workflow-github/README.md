@@ -18,3 +18,55 @@ const yaml = toGitHub(doc); // the same text when the document did not change
 - `parseExpression` and `printExpression` read and write one expression. `printExpression` gives a canonical text.
 
 The design is in [`docs/WORKFLOW.md`](https://github.com/mark1russell7/coeval/blob/main/docs/WORKFLOW.md).
+
+## The builder
+
+The entry `@mark1russell7/workflow-github/builder` is the workflow builder for a host page. A person builds a general workflow or a GitHub workflow with clicks. The entry is one ES module. It holds React and each package that the builder uses, so it has no import.
+
+```js
+import { mountBuilder } from "@mark1russell7/workflow-github/builder";
+
+const unmount = mountBuilder(element, { store, workspace });
+unmount.update({ store: otherStore, workspace: "other" }); // the open workflow stays
+unmount(); // removes the builder
+```
+
+- The host gives the store of its workspace: `list`, `save` and `remove`. Without a store, the builder has no saved workflows.
+- `mountBuilder` adds the style sheet to the head of the page, or to the shadow root of the element. The host sheets come after it, so they win.
+- A host that links `@mark1russell7/workflow-github/builder.css` itself gives `{ styles: false }` as the third argument.
+- `BUILDER_CSS` is the text of the sheet. `BUILDER_COLORS` and `BUILDER_OPTIONAL` are the lists below.
+
+### The colors of the host
+
+The sheet has no palette. It has no hex color, no `:root` block and no dark block. The host page gives each color as a CSS custom property. A host with a dark theme gives a dark value for each color.
+
+| Custom property | Use |
+| --- | --- |
+| `--color-surface` | The background of the builder and of each card |
+| `--color-surface-sunken` | The background of a code text, a caption and a hover |
+| `--color-ink` | The text |
+| `--color-ink-secondary` | The text of a title and of a hint |
+| `--color-ink-muted` | The text of a label |
+| `--color-rule` | The lines |
+| `--color-control-border` | The border of a button and of a field |
+| `--color-accent` | A primary button and the focus ring |
+| `--ce-names` | A value that the workflow reads |
+| `--ce-run` | The state of a run |
+| `--ce-derive` | A job, and a pure calculation |
+| `--ce-derive-wash` | The background of a pure calculation |
+| `--ce-caps` | A secret |
+| `--ce-focus` | The selected place and a passed check |
+| `--ce-event` | The mark of an error and a failed check |
+| `--ce-world` | The mark of a warning |
+| `--ce-move` | A need between jobs |
+| `--ce-answer-wash` | The background of a done action |
+| `--ce-stop-wash` | The background of a problem |
+
+These two custom properties are optional. The sheet has a fallback for each one.
+
+| Custom property | Use |
+| --- | --- |
+| `--font-mono` | The font of the code |
+| `--sl-nav-height` | The height of a fixed bar at the top of the page |
+
+The sizes (`--space-*`, `--text-*` and `--radius`) have values in the root of the builder. The test `builder-css.test.ts` holds the sheet to these lists.
