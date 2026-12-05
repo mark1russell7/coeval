@@ -38,7 +38,7 @@ jobs:
       match: ${{ steps.changes.outputs.match }}
     steps:
       - id: changes
-        uses: mark1russell7/template/.github/actions/changes@8a9d8ff3dcf942949dfd77b7303578a7fdc51ba9 # main
+        uses: mark1russell7/template/.github/actions/changes@9c0601049ac1c5120cb3195f22a5e467e6c43a6d # main
         with:
           paths: |
             .github/workflows/lean.yml
@@ -86,6 +86,6 @@ jobs:
     timeout-minutes: 10
     permissions: {}
     steps:
-      - uses: mark1russell7/template/.github/actions/gate-summary@8a9d8ff3dcf942949dfd77b7303578a7fdc51ba9 # main
+      - uses: mark1russell7/template/.github/actions/gate-summary@9c0601049ac1c5120cb3195f22a5e467e6c43a6d # main
         with:
           needs: ${{ toJSON(needs) }}
