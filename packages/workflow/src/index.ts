@@ -10,6 +10,8 @@ export {
   type WorkflowIssue,
   type WorkflowNode,
   type WorkflowScope,
+  MAX_WAIT_SECONDS,
+  TRIES_WARNING,
   callPath,
   checkWorkflow,
   isPresenceTest,
@@ -30,5 +32,6 @@ export {
   procedureStep,
   proceduresOfCatalog,
 } from "./catalog.ts";
+export { BASE_STARTS, STARTS_FORMAT, STARTS_LIMIT, type StartEntry, type StartKind, type Starts, startKey, startKeyOf, startsOf } from "./starts.ts";
 export { addJob, addStep, freeId, getIn, moveStep, refChoices, removeJob, renameJob, setIn, setNeed } from "./edit.ts";
 export type { EditResult, RefChoice } from "./edit.ts";

@@ -1,5 +1,6 @@
 import { type Key, type Machine, type NodeGraph, check, cycles, isEnvelope, isRecord, nodeLayers } from "@mark1russell7/coeval";
 import { workflowMachine } from "./language.ts";
+import { type StartEntry, startKeyOf } from "./starts.ts";
 
 /** One problem of a workflow, at the JSON path of its value. */
 export interface WorkflowIssue {
@@ -45,7 +46,31 @@ export interface WorkflowCheckOptions {
   readonly callNamespaces?: readonly string[];
   /** With `true`, a secret needs no declaration: the host gives the secrets of the workspace. The default is `false`. */
   readonly openSecrets?: boolean;
+  /**
+   * The starts that the workspace can use, from `startsOf`. Without it, each start is known. A trigger that is not in the
+   * list gives `event-unknown`, `feed-unknown` or `start-unknown`, and a type that its event does not have gives
+   * `event-type-unknown`.
+   */
+  readonly starts?: readonly StartEntry[];
+  /** The level of a start that is not in `starts`. A builder keeps the default `warning`. The save check of a host gives `error`. */
+  readonly unknownStart?: "warning" | "error";
+  /**
+   * The most tries of a retry. A runner gives its limit, and more tries are an error. Without it, more than
+   * `TRIES_WARNING` tries give a warning.
+   */
+  readonly maxTries?: number;
 }
+
+/** The count of tries of a retry above which the check gives a warning, when no limit of tries is given. */
+export const TRIES_WARNING = 10;
+
+/**
+ * The longest wait and the longest time limit, in seconds: 2,147,483 seconds, approximately 24.8 days. A runner holds the lease of a
+ * run during each wait. A longer wait is a schedule, not a retry.
+ */
+export const MAX_WAIT_SECONDS = 2_147_483;
+
+const RETRY_FIELDS = new Set(["tries", "delay", "factor", "cap"]);
 
 const ID = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const CRON_FIELD = /^(\*|\d+(-\d+)?)(\/\d+)?(,(\*|\d+(-\d+)?)(\/\d+)?)*$|^[A-Za-z]{3}(-[A-Za-z]{3})?$/;
@@ -181,12 +206,61 @@ function secretsIn(value: unknown, at: readonly Key[], allowed: boolean, calls: 
   return out;
 }
 
+type Report = (level: "error" | "warning", code: string, at: readonly Key[], message: string) => void;
+
+const isAmount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+/** This function checks a time limit of a job or a step. The limit is in seconds, above 0 and up to `MAX_WAIT_SECONDS`. */
+function timeoutIssues(timeout: unknown, at: readonly Key[], report: Report): void {
+  if (typeof timeout !== "number") return;
+  if (!isAmount(timeout) || timeout <= 0) report("error", "timeout-value", at, `A time limit is a number of seconds above 0. ${String(timeout)} is not one.`);
+  else if (timeout > MAX_WAIT_SECONDS) report("error", "timeout-value", at, `A time limit is at most ${String(MAX_WAIT_SECONDS)} seconds, about 24 days.`);
+}
+
+/**
+ * This function checks a retry rule `{ tries, delay?, factor?, cap? }`. The kernel does not check it, because a retry is
+ * data. The wait before the try n + 1 is `delay` times `factor` to the power n - 1, up to `cap`, in seconds.
+ */
+function retryIssues(retry: unknown, at: readonly Key[], maxTries: number | undefined, report: Report): void {
+  if (!isRecord(retry)) return report("error", "retry-form", at, "A retry is the record { tries, delay, factor, cap }.");
+  const tries = retry["tries"];
+  if (typeof tries !== "number" || !Number.isInteger(tries) || tries < 1) report("error", "retry-tries", [...at, "tries"], "A retry needs tries: a whole number of 1 or more.");
+  else if (maxTries !== undefined && tries > maxTries) report("error", "retry-tries", [...at, "tries"], `The runner gives at most ${String(maxTries)} tries.`);
+  else if (maxTries === undefined && tries > TRIES_WARNING) report("warning", "retry-tries-many", [...at, "tries"], `More than ${String(TRIES_WARNING)} tries can pass the limit of a runner.`);
+  for (const key of Object.keys(retry)) if (!RETRY_FIELDS.has(key)) report("warning", "retry-field-unknown", [...at, key], `A retry has no field ${key}. The runner ignores it.`);
+  let good = true;
+  for (const key of ["delay", "factor", "cap"] as const) {
+    const value = retry[key];
+    if (value === undefined) continue;
+    if (!isAmount(value) || value < 0) {
+      good = false;
+      report("error", "retry-value", [...at, key], `The retry ${key} is a number of 0 or more.`);
+    } else if (key !== "factor" && value > MAX_WAIT_SECONDS) {
+      good = false;
+      report("error", "retry-value", [...at, key], `The retry ${key} is at most ${String(MAX_WAIT_SECONDS)} seconds, about 24 days.`);
+    }
+  }
+  if (!good || typeof tries !== "number" || !Number.isInteger(tries) || tries < 2 || retry["cap"] !== undefined) return;
+  const last = (isAmount(retry["delay"]) ? retry["delay"] : 1) * (isAmount(retry["factor"]) ? retry["factor"] : 2) ** (tries - 2);
+  if (last > MAX_WAIT_SECONDS) report("error", "retry-wait-long", at, `The wait before the last try is longer than ${String(MAX_WAIT_SECONDS)} seconds. Give a cap.`);
+}
+
+/** This function warns about an axis of a matrix with no value: the job then runs zero times. */
+function matrixIssues(matrix: unknown, at: readonly Key[], report: Report): void {
+  if (!isEnvelope(matrix) || matrix.type !== "matrix") return;
+  for (const [name, axis] of Object.entries(recordOr(recordOr(matrix.value)["axes"]))) {
+    const values = isEnvelope(axis) && (axis.type === "lit" || axis.type === "list") ? axis.value : axis;
+    if (Array.isArray(values) && values.length === 0) report("warning", "matrix-axis-empty", [...at, "value", "axes", name], `The axis ${name} has no value, thus the job runs zero times.`);
+  }
+}
+
 /**
  * This function checks a workflow document. It gives each problem with its JSON path, and it does not throw.
  *
  * - The kernel checks the kinds, the shapes and the operations (`check`).
  * - The workflow rules check the ids, the needs of the jobs and their cycles, and each reference of each expression.
  * - They also check the secrets, the cron lines and the grants of the workspace.
+ * - They check each retry and each time limit, and with a catalog of starts, each trigger.
  *
  * @param doc - The document `{ type: "workflow", value }`.
  * @param options - The machine, the grant check and the procedures.
@@ -196,6 +270,9 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   const issues: WorkflowIssue[] = [];
   const error = (code: string, at: readonly Key[], message: string): void => void issues.push({ level: "error", code, at, message });
   const warn = (code: string, at: readonly Key[], message: string): void => void issues.push({ level: "warning", code, at, message });
+  const report: Report = (level, code, at, message) => void issues.push({ level, code, at, message });
+  const starts = options.starts === undefined ? undefined : new Map(options.starts.map((entry) => [entry.key, entry]));
+  const startLevel = options.unknownStart ?? "warning";
   if (!isEnvelope(doc) || doc.type !== "workflow" || !isRecord(doc.value)) {
     error("workflow-form", [], "A workflow is the document { type: \"workflow\", value: { name, workspace, triggers, jobs } }.");
     return issues;
@@ -259,6 +336,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       if (!answer.ok) error("grant", [...at, "value", "from"], `The workspace ${workspace} cannot read ${data["from"]}: ${answer.why}`);
     }
     if (data["when"] !== undefined) checkRefs(data["when"], [...at, "value", "when"], { names: new Set() });
+    if (starts !== undefined) checkStart(trigger, kind, data, at);
   });
   if (listOr(value["triggers"]).length === 0) warn("triggers-none", [...root, "triggers"], "The workflow has no trigger, thus nothing starts it.");
 
@@ -283,6 +361,8 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       else if (!jobIds.has(need)) error("needs-unknown", [...at, "value", "needs", index], `The workflow has no job ${need}.`);
     });
     if (j["matrix"] !== undefined) checkRefs(j["matrix"], [...at, "value", "matrix"], jobScopeOf(j, "matrix"));
+    matrixIssues(j["matrix"], [...at, "value", "matrix"], report);
+    timeoutIssues(j["timeout"], [...at, "value", "timeout"], report);
     if (j["if"] !== undefined) checkRefs(j["if"], [...at, "value", "if"], jobScopeOf(j, "if"));
     for (const [key, expr] of Object.entries(recordOr(j["env"]))) checkRefs(expr, [...at, "value", "env", key], jobScopeOf(j, "env"));
     const seen = new Set<string>();
@@ -295,6 +375,8 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       const s = recordOr(step.value);
       const scope = jobScopeOf(j, { step: index });
       for (const field of ["if", "do", "env"] as const) if (s[field] !== undefined) checkRefs(s[field], [...sat, "value", field], scope);
+      if (s["retry"] !== undefined) retryIssues(s["retry"], [...sat, "value", "retry"], options.maxTries, report);
+      timeoutIssues(s["timeout"], [...sat, "value", "timeout"], report);
       const call = s["do"];
       if (isEnvelope(call) && Array.isArray(call.type) && call.type[0] === "procedure") checkCall(call.type.slice(1).join("."), recordOr(call.value), [...sat, "value", "do"]);
       if (typeof s["id"] === "string") {
@@ -305,6 +387,23 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     });
     if (listOr(j["steps"]).length === 0) warn("steps-none", [...at, "value", "steps"], `The job ${id} has no step.`);
     for (const [key, expr] of Object.entries(recordOr(j["outputs"]))) checkRefs(expr, [...at, "value", "outputs", key], jobScopeOf(j, "outputs"));
+  }
+
+  /** The start of a trigger is in the catalog of the workspace, and so is each type of its event. */
+  function checkStart(trigger: unknown, kind: string, data: Record_, at: readonly Key[]): void {
+    const key = startKeyOf(trigger);
+    if (key === undefined || starts === undefined) return;
+    const entry = starts.get(key);
+    if (entry === undefined) {
+      if (kind === "trigger.event") report(startLevel, "event-unknown", [...at, "value", "event"], `The workspace has no event ${String(data["event"])}.`);
+      else if (kind === "trigger.feed") report(startLevel, "feed-unknown", [...at, "value", "collection"], `The workspace has no feed of ${String(data["collection"])} of ${String(data["from"])}.`);
+      else report(startLevel, "start-unknown", at, `The workspace has no start ${kind}.`);
+      return;
+    }
+    if (entry.types.length === 0) return;
+    listOr(data["types"]).forEach((type, index) => {
+      if (typeof type === "string" && !entry.types.includes(type)) report(startLevel, "event-type-unknown", [...at, "value", "types", index], `The event ${entry.label} has no type ${type}. Its types are ${entry.types.join(", ")}.`);
+    });
   }
 
   function checkCall(path: string, inputsOfCall: Record_, at: readonly Key[]): void {

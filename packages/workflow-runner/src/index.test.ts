@@ -1,6 +1,7 @@
 import { machineProblems } from "@mark1russell7/algebra";
 import { fakeClock } from "@mark1russell7/algebra/clock";
 import { replay } from "@mark1russell7/algebra/replay";
+import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { SAMPLE_WORKFLOW } from "@mark1russell7/workflow";
 import { describe, expect, test } from "vitest";
 import {
@@ -486,5 +487,59 @@ describe("the recovery of open runs", () => {
     await expect(pending).rejects.toBeInstanceOf(RecordConflict);
     const entries = await store.read(run);
     expect(entries.at(-1)).toMatchObject({ type: "lease", holder: "other" });
+  });
+});
+
+describe("the source of a trigger (W27)", () => {
+  /** A workflow whose job runs only for the event push, and whose step runs only for the type tag. */
+  const pushOnly = (): unknown => {
+    const doc = oneStep({
+      if: { type: ["ops", "eq"], value: [{ type: "ref", value: ["event", "type"] }, "tag"] },
+      do: { type: ["procedure", "git", "clone"], value: {} },
+    }) as { value: { jobs: { only: { value: Record<string, unknown> } } } };
+    doc.value.jobs.only.value["if"] = { type: ["ops", "eq"], value: [{ type: "ref", value: ["event", "event"] }, "push"] };
+    return doc;
+  };
+
+  test("a run reads the name and the type of its event", async () => {
+    const { runner, calls } = host();
+    const push = await runner.start({ doc: pushOnly(), owner: "technical", trigger: { kind: "event", id: "d-1", event: "push", type: "tag" } });
+    expect(push.status, push.why).toBe("succeeded");
+    expect(calls).toHaveLength(1);
+    const issue = await runner.start({ doc: pushOnly(), owner: "technical", trigger: { kind: "event", id: "d-2", event: "issue", type: "tag" } });
+    expect(issue.status, issue.why).toBe("succeeded");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("two events or two feeds with one id get two runs, and a trigger with no source keeps its run id", () => {
+    const { runner } = host();
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const id = (trigger: StartRequest["trigger"]) => runner.runIdOf({ doc, owner: "technical", trigger });
+    expect(id({ kind: "event", id: "1", event: "push" })).not.toBe(id({ kind: "event", id: "1", event: "issue" }));
+    expect(id({ kind: "feed", id: "r1", from: "product", collection: "ideas" })).not.toBe(id({ kind: "feed", id: "r1", from: "product", collection: "notes" }));
+    expect(id({ kind: "manual", id: "m-1" })).toBe(canonicalHash({ doc: canonicalHash(doc), owner: "technical", trigger: { kind: "manual", id: "m-1" } }));
+  });
+});
+
+describe("the retry rule through the check (W27)", () => {
+  test("a retry over the limit of tries of the runner makes the run invalid", async () => {
+    const { runner, calls } = host({ limits: { tries: 4 } });
+    const result = await runner.start(manual(oneStep({ retry: { tries: 5 }, do: { type: ["procedure", "git", "clone"], value: {} } })));
+    expect(result.status).toBe("invalid");
+    expect(result.why).toContain("at most 4 tries");
+    expect(calls).toEqual([]);
+  });
+
+  test("a runner with a higher limit takes more than 10 tries", async () => {
+    const { runner } = host({ limits: { tries: 20 } });
+    const result = await runner.start(manual(oneStep({ retry: { tries: 15 }, do: { type: ["procedure", "git", "clone"], value: {} } })));
+    expect(result.status, result.why).toBe("succeeded");
+  });
+
+  test("a retry with a negative delay makes the run invalid, with one problem only", async () => {
+    const { runner } = host();
+    const result = await runner.start(manual(oneStep({ retry: { tries: 2, delay: -1 }, do: { type: ["procedure", "git", "clone"], value: {} } })));
+    expect(result.status).toBe("invalid");
+    expect(result.why.match(/retry/g)).toHaveLength(2);
   });
 });
