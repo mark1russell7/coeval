@@ -6395,6 +6395,7 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - The facts of the check come from the schema of each input: `required` gives the needed inputs, and the keyword `x-workspace` gives the workspace inputs.
 - The public site has a sample catalog with names of the client. A form loads the live manifest of a host.
 - A host mounts the builder with `mountBuilder` and gives a store port: `list`, `save` and `remove`. The builder keeps no workflow of its own.
+- The answer of `mountBuilder` has the method `update`. It gives the builder new props and keeps the open workflow. A host uses it when the reader picks another workspace (2026-12-05).
 - A save refuses a document with a value that looks like a secret. A workflow holds the names of its secrets only, and the runner gets each value from its host.
 
 **Limits.**
