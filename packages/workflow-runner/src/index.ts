@@ -2,6 +2,8 @@ export {
   type AccessAnswer,
   type AccessRequest,
   type ProcedureCall,
+  type ReconcileAnswer,
+  type ReconcileRequest,
   type RecoverOptions,
   type RecoverReport,
   type RunResult,

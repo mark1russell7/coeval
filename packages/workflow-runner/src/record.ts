@@ -49,7 +49,14 @@ export type RunEntry =
   | { readonly type: "transition"; readonly machine: "workflow.run" | "workflow.step"; readonly instance: string; readonly from: string; readonly on: string; readonly to: string; readonly time: number; readonly due?: number }
   | { readonly type: "rows"; readonly job: string; readonly rows: readonly unknown[]; readonly time: number }
   | { readonly type: "effect-start"; readonly at: string; readonly key: string; readonly try: number; readonly procedure: string; readonly payload: unknown; readonly time: number }
-  | { readonly type: "effect-end"; readonly at: string; readonly outcome: Outcome; readonly time: number }
+  | {
+      readonly type: "effect-end";
+      readonly at: string;
+      readonly outcome: Outcome;
+      readonly time: number;
+      /** `true` when the outcome comes from the `reconcile` port of the host, not from a call of this runner. */
+      readonly reconciled?: boolean;
+    }
   | { readonly type: "step-end"; readonly instance: string; readonly status: StepStatus; readonly value?: unknown; readonly time: number }
   | { readonly type: "job-end"; readonly instance: string; readonly status: StepStatus; readonly outputs?: unknown; readonly time: number }
   | { readonly type: "end"; readonly status: RunStatus; readonly why: string; readonly time: number }

@@ -26,6 +26,8 @@ export interface RunEffect {
   readonly started?: number;
   /** The wall time of the outcome, in milliseconds. */
   readonly ended?: number;
+  /** `true` when the outcome comes from the `reconcile` port of the host, not from a call. */
+  readonly reconciled?: boolean;
 }
 
 /** One run of a step: the step in one job instance. A job with a matrix has one instance for each row. */
@@ -210,10 +212,11 @@ export function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold {
       const run = runOf(next, instanceOfEffect(entry.at));
       if (run === undefined) return next;
       const open = run.effects.findLastIndex((effect) => effect.at === entry.at && effect.outcome === undefined);
+      const reconciled = entry.reconciled === true ? { reconciled: true } : {};
       const effects =
         open < 0
-          ? [...run.effects, { at: entry.at, outcome: entry.outcome, ended: entry.time }]
-          : run.effects.map((effect, index) => (index === open ? { ...effect, outcome: entry.outcome, ended: entry.time } : effect));
+          ? [...run.effects, { at: entry.at, outcome: entry.outcome, ended: entry.time, ...reconciled }]
+          : run.effects.map((effect, index) => (index === open ? { ...effect, outcome: entry.outcome, ended: entry.time, ...reconciled } : effect));
       return withRun(next, { ...run, effects });
     }
     case "job-end":

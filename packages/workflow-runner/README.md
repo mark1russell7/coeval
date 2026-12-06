@@ -29,6 +29,7 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 | `access` | The grant check. A deny, a throw and an unknown procedure each refuse the effect. |
 | `redact` | The host removes each secret value from a value before the record. |
 | `store` | The store of the records. An append at a wrong place gives `RecordConflict`. |
+| `reconcile` | Optional. The host tells if a call in doubt happened, and its outcome. |
 | `clock` | The clock of the time limits and the retry waits. |
 
 ## The run budget
@@ -42,6 +43,33 @@ A store that gives the port `starts` makes the budget cover each runner of the s
 The record of a run is also the log of its resume. `runner.resume(run)` answers each recorded effect from the record, then it runs live. A call with a start and no end calls again only for an idempotent procedure. Else the run ends as `in-doubt`.
 
 The decision D225 in `docs/DECISIONS.md` gives the reasons and the case against.
+
+## The reconcile port
+
+A host can give the optional port `reconcile`. At a resume, the runner asks it about each call in doubt of a procedure that is not idempotent. The host finds the call by the key and the try.
+
+```ts
+const runner = workflowRunner({
+  ...ports,
+  reconcile: async ({ key, try: attempt }) => {
+    const call = await ledger.find(key, attempt);
+    if (call === undefined) return { kind: "unknown", why: "The ledger has no entry." };
+    if (call.state === "cancelled") return { kind: "not-happened", why: "The host cancelled the call." };
+    return { kind: "happened", outcome: { ok: true, value: call.value } };
+  },
+});
+```
+
+| Answer | The runner |
+| --- | --- |
+| `happened` | It records the outcome as the `effect-end` of the effect, with `reconciled: true`. It does not call again, and the run continues. |
+| `not-happened` | It records a failure with the code `#LOST!`. The retry rule of the step applies. |
+| `unknown` | It records no outcome. The run ends as `in-doubt`, as with no port. |
+
+- A throw, an answer of a wrong shape and no answer in the limit `reconcile` (default 30 seconds) give `in-doubt`.
+- Give `not-happened` only when the host can stop a late arrival of the call. Else give `unknown`.
+- Give `happened` with `ok: true` only with the full value of the call. Each question on one call gets the same answer.
+- A later resume answers from the record and does not ask again. The decision D235 in `docs/DECISIONS.md` gives the reasons.
 
 ## The run graph
 

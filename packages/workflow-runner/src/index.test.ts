@@ -7,6 +7,8 @@ import { describe, expect, test } from "vitest";
 import {
   type AccessRequest,
   type ProcedureCall,
+  type ReconcileAnswer,
+  type ReconcileRequest,
   type RunEntry,
   type RunnerOptions,
   type RunnerProcedure,
@@ -15,7 +17,9 @@ import {
   RunHeld,
   RecordConflict,
   STEP_MACHINE,
+  foldRunRecord,
   memoryStore,
+  runFold,
   workflowRunner,
 } from "./index.ts";
 import { runQueue } from "./service.ts";
@@ -589,5 +593,231 @@ describe("the retry rule through the check (W27)", () => {
     const result = await runner.start(manual(oneStep({ retry: { tries: 2, delay: -1 }, do: { type: ["procedure", "git", "clone"], value: {} } })));
     expect(result.status).toBe("invalid");
     expect(result.why.match(/retry/g)).toHaveLength(2);
+  });
+});
+
+describe("the reconcile port (W18)", () => {
+  const write = (step: Record<string, unknown> = {}): unknown => oneStep({ ...step, do: { type: ["procedure", "repo", "write"], value: { repo: "technical" } } });
+
+  /** The record of a run up to the start of its call, with no outcome: the call is in doubt. */
+  async function inDoubt(doc: unknown) {
+    const full = await host().runner.start(manual(doc));
+    expect(full.status, full.why).toBe("succeeded");
+    const open = full.entries.findIndex((e) => e.type === "effect-start");
+    const start = full.entries[open];
+    if (start?.type !== "effect-start") throw new Error("The run has no effect.");
+    const store = memoryStore();
+    full.entries.slice(0, open + 1).forEach((entry, seq) => store.append(full.run, seq, entry));
+    return { run: full.run, store, start };
+  }
+
+  const confirm: NonNullable<RunnerOptions["reconcile"]> = () => ({ kind: "happened", outcome: { ok: true, value: { written: true, note: CANARY } } });
+
+  test("a call that the host confirms gives its outcome, the run continues, and the procedure is not called again", async () => {
+    const { run, store, start } = await inDoubt(write());
+    const asked: ReconcileRequest[] = [];
+    const { runner, calls } = host({
+      store,
+      reconcile: (request) => {
+        asked.push(request);
+        return confirm(request);
+      },
+    });
+    const result = await runner.resume(run);
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls).toEqual([]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ run, step: "only/s", at: start.at, key: start.key, try: 1, procedure: ["repo", "write"], inputs: { repo: "technical" }, workspace: "technical", started: start.time });
+    expect(result.entries.find((e) => e.type === "effect-end")).toMatchObject({ reconciled: true, outcome: { ok: true, value: { written: true, note: "***" } } });
+    expect(result.entries.find((e) => e.type === "step-end")).toMatchObject({ status: "succeeded", value: { written: true, note: "***" } });
+    expect(JSON.stringify(result.entries)).not.toContain(CANARY);
+    expect(foldRunRecord(runFold(), result.entries).steps["only/s"]?.effects).toMatchObject([{ at: start.at, reconciled: true, outcome: { ok: true } }]);
+    checkTrace(result.entries);
+  });
+
+  test("a confirmed call that failed fails its step by the retry rule, with no call", async () => {
+    const { run, store } = await inDoubt(write());
+    const { runner, calls } = host({ store, reconcile: () => ({ kind: "happened", outcome: { ok: false, code: "#CALL!", why: "The write was refused." } }) });
+    const result = await runner.resume(run);
+    expect(result.status, result.why).toBe("failed");
+    expect(calls).toEqual([]);
+    expect(result.entries.find((e) => e.type === "step-end")).toMatchObject({ status: "failed" });
+    checkTrace(result.entries);
+  });
+
+  test("a call that the host denies fails its try, and the retry rule calls again with the same key", async () => {
+    const { run, store, start } = await inDoubt(write({ retry: { tries: 2, delay: 1 } }));
+    const { runner, calls, clock } = host({ store, reconcile: () => ({ kind: "not-happened", why: "No call has this key." }) });
+    const pending = runner.resume(run);
+    for (let i = 0; i < 5; i++) await clock.advance(1000);
+    const result = await pending;
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls.map((c) => [c.try, c.key])).toEqual([[2, start.key]]);
+    expect(result.entries.find((e) => e.type === "effect-end")).toMatchObject({ at: start.at, reconciled: true, outcome: { ok: false, code: "#LOST!" } });
+    checkTrace(result.entries);
+  });
+
+  test("a call that the host denies, in a step with no retry, fails the step with no call", async () => {
+    const { run, store } = await inDoubt(write());
+    const { runner, calls } = host({ store, reconcile: () => ({ kind: "not-happened", why: "No call has this key." }) });
+    const result = await runner.resume(run);
+    expect(result.status, result.why).toBe("failed");
+    expect(calls).toEqual([]);
+    checkTrace(result.entries);
+  });
+
+  const noAnswer: readonly { readonly name: string; readonly reconcile?: RunnerOptions["reconcile"]; readonly why: string }[] = [
+    { name: "no port", why: "does not remove a second call." },
+    { name: "an unknown answer", reconcile: () => ({ kind: "unknown", why: `No log for ${CANARY}.` }), why: "The host does not know if the call happened: No log for ***." },
+    {
+      name: "a throw of the port",
+      reconcile: () => {
+        throw new Error(`The log store at ${CANARY} is down.`);
+      },
+      why: "The reconcile port failed: The log store at *** is down.",
+    },
+    { name: "an answer of a wrong shape", reconcile: () => ({ kind: "happened", outcome: { ok: "yes" } }) as unknown as ReconcileAnswer, why: "an answer of a wrong shape" },
+    { name: "an answer with a code of the runner", reconcile: () => ({ kind: "happened", outcome: { ok: false, code: "#GRANT!", why: "" } }), why: "an answer of a wrong shape" },
+  ];
+
+  test.each(noAnswer)("$name ends the run in doubt, with no call and no outcome, also with a retry rule", async ({ reconcile, why }) => {
+    const { run, store } = await inDoubt(write({ retry: { tries: 3, delay: 1 } }));
+    const { runner, calls } = host({ store, ...(reconcile === undefined ? {} : { reconcile }) });
+    const result = await runner.resume(run);
+    expect(result.status).toBe("in-doubt");
+    expect(result.why).toContain(why);
+    expect(calls).toEqual([]);
+    expect(result.entries.some((e) => e.type === "effect-end")).toBe(false);
+    expect(JSON.stringify(result.entries)).not.toContain(CANARY);
+    checkTrace(result.entries);
+  });
+
+  test("a time limit during the question ends the run in doubt, and no retry calls again", async () => {
+    const { run, store } = await inDoubt(write({ timeout: 2, retry: { tries: 3, delay: 1 } }));
+    const { runner, calls, clock } = host({
+      store,
+      reconcile: ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => {
+            reject(new Error("aborted"));
+          });
+        }),
+    });
+    const pending = runner.resume(run);
+    for (let i = 0; i < 10; i++) await clock.advance(1000);
+    const result = await pending;
+    expect(result.status, result.why).toBe("in-doubt");
+    expect(calls).toEqual([]);
+    checkTrace(result.entries);
+  });
+
+  test("the port is not asked for an idempotent procedure, nor after a refused grant", async () => {
+    const asked: ReconcileRequest[] = [];
+    const reconcile: RunnerOptions["reconcile"] = (request) => {
+      asked.push(request);
+      return confirm(request);
+    };
+    const clone = await inDoubt(oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } }));
+    const again = host({ store: clone.store, reconcile });
+    expect((await again.runner.resume(clone.run)).status).toBe("succeeded");
+    expect(again.calls).toHaveLength(1);
+    const written = await inDoubt(write());
+    const refused = await host({ store: written.store, reconcile, access: () => ({ ok: false, why: "The grant ended." }) }).runner.resume(written.run);
+    expect(refused.status).toBe("refused");
+    // The call can have happened: the refusal writes no outcome for it.
+    expect(refused.entries.some((e) => e.type === "effect-end")).toBe(false);
+    expect(asked).toEqual([]);
+  });
+
+  test("a port with no answer in its limit leaves the effect in doubt, also when it does not read the signal", async () => {
+    const { run, store } = await inDoubt(write());
+    const { runner, calls, clock } = host({ store, limits: { reconcile: 3000 }, reconcile: () => new Promise<ReconcileAnswer>(() => undefined) });
+    const pending = runner.resume(run);
+    for (let i = 0; i < 5; i++) await clock.advance(1000);
+    const result = await pending;
+    expect(result.status).toBe("in-doubt");
+    expect(result.why).toContain("no answer in 3 seconds");
+    expect(calls).toEqual([]);
+  });
+
+  test("an effect with other inputs than its recorded start is not asked about", async () => {
+    const { run, store } = await inDoubt(write());
+    const entries = (await store.read(run)).map((e) => (e.type === "effect-start" ? { ...e, payload: { repo: "other" } } : e));
+    const changed = memoryStore();
+    entries.forEach((entry, seq) => changed.append(run, seq, entry));
+    let asked = 0;
+    const { runner, calls } = host({
+      store: changed,
+      reconcile: (request) => {
+        asked += 1;
+        return confirm(request);
+      },
+    });
+    const result = await runner.resume(run);
+    expect(result.status).toBe("in-doubt");
+    expect(result.why).toContain("other inputs");
+    expect(asked).toBe(0);
+    expect(calls).toEqual([]);
+  });
+
+  test("a confirmed outcome over the size limit fails the step", async () => {
+    const { run, store } = await inDoubt(write());
+    const { runner } = host({ store, limits: { outcomeBytes: 10 }, reconcile: () => ({ kind: "happened", outcome: { ok: true, value: "x".repeat(100) } }) });
+    const result = await runner.resume(run);
+    expect(result.status).toBe("failed");
+    expect(result.entries.find((e) => e.type === "effect-end")).toMatchObject({ reconciled: true, outcome: { ok: false, code: "#SIZE!" } });
+  });
+
+  test("a crash after the answer and before its record asks again at the next resume", async () => {
+    const { run, store } = await inDoubt(write());
+    // The process stops after the answer: the store takes no entry from the effect-end on, until a restart.
+    let down = false;
+    const flaky: typeof store = {
+      ...store,
+      append(id, seq, entry) {
+        if (entry.type === "effect-end") down = true;
+        if (down) throw new Error("The process stopped.");
+        return store.append(id, seq, entry);
+      },
+    };
+    let asked = 0;
+    const reconcile: RunnerOptions["reconcile"] = (request) => {
+      asked += 1;
+      return confirm(request);
+    };
+    const stopped = host({ store: flaky, reconcile });
+    await expect(stopped.runner.resume(run)).rejects.toThrow("The process stopped.");
+    const restarted = host({ store, reconcile });
+    const result = await restarted.runner.resume(run);
+    expect(result.status, result.why).toBe("succeeded");
+    expect(asked).toBe(2);
+    expect([...stopped.calls, ...restarted.calls]).toEqual([]);
+    checkTrace(result.entries);
+  });
+
+  test("a replay of the record after a reconcile asks the port no more and gives the same result", async () => {
+    const { run, store } = await inDoubt(write());
+    const first = await host({ store, reconcile: confirm }).runner.resume(run);
+    expect(first.status, first.why).toBe("succeeded");
+    const value = first.entries.find((e) => e.type === "step-end");
+    const reconciled = first.entries.findIndex((e) => e.type === "effect-end");
+    for (let cut = reconciled + 1; cut < first.entries.length; cut++) {
+      const again = memoryStore();
+      first.entries.slice(0, cut).forEach((entry, seq) => again.append(run, seq, entry));
+      let asked = 0;
+      const { runner, calls } = host({
+        store: again,
+        reconcile: () => {
+          asked += 1;
+          return { kind: "unknown", why: "" };
+        },
+      });
+      const result = await runner.resume(run);
+      expect(result.status, `cut ${String(cut)}`).toBe("succeeded");
+      expect(calls, `cut ${String(cut)}`).toEqual([]);
+      expect(asked, `cut ${String(cut)}`).toBe(0);
+      expect(result.entries.find((e) => e.type === "step-end"), `cut ${String(cut)}`).toEqual(value);
+      checkTrace(result.entries);
+    }
   });
 });
