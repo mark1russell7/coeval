@@ -38,6 +38,7 @@ type StartRequest: build/engine.chunk.d.ts#StartRequest
 type StepRun: build/graph.d.ts#StepRun
 type StepStatus: build/record.chunk.d.ts#StepStatus
 type TriggerEvent: build/record.chunk.d.ts#TriggerEvent
+type TriggerInputs: build/engine.chunk.d.ts#TriggerInputs
 type WorkflowRunner: build/engine.chunk.d.ts#WorkflowRunner
 foldRunEntry: build/graph.d.ts#foldRunEntry
 foldRunRecord: build/graph.d.ts#foldRunRecord
@@ -45,6 +46,7 @@ memoryStore: build/record.chunk.d.ts#memoryStore
 runFold: build/graph.d.ts#runFold
 runGraph: build/graph.d.ts#runGraph
 runGraphOf: build/graph.d.ts#runGraphOf
+triggerInputs: build/engine.chunk.d.ts#triggerInputs
 workflowRunner: build/engine.chunk.d.ts#workflowRunner
 
 ## ./service (build/service.d.ts): names
@@ -211,6 +213,15 @@ interface StartRequest {
   readonly inputs?: Readonly<Record<string, unknown>>;
 }
 
+### build/engine.chunk.d.ts#TriggerInputs
+type TriggerInputs = {
+  readonly ok: true;
+  readonly inputs: Readonly<Record<string, unknown>>;
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
+
 ### build/engine.chunk.d.ts#WorkflowRunner
 interface WorkflowRunner {
   readonly runIdOf: (request: StartRequest) => string;
@@ -218,6 +229,11 @@ interface WorkflowRunner {
   readonly resume: (run: string) => Promise<RunResult>;
   readonly recover: (options?: RecoverOptions) => Promise<RecoverReport>;
 }
+
+### build/engine.chunk.d.ts#triggerInputs
+declare function triggerInputs(doc: unknown, triggerId: string, event: TriggerEvent, options?: {
+  readonly machine?: Machine;
+}): Promise<TriggerInputs>;
 
 ### build/engine.chunk.d.ts#workflowRunner
 declare function workflowRunner(options: RunnerOptions): WorkflowRunner;

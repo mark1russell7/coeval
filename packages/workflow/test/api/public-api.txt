@@ -44,6 +44,7 @@ type WorkflowProcedure: build/index.d.ts#WorkflowProcedure
 type WorkflowProcedureOptions: build/index.d.ts#WorkflowProcedureOptions
 type WorkflowProcedureResult: build/index.d.ts#WorkflowProcedureResult
 type WorkflowScope: build/index.d.ts#WorkflowScope
+type WorkflowTrigger: build/index.d.ts#WorkflowTrigger
 addJob: build/index.d.ts#addJob
 addStep: build/index.d.ts#addStep
 callPath: build/index.d.ts#callPath
@@ -70,6 +71,8 @@ setNeed: build/index.d.ts#setNeed
 startKey: build/index.d.ts#startKey
 startKeyOf: build/index.d.ts#startKeyOf
 startsOf: build/index.d.ts#startsOf
+triggerIdOf: build/index.d.ts#triggerIdOf
+triggersOf: build/index.d.ts#triggersOf
 typeAtPath: build/index.d.ts#typeAtPath
 typeFits: build/index.d.ts#typeFits
 typeLabel: build/index.d.ts#typeLabel
@@ -187,11 +190,16 @@ export declare const SAMPLE_WORKFLOW: {
     readonly triggers: readonly [{
       readonly type: readonly ["trigger", "event"];
       readonly value: {
+        readonly id: "push";
         readonly event: "push";
+        readonly inputs: {
+          readonly release: false;
+        };
       };
     }, {
       readonly type: readonly ["trigger", "manual"];
       readonly value: {
+        readonly id: "release";
         readonly summary: "Release now";
       };
     }];
@@ -201,6 +209,11 @@ export declare const SAMPLE_WORKFLOW: {
         readonly options: readonly ["latest", "next"];
         readonly default: "latest";
         readonly description: "The channel of the release.";
+      };
+      readonly release: {
+        readonly type: "boolean";
+        readonly default: true;
+        readonly description: "Release after the build. A push gives false.";
       };
     };
     readonly secrets: {
@@ -271,11 +284,8 @@ export declare const SAMPLE_WORKFLOW: {
           readonly name: "Release";
           readonly needs: readonly ["build"];
           readonly if: {
-            readonly type: readonly ["ops", "eq"];
-            readonly value: readonly [{
-              readonly type: "ref";
-              readonly value: readonly ["event", "name"];
-            }, "manual"];
+            readonly type: "ref";
+            readonly value: readonly ["names", "inputs", "release"];
           };
           readonly steps: readonly [{
             readonly type: "step";
@@ -463,6 +473,15 @@ interface WorkflowScope {
   readonly matrix?: ReadonlySet<string> | "any" | undefined;
 }
 
+### build/index.d.ts#WorkflowTrigger
+interface WorkflowTrigger {
+  readonly id: string;
+  readonly index: number;
+  readonly kind: string;
+  readonly data: Readonly<Record<string, unknown>>;
+  readonly inputs: Readonly<Record<string, unknown>>;
+}
+
 ### build/index.d.ts#addJob
 export declare function addJob(doc: unknown, base: string, steps: readonly unknown[]): {
   readonly doc: unknown;
@@ -545,6 +564,12 @@ export declare function startKeyOf(trigger: unknown): string | undefined;
 
 ### build/index.d.ts#startsOf
 export declare function startsOf(doc: unknown): Starts;
+
+### build/index.d.ts#triggerIdOf
+export declare function triggerIdOf(trigger: unknown, index: number): string;
+
+### build/index.d.ts#triggersOf
+export declare function triggersOf(doc: unknown): readonly WorkflowTrigger[];
 
 ### build/index.d.ts#typeAtPath
 export declare function typeAtPath(type: ValueType, path: readonly string[]): ValueType | undefined;
