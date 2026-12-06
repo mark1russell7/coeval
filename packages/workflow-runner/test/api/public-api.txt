@@ -22,6 +22,7 @@ type RunGraph: build/graph.d.ts#RunGraph
 type RunGraphNode: build/graph.d.ts#RunGraphNode
 RunHeld: build/record.chunk.d.ts#RunHeld
 type RunResult: build/engine.chunk.d.ts#RunResult
+type RunStart: build/record.chunk.d.ts#RunStart
 type RunState: build/graph.d.ts#RunState
 type RunStatus: build/record.chunk.d.ts#RunStatus
 type RunStore: build/record.chunk.d.ts#RunStore
@@ -130,6 +131,8 @@ interface RunnerLimits {
   readonly jobs?: number;
   readonly lease?: number;
   readonly callDepth?: number;
+  readonly starts?: number;
+  readonly startWindow?: number;
 }
 
 ### build/engine.chunk.d.ts#RunnerOptions
@@ -370,6 +373,12 @@ declare class RunHeld extends Error {
   constructor(run: string, holder: string, until: number);
 }
 
+### build/record.chunk.d.ts#RunStart
+interface RunStart {
+  readonly run: string;
+  readonly time: number;
+}
+
 ### build/record.chunk.d.ts#RunStatus
 type RunStatus = "succeeded" | "failed" | "refused" | "invalid" | "in-doubt" | "cancelled";
 
@@ -378,6 +387,7 @@ interface RunStore {
   readonly append: (run: string, seq: number, entry: RunEntry) => Promise<void> | void;
   readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
   readonly open?: () => Promise<readonly string[]> | readonly string[];
+  readonly starts?: (owner: string, since: number) => Promise<readonly RunStart[]> | readonly RunStart[];
 }
 
 ### build/record.chunk.d.ts#StepStatus
