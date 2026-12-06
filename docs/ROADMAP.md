@@ -448,6 +448,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W35 | A run on the page of the builder: the site runs the sample with a scripted host, and the run graph replays its record. Each step of the graph also shows on the board of steps | next | W29 |
 | W36 | Typed values in scope: the catalog keeps the output type of each procedure. The picker offers each field of the output of an earlier step, with its type. The check finds a read of a field that does not exist, and an input of the wrong kind. The builder edits the inputs, the env and the outputs of the workflow and of each job | done (2026-12-05, D232): in `@mark1russell7/workflow` 0.2.2 and `@mark1russell7/workflow-github` 0.1.6 | W34, W11 |
 | W33 | The id of a feed delivery (D228): one change of a record gives one id, also after a second delivery, so it starts one run. A set of records from two collections is not one feed | next | W5, W27 |
+| W40 | Each workflow is a procedure (D238). `procedureOfWorkflow` gives its path, its workspace and its input and output schemas. A run gives the outputs of the workflow. A host registers each workflow of its store as a procedure, and a trigger only starts it | in progress (2026-12-06): the function and the outputs of a run in this repository. The host part is in the procedures repository | W36 |
 
 ## The research
 

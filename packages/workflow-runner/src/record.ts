@@ -59,7 +59,14 @@ export type RunEntry =
     }
   | { readonly type: "step-end"; readonly instance: string; readonly status: StepStatus; readonly value?: unknown; readonly time: number }
   | { readonly type: "job-end"; readonly instance: string; readonly status: StepStatus; readonly outputs?: unknown; readonly time: number }
-  | { readonly type: "end"; readonly status: RunStatus; readonly why: string; readonly time: number }
+  | {
+      readonly type: "end";
+      readonly status: RunStatus;
+      readonly why: string;
+      /** The outputs of the workflow, from its field `outputs`. Only a run that succeeded has them. */
+      readonly outputs?: Readonly<Record<string, unknown>>;
+      readonly time: number;
+    }
   | {
       readonly type: "lease";
       readonly holder: string;

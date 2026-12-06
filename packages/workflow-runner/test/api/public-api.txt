@@ -155,6 +155,7 @@ interface RunResult {
   readonly status: RunStatus;
   readonly why: string;
   readonly entries: readonly RunEntry[];
+  readonly outputs?: Readonly<Record<string, unknown>>;
 }
 
 ### build/engine.chunk.d.ts#RunnerLimits
@@ -407,6 +408,7 @@ type RunEntry = {
   readonly type: "end";
   readonly status: RunStatus;
   readonly why: string;
+  readonly outputs?: Readonly<Record<string, unknown>>;
   readonly time: number;
 } | {
   readonly type: "lease";
