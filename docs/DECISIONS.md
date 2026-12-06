@@ -6765,3 +6765,23 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The long lease until the end of the wait removes the free window and most of the faults. The alternatives need a reason. | Accepted in part. The decision gives the long lease and its reasons. The field `due` gives its guard to a recovery, and a resume keeps the run of a dead process free. |
 
 **SemVer.** `@mark1russell7/workflow-runner` gets MINOR. Before 1.0.0, a breaking change raises MINOR. Two changes break callers. A restart with a stable `holder` id no longer resumes its runs at once: it waits for the end of the old lease. The report of a recovery has the new list `waiting`, so an implementation of `WorkflowRunner` must give it. The new parts are the limit `releaseWait`, the port `warn`, the type `RunnerWarning`, and the optional fields `nonce` and `due` of a lease entry. An older reader reads each new record. The next try after a resume in the state `waiting` is a fix.
+
+## D237 (2026-12-06): the conventions package keeps its reader of GitHub expressions until W8, and a parity test holds the two readers together
+
+**The decision.** The conventions package keeps its own small reader of GitHub expressions for a time. It does not depend on `@mark1russell7/workflow-github`.
+
+- The add-on brings approximately 8 MB of dependencies, and each repository installs the conventions package. The parser of the add-on is temporary until W8.
+- A test of the add-on runs the two readers on each expression of the corpus and on a list of forms. The two readers must take the same texts.
+- A difference that is known has its reason in the test. A fix of a reader removes its row, and a new difference fails the test.
+- The shortcut ends with W8. Then the grammar is a profile of the syntax kit, and the conventions package uses it, if the entry of the grammar is light.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| Two readers stay alive for a time that is not known. | Accepted. The end is W8, and the test catches drift until then. |
+| The test catches drift only on its corpus. | Accepted. The corpus has the workflows of two repositories and a list of each form of the grammar. A new form is a new row of the list. |
+| The test compares only which texts each reader takes, not their meaning. | Accepted. The conventions reader gives no tree. The texts that each reader takes are the first source of drift. |
+| A split of the grammar into a light package removes the copy at this time. | Rejected. W8 moves the grammar into the syntax kit, so a split makes a second temporary home. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets no change of version. The change adds only a test and a development dependency.
