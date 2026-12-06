@@ -419,7 +419,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2 | later, in the repository of conventions | W2 |
 | W7 | The first npm release of `@mark1russell7/workflow` and `@mark1russell7/workflow-github` 0.1.0. The packages have a build and a `publishConfig` as the core has | done (2026-12-05: both packages 0.1.0 on npm) | W1, W2 |
 | W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes | next | W2 |
-| W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | next | W3 |
+| W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | in progress (D233) | W3 |
 | W11 | The check knows the outputs of a step, and the scope of each key follows the table of contexts of GitHub | next | W3 |
 | W12 | The builder: board ids from the job ids, a source position for a new null, and `highways` loaded only when the diagram shows | later | W3 |
 | W13 | The builder as an entry that mounts in each page. A host keeps its workflows in its store and runs them with W4 | done (2026-12-05, D226) | W3, W4 |

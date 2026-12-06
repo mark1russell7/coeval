@@ -6565,3 +6565,23 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A step of the diagram has no box of its own. | Accepted. The box of a job opens the list of its steps. A board of steps is row W35. |
 
 **SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH. The entry, the functions and the mount are new. Before 1.0.0, a new feature is a PATCH.
+
+## D233 (2026-12-06): the guard of script injection reads three more places that run text
+
+**The decision.** The guard of script injection reads more places where text becomes code or changes a later step.
+
+- A table of data names the inputs of actions that run code, with the language of each. An action with no safe form refuses the move to env.
+- A line of a script that writes an unsafe value to `GITHUB_ENV`, `GITHUB_OUTPUT` or `GITHUB_PATH` is an error, with the code `runner-file-injection`. The value comes from `${{ }}` or from a variable of the env. Only a value from outside the repository counts.
+- A workflow that starts on `pull_request_target` or `workflow_run` and checks out the head of a pull request gets the error `untrusted-checkout`.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The table of actions is not complete. | Accepted. The table is data, and a new action is a new row. The `run` of a step stays the main place. |
+| The guard reads one line at a time, so a write in a block with a later redirect is not seen. | Accepted at this time. Most writes are one `echo` line. A shell parser is a larger change. |
+| A value that is not known, for example an input, can also come from outside. | Accepted. Such writes are common, for example the output of a step. A warning on each one hides the real problem. |
+| A write with a random delimiter is safe, but the guard still reports it. | Accepted. The guard does not read the delimiter. The message tells the safe form, and a person can keep the warning. |
+| A checkout of the head can be safe when no later step runs its code. | The guard cannot know what a later step runs. The error tells the two safe forms. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH. The guard finds more problems with no change to the API. Before 1.0.0, a fix is a PATCH.
