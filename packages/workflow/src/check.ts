@@ -1,6 +1,7 @@
 import { type Key, type Machine, type NodeGraph, check, cycles, isEnvelope, isRecord, nodeLayers } from "@mark1russell7/coeval";
 import { workflowMachine } from "./language.ts";
 import { type StartEntry, startKeyOf } from "./starts.ts";
+import { type FieldKind, type ValueType, typeAtPath, typeFits, typeLabel, typeOfInput } from "./catalog.ts";
 
 /** One problem of a workflow, at the JSON path of its value. */
 export interface WorkflowIssue {
@@ -32,6 +33,10 @@ export interface ProcedureInfo {
   readonly required?: readonly string[];
   /** The host that runs the procedure. With the option `hosts`, a host outside that list gives the warning `procedure-host`. */
   readonly host?: string;
+  /** The type of the value that the procedure gives. With it, a read of a field that the output does not have is an error. */
+  readonly output?: ValueType;
+  /** The kind of each input. With it, a reference whose type does not fit its input gives a warning. */
+  readonly inputKinds?: Readonly<Record<string, FieldKind>>;
 }
 
 /** The options of `checkWorkflow`. */
@@ -299,6 +304,26 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   const jobIds = new Set(Object.keys(jobs));
   const hostNames = options.hostNames ?? [];
 
+  /** The output type of each step of the current job, by its id, from the procedures of the options. */
+  let stepTypes = new Map<string, ValueType>();
+  const outputOf = (step: unknown): ValueType | undefined => {
+    const call = isEnvelope(step) ? recordOr(step.value)["do"] : undefined;
+    if (!isEnvelope(call) || !Array.isArray(call.type) || call.type[0] !== "procedure") return undefined;
+    const path = call.type.slice(1).join(".");
+    return options.procedures !== undefined && Object.hasOwn(options.procedures, path) ? options.procedures[path]?.output : undefined;
+  };
+
+  /** This function gives the type of the value of a reference, or undefined when the check does not know it. */
+  const typeOfRef = (path: readonly unknown[]): ValueType | undefined => {
+    const [first, name, key, ...rest] = path;
+    if (first !== "names" || typeof key !== "string") return undefined;
+    if (name === "inputs") return Object.hasOwn(recordOr(value["inputs"]), key) ? typeOfInput(recordOr(value["inputs"])[key]) : undefined;
+    if (name === "env") return { kind: "text" };
+    const output = name === "steps" ? stepTypes.get(key) : undefined;
+    if (output === undefined || !rest.every((part): part is string => typeof part === "string")) return undefined;
+    return typeAtPath(output, rest);
+  };
+
   const checkRefs = (expr: unknown, at: readonly Key[], scope: Scope): void => {
     for (const ref of refsIn(expr, at)) {
       const [first, name, key] = ref.path;
@@ -320,6 +345,9 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       if (typeof key !== "string") continue;
       if (name === "inputs" && !inputs.has(key)) error("ref-input", ref.at, `The workflow has no input ${key}.`);
       if (name === "steps" && scope.steps !== undefined && !scope.steps.has(key)) error("ref-step", ref.at, `No earlier step of this job has the id ${key}.`);
+      else if (name === "steps" && stepTypes.has(key) && ref.path.length > 3 && typeOfRef(ref.path) === undefined && ref.path.slice(3).every((part) => typeof part === "string")) {
+        error("ref-output", ref.at, `The output of the step ${key} has no field ${ref.path.slice(3).join(".")}.`);
+      }
       if (name === "needs" && scope.needs !== undefined && !scope.needs.has(key)) error("ref-needs", ref.at, `The job does not need the job ${key}. Add ${key} to its needs.`);
       if (name === "jobs" && !jobIds.has(key)) error("ref-job", ref.at, `The workflow has no job ${key}.`);
       if (name === "matrix" && scope.matrix !== undefined && scope.matrix !== "any" && !scope.matrix.has(key)) error("ref-matrix", ref.at, `The matrix of the job has no axis ${key}.`);
@@ -373,6 +401,12 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     if (j["if"] !== undefined) checkRefs(j["if"], [...at, "value", "if"], jobScopeOf(j, "if"));
     for (const [key, expr] of Object.entries(recordOr(j["env"]))) checkRefs(expr, [...at, "value", "env", key], jobScopeOf(j, "env"));
     const seen = new Set<string>();
+    stepTypes = new Map();
+    for (const step of listOr(j["steps"])) {
+      const stepId = isEnvelope(step) ? recordOr(step.value)["id"] : undefined;
+      const output = outputOf(step);
+      if (typeof stepId === "string" && output !== undefined) stepTypes.set(stepId, output);
+    }
     listOr(j["steps"]).forEach((step, index) => {
       const sat = [...at, "value", "steps", index];
       if (!isEnvelope(step) || step.type !== "step") {
@@ -423,6 +457,12 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       warn("procedure-host", at, `The procedure ${path} runs on the host ${info.host}. No host of the workspace runs it yet.`);
     }
     for (const name of info?.required ?? []) if (!(name in inputsOfCall)) error("input-missing", [...at, "value"], `The procedure ${path} needs the input ${name}.`);
+    for (const [name, input] of Object.entries(inputsOfCall)) {
+      const kind = info?.inputKinds?.[name];
+      if (kind === undefined || !isRecord(input) || input["type"] !== "ref" || !Array.isArray(input["value"])) continue;
+      const type = typeOfRef(input["value"]);
+      if (type !== undefined && !typeFits(type, kind)) warn("ref-type", [...at, "value", name], `The input ${name} of ${path} has the kind ${kind}. The value has the type ${typeLabel(type)}.`);
+    }
     if (options.access === undefined) return;
     for (const access of ["read", "write"] as const) {
       for (const name of info?.workspaces?.[access] ?? []) {

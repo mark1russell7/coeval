@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, grantsUnknown, procedureStep, proceduresOfCatalog } from "./index.ts";
+import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, grantsUnknown, procedureStep, proceduresOfCatalog, typeAtPath, typeLabel, typeOfSchema } from "./index.ts";
 
 const MANIFEST = {
   format: MANIFEST_FORMAT,
@@ -116,7 +116,9 @@ describe("a catalog from a manifest", () => {
   });
 
   test("the facts of the check and the runner come from the schema and the effects", () => {
-    expect(proceduresOfCatalog(catalog)).toEqual({
+    const facts = Object.fromEntries(Object.entries(proceduresOfCatalog(catalog)).map(([key, { inputKinds, ...rest }]) => [key, rest]));
+    expect(proceduresOfCatalog(catalog)["git.clone"]?.inputKinds).toMatchObject({ url: "text" });
+    expect(facts).toEqual({
       "git.clone": { required: ["url"], idempotent: true },
       "record.copy": { required: ["from", "to"], workspaces: { read: ["from"], write: ["to"] } },
       "fs.read": {},
@@ -146,5 +148,68 @@ describe("a catalog from a manifest", () => {
     const bare = { type: "step", value: { id: "get", do: { type: ["procedure", "git", "clone"], value: {} } } };
     const missing = checkWorkflow({ ...doc, value: { ...doc.value, jobs: { only: { type: "job", value: { steps: [bare] } } } } }, { procedures: proceduresOfCatalog(catalog) });
     expect(missing.some((issue) => issue.level === "error")).toBe(true);
+  });
+});
+
+describe("the output type of an entry (WF-43)", () => {
+  const output = {
+    type: "object",
+    properties: {
+      sha: { type: "string", description: "The commit." },
+      files: { type: "array", items: { type: "object", properties: { name: { type: "string" }, size: { type: "integer" } }, required: ["name"], additionalProperties: false } },
+      state: { enum: ["open", "closed"] },
+      extra: { anyOf: [{ type: "number" }, { type: "null" }] },
+    },
+    required: ["sha", "files"],
+    additionalProperties: false,
+  };
+
+  test("the catalog keeps the output type, and an entry with no output schema has none", () => {
+    const catalog = catalogOfManifest({ format: MANIFEST_FORMAT, procedures: [{ path: ["git", "log"], output }, { path: ["git", "status"] }] });
+    const [log, status] = catalog.entries;
+    expect(log?.output?.kind).toBe("record");
+    expect(status?.output).toBeUndefined();
+  });
+
+  test("a record keeps its fields, the needed ones and the description of each", () => {
+    const type = typeOfSchema(output);
+    if (type.kind !== "record") throw new Error("not a record");
+    expect(type.open).toBe(false);
+    expect(type.fields["sha"]).toEqual({ type: { kind: "text" }, optional: false, description: "The commit." });
+    expect(type.fields["state"]?.type).toEqual({ kind: "choice", choices: ["open", "closed"] });
+    expect(type.fields["extra"]?.type).toEqual({ kind: "number" });
+    expect(type.fields["extra"]?.optional).toBe(true);
+  });
+
+  test("a read path gives the type at the path, or undefined when the type has no such path", () => {
+    const type = typeOfSchema(output);
+    expect(typeAtPath(type, ["files", "0", "size"])).toEqual({ kind: "integer" });
+    expect(typeAtPath(type, ["files", "0", "owner"])).toBeUndefined();
+    expect(typeAtPath(type, ["files", "first"])).toBeUndefined();
+    expect(typeAtPath(type, ["nothing"])).toBeUndefined();
+    expect(typeAtPath(typeOfSchema({ type: "object" }), ["any", "path"])).toEqual({ kind: "any" });
+    expect(typeLabel(typeAtPath(type, ["files"]) ?? { kind: "any" })).toBe("list of record");
+  });
+
+  test("a union of records keeps each field, and a field is needed only when each branch needs it", () => {
+    const type = typeOfSchema({
+      anyOf: [
+        { type: "object", properties: { ok: { const: true }, value: { type: "string" } }, required: ["ok", "value"] },
+        { type: "object", properties: { ok: { const: false }, error: { type: "string" } }, required: ["ok", "error"] },
+      ],
+    });
+    if (type.kind !== "record") throw new Error("not a record");
+    expect(type.fields["ok"]).toEqual({ type: { kind: "choice", choices: [true, false] }, optional: false });
+    expect(type.fields["value"]?.optional).toBe(true);
+    expect(type.fields["error"]?.optional).toBe(true);
+  });
+
+  test("a schema that is not clear, too deep or not a record gives any", () => {
+    expect(typeOfSchema(undefined)).toEqual({ kind: "any" });
+    expect(typeOfSchema({ anyOf: [{ type: "string" }, { type: "number" }] })).toEqual({ kind: "any" });
+    let deep: unknown = { type: "string" };
+    for (let i = 0; i < 20; i += 1) deep = { type: "object", properties: { next: deep } };
+    expect(typeAtPath(typeOfSchema(deep), Array.from({ length: 20 }, () => "next"))).toEqual({ kind: "any" });
+    expect(typeOfSchema(JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}'))).toEqual({ kind: "record", fields: {}, open: true });
   });
 });

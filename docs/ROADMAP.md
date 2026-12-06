@@ -441,8 +441,9 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W30 | Value edges between jobs and between workflows: a job declares its outputs, and another job or workflow takes them. A person picks the workflow or the job from a list, then the value. The check refuses an edge to a value that does not exist | next | W27, W29 |
 | W31 | Leases after D227: a run that waits for a long time releases its lease, and a nonce for each process finds two live processes with one runner id | next | W22 |
 | W32 | A run budget for each workspace: a limit of the runs that start in a time, so a loop through a feed or a wide tree of runs stops | next | W22 |
-| W34 | The catalog of each procedure of the client packages: the host gives its manifest to the builder, the picker groups the procedures by package, and the check warns about a procedure of a host that the workspace does not have | in progress (D230): the reader, the check and the props of the builder | W14, W25 |
+| W34 | The catalog of each procedure of the client packages: the host gives its manifest to the builder, the picker groups the procedures by package, and the check warns about a procedure of a host that the workspace does not have | done (2026-12-05, D230): the reader, the check, the props of the builder and the picker of all the procedures of a host | W14, W25 |
 | W35 | A run on the page of the builder: the site runs the sample with a scripted host, and the run graph replays its record. Each step of the graph also shows on the board of steps | next | W29 |
+| W36 | Typed values in scope: the catalog keeps the output type of each procedure. The picker offers each field of the output of an earlier step, with its type. The check finds a read of a field that does not exist, and an input of the wrong kind. The builder edits the inputs, the env and the outputs of the workflow and of each job | in progress (D232, due 2026-12-09) | W34, W11 |
 | W33 | The id of a feed delivery (D228): one change of a record gives one id, also after a second delivery, so it starts one run. A set of records from two collections is not one feed | next | W5, W27 |
 
 ## The research

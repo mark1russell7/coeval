@@ -22,7 +22,9 @@ import {
   setIn,
   setNeed,
   startsOf,
+  typeLabel,
   type RefChoice,
+  type ValueType,
   type WorkflowIssue,
 } from "@mark1russell7/workflow";
 import { GITHUB_CONTEXT_CHOICES, checkGitHub, fromGitHub, moveToEnv, readText, toGitHub } from "../index.ts";
@@ -293,10 +295,11 @@ function Place({ at, label, onRemove }: { readonly at: Path; readonly label: str
 
 /** The tray of blocks and values. It puts a block in the selected place, or a person drags a block to a place. */
 function Tray() {
-  const { doc, selected, select, put } = useBuilder();
+  const { doc, selected, select, put, mode, catalog } = useBuilder();
   const [open, setOpen] = useState(false);
   const shown = open || selected !== undefined;
-  const choices: readonly RefChoice[] = selected === undefined ? [] : refChoices(doc, selected.at, GITHUB_CONTEXT_CHOICES);
+  // In the general mode, the catalog gives the output of each earlier step and the type of each value.
+  const choices: readonly RefChoice[] = selected === undefined ? [] : refChoices(doc, selected.at, GITHUB_CONTEXT_CHOICES, mode === "general" ? catalog : undefined);
   const groups = [...new Set(PALETTE.map((item) => item.group))];
   const valueGroups = [...new Set(choices.map((choice) => choice.group))];
   const pick = (value: unknown) => {
@@ -339,6 +342,7 @@ function Tray() {
                 .map((choice) => (
                   <button key={choice.label} type="button" className="wfb-chip" data-kind="ref" draggable onDragStart={dragOf(choice.doc)} onClick={() => pick(choice.doc)}>
                     {choice.label}
+                    {choice.type === undefined ? null : <span className="wfb-chip-type">{typeLabel(choice.type)}</span>}
                   </button>
                 ))}
             </div>
@@ -389,6 +393,113 @@ function Condition({ at, label }: { readonly at: Path; readonly label: string })
 }
 
 /** A field that adds a named place, for example a new input of an action. */
+/** The named values of a scope: the env or the outputs of the workflow or of a job. Each name has a value place. */
+function NamedValues({ at, what, title }: { readonly at: Path; readonly what: string; readonly title: string }) {
+  const { doc, put } = useBuilder();
+  const names = keysOf(getIn(doc, at));
+  return (
+    <div className="wfb-values" role="group" aria-label={title}>
+      <span className="wfb-place-label">{title}</span>
+      {names.map((name) => (
+        <Place key={name} at={[...at, name]} label={`${what} ${name}`} onRemove={() => put([...at, name], undefined)} />
+      ))}
+      <AddNamed what={what} onAdd={(name) => put([...at, name], "")} />
+      <Problems at={at} />
+    </div>
+  );
+}
+
+/** The types of an input of a workflow, and their words. */
+const INPUT_TYPES: readonly { readonly id: string; readonly label: string }[] = [
+  { id: "string", label: "text" },
+  { id: "number", label: "number" },
+  { id: "boolean", label: "yes or no" },
+  { id: "choice", label: "one of a list" },
+];
+
+/** The inputs of the workflow: the type, the options and the description of each. A step reads one as `inputs.<name>`. */
+function WorkflowInputs() {
+  const { doc, put } = useBuilder();
+  const at: Path = ["value", "inputs"];
+  const names = keysOf(getIn(doc, at));
+  return (
+    <div className="wfb-values" role="group" aria-label="The inputs of the workflow">
+      <span className="wfb-place-label">Inputs</span>
+      {names.map((name) => {
+        const type = String(getIn(doc, [...at, name, "type"]) ?? "string");
+        const options = getIn(doc, [...at, name, "options"]);
+        const description = getIn(doc, [...at, name, "description"]);
+        return (
+          <div key={name} className="wfb-input-row" data-path={pathKey([...at, name])}>
+            <code>inputs.{name}</code>
+            <label className="wfb-field">
+              <span>Type</span>
+              <select value={type} aria-label={`The type of the input ${name}`} onChange={(event) => put([...at, name, "type"], event.target.value)}>
+                {INPUT_TYPES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {type === "choice" ? (
+              <label className="wfb-field">
+                <span>Options</span>
+                <input
+                  className="wfb-lit"
+                  value={Array.isArray(options) ? options.join(", ") : ""}
+                  placeholder="latest, next"
+                  aria-label={`The options of the input ${name}, with commas`}
+                  onChange={(event) => put([...at, name, "options"], event.target.value.split(",").map((item) => item.trim()).filter((item) => item !== ""))}
+                />
+              </label>
+            ) : null}
+            <label className="wfb-field">
+              <span>Description</span>
+              <input
+                className="wfb-lit"
+                value={typeof description === "string" ? description : ""}
+                aria-label={`The description of the input ${name}`}
+                onChange={(event) => put([...at, name, "description"], event.target.value === "" ? undefined : event.target.value)}
+              />
+            </label>
+            <button type="button" className="wfb-btn" aria-label={`Remove the input ${name}`} onClick={() => put([...at, name], undefined)}>
+              Remove
+            </button>
+          </div>
+        );
+      })}
+      <AddNamed what="input" onAdd={(name) => put([...at, name], { type: "string" })} />
+    </div>
+  );
+}
+
+/** The fields of the output of a step, from the catalog: a step after it reads each one as `steps.<id>.<field>`. */
+function StepOutput({ id, output }: { readonly id: string; readonly output: ValueType }) {
+  const fields = output.kind === "record" ? Object.entries(output.fields) : [];
+  return (
+    <p className="wfb-note wfb-output">
+      A later step reads the output as <code>steps.{id}</code>
+      {fields.length === 0 ? (
+        <>
+          : {typeLabel(output)}.
+        </>
+      ) : (
+        <>
+          . Its fields:{" "}
+          {fields.map(([name, field], index) => (
+            <span key={name}>
+              {index === 0 ? "" : ", "}
+              <code>{name}</code> ({typeLabel(field.type)})
+            </span>
+          ))}
+          .
+        </>
+      )}
+    </p>
+  );
+}
+
 function AddNamed({ what, onAdd }: { readonly what: string; readonly onAdd: (name: string) => void }) {
   const [name, setName] = useState("");
   return (
@@ -755,6 +866,7 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
           ))}
           {kind === "action" ? <AddNamed what="input" onAdd={(name) => put([...at, "value", "do", "value", "with", name], "")} /> : null}
           {procedure !== undefined ? <ProcedureInputs at={[...at, "value", "do", "value"]} procedure={procedure} entry={entry} /> : null}
+          {entry?.output !== undefined && typeof getIn(step, ["value", "id"]) === "string" ? <StepOutput id={String(getIn(step, ["value", "id"]))} output={entry.output} /> : null}
           <AddNamed what="env value" onAdd={(name) => put([...at, "value", "env", name], "")} />
           <Problems at={at} exact />
         </div>
@@ -854,6 +966,12 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
           </button>
         </div>
       )}
+      {mode === "general" ? (
+        <>
+          <NamedValues at={[...at, "value", "env"]} what="env value" title={`Env of the job ${id}`} />
+          <NamedValues at={[...at, "value", "outputs"]} what="output" title={`Outputs of the job ${id}`} />
+        </>
+      ) : null}
     </article>
   );
 }
@@ -1755,6 +1873,13 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
                 ) : null}
               </div>
               <Problems at={["value", "triggers"]} exact />
+              {mode === "general" ? (
+                <>
+                  <WorkflowInputs />
+                  <NamedValues at={["value", "env"]} what="env value" title="Env of the workflow" />
+                  <NamedValues at={["value", "outputs"]} what="output" title="Outputs of the workflow" />
+                </>
+              ) : null}
             </section>
             {jobs.map((id) => (
               <JobCard key={id} id={id} opened={opened} />
