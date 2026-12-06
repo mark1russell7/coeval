@@ -2,6 +2,12 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.39.2
+
+### Patch Changes
+
+- 23e59d8: The syntax kit reads index steps `a[key]`, filter steps `a.*`, names with `-`, call names without case and hexadecimal numbers (D239). Each new field of a profile is optional.
+
 ## 0.39.1
 
 An automated dependency update changes the shipped files, so this PATCH ships them.

@@ -1,5 +1,15 @@
 # @mark1russell7/workflow-github
 
+## 0.1.12
+
+### Patch Changes
+
+- c7536eb: The GitHub expression grammar is the profile `GITHUB_SYNTAX` of the syntax kit (D239), and the parser of the add-on goes. `printExpression` writes a name key after a filter step between brackets, thus the text reads back to the same document.
+- Updated dependencies [23e59d8]
+  - @mark1russell7/coeval@0.39.2
+  - @mark1russell7/workflow@0.2.4
+  - @mark1russell7/workflow-runner@0.3.2
+
 ## 0.1.11
 
 ### Patch Changes
