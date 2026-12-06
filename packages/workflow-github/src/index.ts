@@ -3,7 +3,7 @@ import { scriptInjections } from "./inject.ts";
 import { GITHUB_CALLS, GITHUB_NAMES, githubMachine } from "./language.ts";
 
 export { type ReadTrust, moveToEnv, readTrust, scriptInjections } from "./inject.ts";
-export { GITHUB_FUNCTIONS, parseExpression, printExpression, splitText } from "./expression.ts";
+export { GITHUB_FUNCTIONS, GITHUB_SYNTAX, parseExpression, printExpression, splitText } from "./expression.ts";
 export type { ExpressionIssue, ExpressionResult, TextPart } from "./expression.ts";
 export { GITHUB_CALLS, GITHUB_CONTEXT_CHOICES, GITHUB_LANGUAGE, GITHUB_NAMES, GITHUB_OPS, GITHUB_VERSION, githubMachine } from "./language.ts";
 export { GITHUB_LAYER, fromGitHub, readText, sameJson, toGitHub, toGitHubObject } from "./yaml.ts";

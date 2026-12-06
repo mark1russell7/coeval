@@ -15,6 +15,7 @@ GITHUB_LANGUAGE: build/index.d.ts#GITHUB_LANGUAGE
 GITHUB_LAYER: build/index.d.ts#GITHUB_LAYER
 GITHUB_NAMES: build/index.d.ts#GITHUB_NAMES
 GITHUB_OPS: build/index.d.ts#GITHUB_OPS
+GITHUB_SYNTAX: build/index.d.ts#GITHUB_SYNTAX
 GITHUB_VERSION: build/index.d.ts#GITHUB_VERSION
 type ImportIssue: build/index.d.ts#ImportIssue
 type ImportOptions: build/index.d.ts#ImportOptions
@@ -160,6 +161,9 @@ export declare const GITHUB_NAMES: readonly string[];
 
 ### build/index.d.ts#GITHUB_OPS
 export declare const GITHUB_OPS: FormulaProfile;
+
+### build/index.d.ts#GITHUB_SYNTAX
+export declare const GITHUB_SYNTAX: SyntaxProfile;
 
 ### build/index.d.ts#GITHUB_VERSION
 export declare const GITHUB_VERSION = "0.1.0";

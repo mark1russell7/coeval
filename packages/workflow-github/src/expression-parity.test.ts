@@ -6,9 +6,10 @@ import { describe, expect, it } from "vitest";
 import { parseExpression, splitText } from "./index.ts";
 
 // The gate of roadmap row W6. The conventions package has a second reader of GitHub expressions, for its rule of the
-// runner peak. It keeps it until W8 makes the grammar a profile of the syntax kit, because this package brings approximately 8 MB
-// of dependencies, and each repository installs the conventions package. Until then, this test holds the two readers
-// together: on each expression of the corpus and of the list, the two readers take the same texts.
+// runner peak. Since W8, the reader of this package is the profile GITHUB_SYNTAX of the syntax kit (D239). The conventions
+// package keeps its reader until W6 moves it onto that profile, because this package brings approximately 8 MB of dependencies.
+// Until then, this test holds the two readers together: on each expression of the corpus and of the list, the two
+// readers take the same texts.
 const here = dirname(fileURLToPath(import.meta.url));
 const yamlTexts = (folder: string): string[] =>
   readdirSync(folder)
@@ -45,6 +46,9 @@ const LIST = [
   "'no end",
   "a $ b",
   "a[*]",
+  "a.*.b['c']",
+  "fromjson(x).items[0]",
+  "a[0",
   "nofunction(1)",
   "True",
 ];
