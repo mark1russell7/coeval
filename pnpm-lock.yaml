@@ -351,6 +351,9 @@ importers:
       '@mark1russell7/board':
         specifier: ^0.1.0
         version: 0.1.0(zod@4.6.7)
+      '@mark1russell7/conventions':
+        specifier: ^0.65.0
+        version: 0.65.2
       '@mark1russell7/cue':
         specifier: ^2.1.1
         version: 2.1.5

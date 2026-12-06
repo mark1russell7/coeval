@@ -205,6 +205,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D224 | The edits and the scope of each place are in the workflow package, thus each value that the builder offers passes the check. The GitHub add-on refuses a script that reads an untrusted value with `${{ }}`, and it moves the value to `env` (W3). |
 | D235 | An optional `reconcile` port tells if a call in doubt happened. An answer becomes the outcome of the effect in the record, and the run continues. With no answer, the run stays `in-doubt` (W18). |
 | D236 | A run that waits for a long time releases its lease, and a recovery waits for the end of the wait. A nonce in each lease finds a second process with one runner id (W31). |
+| D237 | The conventions package keeps its small reader of GitHub expressions until W8. A parity test of the add-on holds the two readers together (W6). |
 
 ## Open
 
