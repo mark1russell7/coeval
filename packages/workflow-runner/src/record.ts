@@ -60,7 +60,23 @@ export type RunEntry =
   | { readonly type: "step-end"; readonly instance: string; readonly status: StepStatus; readonly value?: unknown; readonly time: number }
   | { readonly type: "job-end"; readonly instance: string; readonly status: StepStatus; readonly outputs?: unknown; readonly time: number }
   | { readonly type: "end"; readonly status: RunStatus; readonly why: string; readonly time: number }
-  | { readonly type: "lease"; readonly holder: string; readonly until: number; readonly time: number };
+  | {
+      readonly type: "lease";
+      readonly holder: string;
+      /** The wall time at the end of the lease. A release is a lease entry with `until` equal to `time`: the lease ends at once. */
+      readonly until: number;
+      readonly time: number;
+      /**
+       * For a release: the wall time at the end of the wait. A recovery does not take the run before this time and one
+       * more lease time. A resume takes it at once.
+       */
+      readonly due?: number;
+      /**
+       * The random id of the runner instance that wrote the entry. Two live processes with one `holder` have two nonces.
+       * An entry of an older runner has no nonce.
+       */
+      readonly nonce?: string;
+    };
 
 /** The answer of a store to an append that another writer took first. */
 export class RecordConflict extends Error {

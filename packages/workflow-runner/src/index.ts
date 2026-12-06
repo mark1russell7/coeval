@@ -10,6 +10,7 @@ export {
   type RunnerLimits,
   type RunnerOptions,
   type RunnerProcedure,
+  type RunnerWarning,
   type StartRequest,
   type WorkflowRunner,
   workflowRunner,
