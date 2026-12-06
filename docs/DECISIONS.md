@@ -6542,3 +6542,26 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A large manifest is slow to load. | Accepted. The reader keeps at most 5,000 entries, and the picker renders only the open package or 8 matches. |
 
 **SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH. The fields, the option and the props are new and optional. Before 1.0.0, a new feature is a PATCH.
+
+## D231 (2026-12-06): the run graph is a fold of the run record over the graph of the builder
+
+**The decision.**
+
+- `runGraph` gives the graph of a run from its record (row W29). The nodes and the edges come from `workflowGraph`, the graph of the builder.
+- The graph is a fold. `foldRunEntry` adds one entry, and `foldRunRecord` adds the entries after the last folded entry.
+- Thus a live view, a replay and a past run use one code path. A replay folds the first entries of the record.
+- Each node gets one of five states: `waiting`, `running`, `done`, `failed` and `skipped`. The node also keeps the exact status.
+- A `cancelled` step shows as `skipped`. A `refused`, `timed-out` or `in-doubt` step shows as `failed`.
+- A step with a matrix has one run for each row. It shows the worst status of its rows.
+- The entry `/graph` of the runner holds the fold. It has no import of the engine, so the entry `/builder` can bundle it.
+- `mountRunGraph` draws the jobs with `jobDiagram`, the layout of the builder. Each state has a word and a line style.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| Five states hide the exact status. | Accepted. Each node and each run keep the status of the record, and the view shows it next to the state. |
+| A copy of the fold for each entry is slow for a long record. | Accepted at this time. A record of a run is small. A blob store for large outcomes is row W19. |
+| A step of the diagram has no box of its own. | Accepted. The box of a job opens the list of its steps. A board of steps is row W35. |
+
+**SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH. The entry, the functions and the mount are new. Before 1.0.0, a new feature is a PATCH.

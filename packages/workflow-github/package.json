@@ -47,6 +47,7 @@
   "dependencies": {
     "@mark1russell7/coeval": "workspace:*",
     "@mark1russell7/workflow": "workspace:*",
+    "@mark1russell7/workflow-runner": "workspace:*",
     "yaml": "^2.9.1"
   },
   "license": "MIT",

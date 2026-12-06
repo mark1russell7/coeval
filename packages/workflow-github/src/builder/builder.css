@@ -1017,6 +1017,103 @@
   font-size: 12px;
 }
 
+/* The graph of a run. Each state has a word and a line style, and its color only adds to them. */
+
+.wfb-run-box[data-state="waiting"] rect {
+  stroke: var(--color-rule);
+  stroke-dasharray: 4 4;
+}
+
+.wfb-run-box[data-state="running"] rect {
+  stroke: var(--ce-run);
+  stroke-width: 2.5;
+}
+
+.wfb-run-box[data-state="done"] rect {
+  stroke: var(--ce-derive);
+}
+
+.wfb-run-box[data-state="failed"] rect {
+  stroke: var(--ce-event);
+  stroke-width: 3;
+}
+
+.wfb-run-box[data-state="skipped"] rect {
+  stroke: var(--color-ink-muted);
+  stroke-dasharray: 1 4;
+}
+
+.wfb-run-box[aria-pressed="true"] rect {
+  fill: var(--ce-derive-wash);
+}
+
+.wfb-run-state[data-state="running"] {
+  border-color: var(--ce-run);
+  color: var(--color-ink);
+}
+
+.wfb-run-state[data-state="done"] {
+  border-color: var(--ce-derive);
+}
+
+.wfb-run-state[data-state="failed"] {
+  border-color: var(--ce-event);
+  border-width: 2px;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+.wfb-run-state[data-state="waiting"],
+.wfb-run-state[data-state="skipped"] {
+  border-style: dashed;
+}
+
+.wfb-run-replay input {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.wfb-run-steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wfb-run-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+
+.wfb-run-span {
+  color: var(--color-ink-muted);
+  font-size: var(--text-xs, 0.8rem);
+}
+
+.wfb-run-instance,
+.wfb-run-effect {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.wfb-run-effect-title {
+  margin: 0;
+  font-size: var(--text-sm, 0.875rem);
+}
+
+.wfb-run-json {
+  max-height: 16rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .wfb-yaml {
   max-height: 28rem;
   margin: 0;

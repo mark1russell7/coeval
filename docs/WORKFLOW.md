@@ -201,6 +201,16 @@ The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one c
 | `invalid` | The document has an error. No effect happened. |
 | `in-doubt` | A call has no outcome, and its procedure does not remove a second call. |
 
+## The run graph (W29)
+
+The run graph shows a live or a past run as the graph of the builder. D231 has the decision.
+
+- `runGraph` (the entry `/graph` of the runner) folds the entries of a record. Each job and step gets a state, a time and an outcome.
+- The five states are `waiting`, `running`, `done`, `failed` and `skipped`. The node also keeps the exact status of the record.
+- A live view folds only the new entries after each append. A replay folds the first entries. One fold serves the two.
+- `mountRunGraph` (the entry `/builder` of the GitHub add-on) draws the jobs with the layout of the builder.
+- A click on a step shows the inputs and the outcome of each call, and the output of the step.
+
 ## The case against
 
 One critic read the facts before the design was final. These are the points against it, and the answer to each one.

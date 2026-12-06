@@ -1,8 +1,10 @@
 import { createRoot } from "react-dom/client";
+import RunGraphView, { type RunGraphProps } from "./RunGraphView.tsx";
 import WorkflowBuilder from "./WorkflowBuilder.tsx";
 import css from "./builder.css?inline";
 import type { WorkflowBuilderProps } from "./store.ts";
 
+export type { RunGraphProps } from "./RunGraphView.tsx";
 export type { SavedMode, SavedWorkflow, WorkflowBuilderProps, WorkflowStore } from "./store.ts";
 
 /**
@@ -80,5 +82,24 @@ export function mountBuilder(element: Element, props: WorkflowBuilderProps = {},
   const root = createRoot(element);
   root.render(<WorkflowBuilder {...props} />);
   const update = (next: WorkflowBuilderProps): void => root.render(<WorkflowBuilder {...next} />);
+  return Object.assign(() => root.unmount(), { update });
+}
+
+/** The answer of `mountRunGraph`: a call removes the view, and `update` gives the view a longer record. */
+export interface MountedRunGraph {
+  (): void;
+  /** This function gives new props, for example the record after a new entry. The view folds only the new entries. */
+  readonly update: (props: RunGraphProps) => void;
+}
+
+/**
+ * This function mounts the graph of a run in an element of a host page. The host gives the entries of the record. For a
+ * live run, the host calls `update` after each append, and the graph changes. For a past run, the slider replays the record.
+ */
+export function mountRunGraph(element: Element, props: RunGraphProps, options: MountOptions = {}): MountedRunGraph {
+  if (options.styles !== false) addStyles(element);
+  const root = createRoot(element);
+  root.render(<RunGraphView {...props} />);
+  const update = (next: RunGraphProps): void => root.render(<RunGraphView {...next} />);
   return Object.assign(() => root.unmount(), { update });
 }
