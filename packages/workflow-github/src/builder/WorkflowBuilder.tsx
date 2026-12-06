@@ -214,7 +214,7 @@ function BlockView({ at, label }: { readonly at: Path; readonly label: string })
         body = (
           <>
             {block.slots.map((slot, index) => (
-              <span key={index} className="wfb-run">
+              <span key={index} className="wfb-infix-part">
                 {index > 0 ? <span className="wfb-op">{block.label}</span> : null}
                 {child(slot)}
               </span>
