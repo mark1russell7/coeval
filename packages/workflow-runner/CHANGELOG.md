@@ -1,5 +1,15 @@
 # @mark1russell7/workflow-runner
 
+## 0.3.0
+
+### Minor Changes
+
+- 20a56e4: A run that waits for a long time releases its lease (W31, D236). A nonce in each lease finds a second process with one runner id. The new parts are the limit `releaseWait`, the port `warn` and the type `RunnerWarning`. A recovery gives the list `waiting`, and a lease entry has the fields `nonce` and `due`. A restart with a stable `holder` id waits for the end of its old lease, so the change is MINOR.
+
+### Patch Changes
+
+- 65ea908: An optional `reconcile` port tells if a call in doubt happened (W18, D235). An answer becomes the outcome of the effect, and the run continues. The new parts are the types `ReconcileRequest` and `ReconcileAnswer`, the limit `reconcile` and the field `reconciled` of an `effect-end` entry.
+
 ## 0.2.4
 
 ### Patch Changes
