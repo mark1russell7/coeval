@@ -1,5 +1,11 @@
 # @mark1russell7/workflow-runner
 
+## 0.2.4
+
+### Patch Changes
+
+- cc4b496: The runner limits the runs that start in one workspace in a time (W32, D234). The new limits are `starts` and `startWindow`, and a store can give the port `starts`.
+
 ## 0.2.3
 
 ### Patch Changes
