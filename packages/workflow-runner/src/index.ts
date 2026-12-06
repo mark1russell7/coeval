@@ -28,4 +28,4 @@ export {
   runGraphOf,
 } from "./graph.ts";
 export { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
-export { type Outcome, type RunEntry, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, memoryStore } from "./record.ts";
+export { type Outcome, type RunEntry, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, memoryStore } from "./record.ts";

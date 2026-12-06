@@ -31,6 +31,12 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 | `store` | The store of the records. An append at a wrong place gives `RecordConflict`. |
 | `clock` | The clock of the time limits and the retry waits. |
 
+## The run budget
+
+The runner limits the runs that start in one workspace in a time. The limit `starts` (default 120) and the limit `startWindow` (default 10 minutes) set it. A run over the budget ends as `refused` with no call. A refused run does not count.
+
+A store that gives the port `starts` makes the budget cover each runner of the store. With no such port, each runner counts its own runs. The decision D234 in `docs/DECISIONS.md` gives the reasons.
+
 ## The record
 
 The record of a run is also the log of its resume. `runner.resume(run)` answers each recorded effect from the record, then it runs live. A call with a start and no end calls again only for an idempotent procedure. Else the run ends as `in-doubt`.

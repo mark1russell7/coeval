@@ -6605,3 +6605,39 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A checkout of the head can be safe when no later step runs its code. | The guard cannot know what a later step runs. The error tells the two safe forms. |
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH. The guard finds more problems with no change to the API. Before 1.0.0, a fix is a PATCH.
+
+## D234 (2026-12-06): a run budget for each workspace stops a loop through a feed and a wide tree of runs
+
+**The decision.**
+
+- The runner limits the runs that start in one workspace in a time. The limits are `starts` (default 120) and `startWindow` (default 10 minutes).
+- The precheck refuses a run when `starts` earlier runs of its workspace started in the window. The run ends as `refused` with no call, and its record tells the reason.
+- The order of two starts is their wall time, then the order of their appends in the store. Thus a burst admits its earliest runs, and two runs of one burst do not refuse each other.
+- A refused run does not count. A loop that the budget stops causes no new change, so the feed stops it. A burst of good triggers does not close the budget for the window.
+- A store can give the optional port `starts(owner, since)`: the starts of a workspace, with no refused run. Then the budget covers each runner of the store and stays after a restart.
+- A store with no such port gives the count of each runner: its own runs since its start.
+- A queued run that resumes ranks itself by its recorded start time, so it does not count twice.
+
+**Limits.**
+
+- The budget is a rate guess, not a detection of a loop. A trace of the origin of each run finds a loop exactly. Row W37 adds it.
+- One budget fits each workspace. A host cannot yet give a budget for each workspace, and one hot workflow can use the budget of its workspace. Row W37 adds a budget from the host and a share for each document.
+- Two runners with a store that is not atomic can admit too many runs. The error is at most the number of the starts at the same time. The fence of each record does not cover the count.
+- The window uses the wall time of each runner, so a skew of the clocks moves it.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A refused run that counts keeps the budget closed while a loop runs. | Accepted. A refused run does not count. |
+| Starts at the same time read the same count, and all pass or all fail. | Accepted. The runner ranks the starts by time and by the order of their appends. A test holds that a burst of 5 with a budget of 3 admits 3. An order by run id admitted a later run after the budget was full, so the order of the appends replaced it. |
+| A queued run that resumes can count twice. | Accepted. The rank uses the recorded start time, and a run does not rank before itself. |
+| The order of the count and the append is not atomic across runners. | Accepted as a limit. Each start is in the store before its precheck, so the error is at most the starts at the same time. |
+| The wall clock of a runner can be wrong. | Accepted as a limit. The lease of D227 has the same risk. |
+| One hot workflow starves the other workflows of its workspace, also a manual run. | Accepted as row W37: a budget for each document and a budget from the host. |
+| A fixed window admits two budgets across its edge. | Not a fault here. The window moves with each start: it ends at the start time of the run. |
+| The scan of the memory store costs a pass over each run. | Accepted. The memory store is for tests. A real store gives an index on the workspace and the start time. |
+| The host owns the quota of a tenant, so the limit belongs to the host. | In part. The runner holds the check, so each host gets it. The host gives the numbers through `limits`. Row W37 adds a number for each workspace. |
+| A trace of the origin of each run finds a loop exactly. | Accepted as row W37. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH. Before 1.0.0, a new feature is a PATCH. The new parts are the limits `starts` and `startWindow`, the optional port `starts` of a store and the type `RunStart`. A host with more than 120 runs of one workspace in 10 minutes sets a higher `starts`.

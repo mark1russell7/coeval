@@ -466,6 +466,54 @@ describe("the recovery of open runs", () => {
     expect(near.calls.map((call) => call.depth)).toEqual([2]);
   });
 
+  test("the run budget refuses a loop of runs in one workspace with no call, and not the runs of another workspace", async () => {
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const { runner, calls, clock } = host({ limits: { starts: 3, startWindow: 60_000 } });
+    const feed = (id: string, owner = "technical", body = doc): StartRequest => ({ doc: body, owner, trigger: { kind: "feed", id, from: owner } });
+    const first = await Promise.all(["f-1", "f-2", "f-3"].map((id) => runner.start(feed(id))));
+    expect(first.map((result) => result.status)).toEqual(["succeeded", "succeeded", "succeeded"]);
+    const over = await runner.start(feed("f-4"));
+    expect(over.status).toBe("refused");
+    expect(over.why).toContain("run budget of the workspace technical");
+    expect(calls).toHaveLength(3);
+    checkTrace(over.entries);
+    // A refused run does not count, and the three runs of the window still fill the budget.
+    expect((await runner.start(feed("f-5"))).status).toBe("refused");
+    const other = await runner.start(feed("p-1", "product", oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } }, "product")));
+    expect(other.status, other.why).toBe("succeeded");
+    await clock.advance(60_001);
+    const later = await runner.start(feed("f-6"));
+    expect(later.status, later.why).toBe("succeeded");
+  });
+
+  test("the run budget admits the earliest runs of a burst, and refuses only the runs over the budget", async () => {
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const { runner, calls } = host({ limits: { starts: 3 } });
+    const burst = await Promise.all(["b-1", "b-2", "b-3", "b-4", "b-5"].map((id) => runner.start({ doc, owner: "technical", trigger: { kind: "manual", id } })));
+    expect(burst.filter((result) => result.status === "succeeded")).toHaveLength(3);
+    expect(burst.filter((result) => result.status === "refused")).toHaveLength(2);
+    expect(calls).toHaveLength(3);
+  });
+
+  test("the run budget counts the runs of each runner of one store, and a store with no count gives the count of the runner", async () => {
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const store = memoryStore();
+    const call = (id: string): StartRequest => ({ doc, owner: "technical", trigger: { kind: "manual", id } });
+    const a = host({ store, holder: "a", limits: { starts: 2 } });
+    expect((await a.runner.start(call("m-1"))).status).toBe("succeeded");
+    expect((await a.runner.start(call("m-2"))).status).toBe("succeeded");
+    const b = host({ store, holder: "b", limits: { starts: 2 } });
+    await b.clock.advance(1);
+    expect((await b.runner.start(call("m-3"))).status).toBe("refused");
+    expect(b.calls).toEqual([]);
+    const { starts: _starts, ...uncounted } = store;
+    const c = host({ store: uncounted, holder: "c", limits: { starts: 2 } });
+    await c.clock.advance(1);
+    expect((await c.runner.start(call("m-4"))).status).toBe("succeeded");
+    expect((await c.runner.start(call("m-5"))).status).toBe("succeeded");
+    expect((await c.runner.start(call("m-6"))).status).toBe("refused");
+  });
+
   test("a runner that loses its lease stops its call in flight, and writes nothing more", async () => {
     const store = memoryStore();
     let seen: AbortSignal | undefined;
