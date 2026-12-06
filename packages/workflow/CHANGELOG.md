@@ -1,5 +1,11 @@
 # @mark1russell7/workflow
 
+## 0.2.3
+
+### Patch Changes
+
+- 386eb54: Each workflow is a procedure (D238). The function `procedureOfWorkflow` gives the path, the workspace and the input and output schemas of a workflow. A run that succeeded gives the outputs of the workflow in its result and in its end entry.
+
 ## 0.2.2
 
 ### Patch Changes
