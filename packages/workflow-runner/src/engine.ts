@@ -205,6 +205,8 @@ export interface RunResult {
   readonly status: RunStatus;
   readonly why: string;
   readonly entries: readonly RunEntry[];
+  /** The outputs of the workflow, from its field `outputs`, with the names `inputs` and `jobs`. Only a run that succeeded has them. */
+  readonly outputs?: Readonly<Record<string, unknown>>;
 }
 
 /** The runner of a workflow. */
@@ -504,7 +506,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     const first = entries[0];
     if (first?.type !== "start") throw new Error(`The run ${id} has no record.`);
     const prior = priorOf(entries);
-    if (prior.end !== undefined) return { run: id, status: prior.end.status, why: prior.end.why, entries };
+    if (prior.end !== undefined) return { run: id, status: prior.end.status, why: prior.end.why, entries, ...(prior.end.outputs === undefined ? {} : { outputs: prior.end.outputs }) };
     const lease = entries.findLast((entry) => entry.type === "lease");
     // A release ends the lease at once, also for a reader with another wall clock. A recovery waits for the end of the wait.
     const released = lease !== undefined && lease.until <= lease.time;
@@ -607,10 +609,24 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       this.runState = t.to;
     }
 
-    private async finish(event: string, status: RunStatus, why: string): Promise<RunResult> {
+    private async finish(event: string, status: RunStatus, why: string, outputs?: Readonly<Record<string, unknown>>): Promise<RunResult> {
       await this.move(event);
-      await this.write({ type: "end", status, why, time: wall() });
-      return { run: this.id, status, why, entries: this.entries };
+      await this.write({ type: "end", status, why, ...(outputs === undefined ? {} : { outputs }), time: wall() });
+      return { run: this.id, status, why, entries: this.entries, ...(outputs === undefined ? {} : { outputs }) };
+    }
+
+    /**
+     * This function evaluates the outputs of the workflow after each job ended. The names are `inputs` and `jobs`: each job
+     * gives its result and its outputs, as the outputs of a called workflow of GitHub. It gives a text when a part fails.
+     */
+    private async workflowOutputs(done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<Readonly<Record<string, unknown>> | string> {
+      const jobs: Record<string, unknown> = {};
+      for (const [id, end] of done) jobs[id] = { result: end.status, outputs: end.outputs ?? {} };
+      try {
+        return fieldsOrEmpty(options.redact(await this.terms(valueOf(this.doc)["outputs"], { inputs: this.first.inputs, jobs })));
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
     }
 
     private async ask(at: string, access: "read" | "write", target: unknown, from = this.first.owner): Promise<AccessAnswer> {
@@ -780,7 +796,9 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
       if (this.halt !== undefined) return this.finish(this.halt.status === "refused" ? "refuse" : "doubt", this.halt.status, this.halt.why);
       if (this.failed) return this.finish("fail", "failed", "A job failed.");
-      return this.finish("succeed", "succeeded", "Each job succeeded or was skipped.");
+      const outputs = await this.workflowOutputs(done);
+      if (typeof outputs === "string") return this.finish("fail", "failed", `The outputs of the workflow failed: ${outputs}`);
+      return this.finish("succeed", "succeeded", "Each job succeeded or was skipped.", outputs);
     }
 
     /** The checks before the first effect: the document, the owner and the trigger. */

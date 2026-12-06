@@ -6785,3 +6785,27 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A split of the grammar into a light package removes the copy at this time. | Rejected. W8 moves the grammar into the syntax kit, so a split makes a second temporary home. |
 
 **SemVer.** `@mark1russell7/workflow-github` gets no change of version. The change adds only a test and a development dependency.
+
+## D238 (2026-12-06): each workflow is a procedure, and a trigger only starts it
+
+**The decision.** A workflow is a procedure with a body of jobs. To define a workflow is to define a procedure.
+
+- The pure function `procedureOfWorkflow` of `@mark1russell7/workflow` gives the procedure of a workflow document: its path, its workspace, and its input and output schemas.
+- The path is a prefix, the workspace and the id of the workflow in its store. A new name keeps the path, and two workspaces cannot have the same path.
+- The input schema comes from the field `inputs`. An output is a term, so each output takes each value.
+- The runner evaluates the field `outputs` after the last job, with the names `inputs` and `jobs`. A run that succeeded gives them in its result and in its end entry.
+- A host registers each workflow of its store as a procedure, from the store. The registration is a projection of the store, not a second document.
+- The registry, the schemas and the clearance checks are in the procedures repository. This repository has no registry of procedures.
+- A host refuses a call from another workspace.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A procedure for each workflow makes the list of procedures long. | Accepted. The list of a caller shows only the procedures of its workspace. |
+| A run can be long, and a call waits for its end. | Accepted as a limit. A start that gives the id of the run is a second procedure, later. |
+| An output schema that takes each value gives no type to a caller. | Accepted as a limit. A static type of each output is later. |
+| A failure of an output after each job succeeded hides the work of the jobs. | Rejected. The record keeps each job, and the run fails with the reason. |
+| The path with the id is not easy to read. | Accepted. The name is in the description of the procedure, and the path stays stable. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: before 1.0.0, a new feature raises PATCH. The new parts are `procedureOfWorkflow` and its types. `@mark1russell7/workflow-runner` gets PATCH for the same rule: the result and the end entry get the optional field `outputs`. An older reader reads each new record.

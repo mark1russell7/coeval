@@ -43,3 +43,4 @@ export {
 export { BASE_STARTS, STARTS_FORMAT, STARTS_LIMIT, type StartEntry, type StartKind, type Starts, startKey, startKeyOf, startsOf } from "./starts.ts";
 export { addJob, addStep, freeId, getIn, moveStep, refChoices, removeJob, renameJob, setIn, setNeed } from "./edit.ts";
 export type { EditResult, RefChoice } from "./edit.ts";
+export { type ObjectSchema, type WorkflowProcedure, type WorkflowProcedureOptions, type WorkflowProcedureResult, procedureOfWorkflow } from "./procedure.ts";

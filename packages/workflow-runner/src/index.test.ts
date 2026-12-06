@@ -1080,3 +1080,39 @@ describe("the reconcile port (W18)", () => {
     }
   });
 });
+
+describe("the outputs of a workflow (WF-57)", () => {
+  /** A workflow with one job output and two workflow outputs: one from the job, and one from an input. */
+  function withOutputs(output: unknown): unknown {
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } }) as { value: Record<string, unknown> & { jobs: { only: { value: Record<string, unknown> } } } };
+    doc.value.jobs.only.value["outputs"] = { folder: { type: "ref", value: ["names", "steps", "s", "folder"] } };
+    doc.value["inputs"] = { tag: { type: "string", default: "latest" } };
+    doc.value["outputs"] = { folder: output, tag: { type: "ref", value: ["names", "inputs", "tag"] } };
+    return doc;
+  }
+
+  test("a run that succeeded gives the outputs of the workflow, in its result and in its end entry", async () => {
+    const { runner } = host();
+    const result = await runner.start({ ...manual(withOutputs({ type: "ref", value: ["names", "jobs", "only", "outputs", "folder"] })), inputs: { tag: "next" } });
+    expect(result.status, result.why).toBe("succeeded");
+    expect(result.outputs).toEqual({ folder: "/work/source", tag: "next" });
+    expect(result.entries.at(-1)).toMatchObject({ type: "end", outputs: { folder: "/work/source", tag: "next" } });
+    // A second start of the same event gives the recorded outputs, with no call.
+    const again = await runner.start({ ...manual(withOutputs({ type: "ref", value: ["names", "jobs", "only", "outputs", "folder"] })), inputs: { tag: "next" } });
+    expect(again.outputs).toEqual(result.outputs);
+  });
+
+  test("an output that fails ends the run as failed, with no outputs", async () => {
+    const { runner } = host();
+    const result = await runner.start(manual(withOutputs({ type: ["ops", "div"], value: [1, { type: "ref", value: ["names", "jobs", "only", "result"] }] })));
+    expect(result.status).toBe("failed");
+    expect(result.why).toContain("The outputs of the workflow failed");
+    expect(result.outputs).toBeUndefined();
+  });
+
+  test("the outputs get the redaction of the host", async () => {
+    const { runner } = host({}, { "git.clone": () => ({ folder: `/work/${CANARY}` }) });
+    const result = await runner.start(manual(withOutputs({ type: "ref", value: ["names", "jobs", "only", "outputs", "folder"] })));
+    expect(result.outputs?.["folder"]).toBe("/work/***");
+  });
+});
