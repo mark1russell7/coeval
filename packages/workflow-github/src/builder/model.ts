@@ -1,8 +1,9 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { emptyBoard, readBoard, type Board, type BoardShape } from "@mark1russell7/board";
 import { cornersRouter, curveOf, toSvgPath } from "@mark1russell7/highways";
-import { type Catalog, getIn, procedureStep, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, procedureStep, type RefChoice, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
+import { GITHUB_CONTEXT_CHOICES } from "../language.ts";
 import { layers, layout, node } from "ireko";
 
 /**
@@ -540,4 +541,12 @@ export function expressionsOf(doc: unknown): readonly { readonly at: Path; reado
     });
   }
   return out;
+}
+
+/**
+ * This function gives the names of the host that a workflow of a mode can read. A GitHub workflow reads the contexts of GitHub.
+ * A general workflow reads none, because its check refuses each name that is not in its scope (WF-48).
+ */
+export function hostChoicesOf(mode: "general" | "github"): readonly RefChoice[] {
+  return mode === "github" ? GITHUB_CONTEXT_CHOICES : [];
 }
