@@ -1300,7 +1300,7 @@ describe("the index and filter steps of a profile", () => {
   it("[SYNTAX.STEP-PRINT] gives the same document back for 2000 seeded documents with steps", () => {
     const leaves: Json[] = [x, y, a, ref("names", "a-b"), ref("names", "a", 0), ref("names", "a", "b c"), ref("names", "true"), 1, 0.5, "s", "it's", true, null];
     // A literal key of a reference reads as a step of the reference, thus such an index has no text.
-    const index = (term: Json, key: Json): Json => (typeof key === "string" || typeof key === "number") && typeof term === "object" && term !== null && !Array.isArray(term) && term["type"] === "ref" ? at(term, x) : at(term, key);
+    const index = (term: Json, key: Json): Json => (typeof key === "string" || typeof key === "number") && typeof term === "object" && term !== null && !Array.isArray(term) && (term as Readonly<Record<string, Json>>)["type"] === "ref" ? at(term, x) : at(term, key);
     const build = (rng: Random, depth: number): Json => {
       const choice = depth > 3 ? 0 : rng.int(7);
       const sub = (): Json => build(rng, depth + 1);
