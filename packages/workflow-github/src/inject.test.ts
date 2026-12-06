@@ -187,3 +187,43 @@ describe.skipIf(bash === undefined)("a moved script reads a hostile value as dat
     }
   });
 });
+
+describe("more places that run text (WF-10)", () => {
+  const codes = (yaml: string): [string, string][] => scriptInjections(fromGitHub(yaml).doc).map((issue) => [issue.code, issue.level]);
+
+  test("a code input of a known action is a script, and an action with no safe form refuses the move", () => {
+    expect(codes(workflow(`      - uses: azure/cli@v2\n        with:\n          inlineScript: echo \${{ github.event.issue.title }}\n`))).toEqual([["script-injection", "error"]]);
+    const ssh = fromGitHub(workflow(`      - uses: appleboy/ssh-action@v1\n        with:\n          script: echo \${{ github.event.issue.title }}\n`)).doc;
+    const at = ["value", "jobs", "a", "value", "steps", 0, "value", "do", "value", "with", "script"];
+    expect(scriptInjections(ssh).map((issue) => issue.at)).toEqual([at]);
+    expect(moveToEnv(ssh, at).ok).toBe(false);
+    expect(codes(workflow(`      - uses: azure/cli@v2\n        with:\n          azcliversion: \${{ github.event.issue.title }}\n`))).toEqual([]);
+  });
+
+  test("a write of an outside value to GITHUB_ENV is an error, also through a variable of the env", () => {
+    expect(codes(workflow(`      - run: echo "TITLE=\${{ github.event.issue.title }}" >> "$GITHUB_ENV"\n`))).toEqual([
+      ["script-injection", "error"],
+      ["runner-file-injection", "error"],
+    ]);
+    const viaEnv = workflow(`      - run: echo "TITLE=$TITLE" >> "$GITHUB_OUTPUT"\n        env:\n          TITLE: \${{ github.event.issue.title }}\n`);
+    expect(codes(viaEnv)).toEqual([["runner-file-injection", "error"]]);
+    expect(scriptInjections(fromGitHub(viaEnv).doc)[0]?.message).toContain("(through TITLE)");
+    const jobEnv = workflow(`      - run: echo "NAME=\${NAME}" >> $GITHUB_ENV\n`, `    env:\n      NAME: \${{ inputs.name }}\n`);
+    expect(codes(jobEnv)).toEqual([]);
+  });
+
+  test("a write of a trusted or a not known value, or an unsafe value on another line, is no problem", () => {
+    expect(codes(workflow(`      - run: echo "SHA=\${{ github.sha }}" >> "$GITHUB_ENV"\n`))).toEqual([]);
+    expect(codes(workflow(`      - run: |\n          echo "$TITLE"\n          echo "DONE=1" >> "$GITHUB_ENV"\n        env:\n          TITLE: \${{ github.event.issue.title }}\n`))).toEqual([]);
+  });
+
+  test("a checkout of the head in a workflow with the secrets of the repository is an error", () => {
+    const target = (ref: string, on = "pull_request_target"): string =>
+      `on: ${on}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${ref}\n      - run: npm test\n`;
+    expect(codes(target("${{ github.event.pull_request.head.sha }}"))).toEqual([["untrusted-checkout", "error"]]);
+    expect(codes(target("refs/pull/${{ github.event.number }}/merge"))).toEqual([["untrusted-checkout", "error"]]);
+    expect(codes(target("${{ github.event.workflow_run.head_branch }}", "workflow_run"))).toEqual([["untrusted-checkout", "error"]]);
+    expect(codes(target("${{ github.event.pull_request.head.sha }}", "pull_request"))).toEqual([]);
+    expect(codes(target("main"))).toEqual([]);
+  });
+});
