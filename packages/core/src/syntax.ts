@@ -33,6 +33,8 @@ export interface SyntaxLiterals {
   readonly numbers?: boolean;
   /** `true` puts a minus sign right before a digit into the number, where a term starts. The default is `true`. */
   readonly signed?: boolean;
+  /** `true` adds the hexadecimal numbers, for example `0xff`. The default is `false`. */
+  readonly hex?: boolean;
   /** The texts: the quote and the escape of a quote. `false` removes the texts. The default is `"` with backslashes. */
   readonly strings?: false | { readonly quote?: '"' | "'"; readonly escape?: "backslash" | "double" };
   /** The words that are literals, with their values. The default is `true`, `false` and `null`. */
@@ -76,6 +78,19 @@ export interface SyntaxRefs {
   readonly fields?: boolean;
   /** The patterns of other references. */
   readonly patterns?: readonly SyntaxRefPattern[];
+  /** `true` puts `-` into a name after its first character, for example `full-name`. The default is `false`. */
+  readonly dash?: boolean;
+  /**
+   * The kind of an index step `a[key]`, for example `ops.at`. A literal key of a reference extends the path of the
+   * reference. Each other key gives this kind, with the value `[doc, key]`. A name step after a term that is not a
+   * reference gives this kind too. Without this field, the syntax has no index steps.
+   */
+  readonly index?: string;
+  /**
+   * The kind of a filter step `a.*`, for example `ops.pluck`. The value is the term and each later name step:
+   * `a.*.b` gives `[a, "b"]`. An index step ends the filter. The field needs `index`.
+   */
+  readonly filter?: string;
 }
 
 /** A call form: a name with arguments in parentheses that makes a construct, for example `if(test, then, else)`. */
@@ -134,6 +149,11 @@ export interface SyntaxCalls {
   readonly forms?: readonly SyntaxForm[];
   /** The text between two arguments. The default is `,`. */
   readonly separator?: string;
+  /**
+   * `true` reads the name of a call without case, for example `fromjson(x)` as `fromJSON(x)`. The document has the
+   * name of the form or of the list `ops`. The field needs a list in `ops`. The default is `false`.
+   */
+  readonly caseless?: boolean;
 }
 
 /** The text of the header of a document (K157, D62). */
@@ -309,10 +329,22 @@ interface Compiled {
   readonly maxDepth: number;
   /** `true` when a form has a field of data (D177). Such a field reads brackets and braces. */
   readonly brackets: boolean;
+  readonly hex: boolean;
+  /** The pattern of a whole name of a reference, and its sticky form. */
+  readonly name: RegExp;
+  readonly nameAt: RegExp;
+  /** The kind of an index step and of a filter step, with the path of the kind as a JSON text. */
+  readonly index: { readonly type: Json; readonly key: string } | undefined;
+  readonly filter: { readonly type: Json; readonly key: string } | undefined;
+  /** The name of each form and operation by its lower case, when the calls have no case. */
+  readonly callNames: ReadonlyMap<string, string> | undefined;
 }
 
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NAME_AT = /[A-Za-z_][A-Za-z0-9_]*/y;
+const DASH_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+const DASH_NAME_AT = /[A-Za-z_][A-Za-z0-9_-]*/y;
+const HEX_AT = /0[xX][0-9a-fA-F]+/y;
 const DIGITS_AT = /[0-9]+/y;
 const NUMBER_AT = /(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
 const SYMBOL = /^[^\sA-Za-z0-9_"'`()$.]+$/;
@@ -437,6 +469,45 @@ function compileEnvelopes(given: SyntaxEnvelopes | undefined): Compiled["envelop
   return out;
 }
 
+/** This function compiles the names with `-`, the index steps and the filter steps of a profile. */
+function compileSteps(
+  refs: SyntaxRefs,
+  ops: ReturnType<typeof compileOps>,
+  formsByKind: ReadonlyMap<string, readonly Form[]>,
+  constructs: SyntaxConstructs | undefined,
+): Pick<Compiled, "name" | "nameAt" | "index" | "filter"> {
+  const dash = refs.dash ?? false;
+  if (dash && ops.binary.get("-")?.fixity === "infix") throw new TypeError('A name with "-" takes the text of the operator "-".');
+  if (refs.filter !== undefined && refs.index === undefined) throw new TypeError("A filter step needs an index step.");
+  const used = new Set([...ops.byKind.keys(), ...formsByKind.keys(), ...Object.values(constructs ?? {}).flatMap((kind) => (kind === undefined ? [] : [typeOfKind(kind).key]))]);
+  const stepKind = (kind: string | undefined, what: string): { readonly type: Json; readonly key: string } | undefined => {
+    if (kind === undefined) return undefined;
+    const compiled = typeOfKind(kind);
+    if (used.has(compiled.key)) throw new TypeError(`The kind "${kind}" of the ${what} step has an operator, a form or a construct too.`);
+    used.add(compiled.key);
+    return compiled;
+  };
+  const index = stepKind(refs.index, "index");
+  const filter = stepKind(refs.filter, "filter");
+  for (const symbol of index === undefined ? [] : [...ops.prefixSymbols, ...ops.binarySymbols]) {
+    if (/^[[\]]/.test(symbol)) throw new TypeError(`The operator "${symbol}" takes the text of an index step.`);
+  }
+  return { name: dash ? DASH_NAME : NAME, nameAt: dash ? DASH_NAME_AT : NAME_AT, index, filter };
+}
+
+/** This function gives the name of each form and operation by its lower case, for a profile with calls without case. */
+function compileCallNames(calls: SyntaxCalls, forms: ReadonlyMap<string, Form>): ReadonlyMap<string, string> | undefined {
+  if (calls.caseless !== true) return undefined;
+  if (!Array.isArray(calls.ops)) throw new TypeError("Calls without case need a list of the operations in ops.");
+  const names = new Map<string, string>();
+  for (const name of [...forms.keys(), ...(calls.ops as readonly string[])]) {
+    const other = names.get(name.toLowerCase());
+    if (other !== undefined && other !== name) throw new TypeError(`The call names "${other}" and "${name}" differ only in case.`);
+    names.set(name.toLowerCase(), name);
+  }
+  return names;
+}
+
 function compileProfile(profile: SyntaxProfile): Compiled {
   const cached = compiledProfiles.get(profile);
   if (cached !== undefined) return cached;
@@ -470,8 +541,13 @@ function compileProfile(profile: SyntaxProfile): Compiled {
   for (const symbol of brackets ? [...ops.prefixSymbols, ...ops.binarySymbols] : []) {
     if (/^[[\]{}]/.test(symbol)) throw new TypeError(`The operator "${symbol}" reads the text of a field of data.`);
   }
+  const steps = compileSteps(refs, ops, formsByKind, profile.constructs);
+  const callNames = compileCallNames(calls, forms);
   const compiled: Compiled = {
     ...ops,
+    ...steps,
+    callNames,
+    hex: literals.hex ?? false,
     numbers: literals.numbers ?? true,
     signed: literals.signed ?? true,
     quote: strings === undefined ? undefined : (strings.quote ?? '"'),
@@ -691,7 +767,66 @@ class Parser {
     return undefined;
   }
 
+  /** This method reads a term and its index and filter steps. */
   private operand(): Json {
+    const doc = this.term();
+    return this.syn.index === undefined ? doc : this.steps(doc);
+  }
+
+  /**
+   * This method reads the index steps `[key]`, the filter steps `.*` and the later name steps after a term. A literal
+   * key of a reference extends its path. A name step after a filter step adds the name to the filter.
+   */
+  private steps(start: Json): Json {
+    const index = this.syn.index as { readonly type: Json };
+    let doc = start;
+    let filter: Json[] | undefined;
+    const step = (key: string | number): void => {
+      if (filter !== undefined) filter.push(key);
+      else if (isEnvelope(doc) && doc.type === "ref" && Array.isArray(doc.value)) doc = { type: "ref", value: [...(doc.value as Json[]), key] };
+      else doc = { type: index.type, value: [doc, key] };
+    };
+    for (;;) {
+      const back = this.pos;
+      this.skip();
+      const c = this.text[this.pos];
+      if (c === "[") {
+        const open = this.pos;
+        this.pos += 1;
+        this.skip();
+        if (this.text[this.pos] === "]") this.stop("A key is missing between the brackets.", this.pos, 1);
+        const key = this.expr(0);
+        this.skip();
+        if (this.text[this.pos] !== "]") {
+          if (this.pos >= this.text.length) this.stop("A closing bracket is missing.", open, 1);
+          this.noEnd("]", false);
+        }
+        this.pos += 1;
+        filter = undefined;
+        if (typeof key === "string" || typeof key === "number") step(key);
+        else doc = { type: index.type, value: [doc, key] };
+        continue;
+      }
+      if (c === "." && this.syn.fields) {
+        this.pos += 1;
+        this.skip();
+        if (this.syn.filter !== undefined && this.text[this.pos] === "*") {
+          this.pos += 1;
+          filter = [doc];
+          doc = { type: this.syn.filter.type, value: filter };
+          continue;
+        }
+        const name = this.at(this.syn.nameAt) ?? this.stop(this.syn.filter === undefined ? "A name is missing after the dot." : "A name or * is missing after the dot.", this.pos, 0);
+        this.pos += name.length;
+        step(name);
+        continue;
+      }
+      this.pos = back;
+      return doc;
+    }
+  }
+
+  private term(): Json {
     this.skip();
     const start = this.pos;
     const c = this.text[start];
@@ -724,7 +859,7 @@ class Parser {
     const start = this.pos;
     if (!this.syn.numbers) this.stop("This syntax has no numbers.", start, this.tokenLength());
     if (negative) this.pos += 1;
-    const digits = this.at(NUMBER_AT) as string;
+    const digits = (this.syn.hex ? this.at(HEX_AT) : undefined) ?? (this.at(NUMBER_AT) as string);
     this.pos += digits.length;
     const value = Number(digits);
     return literalDoc(negative ? -value : value);
@@ -874,7 +1009,7 @@ class Parser {
   private named(): Json {
     const start = this.pos;
     const plain = this.text[start] !== "`";
-    const first = plain ? (this.at(NAME_AT) as string) : this.quoted();
+    const first = plain ? (this.at(this.syn.nameAt) as string) : this.quoted();
     if (plain) {
       this.pos += first.length;
       const prefix = this.syn.prefix.get(first);
@@ -900,6 +1035,11 @@ class Parser {
       }
       this.pos += 1;
       this.skip();
+      // The filter step `.*` is a step of the method steps.
+      if (this.syn.filter !== undefined && this.text[this.pos] === "*") {
+        this.pos = back;
+        break;
+      }
       // A step in parentheses is a document, for example `self.parent.(nearest(type: "panel"))` (SYNTAX.STEP).
       if (this.text[this.pos] === "(") {
         path.push(this.group());
@@ -911,9 +1051,9 @@ class Parser {
         allPlain = false;
         continue;
       }
-      const name = this.at(NAME_AT);
+      const name = this.at(this.syn.nameAt);
       const digits = name === undefined ? this.at(DIGITS_AT) : undefined;
-      if (name === undefined && digits === undefined) this.stop("A name is missing after the dot.", this.pos, 0);
+      if (name === undefined && digits === undefined) this.stop(this.syn.filter === undefined ? "A name is missing after the dot." : "A name or * is missing after the dot.", this.pos, 0);
       this.pos += (name ?? (digits as string)).length;
       path.push(name ?? Number(digits));
       if (name === undefined) allPlain = false;
@@ -1006,7 +1146,8 @@ class Parser {
     return value;
   }
 
-  private call(name: string, start: number, nameLength: number): Json {
+  private call(written: string, start: number, nameLength: number): Json {
+    const name = this.syn.callNames?.get(written.toLowerCase()) ?? written;
     const form = this.syn.forms.get(name);
     if (form?.args === "named") return opDoc(form, this.entries(form));
     let index = 0;
@@ -1034,7 +1175,7 @@ class Parser {
       });
       return opDoc(form, value);
     }
-    if (this.syn.ops !== true && !this.syn.ops.has(name)) this.stop(`This syntax has no function ${name}.`, start, nameLength);
+    if (this.syn.ops !== true && !this.syn.ops.has(name)) this.stop(`This syntax has no function ${written}.`, start, nameLength);
     return { type: ["ops", ...name.split(".")], value: args };
   }
 }
@@ -1056,12 +1197,12 @@ function closerName(close: string): string {
 /** This function gives the closer of an opening bracket of a profile, or `undefined` for each other character. */
 function closerOf(syn: Compiled, c: string | undefined): string | undefined {
   if (c === "(") return ")";
-  if (c === "[" && syn.brackets) return "]";
+  if (c === "[" && (syn.brackets || syn.index !== undefined)) return "]";
   return c === "{" && hasBraces(syn) ? "}" : undefined;
 }
 
 function isCloser(syn: Compiled, c: string | undefined): boolean {
-  return c === ")" || (c === "]" && syn.brackets) || (c === "}" && hasBraces(syn));
+  return c === ")" || (c === "]" && (syn.brackets || syn.index !== undefined)) || (c === "}" && hasBraces(syn));
 }
 
 /** This function gives the position after a quoted text at `at`, or after one other character. An open quote gives `Infinity`. */
@@ -1248,6 +1389,8 @@ type Shape =
   | { readonly tag: "call"; readonly name: string; readonly args: readonly (readonly [Key, unknown, boolean?, boolean?])[]; readonly named?: boolean }
   | { readonly tag: "path"; readonly segments: readonly (string | readonly [Key, unknown])[] }
   | { readonly tag: "bind"; readonly name: string; readonly doc: unknown }
+  | { readonly tag: "index"; readonly term: unknown; readonly key: unknown; readonly dot: boolean }
+  | { readonly tag: "filter"; readonly term: unknown; readonly keys: readonly string[] }
   | ConstructShape
   | { readonly tag: "none"; readonly reason: string };
 
@@ -1293,14 +1436,22 @@ function literalShape(syn: Compiled, value: unknown): Shape {
 }
 
 function plainSegment(syn: Compiled, name: string): boolean {
-  return NAME.test(name) && !syn.reserved.has(name) && !syn.patterns.some((p) => p.whole.test(name));
+  return syn.name.test(name) && !syn.reserved.has(name) && !syn.patterns.some((p) => p.whole.test(name));
 }
 
-/** This function gives the text of a later step of a path, or the step and its index when the step is a document. */
-function laterSegment(step: unknown, index: number): string | readonly [Key, unknown] | undefined {
-  if (typeof step === "string") return NAME.test(step) ? step : quoteName(step);
+/**
+ * This function gives the text of a later step of a path with its dot or brackets. A step that is a document gives
+ * the step and its index. A profile with index steps writes a key that is not a name between brackets.
+ */
+function laterSegment(syn: Compiled, step: unknown, index: number): string | readonly [Key, unknown] | undefined {
+  if (typeof step === "string" && syn.name.test(step)) return `.${step}`;
   if (isEnvelope(step)) return [index, step];
-  return typeof step === "number" && Number.isSafeInteger(step) && step >= 0 ? String(step) : undefined;
+  if (syn.index !== undefined && (typeof step === "string" || typeof step === "number")) {
+    const key = literalShape(syn, step);
+    return key.tag === "text" ? `[${key.text}]` : undefined;
+  }
+  if (typeof step === "string") return `.${quoteName(step)}`;
+  return typeof step === "number" && Number.isSafeInteger(step) && step >= 0 ? `.${String(step)}` : undefined;
 }
 
 function refShape(syn: Compiled, value: unknown): Shape {
@@ -1316,14 +1467,14 @@ function refShape(syn: Compiled, value: unknown): Shape {
   let tail: (string | readonly [Key, unknown] | undefined)[] = [];
   if (root === syn.bare && typeof rest[0] === "string") {
     first = plainSegment(syn, rest[0]) ? rest[0] : quoteName(rest[0]);
-    tail = rest.slice(1).map((step, index) => laterSegment(step, index + 2));
+    tail = rest.slice(1).map((step, index) => laterSegment(syn, step, index + 2));
   } else if (typeof root === "string" && syn.roots.has(root) && !syn.patterns.some((p) => p.whole.test(root))) {
     first = root;
-    tail = rest.map((step, index) => laterSegment(step, index + 1));
+    tail = rest.map((step, index) => laterSegment(syn, step, index + 1));
   }
   if (first === undefined || tail.includes(undefined)) return none("This syntax has no text for the path of the reference.");
   const segments = [first, ...(tail as (string | readonly [Key, unknown])[])];
-  return segments.every((segment) => typeof segment === "string") ? { tag: "text", text: segments.join(".") } : { tag: "path", segments };
+  return segments.every((segment) => typeof segment === "string") ? { tag: "text", text: segments.join("") } : { tag: "path", segments };
 }
 
 function callName(syn: Compiled, keys: readonly Key[]): string | undefined {
@@ -1433,6 +1584,8 @@ function shapeOf(syn: Compiled, doc: unknown): Shape {
   }
   if (name === "ref") return refShape(syn, value);
   const key = JSON.stringify(path);
+  const step = Array.isArray(value) ? stepShape(syn, key, value) : undefined;
+  if (step !== undefined) return step;
   const op = Array.isArray(value) ? opShape(syn, key, value) : undefined;
   if (op !== undefined) return op;
   for (const form of syn.formsByKind.get(key) ?? []) {
@@ -1445,6 +1598,35 @@ function shapeOf(syn: Compiled, doc: unknown): Shape {
   const called = path[0] === "ops" && Array.isArray(value) ? callName(syn, path.slice(1)) : undefined;
   if (called !== undefined) return { tag: "call", name: called, args: (value as readonly unknown[]).map((item, index) => [index, item] as const) };
   return none(`This syntax has no text for the kind ${name}.`);
+}
+
+/**
+ * This function gives the shape of an index step or a filter step. A literal key of a reference has no text, because
+ * `parse` reads it as a step of the reference. A name key after a filter step goes between brackets.
+ */
+function stepShape(syn: Compiled, key: string, value: readonly unknown[]): Shape | undefined {
+  const [term, ...keys] = value;
+  if (key === syn.filter?.key && value.length >= 1) {
+    return keys.every((each) => typeof each === "string" && syn.name.test(each)) ? { tag: "filter", term, keys: keys as string[] } : none("Each key of a filter step is a name.");
+  }
+  if (key !== syn.index?.key || value.length !== 2) return undefined;
+  const [index] = keys;
+  const literal = typeof index === "string" || typeof index === "number";
+  if (literal && isEnvelope(term) && term.type === "ref") return none("This syntax reads a literal key of a reference as a step of the reference.");
+  // A name step after a word literal reads as a reference, for example `true.a`. Thus only a document takes a name step.
+  const named = typeof index === "string" && syn.name.test(index) && isEnvelope(term) && term.type !== "lit";
+  return { tag: "index", term, key: index, dot: named && JSON.stringify(typePath(term.type)) !== syn.filter?.key };
+}
+
+/** This function writes an index step or a filter step after its term. */
+function stepText(syn: Compiled, shape: Extract<Shape, { tag: "index" | "filter" }>, sub: SubText): Result<string> {
+  const term = sub(shape.term, [0]);
+  if (!term.ok) return term;
+  const head = levelOf(syn, shape.term) === Number.POSITIVE_INFINITY ? term.value : `(${term.value})`;
+  if (shape.tag === "filter") return ok(`${head}.*${shape.keys.map((key) => `.${key}`).join("")}`);
+  if (shape.dot) return ok(`${head}.${shape.key as string}`);
+  const key = sub(shape.key, [1]);
+  return key.ok ? ok(`${head}[${key.value}]`) : key;
 }
 
 function levelOf(syn: Compiled, doc: unknown): number {
@@ -1558,10 +1740,11 @@ function printNode(syn: Compiled, doc: unknown, sub: SubText): Result<string> {
       }
       const result = sub(segment[1], [segment[0]]);
       if (!result.ok) return result;
-      texts.push(`(${result.value})`);
+      texts.push(`.(${result.value})`);
     }
-    return ok(texts.join("."));
+    return ok(texts.join(""));
   }
+  if (shape.tag === "index" || shape.tag === "filter") return stepText(syn, shape, sub);
   const texts: string[] = [];
   for (const [key, arg, wrapped, data] of shape.args) {
     const result = data === true ? dataText(syn, arg, [key], sub) : sub(arg, [key], wrapped);

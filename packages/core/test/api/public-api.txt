@@ -2180,6 +2180,7 @@ interface SyntaxCalls {
   readonly ops?: boolean | readonly string[];
   readonly forms?: readonly SyntaxForm[];
   readonly separator?: string;
+  readonly caseless?: boolean;
 }
 
 ### build/index.d.ts#SyntaxConstructs
@@ -2241,6 +2242,7 @@ interface SyntaxIssue {
 interface SyntaxLiterals {
   readonly numbers?: boolean;
   readonly signed?: boolean;
+  readonly hex?: boolean;
   readonly strings?: false | {
     readonly quote?: "\"" | "'";
     readonly escape?: "backslash" | "double";
@@ -2282,6 +2284,9 @@ interface SyntaxRefs {
   readonly roots?: readonly string[];
   readonly fields?: boolean;
   readonly patterns?: readonly SyntaxRefPattern[];
+  readonly dash?: boolean;
+  readonly index?: string;
+  readonly filter?: string;
 }
 
 ### build/index.d.ts#THING

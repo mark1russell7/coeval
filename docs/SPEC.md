@@ -703,6 +703,13 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | SYNTAX.FORM-DOMAIN-ROUND | `parse` of `print` gives the same document for each literal data of each domain with a form. |
 | SYNTAX.FORM-DOMAIN-NONE | A domain without a form, data that is not a literal, and a value with another key have no text. |
 | SYNTAX.FORM-DOMAIN-CHECK | A form `literal` of `ext.domain` needs a domain. Each other form with the field `domain` throws when the profile compiles. |
+| SYNTAX.INDEX | A profile with `refs.index` reads `a[key]`. A literal key of a reference extends its path. Each other key gives the kind of `refs.index` with the value `[term, key]`. |
+| SYNTAX.FILTER | A profile with `refs.filter` reads `a.*`. Each later name step goes into the filter, and an index step ends the filter. |
+| SYNTAX.DASH | A profile with `refs.dash` reads `-` in a name after its first character. `print` writes such a name without backticks. |
+| SYNTAX.CASELESS | A profile with `calls.caseless` reads a call name without case. The document has the name of the form or of `calls.ops`. |
+| SYNTAX.HEX | A profile with `literals.hex` reads a hexadecimal number, for example `0xff`. Without the field, the text is not valid. |
+| SYNTAX.STEP-PRINT | `print` writes each index step and filter step so that `parse` reads the same document. A literal key of a reference has no text. |
+| SYNTAX.STEP-PROFILE | A profile throws when it compiles if a filter has no index, a dash meets the operator `-`, or a step kind has another part. Calls without case need a list of operations. |
 
 ## Conformance
 
