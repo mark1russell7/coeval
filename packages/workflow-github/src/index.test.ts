@@ -68,6 +68,9 @@ describe("GitHub expressions", () => {
       "format('{0}-{1}', matrix.os, 'it''s')",
       "github.event.commits.*.message",
       "a < 1 && b >= 2",
+      "a.*.b['c']",
+      "fromJSON(x).items[0].name",
+      "secrets['my-key'] == inputs.x",
     ]) {
       const first = doc(text);
       expect(doc(printExpression(first)), text).toEqual(first);

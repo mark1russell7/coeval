@@ -118,7 +118,8 @@ The add-on is the package `packages/workflow-github` (`@mark1russell7/workflow-g
 
 - The parser is the `yaml` package, with `parseDocument`. The add-on keeps the tree of the source in its layer. The export changes only the nodes of the edits. Thus an unchanged file exports byte for byte, and an edited file keeps its comments.
 - A GitHub expression `${{ ... }}` is a document of the formula kit. The layer keeps the source text of each expression, and the export prints that text again unless an edit changed the document.
-- The add-on has its own small parser of the grammar. This is a shortcut. The syntax kit of coeval has no index step and no `-` in a name. It also has no function names without case and no filter `.*`. Row W8 adds them, and then the grammar becomes a profile of the syntax kit.
+- The grammar is the profile `GITHUB_SYNTAX` of the syntax kit (D239). The kit gives the index steps, `-` in a name, function names without case and the filter `.*`.
+- A number is a JSON number, as the GitHub documentation tells. The add-on refuses `.5` and `1.`.
 - `x[e]` with a computed key gives the operation `at`, and `x.*.y` gives the operation `pluck`. `hashFiles` and the functions of the run state (`success`, `always`, `cancelled`, `failure`) are operations that only GitHub evaluates.
 - A `uses:` step and a `run:` step are kinds of the namespace `github`. Only GitHub runs them. The runner of the core runs only procedure calls.
 - The function names of GitHub are not case-sensitive (`fromJson` and `fromJSON`). The profile reads both.
