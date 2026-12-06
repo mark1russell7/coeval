@@ -1,7 +1,7 @@
 import { checkWorkflow, procedureStep, proceduresOfCatalog } from "@mark1russell7/workflow";
 import { describe, expect, test } from "vitest";
 import { newGeneralWorkflow, stepPlaces, stepProcedure, workflowStepTitle } from "./model.ts";
-import { SAMPLE_CATALOG, SAMPLE_MANIFEST, filterCatalog, loadCatalog } from "./catalog.ts";
+import { SAMPLE_CATALOG, SAMPLE_MANIFEST, SAMPLE_MANIFEST_SOURCE, filterCatalog, loadCatalog } from "./catalog.ts";
 
 describe("the general mode of the builder", () => {
   test("the sample catalog reads with no problem", () => {
@@ -21,7 +21,15 @@ describe("the general mode of the builder", () => {
     const step = procedureStep(entry, "tell");
     expect(stepProcedure(step)).toBe("notify.send");
     expect(workflowStepTitle(step)).toBe("Call notify.send");
-    expect(stepPlaces(step).map((place) => place.label)).toEqual(["message"]);
+    expect(stepPlaces(step).map((place) => place.label)).toEqual(["topic", "title", "message"]);
+  });
+
+  test("the sample is the source manifest at one commit, with only the fields that the catalog reads", () => {
+    expect(SAMPLE_MANIFEST_SOURCE.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(SAMPLE_MANIFEST.hash).toBe(SAMPLE_MANIFEST_SOURCE.hash);
+    const fields = new Set(["path", "key", "description", "tags", "effects", "input", "package", "host"]);
+    for (const procedure of SAMPLE_MANIFEST.procedures) expect(Object.keys(procedure).filter((field) => !fields.has(field))).toEqual([]);
+    expect(SAMPLE_CATALOG.entries.every((entry) => entry.package?.startsWith("@procedures/") === true)).toBe(true);
   });
 
   test("a search keeps the entries that hold each word", () => {
