@@ -54,6 +54,17 @@ async function search(host: HTMLElement, text: string): Promise<void> {
   });
 }
 
+/** This function picks a value in the "Start from" select, as React reads a change event. */
+async function pick(host: HTMLElement, value: string): Promise<void> {
+  const select = [...host.querySelectorAll<HTMLSelectElement>("select")].find((item) => [...item.options].some((option) => option.value === "new"));
+  if (select === undefined) throw new Error("No select of the start.");
+  const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+  await act(async () => {
+    setValue?.call(select, value);
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
 const texts = (host: HTMLElement, selector: string): string[] => [...host.querySelectorAll(selector)].map((item) => (item.textContent ?? "").trim());
 
 afterEach(() => {
@@ -119,6 +130,24 @@ describe("the catalog of a host in the builder", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(host.textContent).not.toContain("A sample catalog.");
     expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Use the catalog of the host")).toBe(true);
+  });
+
+  it("a pick of a new workflow in the select gives no step with a catalog of the host (WF-47)", async () => {
+    const { host } = await mount({ manifest: MANIFEST });
+    expect(host.textContent).toContain("The job main has no step.");
+    await pick(host, "new-github");
+    await pick(host, "new");
+    expect(host.textContent).toContain("The job main has no step.");
+    expect(host.querySelectorAll(".wfb-step")).toHaveLength(0);
+  });
+
+  it("a pick of a new workflow in the select keeps the first step of the sample catalog", async () => {
+    const { host } = await mount({});
+    const before = host.textContent;
+    await pick(host, "new-github");
+    await pick(host, "new");
+    expect(host.textContent).not.toContain("The job main has no step.");
+    expect(host.textContent).toBe(before);
   });
 
   it("without a catalog of the host, the builder shows the sample", async () => {
