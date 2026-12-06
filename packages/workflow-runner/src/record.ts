@@ -85,6 +85,18 @@ export interface RunStore {
   readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
   /** This function gives the ids of the runs with no `end` entry. The recovery of a runner reads it. */
   readonly open?: () => Promise<readonly string[]> | readonly string[];
+  /**
+   * This function gives the runs of a workspace with a `start` entry at the wall time `since` or later, and with no end as `refused`.
+   * The list is in the order of the appends of the `start` entries. The run budget reads it, so the count includes the runs of each runner and stays after a restart.
+   * With no such function, each runner counts only its own runs since its start.
+   */
+  readonly starts?: (owner: string, since: number) => Promise<readonly RunStart[]> | readonly RunStart[];
+}
+
+/** The start of a run, for the run budget: the run id and the wall time of its `start` entry. */
+export interface RunStart {
+  readonly run: string;
+  readonly time: number;
 }
 
 /** The answer of a resume of a run that another runner holds: its lease is live. */
@@ -121,6 +133,12 @@ export function memoryStore(): RunStore & { readonly runs: () => readonly string
     },
     read: (run) => [...(records.get(run) ?? [])],
     open: () => [...records].filter(([, list]) => !list.some((entry) => entry.type === "end")).map(([run]) => run),
+    starts: (owner, since) =>
+      [...records.values()].flatMap((list) => {
+        const first = list[0];
+        const refused = list.some((entry) => entry.type === "end" && entry.status === "refused");
+        return first?.type === "start" && first.owner === owner && first.time >= since && !refused ? [{ run: first.run, time: first.time }] : [];
+      }),
     runs: () => [...records.keys()],
   };
 }

@@ -6,7 +6,7 @@ import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type ProcedureInfo, checkWorkflow, workflowMachine } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
-import { type Outcome, type RunEntry, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
+import { type Outcome, type RunEntry, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
 export interface RunnerProcedure extends ProcedureInfo {
@@ -65,6 +65,14 @@ export interface RunnerLimits {
   readonly lease?: number;
   /** The most depth of a call trigger. A deeper chain of calls is refused. The default is 8. */
   readonly callDepth?: number;
+  /**
+   * The run budget of a workspace: the most runs that start in one workspace in the time `startWindow`. The runner
+   * refuses a run when this number of earlier runs of the workspace started in the window, before its first effect.
+   * A refused run does not count. The default is 120.
+   */
+  readonly starts?: number;
+  /** The time of the run budget, in milliseconds. The default is 600000 (10 minutes). */
+  readonly startWindow?: number;
 }
 
 /** The ports of the runner. The runner names no host: the host gives each port. */
@@ -269,7 +277,16 @@ function defaultsOf(doc: unknown): Record<string, unknown> {
   return out;
 }
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8 };
+/**
+ * This function gives the number of the starts before the run `run` at the time `time`. A start at an earlier time
+ * comes before it. A start at the same time comes before it when it is before the run in the list. The list is in the order of the appends.
+ */
+function startsBefore(starts: readonly RunStart[], run: string, time: number): number {
+  const place = starts.findIndex((start) => start.run === run);
+  return starts.filter((start, index) => start.run !== run && (start.time < time || (start.time === time && (place < 0 || index < place)))).length;
+}
+
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000 };
 
 /**
  * This function makes a runner of workflows. The runner records each run in the store, and each record is the log of
@@ -285,6 +302,16 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
   const namespaces = ["procedure", ...(options.callNamespaces ?? [])];
   const callCaps: readonly Cap[] = namespaces.map((namespace) => [namespace]);
   const holder = options.holder ?? `runner-${globalThis.crypto.randomUUID()}`;
+  /** The starts of the new runs of this runner, by workspace. The runner reads them when the store gives no function `starts`. */
+  const started = new Map<string, RunStart[]>();
+
+  /** This function gives the starts of a workspace at the time `since` or later, with no run that the runner refused. */
+  async function startsSince(owner: string, since: number): Promise<readonly RunStart[]> {
+    if (options.store.starts !== undefined) return options.store.starts(owner, since);
+    const kept = (started.get(owner) ?? []).filter((start) => start.time >= since);
+    started.set(owner, kept);
+    return kept;
+  }
 
   const runIdOf = (request: StartRequest): string =>
     canonicalHash({ doc: canonicalHash(request.doc), owner: request.owner, trigger: sourceOf(request.trigger) });
@@ -305,6 +332,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       time: wall(),
     };
     await options.store.append(id, 0, start);
+    started.set(request.owner, [...(started.get(request.owner) ?? []), { run: id, time: start.time }]);
     return resume(id);
   }
 
@@ -499,6 +527,15 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       if (problems.length > 0) return this.finish("reject", "invalid", problems.join(" "));
       if (this.first.workspace !== this.first.owner) {
         return this.finish("refuse", "refused", `The document names the workspace ${JSON.stringify(this.first.workspace)}, and the workspace ${this.first.owner} holds it.`);
+      }
+      const earlier = startsBefore(await startsSince(this.first.owner, this.first.time - limits.startWindow), this.id, this.first.time);
+      if (earlier >= limits.starts) {
+        started.set(this.first.owner, (started.get(this.first.owner) ?? []).filter((start) => start.run !== this.id));
+        return this.finish(
+          "refuse",
+          "refused",
+          `The run budget of the workspace ${this.first.owner} is ${String(limits.starts)} runs in ${String(limits.startWindow / 1000)} seconds, and ${String(earlier)} runs started before this run in that time. A loop through a feed or a wide tree of runs can cause it.`,
+        );
       }
       const trigger = this.first.trigger;
       const depth = trigger.depth ?? 0;
