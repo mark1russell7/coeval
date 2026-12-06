@@ -1,5 +1,14 @@
 # @mark1russell7/workflow-github
 
+## 0.1.6
+
+### Patch Changes
+
+- 6d0daa7: The builder edits the inputs, the env and the outputs of a general workflow and of each job. The tray shows the type of each value, and a step tells the fields of its output.
+- Updated dependencies [6d0daa7]
+  - @mark1russell7/workflow@0.2.2
+  - @mark1russell7/workflow-runner@0.2.3
+
 ## 0.1.5
 
 ### Patch Changes
