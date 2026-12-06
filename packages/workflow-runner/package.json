@@ -20,6 +20,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./service": "./src/service.ts",
+    "./graph": "./src/graph.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -39,6 +40,10 @@
       "./service": {
         "types": "./build/service.d.ts",
         "default": "./build/service.js"
+      },
+      "./graph": {
+        "types": "./build/graph.d.ts",
+        "default": "./build/graph.js"
       },
       "./package.json": "./package.json"
     }

@@ -43,11 +43,14 @@ BUILDER_CSS: build/builder.d.ts#BUILDER_CSS
 BUILDER_OPTIONAL: build/builder.d.ts#BUILDER_OPTIONAL
 MountOptions: build/builder.d.ts#MountOptions
 MountedBuilder: build/builder.d.ts#MountedBuilder
+MountedRunGraph: build/builder.d.ts#MountedRunGraph
+type RunGraphProps: build/builder.d.ts#RunGraphProps
 type SavedMode: build/builder.d.ts#SavedMode
 type SavedWorkflow: build/builder.d.ts#SavedWorkflow
 type WorkflowBuilderProps: build/builder.d.ts#WorkflowBuilderProps
 type WorkflowStore: build/builder.d.ts#WorkflowStore
 mountBuilder: build/builder.d.ts#mountBuilder
+mountRunGraph: build/builder.d.ts#mountRunGraph
 
 ## ./builder.css: no declaration file for ./build/builder.css
 
@@ -73,6 +76,17 @@ export interface MountOptions {
 export interface MountedBuilder {
   (): void;
   readonly update: (props: WorkflowBuilderProps) => void;
+}
+
+### build/builder.d.ts#MountedRunGraph
+export interface MountedRunGraph {
+  (): void;
+  readonly update: (props: RunGraphProps) => void;
+}
+
+### build/builder.d.ts#RunGraphProps
+interface RunGraphProps {
+  readonly entries: readonly RunEntry[];
 }
 
 ### build/builder.d.ts#SavedMode
@@ -107,6 +121,9 @@ interface WorkflowStore {
 
 ### build/builder.d.ts#mountBuilder
 export declare function mountBuilder(element: Element, props?: WorkflowBuilderProps, options?: MountOptions): MountedBuilder;
+
+### build/builder.d.ts#mountRunGraph
+export declare function mountRunGraph(element: Element, props: RunGraphProps, options?: MountOptions): MountedRunGraph;
 
 ### build/index.d.ts#ExpressionIssue
 interface ExpressionIssue {

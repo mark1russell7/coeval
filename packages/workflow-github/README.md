@@ -39,6 +39,22 @@ unmount(); // removes the builder
 - A host that links `@mark1russell7/workflow-github/builder.css` itself gives `{ styles: false }` as the third argument.
 - `BUILDER_CSS` is the text of the sheet. `BUILDER_COLORS` and `BUILDER_OPTIONAL` are the lists below.
 
+### The run graph
+
+`mountRunGraph` mounts the graph of one run. The host gives the entries of the run record of `@mark1russell7/workflow-runner`.
+
+```js
+import { mountRunGraph } from "@mark1russell7/workflow-github/builder";
+
+const view = mountRunGraph(element, { entries });
+view.update({ entries: longerEntries }); // a live run: the view folds only the new entries
+view(); // removes the view
+```
+
+- The diagram is the diagram of the jobs of the builder. Each job shows its state as a word and a line style.
+- A click on a job shows its steps. A click on a step shows the inputs and the outcome of each call, and the output of the step.
+- The slider and the buttons replay the record from its start. **Follow the end** shows each new entry of a live run.
+
 ### The colors of the host
 
 The sheet has no palette. It has no hex color, no `:root` block and no dark block. The host page gives each color as a CSS custom property. A host with a dark theme gives a dark value for each color.
