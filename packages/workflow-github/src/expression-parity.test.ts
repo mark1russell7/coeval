@@ -7,9 +7,9 @@ import { parseExpression, splitText } from "./index.ts";
 
 // The gate of roadmap row W6. The conventions package has a second reader of GitHub expressions, for its rule of the
 // runner peak. Since W8, the reader of this package is the profile GITHUB_SYNTAX of the syntax kit (D239). The conventions
-// package keeps its reader until W6 moves it onto that profile, because this package brings approximately 8 MB of dependencies.
-// Until then, this test holds the two readers together: on each expression of the corpus and of the list, the two
-// readers take the same texts.
+// package keeps its reader, because the kernel brings 11.2 MB of dependencies (D240). Row W41 ends the copy with a package
+// of the syntax kit with no dependencies. Until then, this test holds the two readers together: on each expression of the
+// corpus and of the list, the two readers take the same texts.
 const here = dirname(fileURLToPath(import.meta.url));
 const yamlTexts = (folder: string): string[] =>
   readdirSync(folder)
