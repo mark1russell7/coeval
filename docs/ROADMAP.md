@@ -419,7 +419,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2 | later, in the repository of conventions | W2 |
 | W7 | The first npm release of `@mark1russell7/workflow` and `@mark1russell7/workflow-github` 0.1.0. The packages have a build and a `publishConfig` as the core has | done (2026-12-05: both packages 0.1.0 on npm) | W1, W2 |
 | W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes | next | W2 |
-| W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | in progress (D233) | W3 |
+| W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | done (2026-12-05, D233): in `@mark1russell7/workflow-github` 0.1.5 | W3 |
 | W11 | The check knows the outputs of a step, and the scope of each key follows the table of contexts of GitHub | next | W3 |
 | W12 | The builder: board ids from the job ids, a source position for a new null, and `highways` loaded only when the diagram shows | later | W3 |
 | W13 | The builder as an entry that mounts in each page. A host keeps its workflows in its store and runs them with W4 | done (2026-12-05, D226) | W3, W4 |
@@ -443,7 +443,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W32 | A run budget for each workspace: a limit of the runs that start in a time, so a loop through a feed or a wide tree of runs stops | next | W22 |
 | W34 | The catalog of each procedure of the client packages: the host gives its manifest to the builder, the picker groups the procedures by package, and the check warns about a procedure of a host that the workspace does not have | done (2026-12-05, D230): the reader, the check, the props of the builder and the picker of all the procedures of a host | W14, W25 |
 | W35 | A run on the page of the builder: the site runs the sample with a scripted host, and the run graph replays its record. Each step of the graph also shows on the board of steps | next | W29 |
-| W36 | Typed values in scope: the catalog keeps the output type of each procedure. The picker offers each field of the output of an earlier step, with its type. The check finds a read of a field that does not exist, and an input of the wrong kind. The builder edits the inputs, the env and the outputs of the workflow and of each job | in progress (D232, due 2026-12-09) | W34, W11 |
+| W36 | Typed values in scope: the catalog keeps the output type of each procedure. The picker offers each field of the output of an earlier step, with its type. The check finds a read of a field that does not exist, and an input of the wrong kind. The builder edits the inputs, the env and the outputs of the workflow and of each job | done (2026-12-05, D232): in `@mark1russell7/workflow` 0.2.2 and `@mark1russell7/workflow-github` 0.1.6 | W34, W11 |
 | W33 | The id of a feed delivery (D228): one change of a record gives one id, also after a second delivery, so it starts one run. A set of records from two collections is not one feed | next | W5, W27 |
 
 ## The research
