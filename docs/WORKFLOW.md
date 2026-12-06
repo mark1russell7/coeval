@@ -225,7 +225,7 @@ One critic read the facts before the design was final. These are the points agai
 | A YAML round trip loses comments and the form of block texts. The corpus has 1197 comment lines and 163 block texts. | The add-on keeps the tree of the source and changes only the edited nodes. |
 | `${{ github.event.* }}` in a `run:` script is a script injection. | `checkGitHub` gives the error `script-injection`, and `moveToEnv` moves such a value to `env:`. The script reads the variable (D224). The corpus has no such script. |
 | A visual builder with a graph is hard to use at the width of a phone. | The builder leads with a form of blocks. The graph stays simple. |
-| A second reader of GitHub expressions exists in the conventions package. Two readers drift. | The coeval profile is the one home of the grammar. A row (W6) moves the reader of the conventions package onto it. |
+| A second reader of GitHub expressions exists in the conventions package. Two readers drift. | The coeval profile is the one home of the grammar. The reader stays for its install weight, and a parity test holds the two readers (D240). W41 ends the copy. |
 | A secret can leak through a text, a log or a replay. | Only an input of a call holds a secret, as a reference. A test searches each output of a run for a canary secret. |
 
 ## The rows
@@ -237,7 +237,7 @@ One critic read the facts before the design was final. These are the points agai
 | W3 | The builder: a live page of the site. |
 | W4 | The runner on the service runner, with record, replay and the grant check. |
 | W5 | A feed between two workspaces as a workflow, on the runner. |
-| W6 | The reader of GitHub expressions of the conventions package moves onto the profile of W2. |
+| W6 | The reader of GitHub expressions of the conventions package stays, and a parity test holds it (D240). |
 | W7 | The first npm release of `@mark1russell7/workflow`. |
 | W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes. |
 | W10 | The guard of script injection reads more places that run text. |

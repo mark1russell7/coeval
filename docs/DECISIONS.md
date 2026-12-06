@@ -6834,3 +6834,26 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The numbers `.5` and `1.` of the add-on are not in the kit. | Accepted as a limit. The parity test of the second part shows if a workflow uses them. |
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: before 1.0.0, a new feature raises PATCH. Each new field is optional, and a profile without the new fields gives the same texts.
+
+## D240 (2026-12-06): the conventions package keeps its reader of GitHub expressions, and a light package of the syntax kit ends the copy
+
+**The decision.** D237 moves the reader onto the profile of W8 only if the entry of the grammar is light. The entry is not light, so the reader stays.
+
+- The install tree of the conventions package has 4 packages and 5.6 MB. The install tree of the kernel has 12 packages and 11.2 MB.
+- With the kernel, the conventions package grows to 15 packages and approximately 16 MB in each repository. The linter uses none of the collections, statistics and telemetry code of that tree.
+- npm installs each dependency of a package, also when an import uses only one entry. Thus an entry of the kernel does not make the grammar light.
+- The kit replaces only the parser part of the reader. The evaluation for one event stays in the conventions package.
+- The parity test of the add-on (D237) stays. It runs the two readers on the corpus and on the list of forms, and a new difference fails it.
+- The copy ends with W41: a package of the syntax kit with no dependencies. The kernel uses it, and the conventions package reads with `GITHUB_SYNTAX` from it.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| Two readers of one grammar break the rule of one home. | Accepted as a shortcut. Its reason is the install weight, and its end is W41. |
+| The parity test catches drift only on its corpus and its list. | Accepted. A new form of the grammar is a new row of the list. |
+| The parity test runs in this repository, so a change of the conventions reader runs it only after an update of the package here. | Accepted. The release train updates the package here, and the test runs on that update. |
+| W41 needs a new package and its first publish by the owner of npm, so the end is not sure. | Accepted. W41 is a row of this roadmap with its tracker item. |
+| 11 MB is small for a disk of today. | Rejected. Each repository installs the linter, also in CI. The weight is on each install, and the linter uses none of it. |
+
+**SemVer.** No package changes.
