@@ -1521,6 +1521,14 @@ function SavedBar(props: {
   );
 }
 
+/**
+ * This function gives the catalog for the first step of a new workflow. Only the sample gives a first step. The first
+ * entry of a host catalog is not a good first step, so a host catalog gives a new workflow with no step.
+ */
+function newStepCatalog(catalog: Catalog): Catalog {
+  return catalog === SAMPLE_CATALOG ? catalog : EMPTY_CATALOG;
+}
+
 /** This function reads a sample, or gives a new workflow: a general one for `new`, a GitHub one for `new-github`. */
 function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc: unknown; readonly problems: readonly string[] } {
   if (id === "new") return { doc: newGeneralWorkflow(catalog), problems: [] };
@@ -1537,10 +1545,9 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  */
 export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
-  // A host catalog gives a new workflow with no step: the first entry of a large catalog is not a good first step.
   const hostCatalog = manifest !== undefined || manifestUrl !== undefined;
   const [doc, setDoc] = useState<unknown>(() => {
-    const first = startDoc("new", hostCatalog ? EMPTY_CATALOG : SAMPLE_CATALOG).doc;
+    const first = startDoc("new", newStepCatalog(firstCatalog(manifest, manifestUrl).catalog)).doc;
     return workspace === undefined ? first : setIn(first, ["value", "workspace"], workspace);
   });
   // The catalog of procedures: the manifest of the host, the manifest at its address, or the sample. New props replace a loaded catalog.
@@ -1644,7 +1651,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
                 setStart(event.target.value);
                 setMode(event.target.value === "new" ? "general" : "github");
                 setSavedId(undefined);
-                const next = startDoc(event.target.value, catalog);
+                const next = startDoc(event.target.value, newStepCatalog(catalog));
                 const placed = event.target.value === "new" && workspace !== undefined ? setIn(next.doc, ["value", "workspace"], workspace) : next.doc;
                 load(placed, next.problems);
               }}
