@@ -17,6 +17,7 @@ type EditResult: build/index.d.ts#EditResult
 type FieldKind: build/index.d.ts#FieldKind
 MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
 MAX_WAIT_SECONDS: build/index.d.ts#MAX_WAIT_SECONDS
+type ObjectSchema: build/index.d.ts#ObjectSchema
 type ProcedureInfo: build/index.d.ts#ProcedureInfo
 type RefChoice: build/index.d.ts#RefChoice
 SAMPLE_WORKFLOW: build/index.d.ts#SAMPLE_WORKFLOW
@@ -39,6 +40,9 @@ type WorkflowEdge: build/index.d.ts#WorkflowEdge
 type WorkflowGraph: build/index.d.ts#WorkflowGraph
 type WorkflowIssue: build/index.d.ts#WorkflowIssue
 type WorkflowNode: build/index.d.ts#WorkflowNode
+type WorkflowProcedure: build/index.d.ts#WorkflowProcedure
+type WorkflowProcedureOptions: build/index.d.ts#WorkflowProcedureOptions
+type WorkflowProcedureResult: build/index.d.ts#WorkflowProcedureResult
 type WorkflowScope: build/index.d.ts#WorkflowScope
 addJob: build/index.d.ts#addJob
 addStep: build/index.d.ts#addStep
@@ -54,6 +58,7 @@ grantsUnknown: build/index.d.ts#grantsUnknown
 isPresenceTest: build/index.d.ts#isPresenceTest
 isSecretRef: build/index.d.ts#isSecretRef
 moveStep: build/index.d.ts#moveStep
+procedureOfWorkflow: build/index.d.ts#procedureOfWorkflow
 procedureStep: build/index.d.ts#procedureStep
 proceduresOfCatalog: build/index.d.ts#proceduresOfCatalog
 refChoices: build/index.d.ts#refChoices
@@ -143,6 +148,14 @@ export declare const MANIFEST_FORMAT = "procedures.manifest/1";
 
 ### build/index.d.ts#MAX_WAIT_SECONDS
 export declare const MAX_WAIT_SECONDS = 2147483;
+
+### build/index.d.ts#ObjectSchema
+interface ObjectSchema {
+  readonly type: "object";
+  readonly properties: Readonly<Record<string, Rec>>;
+  readonly required?: readonly string[];
+  readonly additionalProperties: boolean;
+}
 
 ### build/index.d.ts#ProcedureInfo
 interface ProcedureInfo {
@@ -417,6 +430,31 @@ interface WorkflowNode {
   readonly at: readonly Key$1[];
 }
 
+### build/index.d.ts#WorkflowProcedure
+interface WorkflowProcedure {
+  readonly path: readonly string[];
+  readonly name: string;
+  readonly summary?: string;
+  readonly workspace: string;
+  readonly input: ObjectSchema;
+  readonly output: ObjectSchema;
+}
+
+### build/index.d.ts#WorkflowProcedureOptions
+interface WorkflowProcedureOptions {
+  readonly id: string;
+  readonly prefix?: readonly string[];
+}
+
+### build/index.d.ts#WorkflowProcedureResult
+type WorkflowProcedureResult = {
+  readonly ok: true;
+  readonly procedure: WorkflowProcedure;
+} | {
+  readonly ok: false;
+  readonly problems: readonly string[];
+};
+
 ### build/index.d.ts#WorkflowScope
 interface WorkflowScope {
   readonly names: ReadonlySet<string>;
@@ -469,6 +507,9 @@ export declare function isSecretRef(value: unknown): value is SecretRef;
 
 ### build/index.d.ts#moveStep
 export declare function moveStep(doc: unknown, job: string, from: number, to: number): unknown;
+
+### build/index.d.ts#procedureOfWorkflow
+export declare function procedureOfWorkflow(doc: unknown, options: WorkflowProcedureOptions): WorkflowProcedureResult;
 
 ### build/index.d.ts#procedureStep
 export declare function procedureStep(entry: CatalogEntry, id?: string): unknown;
