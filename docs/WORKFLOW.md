@@ -261,3 +261,4 @@ One critic read the facts before the design was final. These are the points agai
 | W30 | Value edges between jobs and between workflows, picked from lists. |
 | W31 | A waiting run releases its lease, and a nonce finds two processes with one runner id. |
 | W32 | A run budget for each workspace stops a loop through a feed. |
+| W38 | A later answer ends the doubt of a run, and the reconcile port also answers at a time limit. |

@@ -12,6 +12,8 @@ type JobFacts: build/graph.d.ts#JobFacts
 type Outcome: build/record.chunk.d.ts#Outcome
 type ProcedureCall: build/engine.chunk.d.ts#ProcedureCall
 RUN_MACHINE: build/index.d.ts#RUN_MACHINE
+type ReconcileAnswer: build/engine.chunk.d.ts#ReconcileAnswer
+type ReconcileRequest: build/engine.chunk.d.ts#ReconcileRequest
 RecordConflict: build/record.chunk.d.ts#RecordConflict
 type RecoverOptions: build/engine.chunk.d.ts#RecoverOptions
 type RecoverReport: build/engine.chunk.d.ts#RecoverReport
@@ -92,6 +94,32 @@ interface ProcedureCall {
   readonly signal: AbortSignal;
 }
 
+### build/engine.chunk.d.ts#ReconcileAnswer
+type ReconcileAnswer = {
+  readonly kind: "happened";
+  readonly outcome: Outcome;
+} | {
+  readonly kind: "not-happened";
+  readonly why: string;
+} | {
+  readonly kind: "unknown";
+  readonly why: string;
+};
+
+### build/engine.chunk.d.ts#ReconcileRequest
+interface ReconcileRequest {
+  readonly run: string;
+  readonly step: string;
+  readonly at: string;
+  readonly key: string;
+  readonly try: number;
+  readonly procedure: readonly string[];
+  readonly inputs: Readonly<Record<string, unknown>>;
+  readonly workspace: string;
+  readonly started: number;
+  readonly signal: AbortSignal;
+}
+
 ### build/engine.chunk.d.ts#RecoverOptions
 interface RecoverOptions {
   readonly concurrency?: number;
@@ -133,6 +161,7 @@ interface RunnerLimits {
   readonly callDepth?: number;
   readonly starts?: number;
   readonly startWindow?: number;
+  readonly reconcile?: number;
 }
 
 ### build/engine.chunk.d.ts#RunnerOptions
@@ -142,6 +171,7 @@ interface RunnerOptions {
   readonly access: (request: AccessRequest) => AccessAnswer | Promise<AccessAnswer>;
   readonly redact: (value: unknown) => unknown;
   readonly store: RunStore;
+  readonly reconcile?: (request: ReconcileRequest) => ReconcileAnswer | Promise<ReconcileAnswer>;
   readonly clock: Clock;
   readonly wall?: () => number;
   readonly machine?: Machine;
@@ -191,6 +221,7 @@ export interface RunEffect {
   readonly outcome?: Outcome;
   readonly started?: number;
   readonly ended?: number;
+  readonly reconciled?: boolean;
 }
 
 ### build/graph.d.ts#RunFold
@@ -342,6 +373,7 @@ type RunEntry = {
   readonly at: string;
   readonly outcome: Outcome;
   readonly time: number;
+  readonly reconciled?: boolean;
 } | {
   readonly type: "step-end";
   readonly instance: string;

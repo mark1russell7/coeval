@@ -38,6 +38,50 @@ export interface ProcedureCall {
   readonly signal: AbortSignal;
 }
 
+/**
+ * One question to the `reconcile` port: did the call of an open effect happen? The record holds the start of the call
+ * and no outcome. The host finds the call by the key and the try, as the `call` port got them.
+ */
+export interface ReconcileRequest {
+  /** The run id. */
+  readonly run: string;
+  /** The step instance, for example `build[3fa1c2d4e5b6]/test`. */
+  readonly step: string;
+  /** The address of the effect in the record: the step instance, the try and the address of the kernel. */
+  readonly at: string;
+  /** The idempotency key of the call. It has no try number. */
+  readonly key: string;
+  /** The number of the try of the call, from 1. */
+  readonly try: number;
+  /** The path of the procedure, for example `["repo", "write"]`. */
+  readonly procedure: readonly string[];
+  /** The inputs of the call, as the `call` port got them. */
+  readonly inputs: Readonly<Record<string, unknown>>;
+  /** The workspace that runs the workflow. */
+  readonly workspace: string;
+  /** The wall time of the start of the call in the record, in milliseconds. */
+  readonly started: number;
+  /** The signal of the time limit of the step and of the lease of the run. */
+  readonly signal: AbortSignal;
+}
+
+/**
+ * The answer of the `reconcile` port.
+ *
+ * - `happened`: the call happened, and `outcome` is its outcome. The runner records it and does not call again.
+ * - `not-happened`: the call did not happen, and it cannot happen later. The try fails, and the retry rule of the step applies.
+ * - `unknown`: the host does not know. The step and the run end as `in-doubt`.
+ *
+ * The host finds the call by the key and the try. Each try of an effect has the same key, thus the key alone does not
+ * name one call. The host gives
+ * `not-happened` only when it can stop a late arrival of the call. It gives `happened` with `ok: true` only with the full
+ * value of the call. Each question on one call gets the same answer.
+ */
+export type ReconcileAnswer =
+  | { readonly kind: "happened"; readonly outcome: Outcome }
+  | { readonly kind: "not-happened"; readonly why: string }
+  | { readonly kind: "unknown"; readonly why: string };
+
 /** One question to the grant check. */
 export interface AccessRequest {
   readonly from: string;
@@ -73,6 +117,8 @@ export interface RunnerLimits {
   readonly starts?: number;
   /** The time of the run budget, in milliseconds. The default is 600000 (10 minutes). */
   readonly startWindow?: number;
+  /** The most time of one question to the `reconcile` port, in milliseconds. With no answer in this time, the effect stays in doubt. The default is 30000. */
+  readonly reconcile?: number;
 }
 
 /** The ports of the runner. The runner names no host: the host gives each port. */
@@ -90,6 +136,12 @@ export interface RunnerOptions {
   readonly redact: (value: unknown) => unknown;
   /** The store of the records. */
   readonly store: RunStore;
+  /**
+   * The reconcile port. At a resume, the runner asks it about an open effect of a procedure that is not idempotent,
+   * after the grant check. These give `in-doubt`: no port, an unknown answer, a throw, an answer of a wrong shape, and
+   * no answer in the limit `reconcile`. An effect with other inputs than its recorded start gets no question.
+   */
+  readonly reconcile?: (request: ReconcileRequest) => ReconcileAnswer | Promise<ReconcileAnswer>;
   /** The clock of the time limits and the retry waits. */
   readonly clock: Clock;
   /** The wall time of the record, in milliseconds. The default is `Date.now`. A due time of a retry uses it. */
@@ -286,7 +338,34 @@ function startsBefore(starts: readonly RunStart[], run: string, time: number): n
   return starts.filter((start, index) => start.run !== run && (start.time < time || (start.time === time && (place < 0 || index < place)))).length;
 }
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000 };
+/**
+ * This function reads an answer of the reconcile port. It gives the outcome to record, or the reason of a doubt. The
+ * outcome gets the redaction and the size limit of a call. An answer of a wrong shape gives a doubt.
+ */
+function readAnswer(given: unknown, redact: (value: unknown) => unknown, outcomeBytes: number): { readonly outcome: Outcome } | { readonly doubt: string } {
+  const answer = readRecord(given);
+  const reason = (value: unknown): string => String(redact(typeof value === "string" ? value : ""));
+  if (answer?.["kind"] === "unknown") return { doubt: `The host does not know if the call happened: ${reason(answer["why"])}` };
+  if (answer?.["kind"] === "not-happened") return { outcome: { ok: false, code: "#LOST!", why: `The host tells that the call did not happen: ${reason(answer["why"])}` } };
+  const outcome = answer?.["kind"] === "happened" ? readRecord(answer["outcome"]) : undefined;
+  if (outcome?.["ok"] === true && "value" in outcome) {
+    const value = redact(outcome["value"]) ?? null;
+    const bytes = JSON.stringify(value).length;
+    return { outcome: bytes > outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(outcomeBytes)}.` } : { ok: true, value } };
+  }
+  if (outcome?.["ok"] === false && typeof outcome["code"] === "string" && outcome["code"].startsWith("#") && !RUNNER_CODES.has(outcome["code"])) {
+    return { outcome: { ok: false, code: outcome["code"], why: reason(outcome["why"]) } };
+  }
+  return { doubt: "The reconcile port gave an answer of a wrong shape." };
+}
+
+/** The codes that only the runner gives. An answer of the reconcile port with one of them has a wrong shape. */
+const RUNNER_CODES: ReadonlySet<string> = new Set(["#GRANT!", "#LOST!", "#SIZE!", "#CAP!"]);
+
+/** The mark of a question to the reconcile port with no answer in its time. */
+const LATE: unique symbol = Symbol("late");
+
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, reconcile: 30_000 };
 
 /**
  * This function makes a runner of workflows. The runner records each run in the store, and each record is the log of
@@ -774,6 +853,52 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return name !== undefined && Object.hasOwn(options.procedures, name) && options.procedures[name]?.idempotent === true;
     }
 
+    /**
+     * This function asks the reconcile port about an open effect of a procedure that is not idempotent. It records the
+     * outcome of the answer and gives it. With no answer, it throws a doubt and records nothing.
+     */
+    private async reconcile(request: ReconcileRequest, name: string): Promise<Outcome> {
+      const doubt = (why: string): Halt =>
+        new Halt("in-doubt", `The effect ${request.at} started before and has no outcome. The procedure ${name} does not remove a second call.${why === "" ? "" : ` ${why}`}`);
+      if (options.reconcile === undefined) throw doubt("");
+      // The limit of the question has its own timer, so a port that does not read the signal cannot keep the run.
+      const late = new AbortController();
+      const ask: ReconcileRequest = { ...request, signal: AbortSignal.any([request.signal, late.signal]) };
+      let cancel: (() => void) | undefined;
+      const timer = new Promise<typeof LATE>((resolve) => {
+        cancel = options.clock.after(limits.reconcile, () => {
+          late.abort(new Error("The time limit of the reconcile port ended."));
+          resolve(LATE);
+        });
+      });
+      let given: unknown;
+      try {
+        given = await Promise.race([Promise.resolve(options.reconcile(ask)), timer]);
+      } catch (error) {
+        throw doubt(`The reconcile port failed: ${String(options.redact(error instanceof Error ? error.message : String(error)))}`);
+      } finally {
+        cancel?.();
+      }
+      if (given === LATE) throw doubt(`The reconcile port gave no answer in ${String(limits.reconcile / 1000)} seconds.`);
+      if (ask.signal.aborted) throw doubt("The reconcile port answered after the time limit of the step or after the loss of the lease.");
+      const answer = readAnswer(given, options.redact, limits.outcomeBytes);
+      if ("doubt" in answer) throw doubt(answer.doubt);
+      await this.outcome({ type: "effect-end", at: request.at, outcome: answer.outcome, time: wall(), reconciled: true });
+      return answer.outcome;
+    }
+
+    /**
+     * This function records the outcome of an effect. A failure of the store gives a doubt, not a failed try: a retry
+     * after it can call the procedure a second time.
+     */
+    private async outcome(entry: RunEntry & { readonly type: "effect-end" }): Promise<void> {
+      try {
+        await this.write(entry);
+      } catch (error) {
+        throw new Halt("in-doubt", `The store did not record the outcome of the effect ${entry.at}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
     /** One effect: the replay of its record, or the grant check and the live call. */
     private async effect(instance: string, attempt: number, effect: Effect, signal: AbortSignal, open: Set<string>): Promise<unknown> {
       const address = effect.address ?? `#${String(effect.index)}`;
@@ -785,6 +910,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         throw new Failure({ code: ended.code as `#${string}`, reason: ended.why });
       }
       const refuse = async (why: string): Promise<never> => {
+        // An effect that started before can have happened. A refusal now writes no outcome for it, so the record stays true.
+        if (this.prior.starts.has(at)) throw new Halt("refused", `${why} The effect ${at} started before, and its outcome is not known.`);
         await this.write({ type: "effect-end", at, outcome: { ok: false, code: "#GRANT!", why }, time: wall() });
         throw new Halt("refused", why);
       };
@@ -803,8 +930,18 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           if (!answer.ok) return refuse(`The workspace ${this.first.owner} cannot ${access} ${JSON.stringify(payload[input] ?? null)} (the input ${input} of ${name}): ${answer.why}`);
         }
       }
-      if (this.prior.starts.has(at) && info.idempotent !== true) {
-        throw new Halt("in-doubt", `The effect ${at} started before and has no outcome. The procedure ${name} does not remove a second call.`);
+      const before = this.prior.starts.get(at);
+      if (before !== undefined && info.idempotent !== true) {
+        // The effect stays open during the question, so a time limit that ends in it gives a doubt, not a retry.
+        open.add(at);
+        // The inputs of the replay must be the inputs of the recorded start. Else an answer can be about another call.
+        const same = before.procedure === name && canonicalHash(before.payload) === canonicalHash(JSON.parse(JSON.stringify(options.redact(payload) ?? null)) as unknown);
+        if (!same) throw new Halt("in-doubt", `The effect ${at} started before with other inputs or another procedure. Its outcome is not known, and the runner does not ask the host.`);
+        const request: ReconcileRequest = { run: this.id, step: instance, at, key, try: attempt, procedure: name.split("."), inputs: payload, workspace: this.first.owner, started: before.time, signal };
+        const outcome = await this.reconcile(request, name);
+        open.delete(at);
+        if (outcome.ok) return outcome.value;
+        throw new Failure({ code: outcome.code as `#${string}`, reason: outcome.why });
       }
       if (!this.prior.starts.has(at)) {
         await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: wall() });
@@ -821,7 +958,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         const why = error instanceof Failure ? error.error.reason : error instanceof Error ? error.message : String(error);
         outcome = { ok: false, code, why: String(options.redact(why)) };
       }
-      await this.write({ type: "effect-end", at, outcome, time: wall() });
+      await this.outcome({ type: "effect-end", at, outcome, time: wall() });
       open.delete(at);
       if (outcome.ok) return outcome.value;
       throw new Failure({ code: outcome.code as `#${string}`, reason: outcome.why });

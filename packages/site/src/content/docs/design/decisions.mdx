@@ -203,6 +203,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D222 | A workflow is a document of a language of coeval. A step calls one procedure, a secret is a reference, and each workflow runs with the grants of its workspace only (W1). |
 | D223 | The GitHub add-on keeps the source tree of the YAML, thus an edit keeps the comments. A secret can be in a presence test (W2). |
 | D224 | The edits and the scope of each place are in the workflow package, thus each value that the builder offers passes the check. The GitHub add-on refuses a script that reads an untrusted value with `${{ }}`, and it moves the value to `env` (W3). |
+| D235 | An optional `reconcile` port tells if a call in doubt happened. An answer becomes the outcome of the effect in the record, and the run continues. With no answer, the run stays `in-doubt` (W18). |
 
 ## Open
 

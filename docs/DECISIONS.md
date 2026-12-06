@@ -6641,3 +6641,66 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A trace of the origin of each run finds a loop exactly. | Accepted as row W37. |
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH. Before 1.0.0, a new feature is a PATCH. The new parts are the limits `starts` and `startWindow`, the optional port `starts` of a store and the type `RunStart`. A host with more than 120 runs of one workspace in 10 minutes sets a higher `starts`.
+
+## D235 (2026-12-06): a `reconcile` port tells if a call in doubt happened, and the run continues
+
+**Context.** A call with a start and no end in the record is in doubt. The process stopped during the call, or the runner lost its lease. D225 ends such a run as `in-doubt` for a procedure that is not idempotent. Row W18 asks the host instead.
+
+**The decision.**
+
+- The runner has a new optional port: `reconcile(request)`. With no port, the behavior is the same as before.
+- The runner asks the port only at a resume, and only for an open effect of a procedure that is not idempotent. The question comes after the grant check of the effect. Thus a workspace with no grant gets no fact about the call.
+- The request gives the run id, the step instance, the address `at`, the key and the try. It also gives the procedure, the inputs, the workspace, the wall time of the start and a signal.
+- The host finds the call by the key and the try. Each try of an effect has the same key, thus the key alone does not name one call.
+- The answer has three kinds. `happened` gives the outcome of the call. `not-happened` tells that the call did not happen and cannot happen later. `unknown` tells that the host does not know.
+- `happened`: the runner records the outcome and does not call again. The outcome gets the redaction and the size limit of a call. A failed outcome fails the try, and the retry rule of the step applies.
+- `not-happened`: the runner records a failure with the code `#LOST!`. The try fails, and the retry rule of the step applies. The next try sends the same key with the next try number.
+- `unknown`, a throw, an abort, no answer in the limit `reconcile` (default 30 seconds), or an answer of a wrong shape: the runner records no outcome. The step and the run end as `in-doubt`. No retry changes it.
+- The record entry of an answer is the `effect-end` of the effect, with the new optional field `reconciled: true`. There is no new type of entry. A later resume answers from this entry and does not ask the port again.
+- The runner checks the inputs of the replay against the payload of the recorded start. A difference gives `in-doubt` with no question, so an answer cannot be about another call.
+- A grant refusal of an effect that started before writes no outcome for it. The run ends as `refused`, and the record keeps the call open, because the call can have happened.
+- The write of the answer goes through the fenced append. A runner that lost the run gets `RecordConflict` and writes nothing more. No second lease check is necessary.
+- A failure of the store at the record of an outcome gives `in-doubt`, not a failed try. Before, a retry after it could call the procedure a second time.
+- The run graph shows `reconciled` on the effect.
+
+**The contract of the host.**
+
+- `not-happened` only when the host can stop a late arrival of the call. Else the answer is `unknown`.
+- `happened` with `ok: true` only with the full value of the call, because later steps read it.
+- Each question on one call gets the same answer. A crash after the answer and before its record asks again.
+
+**Alternatives.**
+
+- `not-happened` calls again at once in the same try. Then a second call has the address of the first one, and a later question about the address has two calls. Row W38 adds a number for each call in the address first.
+- A new entry type `reconcile` beside `effect-end`. The flag on `effect-end` gives the same facts with one entry, and the code `#LOST!` tells a `not-happened` answer.
+- The question before the grant check. Then a workspace with no grant learns the outcome of a call.
+- The host makes each procedure idempotent. A message, a payment and many outside services cannot do this.
+- A question also for an idempotent procedure. A second call with the same key already gives its outcome.
+
+**Limits.**
+
+- An `in-doubt` run stays final. A later answer of the host or of a person cannot end the doubt yet. Row W38 adds it.
+- A time limit that ends during a call still gives `in-doubt` with no question. Row W38 asks the port at a time limit, with a short grace time.
+- A throw of the port is final. Row W38 asks again after a short wait.
+- `not-happened` uses a try. The next try calls each effect of the `do` of the step again, as each retry does. Row W38 adds a second call in the same try.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| `not-happened` is safe only when the host stops a late arrival of the call. The old call can still run, for example in a process that lost its lease. | Accepted. The contract tells that the host gives `not-happened` only when it can stop a late arrival. Else it gives `unknown`. An answer `running` that the runner waits for is in row W38. |
+| The key has no try number, thus it does not name one call. A ledger by key can answer for the wrong try. | Accepted in part. The key and the try together name one call, and the request has both. The contract tells that the key alone is not enough. The `call` port already gets both, so no new field is necessary. |
+| `not-happened` uses a try. The next try calls each effect of the step again, also an effect that succeeded. | Accepted as a limit. Each retry does this today, and a step is usually one call. Row W38 adds a second call in the same try, with a number for each call in the address. |
+| A crash between the answer and its record asks again. A different second answer breaks the record. | Accepted. The contract tells that a second question gets the same answer. A test holds that a crash after the answer asks again and does not call. |
+| A question can wait with no limit. A throw is often a short failure, and it ends the run. | Accepted in part. The limit `reconcile` (default 30 seconds) has its own timer, also for a port that does not read the signal. A second question after a throw is in row W38. |
+| `in-doubt` is final, thus a later answer cannot end the doubt. The time limit case gets no question. | Accepted as row W38. |
+| The inputs of a replay can differ from the inputs of the call. An answer can then be about another call. | Accepted. The runner compares the hash of the inputs after the redaction with the recorded payload. A difference gives `in-doubt` with no question. A test holds it. |
+| A grant refusal at a resume writes `#GRANT!` for a call that can have happened. The record then is false. | Accepted. A refusal of an effect that started before writes no outcome. The run still ends as `refused`. A test holds it. |
+| A `happened` answer must hold the full value. A host can give a code of the runner. | Accepted. The contract asks for the full value. The codes `#GRANT!`, `#LOST!`, `#SIZE!` and `#CAP!` give an answer of a wrong shape. Each why and each value gets the redaction, and a test searches the record for a canary. A check of the value against the output schema is not in this change. |
+| One try can have more than one open effect. | Accepted in part. The runner asks about each open effect when the replay gets to it. It records each answer that it gets, and the first doubt ends the step. |
+| One port for each procedure forces the host to answer `unknown` for each procedure that it cannot check. A flag `reconcilable` for each procedure is better. | Rejected at this time. The request names the procedure, and `unknown` is a short answer. A flag adds a second fact that can disagree with the port. |
+| A lost lease during a question must stop the runner, not end the step as `in-doubt`. | Not a fault here. The runner that lost the lease gets `RecordConflict` at its next append. The resume then fails, and it gives no result. |
+| The record needs the kind of the answer and the time of the question. | Accepted in part. The flag `reconciled` and the code `#LOST!` give the kind, and the entry has its time. An `unknown` answer gives its why in the end of the step. |
+| The test plan misses cases. | Accepted in part. The tests hold a confirm, a deny with and without a retry, a failed outcome, unknown, a throw, a wrong shape, a code of the runner, no port, a time limit, a port with no answer, other inputs, an outcome over the limit, a crash after the answer, an idempotent procedure, a refused grant and a replay of each prefix. A test of a late call needs a host with a fence, and it is in row W38. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH. Before 1.0.0, a new feature is a PATCH. The new parts are the optional port `reconcile`, the types `ReconcileRequest` and `ReconcileAnswer`, and the limit `reconcile`. An `effect-end` entry and a `RunEffect` get the optional field `reconciled`. A grant refusal of an effect that started before no longer writes an `effect-end`. The status of the run stays `refused`. A failure of the store at the record of an outcome gives `in-doubt`, not a retry. These two are fixes.
