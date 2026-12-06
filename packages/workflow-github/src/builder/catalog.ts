@@ -80,14 +80,43 @@ export const SAMPLE_MANIFEST: SampleManifest = {
 /** The sample catalog. */
 export const SAMPLE_CATALOG: Catalog = catalogOfManifest(SAMPLE_MANIFEST);
 
-/** This function gives the entries whose key, description or tags hold each word of the search, in the catalog order. */
+/**
+ * This function gives the entries whose key, package, description or tags hold each word of the search, in the
+ * catalog order.
+ */
 export function filterCatalog(catalog: Catalog, search: string): readonly CatalogEntry[] {
   const words = search.toLowerCase().split(/\s+/).filter((word) => word !== "");
   return catalog.entries.filter((entry) => {
-    const text = [entry.key, entry.description ?? "", ...entry.tags].join(" ").toLowerCase();
+    const text = [entry.key, entry.package ?? "", entry.description ?? "", ...entry.tags].join(" ").toLowerCase();
     return words.every((word) => text.includes(word));
   });
 }
+
+/** The group of an entry: its package, or else the first part of its path. */
+export function groupOf(entry: CatalogEntry): string {
+  return entry.package ?? entry.path[0] ?? "";
+}
+
+/** One group of a catalog: the name of its package and its entries. */
+export interface CatalogGroup {
+  readonly name: string;
+  readonly entries: readonly CatalogEntry[];
+}
+
+/** This function gives the groups of the entries by package, in the order of their names. Each group keeps the catalog order. */
+export function groupCatalog(entries: readonly CatalogEntry[]): readonly CatalogGroup[] {
+  const groups = new Map<string, CatalogEntry[]>();
+  for (const entry of entries) {
+    const name = groupOf(entry);
+    const group = groups.get(name);
+    if (group === undefined) groups.set(name, [entry]);
+    else group.push(entry);
+  }
+  return [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, items]) => ({ name, entries: items }));
+}
+
+/** The empty catalog. The builder shows it while it loads the manifest of the host. */
+export const EMPTY_CATALOG: Catalog = { entries: [], problems: [] };
 
 /** The largest manifest that a load reads, in characters. */
 export const MAX_MANIFEST_TEXT = 5_000_000;

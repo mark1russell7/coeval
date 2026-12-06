@@ -30,6 +30,8 @@ export interface ProcedureInfo {
   readonly workspaces?: { readonly read?: readonly string[]; readonly write?: readonly string[] };
   /** The names of the inputs that the procedure needs. */
   readonly required?: readonly string[];
+  /** The host that runs the procedure. With the option `hosts`, a host outside that list gives the warning `procedure-host`. */
+  readonly host?: string;
 }
 
 /** The options of `checkWorkflow`. */
@@ -40,6 +42,11 @@ export interface WorkflowCheckOptions {
   readonly access?: Access;
   /** The procedures that a step can call, by the path with dots, for example `git.clone`. Without it, each path is known. */
   readonly procedures?: Readonly<Record<string, ProcedureInfo>>;
+  /**
+   * The hosts that run procedures for the workspace. Without it, the check does not compare hosts. A step that calls a
+   * procedure of another host gives the warning `procedure-host` with the name of that host.
+   */
+  readonly hosts?: readonly string[];
   /** The names that the host binds, for example the contexts of a host. A reference to such a name is always valid. */
   readonly hostNames?: readonly string[];
   /** The namespaces of calls, besides `procedure`. An input of such a call can hold a secret. */
@@ -411,6 +418,9 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     if (options.procedures !== undefined && info === undefined) {
       warn("procedure-unknown", at, `No procedure has the path ${path}.`);
       return;
+    }
+    if (options.hosts !== undefined && info?.host !== undefined && !options.hosts.includes(info.host)) {
+      warn("procedure-host", at, `The procedure ${path} runs on the host ${info.host}. No host of the workspace runs it yet.`);
     }
     for (const name of info?.required ?? []) if (!(name in inputsOfCall)) error("input-missing", [...at, "value"], `The procedure ${path} needs the input ${name}.`);
     if (options.access === undefined) return;

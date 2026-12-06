@@ -32,6 +32,9 @@ unmount(); // removes the builder
 ```
 
 - The host gives the store of its workspace: `list`, `save` and `remove`. Without a store, the builder has no saved workflows.
+- The host gives its catalog of procedures: a manifest of the format `procedures.manifest/1` in `manifest`, or its address in `manifestUrl`. Without the two, the builder shows a sample catalog.
+- The prop `hosts` gives the hosts of the workspace. A step of a procedure of another host (the field `host` of its entry) gets a warning.
+- The picker groups the procedures by package (the field `package` of an entry, or the first part of its path). Its search reads all the entries.
 - `mountBuilder` adds the style sheet to the head of the page, or to the shadow root of the element. The host sheets come after it, so they win.
 - A host that links `@mark1russell7/workflow-github/builder.css` itself gives `{ styles: false }` as the third argument.
 - `BUILDER_CSS` is the text of the sheet. `BUILDER_COLORS` and `BUILDER_OPTIONAL` are the lists below.

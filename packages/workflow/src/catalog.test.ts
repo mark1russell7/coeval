@@ -61,6 +61,38 @@ describe("the guards of the catalog", () => {
   });
 });
 
+describe("the package and the host of an entry", () => {
+  const catalog = catalogOfManifest({
+    format: MANIFEST_FORMAT,
+    procedures: [
+      { path: ["git", "clone"], package: "@procedures/git", host: "mark", input: { type: "object", properties: { url: { type: "string" } }, required: ["url"] } },
+      { path: ["site", "read"], package: "@example/site", host: "site" },
+      { path: ["json", "query"], package: "", host: 7 },
+    ],
+  });
+  const step = (path: readonly string[], value: Readonly<Record<string, unknown>> = {}) => ({ type: "step", value: { id: path.join("-"), do: { type: ["procedure", ...path], value } } });
+  const workflow = (...steps: unknown[]) => ({ type: "workflow", value: { name: "w", workspace: "team", triggers: [], jobs: { main: { type: "job", value: { steps } } } } });
+
+  test("the reader keeps the package and the host, and drops an empty or a wrong value", () => {
+    expect(catalog.entries.map((entry) => [entry.key, entry.package, entry.host, entry.info.host])).toEqual([
+      ["git.clone", "@procedures/git", "mark", "mark"],
+      ["site.read", "@example/site", "site", "site"],
+      ["json.query", undefined, undefined, undefined],
+    ]);
+  });
+
+  test("a step that calls a procedure of a host outside the workspace gets a warning with the name of the host", () => {
+    const doc = workflow(step(["git", "clone"], { url: "u" }), step(["site", "read"]), step(["json", "query"]));
+    const issues = checkWorkflow(doc, { procedures: proceduresOfCatalog(catalog), hosts: ["site"] }).filter((issue) => issue.code === "procedure-host");
+    expect(issues.map((issue) => [issue.level, issue.message])).toEqual([["warning", "The procedure git.clone runs on the host mark. No host of the workspace runs it yet."]]);
+  });
+
+  test("without the option hosts, the check does not compare hosts", () => {
+    const doc = workflow(step(["git", "clone"], { url: "u" }));
+    expect(checkWorkflow(doc, { procedures: proceduresOfCatalog(catalog) }).map((issue) => issue.code)).not.toContain("procedure-host");
+  });
+});
+
 describe("a catalog from a manifest", () => {
   const catalog = catalogOfManifest(MANIFEST);
 

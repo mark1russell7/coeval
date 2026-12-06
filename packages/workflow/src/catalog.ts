@@ -29,6 +29,10 @@ export interface CatalogEntry {
   readonly path: readonly string[];
   readonly description?: string;
   readonly tags: readonly string[];
+  /** The package that defines the procedure, for example `@procedures/git` (the manifest field `package`). */
+  readonly package?: string;
+  /** The host that runs the procedure (the manifest field `host`). The check compares it with the hosts of the workspace. */
+  readonly host?: string;
   readonly fields: readonly CatalogField[];
   /** The facts that the check and the runner read: the needed inputs, the workspace inputs and the idempotence. */
   readonly info: ProcedureInfo & { readonly idempotent?: boolean };
@@ -104,7 +108,8 @@ const UNSAFE_PARTS: ReadonlySet<string> = new Set(["__proto__", "constructor", "
 
 /**
  * This function reads a procedure manifest into a catalog. It does not throw: an entry that it cannot read becomes a
- * problem. The catalog keeps the order of the manifest.
+ * problem. The catalog keeps the order of the manifest. An entry can have the optional text fields `package` and
+ * `host`: the package that defines the procedure and the host that runs it.
  */
 export function catalogOfManifest(manifest: unknown): Catalog {
   if (!isRecord(manifest) || manifest["format"] !== MANIFEST_FORMAT || !Array.isArray(manifest["procedures"])) {
@@ -135,13 +140,18 @@ export function catalogOfManifest(manifest: unknown): Catalog {
     const write = fields.filter((f) => f.workspace === "write").map((f) => f.name);
     const required = fields.filter((f) => f.required).map((f) => f.name);
     const description = filledText(value["description"]);
+    const pkg = filledText(value["package"]);
+    const host = filledText(value["host"]);
     entries.push({
       key,
       path,
       ...(description === undefined ? {} : { description }),
       tags: textsOf(value["tags"]),
+      ...(pkg === undefined ? {} : { package: pkg }),
+      ...(host === undefined ? {} : { host }),
       fields,
       info: {
+        ...(host === undefined ? {} : { host }),
         ...(required.length > 0 ? { required } : {}),
         ...(read.length + write.length > 0 ? { workspaces: { ...(read.length > 0 ? { read } : {}), ...(write.length > 0 ? { write } : {}) } } : {}),
         // A destructive procedure is not idempotent, whatever its manifest says.
