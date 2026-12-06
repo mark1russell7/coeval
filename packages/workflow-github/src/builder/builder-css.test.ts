@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BUILDER_COLORS, BUILDER_OPTIONAL } from "./index.tsx";
@@ -59,6 +59,24 @@ describe("the sheet of the builder", () => {
       expect(readme, name).toContain(`\`${name}\``);
       expect(head, name).toMatch(new RegExp(`${name}\\b`));
     }
+  });
+
+  it("gives each root of a view classes that no other element uses", () => {
+    // A root of a view has the class `wfb`. A part that uses a class of a root gets the style of the root, and the root gets the
+    // style of the part. The figure of the run graph once had the class of the parts of an infix operation, and it became an
+    // inline row of no width.
+    const roots = new Set<string>();
+    const uses = new Map<string, number>();
+    for (const name of readdirSync(join(PACKAGE, "src/builder")).filter((file) => file.endsWith(".tsx") && !file.includes(".test."))) {
+      const source = readFileSync(join(PACKAGE, "src/builder", name), "utf8");
+      for (const match of source.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
+        const classes = (match[1] ?? (match[2] ?? "").replace(/\$\{[^}]*\}/g, " ")).split(/\s+/).filter((one) => one.startsWith("wfb"));
+        for (const one of classes) uses.set(one, (uses.get(one) ?? 0) + 1);
+        if (classes.includes("wfb")) for (const one of classes) if (one !== "wfb") roots.add(one);
+      }
+    }
+    expect(uses.get("wfb") ?? 0).toBeGreaterThanOrEqual(2);
+    expect([...roots].filter((one) => uses.get(one) !== 1)).toEqual([]);
   });
 
   it("is the same text in the build, when a build exists", () => {
