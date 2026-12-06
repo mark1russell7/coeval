@@ -85,6 +85,10 @@ export const MAX_WAIT_SECONDS = 2_147_483;
 const RETRY_FIELDS = new Set(["tries", "delay", "factor", "cap"]);
 
 const ID = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+/** The form of the id of a trigger: letters, digits and hyphens, with a letter first. */
+const TRIGGER_ID = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
+/** The kinds of a trigger that a source fires. Its inputs come from the event, through its map `inputs`. */
+const SOURCE_TRIGGERS: ReadonlySet<string> = new Set(["trigger.schedule", "trigger.event", "trigger.feed"]);
 const CRON_FIELD = /^(\*|\d+(-\d+)?)(\/\d+)?(,(\*|\d+(-\d+)?)(\/\d+)?)*$|^[A-Za-z]{3}(-[A-Za-z]{3})?$/;
 
 type Record_ = Readonly<Record<string, unknown>>;
@@ -324,10 +328,14 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     return typeAtPath(output, rest);
   };
 
-  const checkRefs = (expr: unknown, at: readonly Key[], scope: Scope): void => {
+  const checkRefs = (expr: unknown, at: readonly Key[], scope: Scope, inTrigger = false): void => {
     for (const ref of refsIn(expr, at)) {
       const [first, name, key] = ref.path;
-      if (first === "event") continue;
+      if (first === "event") {
+        // A call gives no event. A value of the event goes through the map inputs of a trigger, so each start gives the same inputs.
+        if (!inTrigger) warn("event-read", ref.at, "This part reads the event, but a call of the workflow gives no event. Give the value through the map inputs of the trigger.");
+        continue;
+      }
       if (first !== "names") {
         error("ref-root", ref.at, `A workflow reads only names and the event. The root ${JSON.stringify(first)} is not one.`);
         continue;
@@ -355,11 +363,29 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   };
 
   // The triggers.
+  const triggerIds = new Set<string>();
+  const declared = recordOr(value["inputs"]);
+  const necessary = Object.keys(declared).filter((key) => recordOr(declared[key])["required"] === true && recordOr(declared[key])["default"] === undefined);
   listOr(value["triggers"]).forEach((trigger, index) => {
     const at = [...root, "triggers", index];
     if (!isEnvelope(trigger)) return;
     const data = recordOr(trigger.value);
     const kind = Array.isArray(trigger.type) ? trigger.type.join(".") : String(trigger.type);
+    const id = data["id"];
+    if (id !== undefined && (typeof id !== "string" || !TRIGGER_ID.test(id))) {
+      error("trigger-id", [...at, "value", "id"], `The id of a trigger has letters, digits and hyphens, with a letter first. ${JSON.stringify(id)} is not one.`);
+    } else if (typeof id === "string" && triggerIds.has(id)) {
+      error("trigger-id", [...at, "value", "id"], `Two triggers have the id ${id}. Give each trigger its own id.`);
+    } else if (typeof id === "string") triggerIds.add(id);
+    const map = recordOr(data["inputs"]);
+    for (const [key, expr] of Object.entries(map)) {
+      if (!inputs.has(key)) error("trigger-input", [...at, "value", "inputs", key], `The workflow has no input ${key}.`);
+      checkRefs(expr, [...at, "value", "inputs", key], { names: new Set() }, true);
+    }
+    if (SOURCE_TRIGGERS.has(kind)) {
+      const missing = necessary.filter((key) => !Object.hasOwn(map, key));
+      if (missing.length > 0) warn("trigger-inputs", [...at, "value", "inputs"], `The workflow needs the inputs ${missing.join(", ")}, but the map inputs of this trigger does not give them.`);
+    }
     if (kind === "trigger.schedule" && typeof data["cron"] === "string") {
       const fields = data["cron"].trim().split(/\s+/);
       if (fields.length !== 5 || !fields.every((field) => CRON_FIELD.test(field))) {
@@ -370,7 +396,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       const answer = options.access(workspace, "read", data["from"]);
       if (!answer.ok) error("grant", [...at, "value", "from"], `The workspace ${workspace} cannot read ${data["from"]}: ${answer.why}`);
     }
-    if (data["when"] !== undefined) checkRefs(data["when"], [...at, "value", "when"], { names: new Set() });
+    if (data["when"] !== undefined) checkRefs(data["when"], [...at, "value", "when"], { names: new Set() }, true);
     if (starts !== undefined) checkStart(trigger, kind, data, at);
   });
   if (listOr(value["triggers"]).length === 0) warn("triggers-none", [...root, "triggers"], "The workflow has no trigger, thus nothing starts it.");
@@ -520,6 +546,39 @@ function labelOf(value: Record_, fallback: string): string {
   return typeof value["name"] === "string" && value["name"] !== "" ? value["name"] : fallback;
 }
 
+/** One trigger of a workflow, as `triggersOf` gives it. */
+export interface WorkflowTrigger {
+  /** The field `id` of the trigger, or the text of its index when it has no valid id. */
+  readonly id: string;
+  readonly index: number;
+  /** The kind of the trigger, for example `trigger.feed`. */
+  readonly kind: string;
+  /** The fields of the trigger, without its map `inputs`. */
+  readonly data: Readonly<Record<string, unknown>>;
+  /** The map from the fields of the event to the inputs of the workflow. Each value is an expression that reads `event`. */
+  readonly inputs: Readonly<Record<string, unknown>>;
+}
+
+/** This function gives the id of a trigger: its field `id`, or the text of its index when the field is not a valid id. */
+export function triggerIdOf(trigger: unknown, index: number): string {
+  const id = isEnvelope(trigger) ? recordOr(trigger.value)["id"] : undefined;
+  return typeof id === "string" && TRIGGER_ID.test(id) ? id : String(index);
+}
+
+/**
+ * This function gives the triggers of a workflow document, in their order. A host derives its table of starts from them.
+ * A part of the list that is not a document is not a trigger.
+ */
+export function triggersOf(doc: unknown): readonly WorkflowTrigger[] {
+  if (!isEnvelope(doc)) return [];
+  return listOr(recordOr(doc.value)["triggers"]).flatMap((trigger, index): WorkflowTrigger[] => {
+    if (!isEnvelope(trigger)) return [];
+    const { inputs, ...data } = recordOr(trigger.value);
+    const kind = Array.isArray(trigger.type) ? trigger.type.join(".") : String(trigger.type);
+    return [{ id: triggerIdOf(trigger, index), index, kind, data, inputs: recordOr(inputs) }];
+  });
+}
+
 /** This function gives the text of the path of a call, for example `git.clone`, or an empty text. */
 export function callPath(doc: unknown): string {
   return isEnvelope(doc) && Array.isArray(doc.type) && doc.type[0] === "procedure" ? doc.type.slice(1).join(".") : "";
@@ -543,7 +602,7 @@ export function workflowGraph(doc: unknown): WorkflowGraph {
     const kind = isEnvelope(trigger) && Array.isArray(trigger.type) ? String(trigger.type[1]) : "trigger";
     const data = isEnvelope(trigger) ? recordOr(trigger.value) : {};
     const detail = typeof data["event"] === "string" ? data["event"] : typeof data["cron"] === "string" ? data["cron"] : typeof data["from"] === "string" ? data["from"] : "";
-    nodes.push({ id: `trigger:${index}`, kind: "trigger", label: detail === "" ? kind : `${kind}: ${detail}`, at: ["value", "triggers", index] });
+    nodes.push({ id: `trigger:${triggerIdOf(trigger, index)}`, kind: "trigger", label: detail === "" ? kind : `${kind}: ${detail}`, at: ["value", "triggers", index] });
   });
   for (const [id, job] of Object.entries(jobs)) {
     const j = isEnvelope(job) ? recordOr(job.value) : {};
@@ -551,7 +610,7 @@ export function workflowGraph(doc: unknown): WorkflowGraph {
     jobGraph.set(id, { edges: needs.map((to) => ({ to, lazy: false })) });
     nodes.push({ id: `job:${id}`, kind: "job", label: labelOf(j, id), at: ["value", "jobs", id] });
     for (const need of needs) edges.push({ from: `job:${need}`, to: `job:${id}`, kind: "needs" });
-    if (needs.length === 0) listOr(value["triggers"]).forEach((_, index) => edges.push({ from: `trigger:${index}`, to: `job:${id}`, kind: "start" }));
+    if (needs.length === 0) listOr(value["triggers"]).forEach((trigger, index) => edges.push({ from: `trigger:${triggerIdOf(trigger, index)}`, to: `job:${id}`, kind: "start" }));
     const stepIds = new Map<string, string>();
     let previous: string | undefined;
     listOr(j["steps"]).forEach((step, index) => {

@@ -14,32 +14,36 @@ const terms: Shape = { shape: "map", item: term };
 /**
  * The kinds of a trigger. A trigger is data, but a filter or a condition in it is a document. An add-on adds a trigger
  * kind to the namespace `trigger`, for example the events of one host.
+ *
+ * - The field `id` gives the trigger a name that stays when the order of the triggers changes. A host keeps the state of the trigger by it.
+ * - The field `inputs` of a trigger of a source (schedule, event, feed) maps the fields of the event to the inputs of the workflow.
+ *   Thus a run that an event starts reads its inputs, as a run that a call starts does.
  */
 const TRIGGERS: Namespace = {
   kinds: {
     manual: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { summary: text, layers: data }, closed: true },
+      parts: { shape: "record", fields: { id: text, summary: text, layers: data }, closed: true },
       summary: "A person starts the workflow by a click, with the inputs of the workflow.",
     },
     schedule: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { cron: text, zone: text, layers: data }, required: ["cron"], closed: true },
+      parts: { shape: "record", fields: { id: text, cron: text, zone: text, inputs: terms, layers: data }, required: ["cron"], closed: true },
       summary: "The clock starts the workflow at each time of a cron line, in a time zone.",
     },
     event: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { event: text, types: { shape: "list", item: text }, when: term, layers: data }, required: ["event"], closed: true },
+      parts: { shape: "record", fields: { id: text, event: text, types: { shape: "list", item: text }, when: term, inputs: terms, layers: data }, required: ["event"], closed: true },
       summary: "An event of the host starts the workflow. The condition when selects the events.",
     },
     feed: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { from: text, collection: text, when: term, layers: data }, required: ["from", "collection"], closed: true },
+      parts: { shape: "record", fields: { id: text, from: text, collection: text, when: term, inputs: terms, layers: data }, required: ["from", "collection"], closed: true },
       summary: "A new or changed record of a collection of a workspace starts the workflow. This is a read of that workspace.",
     },
     call: {
       verbs: { eval: "workflow.trigger" },
-      parts: { shape: "record", fields: { summary: text, layers: data }, closed: true },
+      parts: { shape: "record", fields: { id: text, summary: text, layers: data }, closed: true },
       summary: "Another workflow calls this workflow as a procedure, with its inputs and its outputs.",
     },
   },

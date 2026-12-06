@@ -8,10 +8,13 @@ export const SAMPLE_WORKFLOW = {
     summary: "It builds the package on two versions, and it releases it when a person asks.",
     workspace: "technical",
     triggers: [
-      { type: ["trigger", "event"], value: { event: "push" } },
-      { type: ["trigger", "manual"], value: { summary: "Release now" } },
+      { type: ["trigger", "event"], value: { id: "push", event: "push", inputs: { release: false } } },
+      { type: ["trigger", "manual"], value: { id: "release", summary: "Release now" } },
     ],
-    inputs: { channel: { type: "choice", options: ["latest", "next"], default: "latest", description: "The channel of the release." } },
+    inputs: {
+      channel: { type: "choice", options: ["latest", "next"], default: "latest", description: "The channel of the release." },
+      release: { type: "boolean", default: true, description: "Release after the build. A push gives false." },
+    },
     secrets: { REGISTRY_TOKEN: { description: "The token of the registry.", required: true } },
     jobs: {
       build: {
@@ -38,7 +41,7 @@ export const SAMPLE_WORKFLOW = {
         value: {
           name: "Release",
           needs: ["build"],
-          if: { type: ["ops", "eq"], value: [{ type: "ref", value: ["event", "name"] }, "manual"] },
+          if: { type: "ref", value: ["names", "inputs", "release"] },
           steps: [
             {
               type: "step",
