@@ -34,6 +34,8 @@ export interface CatalogEntry {
   /** The host that runs the procedure (the manifest field `host`). The check compares it with the hosts of the workspace. */
   readonly host?: string;
   readonly fields: readonly CatalogField[];
+  /** The type of the value that the procedure gives (the manifest field `output`). An entry with no output schema has none. */
+  readonly output?: ValueType;
   /** The facts that the check and the runner read: the needed inputs, the workspace inputs and the idempotence. */
   readonly info: ProcedureInfo & { readonly idempotent?: boolean };
   /** True: the procedure changes nothing (its effects have an empty list of writes). */
@@ -100,6 +102,149 @@ export function fieldsOfSchema(schema: unknown): readonly CatalogField[] {
   });
 }
 
+/**
+ * The type of a value that a step gives, from its JSON Schema. A record has its fields, a list has the type of its
+ * items. A field that the schema does not list as needed is optional. An open record can have more fields.
+ */
+export type ValueType =
+  | { readonly kind: "text" | "number" | "integer" | "boolean" | "any" }
+  | { readonly kind: "choice"; readonly choices: readonly (string | number | boolean | null)[] }
+  | { readonly kind: "list"; readonly items: ValueType }
+  | { readonly kind: "record"; readonly fields: Readonly<Record<string, ValueField>>; readonly open: boolean };
+
+/** One field of a record type. */
+export interface ValueField {
+  readonly type: ValueType;
+  readonly optional: boolean;
+  readonly description?: string;
+}
+
+/** The type of a value with no clear schema. */
+export const ANY_TYPE: ValueType = { kind: "any" };
+
+/** The deepest level of a schema that a type keeps. A deeper value has the type `any`. */
+const MAX_TYPE_DEPTH = 8;
+
+/** This function gives the branches of `anyOf` or `oneOf` that are not `null`, or undefined when the schema has no branches. */
+function branchesOf(schema: Rec): readonly Rec[] | undefined {
+  const list = Array.isArray(schema["anyOf"]) ? schema["anyOf"] : Array.isArray(schema["oneOf"]) ? schema["oneOf"] : undefined;
+  if (list === undefined) return undefined;
+  return list.filter((item): item is Rec => isRecord(item) && item["type"] !== "null");
+}
+
+/** This function joins the types of the branches of a union. Branches of one kind keep it, and other unions give `any`. */
+function joinTypes(types: readonly ValueType[]): ValueType {
+  const first = types[0];
+  if (first === undefined) return ANY_TYPE;
+  if (types.length === 1) return first;
+  if (types.every((t) => t.kind === "choice")) return { kind: "choice", choices: [...new Set(types.flatMap((t) => (t.kind === "choice" ? t.choices : [])))] };
+  if (types.every((t) => t.kind === "record")) {
+    // A field of one branch is in each value only when each branch has it as a needed field.
+    const fields: Record<string, ValueField> = {};
+    const counts = new Map<string, number>();
+    for (const t of types) {
+      if (t.kind !== "record") continue;
+      for (const [name, field] of Object.entries(t.fields)) {
+        counts.set(name, (counts.get(name) ?? 0) + (field.optional ? 0 : 1));
+        const had = fields[name];
+        fields[name] = had === undefined ? field : { ...had, type: joinTypes([had.type, field.type]) };
+      }
+    }
+    for (const [name, field] of Object.entries(fields)) fields[name] = { ...field, optional: counts.get(name) !== types.length };
+    return { kind: "record", fields, open: types.some((t) => t.kind === "record" && t.open) };
+  }
+  if (types.every((t) => t.kind === "list")) return { kind: "list", items: joinTypes(types.map((t) => (t.kind === "list" ? t.items : ANY_TYPE))) };
+  if (types.every((t) => t.kind === first.kind)) return first;
+  return ANY_TYPE;
+}
+
+/**
+ * This function gives the type of a value from its JSON Schema. It reads `type`, `enum`, `const`, `properties`,
+ * `required`, `additionalProperties`, `items`, `anyOf` and `oneOf`. Another schema gives `any`. It does not throw.
+ */
+export function typeOfSchema(schema: unknown, depth = 0): ValueType {
+  if (!isRecord(schema) || depth > MAX_TYPE_DEPTH) return ANY_TYPE;
+  const branches = branchesOf(schema);
+  if (branches !== undefined) return joinTypes(branches.map((branch) => typeOfSchema(branch, depth + 1)));
+  const kind = kindOf(schema);
+  switch (kind) {
+    case "choice": {
+      const values: unknown[] = Array.isArray(schema["enum"]) ? schema["enum"] : [schema["const"]];
+      return { kind, choices: values.filter((c): c is string | number | boolean | null => c === null || ["string", "number", "boolean"].includes(typeof c)) };
+    }
+    case "list":
+      // A tuple schema (a list of item schemas) gives the join of its item types.
+      return { kind, items: Array.isArray(schema["items"]) ? joinTypes(schema["items"].map((item) => typeOfSchema(item, depth + 1))) : typeOfSchema(schema["items"], depth + 1) };
+    case "record": {
+      const required = new Set(textsOf(schema["required"]));
+      const fields: Record<string, ValueField> = {};
+      for (const [name, property] of Object.entries(isRecord(schema["properties"]) ? schema["properties"] : {})) {
+        if (UNSAFE_PARTS.has(name)) continue;
+        const description = isRecord(property) ? filledText(property["description"]) : undefined;
+        fields[name] = { type: typeOfSchema(property, depth + 1), optional: !required.has(name), ...(description === undefined ? {} : { description }) };
+      }
+      return { kind, fields, open: schema["additionalProperties"] !== false };
+    }
+    default:
+      return { kind };
+  }
+}
+
+/**
+ * This function gives the type at a read path of a value, for example `["files", "0", "name"]`. A list reads a key
+ * of digits. It gives `undefined` when the type has no such path, and `any` past a value of the type `any`.
+ */
+export function typeAtPath(type: ValueType, path: readonly string[]): ValueType | undefined {
+  let at: ValueType = type;
+  for (const key of path) {
+    if (at.kind === "any") return ANY_TYPE;
+    if (at.kind === "list" && /^\d+$/.test(key)) at = at.items;
+    else if (at.kind === "record" && Object.hasOwn(at.fields, key)) at = (at.fields[key] as ValueField).type;
+    else if (at.kind === "record" && at.open) return ANY_TYPE;
+    else return undefined;
+  }
+  return at;
+}
+
+/** This function gives a short name of a type for a person, for example `list of text` or `record`. */
+export function typeLabel(type: ValueType): string {
+  if (type.kind === "list") return `list of ${typeLabel(type.items)}`;
+  if (type.kind === "choice") return type.choices.length <= 3 ? `one of ${type.choices.map((c) => JSON.stringify(c)).join(", ")}` : "choice";
+  return type.kind;
+}
+
+/** This function gives the type of a workflow input from its declaration: `string`, `choice`, `boolean` or `number`. */
+export function typeOfInput(declaration: unknown): ValueType {
+  const d: Rec = isRecord(declaration) ? declaration : {};
+  switch (d["type"]) {
+    case "string":
+    case "environment":
+      return { kind: "text" };
+    case "number":
+      return { kind: "number" };
+    case "boolean":
+      return { kind: "boolean" };
+    case "choice":
+      return { kind: "choice", choices: Array.isArray(d["options"]) ? d["options"].filter((o): o is string | number | boolean => ["string", "number", "boolean"].includes(typeof o)) : [] };
+    default:
+      return ANY_TYPE;
+  }
+}
+
+/**
+ * This function tells if a value of the type `from` fits an input of the kind `to`. The kind `any` fits each
+ * type. A whole number fits a number, and a choice of texts fits a text.
+ */
+export function typeFits(from: ValueType, to: FieldKind): boolean {
+  if (from.kind === "any" || to === "any" || from.kind === to) return true;
+  if (to === "number" && from.kind === "integer") return true;
+  if (from.kind === "choice") {
+    const want = to === "text" ? "string" : to === "number" || to === "integer" ? "number" : to === "boolean" ? "boolean" : undefined;
+    return to === "choice" || (want !== undefined && from.choices.every((c) => typeof c === want));
+  }
+  return to === "choice" && (from.kind === "text" || from.kind === "number" || from.kind === "integer" || from.kind === "boolean");
+}
+
 /** The most entries that a catalog keeps. */
 const MAX_ENTRIES = 5000;
 
@@ -150,6 +295,7 @@ export function catalogOfManifest(manifest: unknown): Catalog {
       ...(pkg === undefined ? {} : { package: pkg }),
       ...(host === undefined ? {} : { host }),
       fields,
+      ...(isRecord(value["output"]) ? { output: typeOfSchema(value["output"]) } : {}),
       info: {
         ...(host === undefined ? {} : { host }),
         ...(required.length > 0 ? { required } : {}),
@@ -167,7 +313,12 @@ export function catalogOfManifest(manifest: unknown): Catalog {
 
 /** This function gives the procedures of a catalog in the form that `checkWorkflow` and the runner read. */
 export function proceduresOfCatalog(catalog: Catalog): Readonly<Record<string, ProcedureInfo & { readonly idempotent?: boolean }>> {
-  return Object.fromEntries(catalog.entries.map((entry) => [entry.key, entry.info]));
+  return Object.fromEntries(
+    catalog.entries.map((entry) => [
+      entry.key,
+      { ...entry.info, ...(entry.output === undefined ? {} : { output: entry.output }), inputKinds: Object.fromEntries(entry.fields.map((field) => [field.name, field.kind])) },
+    ]),
+  );
 }
 
 /**

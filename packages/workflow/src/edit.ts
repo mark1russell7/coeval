@@ -1,5 +1,6 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { scopeAt } from "./check.ts";
+import { type Catalog, type ValueType, typeAtPath, typeOfInput } from "./catalog.ts";
 
 /**
  * The edits of a workflow document. Each edit gives a new document and keeps the original. A builder uses them on
@@ -208,10 +209,29 @@ export interface RefChoice {
   /** The text of the value, for example `needs.build.outputs.folder`. */
   readonly label: string;
   readonly doc: unknown;
+  /** The type of the value. A choice with no known type has none. */
+  readonly type?: ValueType;
 }
 
 const nameRef = (...path: string[]): unknown => ({ type: "ref", value: ["names", ...path] });
 const choice = (group: string, ...path: string[]): RefChoice => ({ group, label: path.join("."), doc: nameRef(...path) });
+const typed = (type: ValueType | undefined, group: string, ...path: string[]): RefChoice => ({ ...choice(group, ...path), ...(type === undefined ? {} : { type }) });
+
+/** The deepest read path into the output of a step that the offer gives. */
+const MAX_READ_DEPTH = 2;
+
+/** This function gives the read paths of a type: each field of a record, to the depth `MAX_READ_DEPTH`. A list gives no item path. */
+function readsOfType(type: ValueType, prefix: readonly string[] = []): { readonly path: readonly string[]; readonly type: ValueType }[] {
+  if (type.kind !== "record" || prefix.length >= MAX_READ_DEPTH) return [];
+  return Object.entries(type.fields).flatMap(([name, field]) => [{ path: [...prefix, name], type: field.type }, ...readsOfType(field.type, [...prefix, name])]);
+}
+
+/** This function gives the path of the procedure that a step calls, with dots, or undefined. */
+function procedureOfStep(step: unknown): string | undefined {
+  const call = getIn(step, ["value", "do"]);
+  const type = isRecord(call) ? (call as Rec)["type"] : undefined;
+  return Array.isArray(type) && type[0] === "procedure" && type.length > 1 ? type.slice(1).join(".") : undefined;
+}
 
 /**
  * This function gives the paths into the result of each step that the references of the document read, for example
@@ -234,34 +254,66 @@ function knownStepReads(doc: unknown, out: Map<string, Set<string>> = new Map())
 /**
  * This function gives the values that an expression at a JSON path can read. These are the inputs, the env
  * values, the matrix axes, the outputs of the needed jobs and the known reads of the earlier steps. The list follows
- * the scope of `scopeAt`, thus each choice passes the check.
+ * the scope of `scopeAt`, thus each choice passes the check. With a catalog, each earlier step that calls a procedure
+ * offers the fields of its output, and each choice has its type.
  *
  * @param doc - The workflow document.
  * @param at - The JSON path of the expression.
  * @param host - More choices of the host, for example its contexts.
+ * @param catalog - The catalog of procedures. It gives the type of the output of each step.
  * @returns The choices, in groups.
  */
-export function refChoices(doc: unknown, at: readonly Key[], host: readonly RefChoice[] = []): RefChoice[] {
+export function refChoices(doc: unknown, at: readonly Key[], host: readonly RefChoice[] = [], catalog?: Catalog): RefChoice[] {
   const scope = scopeAt(doc, at);
   if (scope === undefined) return [...host];
   const out: RefChoice[] = [];
   const value = recordOr(getIn(doc, ["value"]));
   const jobs = recordOr(value["jobs"]);
-  if (scope.names.has("inputs")) for (const name of Object.keys(recordOr(value["inputs"]))) out.push(choice("inputs", "inputs", name));
+  if (scope.names.has("inputs")) for (const [name, declaration] of Object.entries(recordOr(value["inputs"]))) out.push(typed(typeOfInput(declaration), "inputs", "inputs", name));
   if (scope.names.has("env")) {
     const job = at[1] === "jobs" && typeof at[2] === "string" ? jobs[at[2]] : undefined;
     const names = new Set([...Object.keys(recordOr(value["env"])), ...Object.keys(recordOr(getIn(job, ["value", "env"])))]);
-    for (const name of names) out.push(choice("env", "env", name));
+    for (const name of names) out.push(typed({ kind: "text" }, "env", "env", name));
   }
   if (scope.names.has("matrix") && scope.matrix !== undefined && scope.matrix !== "any") for (const axis of scope.matrix) out.push(choice("matrix", "matrix", axis));
   if (scope.names.has("steps") && scope.steps !== undefined) {
     const known = knownStepReads(doc);
-    for (const id of scope.steps) for (const read of known.get(id) ?? []) out.push(choice("steps", "steps", id, ...read.split(".")));
+    const outputs = catalog === undefined ? new Map<string, ValueType>() : stepOutputs(doc, at, catalog);
+    for (const id of scope.steps) {
+      const output = outputs.get(id);
+      const seen = new Set<string>();
+      if (output !== undefined) {
+        out.push(typed(output, "steps", "steps", id));
+        for (const read of readsOfType(output)) {
+          seen.add(read.path.join("."));
+          out.push(typed(read.type, "steps", "steps", id, ...read.path));
+        }
+      }
+      for (const read of known.get(id) ?? []) {
+        if (seen.has(read)) continue;
+        const path = read.split(".");
+        out.push(typed(output === undefined ? undefined : typeAtPath(output, path), "steps", "steps", id, ...path));
+      }
+    }
   }
   if (scope.names.has("needs") && scope.needs !== undefined) {
     for (const id of scope.needs) for (const name of Object.keys(recordOr(getIn(jobs[id], ["value", "outputs"])))) out.push(choice("needs", "needs", id, "outputs", name));
   }
   if (scope.names.has("jobs")) for (const [id, job] of Object.entries(jobs)) for (const name of Object.keys(recordOr(getIn(job, ["value", "outputs"])))) out.push(choice("jobs", "jobs", id, "outputs", name));
   return [...out, ...host];
+}
+
+/** This function gives the output type of each step of the job at the path, by its id, from the catalog. */
+function stepOutputs(doc: unknown, at: readonly Key[], catalog: Catalog): Map<string, ValueType> {
+  const out = new Map<string, ValueType>();
+  if (at[1] !== "jobs" || typeof at[2] !== "string") return out;
+  const byKey = new Map(catalog.entries.map((entry) => [entry.key, entry.output]));
+  for (const step of listOr(getIn(doc, ["value", "jobs", at[2], "value", "steps"]))) {
+    const id = getIn(step, ["value", "id"]);
+    const procedure = procedureOfStep(step);
+    const output = procedure === undefined ? undefined : byKey.get(procedure);
+    if (typeof id === "string" && output !== undefined) out.set(id, output);
+  }
+  return out;
 }
 

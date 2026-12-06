@@ -6566,6 +6566,26 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 
 **SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH. The entry, the functions and the mount are new. Before 1.0.0, a new feature is a PATCH.
 
+## D232 (2026-12-06): each value in scope has a type from the output schema of its procedure
+
+**The decision.** The catalog reads the output schema of each procedure into a small type: text, number, integer, boolean, choice, list, record or any.
+
+- `refChoices` offers each field of the output of an earlier step, with its type. The reads go to a depth of two.
+- The check gives the error `ref-output` when a step reads a field that the output does not have.
+- The check gives the warning `ref-type` when the type of a value does not fit the kind of its input.
+- An open record, an `any` type and a schema that is not clear give `any`. The check accepts each read of `any`.
+- The builder edits the inputs, the env and the outputs of the workflow and of each job.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A type that does not fit is a warning, not an error. | Accepted. The runner converts some values, and a schema can be too narrow. A missing field is an error, because the read gives nothing. |
+| The type is not the full JSON Schema. | Accepted. The picker and the check need only the kind and the fields. A union of two kinds gives `any`, so the check makes no false error. |
+| Deep reads make a long list in the tray. | The tray shows two levels. A person writes a deeper path by hand, and the check types it. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH. The exports and the option are new. Before 1.0.0, a new feature is a PATCH.
+
 ## D233 (2026-12-06): the guard of script injection reads three more places that run text
 
 **The decision.** The guard of script injection reads more places where text becomes code or changes a later step.

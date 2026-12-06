@@ -333,6 +333,36 @@
   font-family: var(--font-mono, monospace);
 }
 
+.wfb-chip-type {
+  margin-inline-start: var(--space-1);
+  color: var(--color-ink-secondary);
+  font-family: inherit;
+  font-size: 0.85em;
+}
+
+.wfb-chip-type::before {
+  content: "· ";
+}
+
+.wfb-values {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-3);
+}
+
+.wfb-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: end;
+}
+
+.wfb-input-row > code {
+  align-self: center;
+  color: var(--ce-names);
+}
+
 .wfb-chip[data-kind="status"] {
   border-color: var(--ce-run);
   color: var(--ce-run);

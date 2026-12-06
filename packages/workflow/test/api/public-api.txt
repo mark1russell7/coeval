@@ -6,6 +6,7 @@
 
 ## . (build/index.d.ts): names
 
+ANY_TYPE: build/index.d.ts#ANY_TYPE
 type Access: build/index.d.ts#Access
 type AccessAnswer: build/index.d.ts#AccessAnswer
 BASE_STARTS: build/index.d.ts#BASE_STARTS
@@ -26,6 +27,8 @@ type StartEntry: build/index.d.ts#StartEntry
 type StartKind: build/index.d.ts#StartKind
 type Starts: build/index.d.ts#Starts
 TRIES_WARNING: build/index.d.ts#TRIES_WARNING
+type ValueField: build/index.d.ts#ValueField
+type ValueType: build/index.d.ts#ValueType
 WORKFLOW_FORMAT: build/index.d.ts#WORKFLOW_FORMAT
 WORKFLOW_LANGUAGE: build/index.d.ts#WORKFLOW_LANGUAGE
 WORKFLOW_OPS: build/index.d.ts#WORKFLOW_OPS
@@ -62,11 +65,19 @@ setNeed: build/index.d.ts#setNeed
 startKey: build/index.d.ts#startKey
 startKeyOf: build/index.d.ts#startKeyOf
 startsOf: build/index.d.ts#startsOf
+typeAtPath: build/index.d.ts#typeAtPath
+typeFits: build/index.d.ts#typeFits
+typeLabel: build/index.d.ts#typeLabel
+typeOfInput: build/index.d.ts#typeOfInput
+typeOfSchema: build/index.d.ts#typeOfSchema
 workflowGraph: build/index.d.ts#workflowGraph
 workflowMachine: build/index.d.ts#workflowMachine
 workflowMachineWith: build/index.d.ts#workflowMachineWith
 
 ## Declarations
+
+### build/index.d.ts#ANY_TYPE
+export declare const ANY_TYPE: ValueType;
 
 ### build/index.d.ts#Access
 type Access = (from: string, access: "read" | "write", target: string) => AccessAnswer;
@@ -96,6 +107,7 @@ interface CatalogEntry {
   readonly package?: string;
   readonly host?: string;
   readonly fields: readonly CatalogField[];
+  readonly output?: ValueType;
   readonly info: ProcedureInfo & {
     readonly idempotent?: boolean;
   };
@@ -140,6 +152,8 @@ interface ProcedureInfo {
   };
   readonly required?: readonly string[];
   readonly host?: string;
+  readonly output?: ValueType;
+  readonly inputKinds?: Readonly<Record<string, FieldKind>>;
 }
 
 ### build/index.d.ts#RefChoice
@@ -147,6 +161,7 @@ interface RefChoice {
   readonly group: string;
   readonly label: string;
   readonly doc: unknown;
+  readonly type?: ValueType;
 }
 
 ### build/index.d.ts#SAMPLE_WORKFLOW
@@ -320,6 +335,28 @@ interface Starts {
 ### build/index.d.ts#TRIES_WARNING
 export declare const TRIES_WARNING = 10;
 
+### build/index.d.ts#ValueField
+interface ValueField {
+  readonly type: ValueType;
+  readonly optional: boolean;
+  readonly description?: string;
+}
+
+### build/index.d.ts#ValueType
+type ValueType = {
+  readonly kind: "text" | "number" | "integer" | "boolean" | "any";
+} | {
+  readonly kind: "choice";
+  readonly choices: readonly (string | number | boolean | null)[];
+} | {
+  readonly kind: "list";
+  readonly items: ValueType;
+} | {
+  readonly kind: "record";
+  readonly fields: Readonly<Record<string, ValueField>>;
+  readonly open: boolean;
+};
+
 ### build/index.d.ts#WORKFLOW_FORMAT
 export declare const WORKFLOW_FORMAT = "workflow/1";
 
@@ -442,7 +479,7 @@ export declare function proceduresOfCatalog(catalog: Catalog): Readonly<Record<s
 }>>;
 
 ### build/index.d.ts#refChoices
-export declare function refChoices(doc: unknown, at: readonly Key[], host?: readonly RefChoice[]): RefChoice[];
+export declare function refChoices(doc: unknown, at: readonly Key[], host?: readonly RefChoice[], catalog?: Catalog): RefChoice[];
 
 ### build/index.d.ts#removeJob
 export declare function removeJob(doc: unknown, id: string): unknown;
@@ -467,6 +504,21 @@ export declare function startKeyOf(trigger: unknown): string | undefined;
 
 ### build/index.d.ts#startsOf
 export declare function startsOf(doc: unknown): Starts;
+
+### build/index.d.ts#typeAtPath
+export declare function typeAtPath(type: ValueType, path: readonly string[]): ValueType | undefined;
+
+### build/index.d.ts#typeFits
+export declare function typeFits(from: ValueType, to: FieldKind): boolean;
+
+### build/index.d.ts#typeLabel
+export declare function typeLabel(type: ValueType): string;
+
+### build/index.d.ts#typeOfInput
+export declare function typeOfInput(declaration: unknown): ValueType;
+
+### build/index.d.ts#typeOfSchema
+export declare function typeOfSchema(schema: unknown, depth?: number): ValueType;
 
 ### build/index.d.ts#workflowGraph
 export declare function workflowGraph(doc: unknown): WorkflowGraph;

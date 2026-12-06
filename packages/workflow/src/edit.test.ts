@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addJob, addStep, checkWorkflow, freeId, getIn, moveStep, refChoices, removeJob, renameJob, SAMPLE_WORKFLOW, scopeAt, setIn, setNeed } from "./index.ts";
+import { addJob, addStep, checkWorkflow, freeId, getIn, moveStep, refChoices, removeJob, renameJob, SAMPLE_WORKFLOW, scopeAt, setIn, setNeed, MANIFEST_FORMAT, catalogOfManifest, proceduresOfCatalog, typeFits, typeOfInput } from "./index.ts";
 
 const step = (id: string): unknown => ({ type: "step", value: { id, do: { type: ["procedure", "shell", "run"], value: {} } } });
 
@@ -63,5 +63,79 @@ describe("the edits of a workflow", () => {
       const doc = setIn(SAMPLE_WORKFLOW, [...second, "value", "probe"], choice.doc);
       expect(checkWorkflow(doc).filter((issue) => issue.code.startsWith("ref")), choice.label).toEqual([]);
     }
+  });
+});
+
+describe("the typed values in scope (WF-43)", () => {
+  const catalog = catalogOfManifest({
+    format: MANIFEST_FORMAT,
+    procedures: [
+      {
+        path: ["git", "clone"],
+        output: {
+          type: "object",
+          properties: { folder: { type: "string" }, head: { type: "object", properties: { sha: { type: "string" }, parents: { type: "array", items: { type: "string" } } }, required: ["sha"] } },
+          required: ["folder"],
+          additionalProperties: false,
+        },
+      },
+    ],
+  });
+  const second = ["value", "jobs", "build", "value", "steps", 1, "value", "do"];
+
+  it("each value has its type, and the catalog gives each field of the output of an earlier step", () => {
+    const choices = refChoices(SAMPLE_WORKFLOW, second, [], catalog);
+    const typeOf = (label: string) => choices.find((choice) => choice.label === label)?.type;
+    expect(typeOf("inputs.channel")).toEqual({ kind: "choice", choices: ["latest", "next"] });
+    expect(typeOf("steps.source.folder")).toEqual({ kind: "text" });
+    expect(typeOf("steps.source.head.sha")).toEqual({ kind: "text" });
+    expect(typeOf("steps.source.head.parents")).toEqual({ kind: "list", items: { kind: "text" } });
+    expect(typeOf("steps.source")?.kind).toBe("record");
+    expect(choices.filter((choice) => choice.label === "steps.source.folder")).toHaveLength(1);
+    for (const choice of choices) {
+      const doc = setIn(SAMPLE_WORKFLOW, [...second, "value", "probe"], choice.doc);
+      expect(checkWorkflow(doc).filter((issue) => issue.code.startsWith("ref")), choice.label).toEqual([]);
+    }
+  });
+
+  it("without a catalog, a step offers only its known reads, with no type", () => {
+    const choices = refChoices(SAMPLE_WORKFLOW, second);
+    expect(choices.filter((choice) => choice.group === "steps").map((choice) => [choice.label, choice.type])).toEqual([["steps.source.folder", undefined]]);
+  });
+
+  it("the first step reads no step output, also with a catalog", () => {
+    const first = ["value", "jobs", "build", "value", "steps", 0, "value", "do"];
+    expect(refChoices(SAMPLE_WORKFLOW, first, [], catalog).some((choice) => choice.group === "steps")).toBe(false);
+  });
+
+  it("the check finds a read of a field that the output does not have, and an input of the wrong kind", () => {
+    const withInputs = catalogOfManifest({
+      format: MANIFEST_FORMAT,
+      procedures: [
+        { path: ["git", "clone"], output: { type: "object", properties: { folder: { type: "string" }, count: { type: "integer" } }, additionalProperties: false } },
+        { path: ["pnpm", "test"], input: { type: "object", properties: { cwd: { type: "string" }, version: {}, flag: { type: "boolean" } } } },
+      ],
+    });
+    const procedures = proceduresOfCatalog(withInputs);
+    const codes = (doc: unknown) => checkWorkflow(doc, { procedures }).filter((issue) => issue.code === "ref-output" || issue.code === "ref-type");
+    expect(codes(SAMPLE_WORKFLOW)).toEqual([]);
+    const input = [...second, "value"];
+    const wrongField = setIn(SAMPLE_WORKFLOW, [...input, "cwd"], { type: "ref", value: ["names", "steps", "source", "dir"] });
+    expect(codes(wrongField).map((issue) => [issue.code, issue.level, issue.message])).toEqual([["ref-output", "error", "The output of the step source has no field dir."]]);
+    const wrongKind = setIn(SAMPLE_WORKFLOW, [...input, "flag"], { type: "ref", value: ["names", "steps", "source", "count"] });
+    expect(codes(wrongKind).map((issue) => [issue.code, issue.level, issue.message])).toEqual([["ref-type", "warning", "The input flag of pnpm.test has the kind boolean. The value has the type integer."]]);
+    const choiceToText = setIn(SAMPLE_WORKFLOW, [...input, "cwd"], { type: "ref", value: ["names", "inputs", "channel"] });
+    expect(codes(choiceToText)).toEqual([]);
+  });
+
+  it("an input declaration gives its type", () => {
+    expect(typeOfInput({ type: "boolean" })).toEqual({ kind: "boolean" });
+    expect(typeOfInput({ type: "string" })).toEqual({ kind: "text" });
+    expect(typeOfInput({})).toEqual({ kind: "any" });
+    expect(typeFits({ kind: "integer" }, "number")).toBe(true);
+    expect(typeFits({ kind: "number" }, "integer")).toBe(false);
+    expect(typeFits({ kind: "choice", choices: ["a", 1] }, "text")).toBe(false);
+    expect(typeFits({ kind: "text" }, "choice")).toBe(true);
+    expect(typeFits({ kind: "list", items: { kind: "text" } }, "record")).toBe(false);
   });
 });
