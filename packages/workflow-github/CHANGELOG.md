@@ -1,5 +1,12 @@
 # @mark1russell7/workflow-github
 
+## 0.1.5
+
+### Patch Changes
+
+- 9d1d50d: The guard of script injection reads more places that run text. It reads the code inputs of known actions. It finds a write of an unsafe value to `GITHUB_ENV`, `GITHUB_OUTPUT` or `GITHUB_PATH`. It finds a checkout of the head of a pull request in a workflow with the secrets of the repository.
+- dab3acf: With a catalog of the host, the pick of "A new workflow" in the start select gives a job with no step. Before, the new job called the first entry of the catalog, and the check showed a problem. The first mount and the select use one rule.
+
 ## 0.1.4
 
 ### Patch Changes
