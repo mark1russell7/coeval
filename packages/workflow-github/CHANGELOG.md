@@ -1,5 +1,11 @@
 # @mark1russell7/workflow-github
 
+## 0.1.4
+
+### Patch Changes
+
+- 45bf01c: The sample catalog of the builder has 7 entries of the manifest of the client site, at one commit. Before, its entries were a short form by hand. `SAMPLE_MANIFEST_SOURCE` gives the address, the commit and the hash of the manifest.
+
 ## 0.1.3
 
 ### Patch Changes
