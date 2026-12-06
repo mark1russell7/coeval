@@ -16,7 +16,7 @@ describe("the procedure of a workflow (WF-57)", () => {
     expect(result.procedure.workspace).toBe("technical");
     expect(result.procedure.input).toEqual({
       type: "object",
-      properties: { channel: { enum: ["latest", "next"], description: "The channel of the release.", default: "latest" } },
+      properties: { channel: { enum: ["latest", "next"], description: "The channel of the release.", default: "latest" }, release: { type: "boolean", description: "Release after the build. A push gives false.", default: true } },
       additionalProperties: false,
     });
   });

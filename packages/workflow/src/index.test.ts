@@ -1,6 +1,6 @@
 import { context, prepare, run } from "@mark1russell7/coeval";
 import { describe, expect, it } from "vitest";
-import { SAMPLE_WORKFLOW, checkWorkflow, expandMatrix, workflowGraph, workflowMachine } from "./index.ts";
+import { SAMPLE_WORKFLOW, checkWorkflow, expandMatrix, triggersOf, workflowGraph, workflowMachine } from "./index.ts";
 
 const clone = <T>(value: T): any => JSON.parse(JSON.stringify(value));
 
@@ -123,5 +123,61 @@ describe("workflowGraph", () => {
     expect(graph.edges).toContainEqual({ from: "job:build", to: "job:release", kind: "needs" });
     expect(graph.edges).toContainEqual({ from: "step:build:0", to: "step:build:1", kind: "data" });
     expect(graph.edges).toContainEqual({ from: "job:build", to: "step:release:0", kind: "data" });
+  });
+});
+
+describe("the id and the map inputs of a trigger", () => {
+  /** A workflow with one necessary input `item`, the triggers `triggers` and one step that reads `read`. */
+  const flow = (triggers: unknown[], read: unknown = { type: "ref", value: ["names", "inputs", "item"] }) => ({
+    type: "workflow",
+    value: {
+      name: "Note",
+      workspace: "alpha",
+      inputs: { item: { type: "text", required: true } },
+      triggers,
+      jobs: { note: { type: "job", value: { steps: [{ type: "step", value: { id: "say", do: { type: ["procedure", "log", "say"], value: { text: read } } } }] } } },
+    },
+  });
+  const feed = (value: Record<string, unknown>) => ({ type: ["trigger", "feed"], value: { from: "alpha", collection: "notes", ...value } });
+  const codes = (doc: unknown) => checkWorkflow(doc).map((issue) => [issue.level, issue.code, issue.at.join("/")]);
+  const fromEvent = { item: { type: "ref", value: ["event", "record", "id"] } };
+
+  it("takes a trigger with an id and a map that gives each necessary input from the event", () => {
+    expect(codes(flow([feed({ id: "new-note", inputs: fromEvent }), { type: ["trigger", "call"], value: { id: "call" } }]))).toEqual([]);
+  });
+
+  it("refuses an id of a wrong form and two triggers with one id", () => {
+    expect(codes(flow([feed({ id: "1st", inputs: fromEvent }), feed({ id: "a", inputs: fromEvent }), feed({ id: "a", inputs: fromEvent })]))).toEqual([
+      ["error", "trigger-id", "value/triggers/0/value/id"],
+      ["error", "trigger-id", "value/triggers/2/value/id"],
+    ]);
+  });
+
+  it("refuses a map key that is not an input, and a map value that reads a name, not the event", () => {
+    expect(codes(flow([feed({ inputs: { ...fromEvent, other: 1, note: { type: "ref", value: ["names", "inputs", "item"] } } })]))).toEqual([
+      ["error", "trigger-input", "value/triggers/0/value/inputs/other"],
+      ["error", "trigger-input", "value/triggers/0/value/inputs/note"],
+      ["error", "ref-name", "value/triggers/0/value/inputs/note"],
+    ]);
+  });
+
+  it("warns about a trigger of a source that does not give a necessary input, but not about a manual start or a call", () => {
+    expect(codes(flow([feed({}), { type: ["trigger", "manual"], value: {} }, { type: ["trigger", "call"], value: {} }]))).toEqual([["warning", "trigger-inputs", "value/triggers/0/value/inputs"]]);
+  });
+
+  it("warns about a step that reads the event, because a call gives no event", () => {
+    expect(codes(flow([feed({ inputs: fromEvent })], { type: "ref", value: ["event", "record", "id"] }))).toEqual([
+      ["warning", "event-read", "value/jobs/note/value/steps/0/value/do/value/text"],
+    ]);
+  });
+
+  it("gives each trigger with its id, its kind, its fields and its map, and names the trigger node of the graph by the id", () => {
+    const doc = flow([feed({ id: "new-note", inputs: fromEvent }), { type: ["trigger", "manual"], value: { summary: "Now" } }, "not a trigger"]);
+    expect(triggersOf(doc)).toEqual([
+      { id: "new-note", index: 0, kind: "trigger.feed", data: { id: "new-note", from: "alpha", collection: "notes" }, inputs: fromEvent },
+      { id: "1", index: 1, kind: "trigger.manual", data: { summary: "Now" }, inputs: {} },
+    ]);
+    expect(triggersOf("not a workflow")).toEqual([]);
+    expect(workflowGraph(doc).nodes.filter((node) => node.kind === "trigger").map((node) => node.id)).toEqual(["trigger:new-note", "trigger:1", "trigger:2"]);
   });
 });

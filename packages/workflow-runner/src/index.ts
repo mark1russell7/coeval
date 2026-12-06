@@ -12,7 +12,9 @@ export {
   type RunnerProcedure,
   type RunnerWarning,
   type StartRequest,
+  type TriggerInputs,
   type WorkflowRunner,
+  triggerInputs,
   workflowRunner,
 } from "./engine.ts";
 export {

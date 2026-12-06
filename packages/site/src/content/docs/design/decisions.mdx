@@ -209,6 +209,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D238 | Each workflow is a procedure. `procedureOfWorkflow` gives its path, its workspace and its schemas, and a trigger only starts it (W40). |
 | D239 | The syntax kit reads index steps, the filter `.*`, `-` in names, function names without case and hexadecimal numbers. The GitHub grammar is a profile (W8). |
 | D240 | The conventions package keeps its reader of GitHub expressions, because the kernel brings 11.2 MB of dependencies. A light package of the kit ends the copy (W41). |
+| D241 | A trigger stays in the workflow, with an `id` and a map `inputs` from the event. A host starts the procedure with these inputs, as a call does (W42). |
 
 ## Open
 

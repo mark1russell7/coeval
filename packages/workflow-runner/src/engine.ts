@@ -4,7 +4,7 @@ import { readRecord } from "@mark1russell7/optional/read";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
-import { type ProcedureInfo, checkWorkflow, workflowMachine } from "@mark1russell7/workflow";
+import { type ProcedureInfo, checkWorkflow, triggersOf, workflowMachine } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { type Outcome, type RunEntry, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 
@@ -373,6 +373,39 @@ function sourceOf(trigger: TriggerEvent): Record<string, string> {
 /** This function gives the value that an expression reads as `event`: the kind as `name`, the id, the data and the source. */
 function eventValueOf(trigger: TriggerEvent): Readonly<Record<string, unknown>> {
   return { name: trigger.kind, id: trigger.id, data: trigger.data ?? null, ...present(trigger, ["event", "type", "from", "collection"]) };
+}
+
+/** The answer of `triggerInputs`: the inputs of the workflow from the event, or the reason that the map gives none. */
+export type TriggerInputs = { readonly ok: true; readonly inputs: Readonly<Record<string, unknown>> } | { readonly ok: false; readonly why: string };
+
+/**
+ * This function gives the inputs of a workflow from an event, by the map `inputs` of the trigger `triggerId` of the document.
+ * Each value of the map reads the event as the runner gives it to a run. A host then starts the workflow with these inputs, as a call does.
+ * A value of the map has no capability: a call in it gives `#CAP!`.
+ *
+ * @param doc - The workflow document.
+ * @param triggerId - The id of the trigger, as `triggersOf` of the workflow package gives it.
+ * @param event - The event of the source.
+ * @param options - The machine of the runner. The default is `workflowMachine()`.
+ */
+export async function triggerInputs(doc: unknown, triggerId: string, event: TriggerEvent, options: { readonly machine?: Machine } = {}): Promise<TriggerInputs> {
+  const trigger = triggersOf(doc).find((one) => one.id === triggerId);
+  if (trigger === undefined) return { ok: false, why: `The workflow has no trigger ${triggerId}.` };
+  const machine = options.machine ?? workflowMachine();
+  const value = eventValueOf(event);
+  const inputs: Record<string, unknown> = {};
+  for (const [key, expr] of Object.entries(trigger.inputs)) {
+    if (!isEnvelope(expr)) {
+      inputs[key] = expr;
+      continue;
+    }
+    const ran = await run(machine, expr, context({ names: {}, event: value }), { perform: () => {
+      throw new Failure({ code: "#CAP!", reason: "The map inputs of a trigger cannot call a procedure." });
+    } });
+    if (!ran.result.ok) return { ok: false, why: `The input ${key} of the trigger ${triggerId}: ${ran.result.error.code} ${ran.result.error.reason}` };
+    inputs[key] = ran.result.value;
+  }
+  return { ok: true, inputs };
 }
 
 /** The default value of each input of a document that has one. */

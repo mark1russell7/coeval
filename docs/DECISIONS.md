@@ -6857,3 +6857,26 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | 11 MB is small for a disk of today. | Rejected. Each repository installs the linter, also in CI. The weight is on each install, and the linter uses none of it. |
 
 **SemVer.** No package changes.
+
+## D241 (2026-12-06): a trigger stays in the workflow, with an id and a map of inputs, and a host starts the procedure
+
+**The decision.** The triggers stay in the workflow document. Each trigger gets an optional `id` and, for a source, an optional map `inputs`.
+
+- The `id` names the trigger, and the name stays when the order of the triggers changes. A host keeps the state of a trigger (a cursor, a pause) by it.
+- For a schedule, an event or a feed, the map `inputs` gives each input of the workflow from the event.
+- `triggerInputs` of the runner evaluates the map with the event of the run. A host starts the procedure of the workflow with these inputs, as a call does.
+- The check refuses an id of a wrong form, two triggers with one id and a map key that is not an input. It warns when a trigger of a source does not give a necessary input.
+- The check warns when a step reads the event, because a call gives no event.
+- A host derives its table of starts from the live documents as a query. It stores only the state of each trigger, not a copy of the triggers.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A trigger as its own record can start any procedure, not only a workflow. | Rejected. A workflow of one step that calls a procedure does the same, and its trigger stays with it. |
+| Triggers in their own records make a second editor and a second check of each start. | Accepted as the reason for this decision. |
+| A table in memory loses the state of a trigger at a restart. | Accepted. The host stores the state of each trigger by its id, and the table is a query over the documents. |
+| A workflow that reads the event gets a warning, but its runs do not change. | Accepted. The warning shows the path to the map. An error refuses documents that the check takes before, and that is a breaking change. |
+| The positional name of a trigger with no id changes when the order changes. | Accepted. A host that keeps the state of a trigger needs its id. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-runner` get PATCH: before 1.0.0, a new feature raises PATCH. Each new field is optional, and the new rules apply only to the new fields, or give warnings.

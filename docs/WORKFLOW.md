@@ -38,6 +38,13 @@ Each trigger is a kind of the namespace `trigger`.
 
 An add-on adds its own trigger kinds to the namespace.
 
+Each trigger can have two more fields (D241):
+
+- `id` names the trigger. The name stays when the order of the triggers changes, and a host keeps the state of the trigger by it.
+- `inputs` maps the fields of the event to the inputs of the workflow, for a schedule, an event or a feed. `triggerInputs` of the runner evaluates the map.
+
+A step reads its values through `inputs`, not through the event. A call gives no event, so the check warns about a step that reads it.
+
 ### Starts (W27)
 
 A host gives the starts of a workspace as a catalog of the format `workflow.starts/1`. D228 has the decision and the case against.
