@@ -53,19 +53,9 @@ const LIST = [
  * The texts that the two readers take in different ways, each with its reason. A fix of a reader removes its text from this
  * list, and a new difference fails the test.
  */
-const AFTER_CALL = "The conventions reader takes no step after a call. The template repository fixes it.";
-const KNOWN: Readonly<Record<string, string>> = {
-  "fromJSON(needs.release-build.outputs.after-pack).packages": AFTER_CALL,
-  "fromJSON(inputs.os)[0]": AFTER_CALL,
-  "fromJSON(inputs.node-versions)[0]": AFTER_CALL,
-  "fromJSON(steps.config.outputs.config)['indexnow-key']": AFTER_CALL,
-  "fromJSON('{\"low\":0.1,\"moderate\":4,\"high\":7,\"critical\":9}')[inputs.fail-on-severity]": AFTER_CALL,
-  "fromJSON(steps.read.outputs.json).items[0].name": AFTER_CALL,
-  "0xff": "The conventions reader takes no hexadecimal number.",
-  "1e3": "The conventions reader takes no exponent.",
-  "a[*]": "The conventions reader takes [*]. GitHub has only the filter .* for each item.",
-  "nofunction(1)": "The conventions reader takes a call of each name. GitHub has 12 functions.",
-};
+// Conventions 0.66.0 removed the last 10 differences: the steps after a call, the hexadecimal and exponent forms,
+// the refusal of `[*]` and the refusal of a function that GitHub does not have.
+const KNOWN: Readonly<Record<string, string>> = {};
 
 const takes = (text: string): { readonly conventions: boolean; readonly parser: boolean } => ({
   conventions: evaluateExpression(text, "push") !== undefined,
