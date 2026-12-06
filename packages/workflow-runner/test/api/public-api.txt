@@ -32,6 +32,7 @@ type RunSummary: build/graph.d.ts#RunSummary
 type RunnerLimits: build/engine.chunk.d.ts#RunnerLimits
 type RunnerOptions: build/engine.chunk.d.ts#RunnerOptions
 type RunnerProcedure: build/engine.chunk.d.ts#RunnerProcedure
+type RunnerWarning: build/engine.chunk.d.ts#RunnerWarning
 STEP_MACHINE: build/index.d.ts#STEP_MACHINE
 type StartRequest: build/engine.chunk.d.ts#StartRequest
 type StepRun: build/graph.d.ts#StepRun
@@ -137,6 +138,11 @@ interface RecoverReport {
     readonly holder: string;
     readonly until: number;
   }[];
+  readonly waiting: readonly {
+    readonly run: string;
+    readonly holder: string;
+    readonly after: number;
+  }[];
   readonly failed: readonly {
     readonly run: string;
     readonly why: string;
@@ -162,6 +168,7 @@ interface RunnerLimits {
   readonly starts?: number;
   readonly startWindow?: number;
   readonly reconcile?: number;
+  readonly releaseWait?: number;
 }
 
 ### build/engine.chunk.d.ts#RunnerOptions
@@ -178,11 +185,21 @@ interface RunnerOptions {
   readonly callNamespaces?: readonly string[];
   readonly limits?: RunnerLimits;
   readonly holder?: string;
+  readonly warn?: (warning: RunnerWarning) => void;
 }
 
 ### build/engine.chunk.d.ts#RunnerProcedure
 interface RunnerProcedure extends ProcedureInfo {
   readonly idempotent?: boolean;
+}
+
+### build/engine.chunk.d.ts#RunnerWarning
+interface RunnerWarning {
+  readonly kind: "holder-in-use";
+  readonly run: string;
+  readonly holder: string;
+  readonly until: number;
+  readonly message: string;
 }
 
 ### build/engine.chunk.d.ts#StartRequest
@@ -396,6 +413,8 @@ type RunEntry = {
   readonly holder: string;
   readonly until: number;
   readonly time: number;
+  readonly due?: number;
+  readonly nonce?: string;
 };
 
 ### build/record.chunk.d.ts#RunHeld

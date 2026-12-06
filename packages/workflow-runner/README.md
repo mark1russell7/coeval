@@ -31,6 +31,19 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 | `store` | The store of the records. An append at a wrong place gives `RecordConflict`. |
 | `reconcile` | Optional. The host tells if a call in doubt happened, and its outcome. |
 | `clock` | The clock of the time limits and the retry waits. |
+| `warn` | Optional. The runner tells the host that a second process uses its `holder` id. The default is `console.warn`. |
+
+## The lease of a run
+
+A run record holds the lease of its run. The runner renews the lease after each third of its time (the limit `lease`, default 60 seconds).
+
+- Each running job of a run can wait for a retry, with the limit `releaseWait` or more left. Then the runner releases the lease. The default of `releaseWait` is the time of the lease.
+- The release is one entry with the field `due`. A recovery does not take the run before `due` and one lease time, and it reports the run in `waiting`.
+- At the end of the wait, the runner takes the lease again. When another runner took the run during the wait, the first runner gets `RecordConflict`.
+- Each runner instance writes a random nonce in its leases. A live lease with the same `holder` id and another nonce gives `RunHeld` and a warning to the port `warn`.
+- A restart with a stable `holder` id waits for the end of its old lease. Recover again at the time `until` of each run in `held`.
+
+The decision D236 in `docs/DECISIONS.md` gives the reasons.
 
 ## The run budget
 

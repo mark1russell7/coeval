@@ -10,7 +10,9 @@ import {
   type ReconcileAnswer,
   type ReconcileRequest,
   type RunEntry,
+  type RunStore,
   type RunnerOptions,
+  type RunnerWarning,
   type RunnerProcedure,
   type StartRequest,
   RUN_MACHINE,
@@ -68,6 +70,14 @@ function host(overrides: Partial<RunnerOptions> = {}, script: Record<string, (ca
 }
 
 const manual = (doc: unknown = SAMPLE_WORKFLOW, owner = "technical"): StartRequest => ({ doc, owner, trigger: { kind: "manual", id: "m-1" } });
+
+/**
+ * This function copies the entries of a record with no lease entry: the record of a process that stopped, after the end
+ * of its lease. A restart then takes the run at once.
+ */
+function copyRecord(store: RunStore, run: string, entries: readonly RunEntry[]): void {
+  entries.filter((e) => e.type !== "lease").forEach((entry, seq) => store.append(run, seq, entry));
+}
 
 function checkTrace(entries: readonly RunEntry[]): void {
   const runs = entries.flatMap((e) => (e.type === "transition" && e.machine === "workflow.run" ? [e] : []));
@@ -128,7 +138,7 @@ describe("a run", () => {
     const total = ends(full.entries);
     for (let cut = 1; cut < full.entries.length; cut++) {
       const store = memoryStore();
-      full.entries.slice(0, cut).forEach((entry, seq) => store.append(full.run, seq, entry));
+      copyRecord(store, full.run, full.entries.slice(0, cut));
       const { runner, calls } = host({ store });
       const resumed = await runner.resume(full.run);
       expect(resumed.status, `cut ${String(cut)}`).toBe("succeeded");
@@ -143,7 +153,7 @@ describe("a run", () => {
     expect(full.status).toBe("succeeded");
     const open = full.entries.findIndex((e) => e.type === "effect-start");
     const store = memoryStore();
-    full.entries.slice(0, open + 1).forEach((entry, seq) => store.append(full.run, seq, entry));
+    copyRecord(store, full.run, full.entries.slice(0, open + 1));
     const { runner, calls } = host({ store });
     const resumed = await runner.resume(full.run);
     expect(resumed.status).toBe("in-doubt");
@@ -436,7 +446,7 @@ describe("the recovery of open runs", () => {
     await expect(runner.resume(run)).rejects.toBeInstanceOf(RunHeld);
   });
 
-  test("the holder of a lease resumes its run at once after a restart", async () => {
+  test("the holder of a lease with no nonce (an older runner) resumes its run at once after a restart", async () => {
     const { store } = await stopped("same", 1_000_000 + 30_000);
     const report = await host({ store, holder: "same" }).runner.recover();
     expect(report.resumed.map((r) => r.status)).toEqual(["succeeded"]);
@@ -542,6 +552,253 @@ describe("the recovery of open runs", () => {
   });
 });
 
+describe("the lease during a long wait and the nonce of a runner (W31)", () => {
+  const HOUR = 3_600_000;
+  /** A step that fails at its first try, then waits `delay` seconds for its second try. */
+  const flaky = (delay: number): unknown => oneStep({ retry: { tries: 2, delay }, do: { type: ["procedure", "git", "clone"], value: {} } });
+  /** A script of `git.clone` that fails `failures` times, then succeeds. */
+  const failing = (failures: number): Record<string, (call: ProcedureCall) => unknown> => ({
+    "git.clone": () => {
+      if (failures-- > 0) throw new Error("flaky");
+      return { folder: "/w" };
+    },
+  });
+  const leasesOf = (entries: readonly RunEntry[]) => entries.flatMap((e) => (e.type === "lease" ? [e] : []));
+  const releasesOf = (entries: readonly RunEntry[]) => leasesOf(entries).filter((e) => e.until === e.time);
+  /** This function moves a fake clock by `total` milliseconds in steps of `step`. */
+  async function pass(clock: { advance: (ms: number) => Promise<void> }, total: number, step = 60_000): Promise<void> {
+    for (let moved = 0; moved < total; moved += step) await clock.advance(step);
+  }
+
+  test("a long wait releases the lease and takes it again, so the record holds a bounded count of lease entries", async () => {
+    const { runner, clock, calls } = host({}, failing(1));
+    const pending = runner.start(manual(flaky(3600)));
+    await pass(clock, HOUR + 60_000);
+    const result = await pending;
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls.map((c) => c.try)).toEqual([1, 2]);
+    const leases = leasesOf(result.entries);
+    // The take at the start, the release at the start of the wait, and the take at its end.
+    expect(leases).toHaveLength(3);
+    expect(releasesOf(result.entries)).toHaveLength(1);
+    expect(leases.every((lease) => lease.holder === "test" && typeof lease.nonce === "string")).toBe(true);
+    expect(new Set(leases.map((lease) => lease.nonce)).size).toBe(1);
+    checkTrace(result.entries);
+    // Without the release, the runner renews the lease after each 20 seconds of the hour.
+    const held = host({ limits: { releaseWait: 10 * HOUR } }, failing(1));
+    const kept = held.runner.start(manual(flaky(3600)));
+    await pass(held.clock, HOUR + 60_000);
+    const renewed = await kept;
+    expect(renewed.status, renewed.why).toBe("succeeded");
+    expect(leasesOf(renewed.entries).length).toBeGreaterThan(150);
+    expect(releasesOf(renewed.entries)).toEqual([]);
+  });
+
+  test("a wait of a day gives the same lease entries, also with a recovery of another runner each 10 minutes", async () => {
+    const store = memoryStore();
+    const a = host({ store, holder: "a" }, failing(1));
+    const first = a.runner.start(manual(flaky(24 * 3600)));
+    const b = host({ store, holder: "b" }, failing(0));
+    for (let minutes = 0; minutes < 24 * 60 + 10; minutes += 10) {
+      await a.clock.advance(600_000);
+      await b.clock.advance(600_000);
+      if (minutes < 24 * 60 - 10) expect((await b.runner.recover()).resumed).toEqual([]);
+    }
+    const result = await first;
+    expect(result.status, result.why).toBe("succeeded");
+    expect(leasesOf(result.entries)).toHaveLength(3);
+    expect(b.calls).toEqual([]);
+  });
+
+  test("a failure of the store at the take after a wait gets another try, and the run continues", async () => {
+    const memory = memoryStore();
+    let refusals = 0;
+    const store: RunStore = {
+      ...memory,
+      append: (run, seq, entry) => {
+        // The store refuses the first take after the release, once.
+        const before = memory.read(run) as readonly RunEntry[];
+        const last = before.at(-1);
+        if (refusals === 0 && entry.type === "lease" && entry.until > entry.time && last?.type === "lease" && last.until <= last.time) {
+          refusals += 1;
+          throw new Error("the store is down");
+        }
+        memory.append(run, seq, entry);
+      },
+    };
+    const { runner, clock } = host({ store }, failing(1));
+    const pending = runner.start(manual(flaky(3600)));
+    await pass(clock, HOUR + 120_000);
+    const result = await pending;
+    expect(refusals).toBe(1);
+    expect(result.status, result.why).toBe("succeeded");
+    expect(leasesOf(result.entries)).toHaveLength(3);
+  });
+
+  test("a throw of the warning port changes nothing", async () => {
+    const store = memoryStore();
+    const a = host({ store, holder: "same" }, { "git.clone": () => new Promise(() => undefined) });
+    void a.runner.start(manual(oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } })));
+    await a.clock.advance(10);
+    const b = host({ store, holder: "same", warn: () => {
+      throw new Error("the port fails");
+    } });
+    const report = await b.runner.recover();
+    expect(report.held).toHaveLength(1);
+    expect(report.failed).toEqual([]);
+  });
+
+  test("two jobs that wait at the same time release the lease once, and both wait for one take", async () => {
+    const step = { type: "step", value: { id: "s", retry: { tries: 2, delay: 3600 }, do: { type: ["procedure", "git", "clone"], value: {} } } };
+    const job = { type: "job", value: { steps: [step] } };
+    const doc = { type: "workflow", value: { name: "Two", workspace: "technical", triggers: [{ type: ["trigger", "manual"], value: {} }], jobs: { a: job, b: job } } };
+    const { runner, clock, calls } = host({}, failing(2));
+    const pending = runner.start(manual(doc));
+    await pass(clock, HOUR + 60_000);
+    const result = await pending;
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls).toHaveLength(4);
+    expect(leasesOf(result.entries)).toHaveLength(3);
+    checkTrace(result.entries);
+  });
+
+  test("a short wait keeps the lease and renews it", async () => {
+    const { runner, clock } = host({}, failing(1));
+    const pending = runner.start(manual(flaky(50)));
+    await pass(clock, 60_000, 5_000);
+    const result = await pending;
+    expect(result.status, result.why).toBe("succeeded");
+    expect(releasesOf(result.entries)).toEqual([]);
+    expect(leasesOf(result.entries).length).toBeGreaterThanOrEqual(3);
+  });
+
+  test("another runner takes a released run during the wait, and the first runner loses it with RecordConflict", async () => {
+    const store = memoryStore();
+    const a = host({ store, holder: "a" }, failing(1));
+    const first = a.runner.start(manual(flaky(3600)));
+    const lost = first.then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await a.clock.advance(1000);
+    const [run] = (await store.open?.()) ?? [];
+    if (run === undefined) throw new Error("no open run");
+    expect(releasesOf(await store.read(run))).toHaveLength(1);
+    const release = (await store.read(run)).findLast((e) => e.type === "lease");
+    expect(release).toMatchObject({ holder: "a", due: 1_000_000 + HOUR });
+    // A recovery of a second runner does not take the run before the end of the wait and one lease time, and it writes nothing.
+    const b = host({ store, holder: "b" }, failing(0));
+    await b.clock.advance(1000);
+    const length = (await store.read(run)).length;
+    expect(await b.runner.recover()).toEqual({ resumed: [], held: [], waiting: [{ run, holder: "a", after: 1_000_000 + HOUR + 60_000 }], failed: [] });
+    expect(await store.read(run)).toHaveLength(length);
+    // The run is free during the wait: a resume of a second runner takes it, and that runner does the rest of the wait.
+    const resumed = b.runner.resume(run);
+    await pass(b.clock, HOUR);
+    const result = await resumed;
+    expect(result.status, result.why).toBe("succeeded");
+    expect(b.calls.map((c) => c.try)).toEqual([2]);
+    await pass(a.clock, HOUR);
+    expect(await lost).toBeInstanceOf(RecordConflict);
+    expect(a.calls.map((c) => c.try)).toEqual([1]);
+    const entries = await store.read(run);
+    expect(entries.at(-1)?.type).toBe("end");
+    expect(entries.filter((e) => e.type === "effect-end")).toHaveLength(2);
+    checkTrace(entries);
+  });
+
+  test("a second process with the same holder id does not take a live run, and it warns", async () => {
+    const store = memoryStore();
+    let finish: (value: unknown) => void = () => undefined;
+    const a = host({ store, holder: "same" }, { "git.clone": () => new Promise((resolve) => (finish = resolve)) });
+    const first = a.runner.start(manual(oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } })));
+    await a.clock.advance(10);
+    const [run] = (await store.open?.()) ?? [];
+    if (run === undefined) throw new Error("no open run");
+    const warnings: RunnerWarning[] = [];
+    const b = host({ store, holder: "same", warn: (warning) => warnings.push(warning) });
+    await expect(b.runner.resume(run)).rejects.toBeInstanceOf(RunHeld);
+    const report = await b.runner.recover();
+    expect(report.resumed).toEqual([]);
+    expect(report.held).toEqual([{ run, holder: "same", until: 1_000_000 + 60_000 }]);
+    expect(b.calls).toEqual([]);
+    expect(warnings).toHaveLength(2);
+    expect(warnings[0]).toMatchObject({ kind: "holder-in-use", run, holder: "same", until: 1_060_000 });
+    // A second resume in the first process gives the promise of its run, with no second run.
+    expect(a.runner.resume(run)).toBe(a.runner.resume(run));
+    finish({ folder: "/w" });
+    expect((await first).status).toBe("succeeded");
+  });
+
+  test("a runner that loses a released run to a second process with its holder id warns at the take after the wait", async () => {
+    const store = memoryStore();
+    const warnings: RunnerWarning[] = [];
+    const a = host({ store, holder: "same", warn: (warning) => warnings.push(warning) }, failing(1));
+    const lost = a.runner.start(manual(flaky(3600))).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    await a.clock.advance(1000);
+    const [run] = (await store.open?.()) ?? [];
+    if (run === undefined) throw new Error("no open run");
+    // The second process takes the free run, and holds it during the rest of the wait.
+    const b = host({ store, holder: "same", limits: { releaseWait: 10 * HOUR } }, failing(0));
+    const second = b.runner.resume(run);
+    await b.clock.advance(1000);
+    await pass(a.clock, HOUR);
+    expect(await lost).toBeInstanceOf(RecordConflict);
+    await a.clock.advance(1000);
+    expect(warnings.map((w) => w.kind)).toEqual(["holder-in-use"]);
+    await pass(b.clock, HOUR);
+    expect((await second).status).toBe("succeeded");
+  });
+
+  test("a restart of one process with a stable holder id takes the run after the end of its old lease", async () => {
+    const store = memoryStore();
+    const a = host({ store, holder: "same" }, { "git.clone": () => new Promise(() => undefined) });
+    void a.runner.start(manual(oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } })));
+    await a.clock.advance(10);
+    const [run] = (await store.open?.()) ?? [];
+    if (run === undefined) throw new Error("no open run");
+    // The first process stops here. Its last lease ends at 1060000.
+    const warnings: RunnerWarning[] = [];
+    const b = host({ store, holder: "same", warn: (warning) => warnings.push(warning) });
+    expect((await b.runner.recover()).held).toEqual([{ run, holder: "same", until: 1_060_000 }]);
+    await b.clock.advance(60_001);
+    const report = await b.runner.recover();
+    expect(report.resumed.map((r) => r.status)).toEqual(["succeeded"]);
+    expect(warnings).toHaveLength(1);
+    const leases = leasesOf(await store.read(run));
+    expect(new Set(leases.map((lease) => lease.nonce)).size).toBe(2);
+  });
+
+  test("a resume of each prefix of a record with a release ends as the full run, and the fold of the record is the same", async () => {
+    const { runner, clock } = host({}, failing(1));
+    const pending = runner.start(manual(flaky(3600)));
+    await pass(clock, HOUR + 60_000);
+    const full = await pending;
+    expect(full.status, full.why).toBe("succeeded");
+    const release = full.entries.findIndex((e) => e.type === "lease" && e.until === e.time);
+    expect(release).toBeGreaterThan(0);
+    for (const cut of [release, release + 1]) {
+      const store = memoryStore();
+      full.entries.slice(0, cut).forEach((entry, seq) => store.append(full.run, seq, entry));
+      const next = host({ store, holder: "next" }, failing(0));
+      // Before the release, the lease of the first runner is live until 1060000.
+      if (cut === release) await next.clock.advance(60_001);
+      const resumed = next.runner.resume(full.run);
+      await pass(next.clock, HOUR + 60_000);
+      const result = await resumed;
+      expect(result.status, result.why).toBe("succeeded");
+      expect(next.calls.length).toBeLessThanOrEqual(1);
+      checkTrace(result.entries);
+      const fold = foldRunRecord(runFold(), result.entries);
+      expect(fold.end?.status).toBe("succeeded");
+      expect(fold.steps["only/s"]?.status).toBe(foldRunRecord(runFold(), full.entries).steps["only/s"]?.status);
+    }
+  });
+});
+
 describe("the source of a trigger (W27)", () => {
   /** A workflow whose job runs only for the event push, and whose step runs only for the type tag. */
   const pushOnly = (): unknown => {
@@ -607,7 +864,7 @@ describe("the reconcile port (W18)", () => {
     const start = full.entries[open];
     if (start?.type !== "effect-start") throw new Error("The run has no effect.");
     const store = memoryStore();
-    full.entries.slice(0, open + 1).forEach((entry, seq) => store.append(full.run, seq, entry));
+    copyRecord(store, full.run, full.entries.slice(0, open + 1));
     return { run: full.run, store, start };
   }
 
@@ -787,7 +1044,9 @@ describe("the reconcile port (W18)", () => {
     };
     const stopped = host({ store: flaky, reconcile });
     await expect(stopped.runner.resume(run)).rejects.toThrow("The process stopped.");
+    // The restart takes the run after the end of the lease of the stopped process.
     const restarted = host({ store, reconcile });
+    await restarted.clock.advance(60_001);
     const result = await restarted.runner.resume(run);
     expect(result.status, result.why).toBe("succeeded");
     expect(asked).toBe(2);
@@ -803,7 +1062,7 @@ describe("the reconcile port (W18)", () => {
     const reconciled = first.entries.findIndex((e) => e.type === "effect-end");
     for (let cut = reconciled + 1; cut < first.entries.length; cut++) {
       const again = memoryStore();
-      first.entries.slice(0, cut).forEach((entry, seq) => again.append(run, seq, entry));
+      copyRecord(again, run, first.entries.slice(0, cut));
       let asked = 0;
       const { runner, calls } = host({
         store: again,

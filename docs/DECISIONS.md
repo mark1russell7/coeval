@@ -6704,3 +6704,64 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The test plan misses cases. | Accepted in part. The tests hold a confirm, a deny with and without a retry, a failed outcome, unknown, a throw, a wrong shape, a code of the runner, no port, a time limit, a port with no answer, other inputs, an outcome over the limit, a crash after the answer, an idempotent procedure, a refused grant and a replay of each prefix. A test of a late call needs a host with a fence, and it is in row W38. |
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH. Before 1.0.0, a new feature is a PATCH. The new parts are the optional port `reconcile`, the types `ReconcileRequest` and `ReconcileAnswer`, and the limit `reconcile`. An `effect-end` entry and a `RunEffect` get the optional field `reconciled`. A grant refusal of an effect that started before no longer writes an `effect-end`. The status of the run stays `refused`. A failure of the store at the record of an outcome gives `in-doubt`, not a retry. These two are fixes.
+
+## D236 (2026-12-06): a run releases its lease during a long wait, and a nonce for each runner instance finds a second process with one id
+
+**Context.** D227 gives two limits of the lease. A run that waits for a long time renews its lease after each 20 seconds, and each renewal is one entry of the record. Two live processes with one stable `holder` id both pass the lease check. Row W31 fixes the two.
+
+**The decision.**
+
+- The new limit `releaseWait` sets the shortest wait that releases the lease. Its default is the time of the lease, so it follows a host that changes the lease.
+- When each running job of a run waits, and each wait has `releaseWait` or more left, the runner releases the lease. It stops its renewals first.
+- The release is one lease entry with `until` equal to `time`. Its new field `due` is the wall time at the end of the first wait.
+- At the end of the first wait, the runner takes the lease again through the fenced append. Then it starts the renewals again. Each job that wakes waits for this one take.
+- Another runner that wrote the record during the wait makes the take fail with `RecordConflict`. The run of the first runner then rejects with this error.
+- A failure of the store at the take gets two more tries, after a third of the lease time each. Then the run stops.
+- A `resume` of another runner takes a released run at once. A `recover` does not take it before `due` and one lease time, and it writes nothing.
+- The new list `waiting` of the report of a recovery gives each such run and its time `after`. Thus a recovery on a loop does not move a run that waits. The runner of the wait takes the run again first.
+- The loss of the lease ends a wait at once. A runner that lost the lease writes nothing more.
+- A reader reads a lease entry with `until` at or before its `time` as a release. It does not compare the entry with its own wall clock.
+- Each runner instance makes a random nonce. Each lease entry gets the new field `nonce`.
+- A live lease with the `holder` id of the runner and another nonce gives `RunHeld`. The runner then gives the warning `holder-in-use` to the new optional port `warn`. The default port is `console.warn`, and a throw of the port changes nothing.
+- A live lease with the `holder` id of the runner and no nonce comes from an older runner. The runner takes it at once, as before.
+- A conflict at a renewal, a release or a take reads the record. When its last lease has the `holder` id of the runner and another nonce, the runner also warns.
+- A second `resume` of a run that the runner runs gives the promise of that run. A `recover` skips the runs that the runner runs.
+- A resume in the step state `waiting` starts the next try. Before, it replayed the failed try and waited a second time. The tests of this change found the fault.
+
+**The cost.** A restart of a process with a stable `holder` id waits for the end of its old lease, at most one lease time. The runner cannot tell a restart from a second live process. The list `held` of a recovery gives the time `until` of each run, and the host recovers again at that time.
+
+**Alternatives.**
+
+- One long lease until the end of the wait and one lease time. It is also one entry, and a recovery does not take the run. The release wins for two reasons. A host can still resume the run of a dead process at once. The record also shows the wait as a release, not as a live runner. The field `due` gives the guard of the long lease to a recovery.
+- An option `nonce` that a host keeps and gives again after a restart. It keeps the fast restart. But two processes with one kept nonce turn off the check again.
+- A separate store for the leases. D227 rejected it: the lease in the record shares one sequence with the steps.
+- A fixed number for the threshold. A threshold equal to the lease time follows a host that changes the lease.
+
+**Limits.**
+
+- A resume of another runner during a wait moves the run, for example at a second delivery of one trigger. The first runner learns it only at the end of the wait, and it keeps its timer until then. Row W39 adds a separate answer and an earlier notice.
+- The store can write an entry and then fail to answer. The next append of the runner then conflicts with its own entry. Each append has this risk, and the release makes it more frequent. Row W39 reads the record again after such a failure.
+- The waits use the clock, and the field `due` uses the wall time. After a suspend of the host the clock is late. A recovery then takes the run after `due` and one lease time, and the first runner loses at its take.
+- A second process with the same id can take a run during a release or after the end of a lease. It gives no warning at that resume. The first runner then warns at its take. An older runner with the same id takes a new lease at once.
+- No close of a runner releases the leases of a process before a planned restart. Row W39 adds it.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A released run is free, thus each recovery of each other runner takes it and releases it again. A recovery on a loop makes the record grow again. | Accepted. The release has the field `due`, and a recovery does not take the run before `due` and one lease time. It writes nothing and reports the run in `waiting`. A test holds a wait of a day with a recovery each 10 minutes: the record has 3 lease entries. |
+| A take by another runner during the wait gives a failure to the first caller, hours later. The first runner keeps its timer until then. | Accepted in part. The first runner rejects with `RecordConflict`, as at a lost lease of D227, and the record stays correct. After this change, only a resume can take a run that waits. A separate answer and an earlier notice are in row W39. |
+| A restart with a stable id waits for the end of its old lease. D227 promised a resume at once, so the change breaks callers. | Accepted. The SemVer line is MINOR. A close that releases the leases and a recovery that tries again at the end of a lease are in row W39. A host finds its own id in the field `holder` of `held`, so no new field `reason` is necessary. |
+| A failure of the store at the take after a wait stops the run, but no other runner took it. | Accepted. The take gets two more tries. A test holds a store that refuses the first take. |
+| An append that the store wrote, with a failed answer, makes the next append conflict with the own entry of the runner. | Accepted as a limit and row W39. Each append has this risk. |
+| A release as `until` equal to `time` depends on the wall clocks of two hosts. | Accepted. A reader reads `until` at or before `time` as a release, with no comparison to its own wall clock. An older reader compares `until` with its wall clock, and it sees the lease as ended. |
+| The nonce does not find a second process during a release or after the end of a lease. An older runner with the same id takes a new lease at once. | Accepted as a limit. The first runner warns at its take, when the record has its id with another nonce. |
+| Two jobs that wake at the same time can each write, and a write after the loss of the lease can land. | Accepted. Each job that wakes waits for one take, and a runner that lost the lease writes nothing more. A test holds two jobs that wait at the same time. |
+| The waits use the clock, and the times of the record use the wall time. A suspend makes the first runner late. | Accepted as a limit. The guard of one lease time after `due` covers a small difference. |
+| A threshold equal to the lease time is too low, because a release opens a window for another runner. | Rejected. A recovery no longer takes a run that waits, so only a resume opens the window. The worst case of one wait is 3 renewals or 2 entries. |
+| The map of the runs of a runner must lose each run on each path, else a resume gives an old promise. | Accepted. The run leaves the map in a `finally`, after an end, a throw and a conflict. |
+| A store with a strict schema refuses the new fields. A view of the record must show a release apart from a lease. | Accepted in part. The new fields `nonce` and `due` are optional, and an older reader reads a release as an ended lease. A store with a strict schema adds the two fields. The run graph shows no lease. |
+| The tests miss cases. | Accepted in part. The tests hold a long wait, a wait of a day with a recovery loop, a short wait, a take by another runner, a failure of the store at the take, two jobs that wait, one id in two processes, a warning at the take, a throw of the port, a restart, a lease with no nonce and a resume of each prefix with a release. A skew of the clock and a failed answer of a written append are not in this change. |
+| The long lease until the end of the wait removes the free window and most of the faults. The alternatives need a reason. | Accepted in part. The decision gives the long lease and its reasons. The field `due` gives its guard to a recovery, and a resume keeps the run of a dead process free. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR. Before 1.0.0, a breaking change raises MINOR. Two changes break callers. A restart with a stable `holder` id no longer resumes its runs at once: it waits for the end of the old lease. The report of a recovery has the new list `waiting`, so an implementation of `WorkflowRunner` must give it. The new parts are the limit `releaseWait`, the port `warn`, the type `RunnerWarning`, and the optional fields `nonce` and `due` of a lease entry. An older reader reads each new record. The next try after a resume in the state `waiting` is a fix.
