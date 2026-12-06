@@ -6809,3 +6809,28 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The path with the id is not easy to read. | Accepted. The name is in the description of the procedure, and the path stays stable. |
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: before 1.0.0, a new feature raises PATCH. The new parts are `procedureOfWorkflow` and its types. `@mark1russell7/workflow-runner` gets PATCH for the same rule: the result and the end entry get the optional field `outputs`. An older reader reads each new record.
+
+## D239 (2026-12-06): the syntax kit reads the steps of the GitHub expressions
+
+**The decision.** The syntax kit gets five optional fields of a profile. They are the first part of W8. A profile without them reads and writes each text as before.
+
+- `refs.index` gives the index step `a[key]`. A literal key of a reference extends the path of the reference. Thus `matrix['node']` and `matrix.node` give the same document.
+- Each other key gives the kind of the field, with the value `[term, key]`. A name step after a term that is not a reference gives this kind too, for example `fromJSON(x).items`.
+- `refs.filter` gives the filter step `a.*`. Each later name step goes into the value of the filter. An index step ends the filter.
+- `refs.dash` puts `-` into a name after its first character. A profile with this field and an infix operator `-` throws.
+- `calls.caseless` reads a call name without case. The document has the name of the list `calls.ops`, thus `print` writes one name for each operation.
+- `literals.hex` gives the hexadecimal numbers, for example `0xff`.
+- `print` writes a name key after a filter step or after a literal between brackets, because a dot there reads as another document.
+- The parser of the add-on wrote `a.*.b.c` for the index `c` of the filter `a.*.b`. That text reads as a filter with two keys. A test of the kit holds the fix.
+- The second part of W8 makes the GitHub grammar a profile with these fields. Then the parser of the add-on goes.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| Five new fields make the profile type larger. | Accepted. Each field is optional, and its default keeps the old texts. |
+| A general kit does not need the grammar of one service. | Rejected. Index steps, filters and names with a dash are in many path languages. |
+| A name with `-` and the operator `-` read the same text. | Accepted. A profile with the two throws when it compiles. |
+| The numbers `.5` and `1.` of the add-on are not in the kit. | Accepted as a limit. The parity test of the second part shows if a workflow uses them. |
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: before 1.0.0, a new feature raises PATCH. Each new field is optional, and a profile without the new fields gives the same texts.

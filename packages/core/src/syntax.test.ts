@@ -1214,3 +1214,123 @@ describe("the check of the standard profiles", () => {
     });
   }
 });
+
+/** A profile with the parts of the GitHub expressions: index steps, the filter `.*`, `-` in names, calls without case. */
+const STEPS: SyntaxProfile = {
+  operators: [
+    { symbol: "||", fixity: "infix", prec: 1, assoc: "flat", kind: "or" },
+    { symbol: "&&", fixity: "infix", prec: 2, assoc: "flat", kind: "and" },
+    { symbol: "==", fixity: "infix", prec: 3, assoc: "left", kind: "ops.eq" },
+    { symbol: "!=", fixity: "infix", prec: 3, assoc: "left", kind: "ops.ne" },
+    { symbol: "<", fixity: "infix", prec: 4, assoc: "left", kind: "ops.lt" },
+    { symbol: "!", fixity: "prefix", prec: 5, kind: "ops.not" },
+  ],
+  literals: { strings: { quote: "'", escape: "double" }, words: { true: true, false: false, null: null }, hex: true },
+  refs: { roots: [], dash: true, index: "ops.at", filter: "ops.pluck" },
+  calls: { ops: ["contains", "startsWith", "fromJSON", "success"], caseless: true },
+};
+
+describe("the index and filter steps of a profile", () => {
+  const at = (term: Json, key: Json): Json => ({ type: ["ops", "at"], value: [term, key] });
+  const pluck = (term: Json, ...keys: string[]): Json => ({ type: ["ops", "pluck"], value: [term, ...keys] });
+  const a = ref("names", "a");
+
+  it("[SYNTAX.INDEX] reads a literal key of a reference as a step, and each other key as the index kind", () => {
+    expect(doc(STEPS, "matrix['node']")).toEqual(doc(STEPS, "matrix.node"));
+    expect(doc(STEPS, "a[0].b")).toEqual(ref("names", "a", 0, "b"));
+    expect(doc(STEPS, "a['b c']")).toEqual(ref("names", "a", "b c"));
+    expect(doc(STEPS, "(a).b")).toEqual(ref("names", "a", "b"));
+    expect(doc(STEPS, "fromJSON(x)[0]")).toEqual(at(op("fromJSON", x), 0));
+    expect(doc(STEPS, "fromJSON(x).items[0]")).toEqual(at(at(op("fromJSON", x), "items"), 0));
+    expect(doc(STEPS, "x[y].z")).toEqual(at(at(x, y), "z"));
+    expect(doc(STEPS, "true[0] == 1")).toEqual(op("eq", at(true, 0), 1));
+    expect(issue(STEPS, "a[]")).toMatchObject({ offset: 2, message: "A key is missing between the brackets." });
+    expect(issue(STEPS, "a[*]")).toMatchObject({ offset: 2 });
+    expect(issue(STEPS, "a[0")).toMatchObject({ offset: 1, message: "A closing bracket is missing." });
+    expect(issue(STEPS, "a.")).toMatchObject({ offset: 2, message: "A name or * is missing after the dot." });
+    expect(parse(STD_SYNTAX, "a[0]").ok).toBe(false);
+  });
+
+  it("[SYNTAX.FILTER] reads a filter step with its later name steps, and an index step ends the filter", () => {
+    expect(doc(STEPS, "github.event.commits.*.message")).toEqual(pluck(ref("names", "github", "event", "commits"), "message"));
+    expect(doc(STEPS, "a.*.b.c")).toEqual(pluck(a, "b", "c"));
+    expect(doc(STEPS, "a.*.b[0]")).toEqual(at(pluck(a, "b"), 0));
+    expect(doc(STEPS, "a.*.b.*")).toEqual(pluck(pluck(a, "b")));
+    expect(doc(STEPS, "a.* == 1")).toEqual(op("eq", pluck(a), 1));
+    expect(parse(STD_SYNTAX, "a.*").ok).toBe(false);
+  });
+
+  it("[SYNTAX.DASH] puts a dash into a name after its first character", () => {
+    expect(doc(STEPS, "repo.full-name")).toEqual(ref("names", "repo", "full-name"));
+    expect(doc(STEPS, "a-b == 1")).toEqual(op("eq", ref("names", "a-b"), 1));
+    expect(text(STEPS, ref("names", "a-b", "c-d"))).toBe("a-b.c-d");
+    expect(text(STD_SYNTAX, ref("names", "a-b"))).toBe("`a-b`");
+    expect(doc(STD_SYNTAX, "a-b")).toEqual(op("sub", a, ref("names", "b")));
+  });
+
+  it("[SYNTAX.CASELESS] reads a call name without case, and the document has the name of the list", () => {
+    expect(doc(STEPS, "fromjson(x)")).toEqual(op("fromJSON", x));
+    expect(doc(STEPS, "STARTSWITH(a, 'b')")).toEqual(op("startsWith", a, "b"));
+    expect(text(STEPS, doc(STEPS, "FromJson(x).items"))).toBe("fromJSON(x).items");
+    expect(issue(STEPS, "nope(1)")).toMatchObject({ offset: 0, message: "This syntax has no function nope." });
+    expect(parse({ calls: { ops: ["fromJSON"] } }, "fromjson(x)").ok).toBe(false);
+  });
+
+  it("[SYNTAX.HEX] reads a hexadecimal number only when the profile has them", () => {
+    expect(doc(STEPS, "a == 0xff")).toEqual(op("eq", a, 255));
+    expect(doc(STEPS, "a == 0X1F")).toEqual(op("eq", a, 31));
+    expect(parse(STD_SYNTAX, "0xff").ok).toBe(false);
+  });
+
+  it("[SYNTAX.STEP-PRINT] writes each step so that parse reads the same document", () => {
+    expect(text(STEPS, ref("names", "a", 0, "b c", "d"))).toBe("a[0]['b c'].d");
+    expect(text(STEPS, at(op("fromJSON", x), "items"))).toBe("fromJSON(x).items");
+    expect(text(STEPS, at(true, "k"))).toBe("true['k']");
+    expect(text(STEPS, at(pluck(a, "b"), "c"))).toBe("a.*.b['c']");
+    expect(text(STEPS, at({ type: "and", value: [a, x] }, 0))).toBe("(a && x)[0]");
+    expect(text(STEPS, op("not", at(x, y)))).toBe("!x[y]");
+    expect(print(STEPS, at(a, "b")).ok).toBe(false);
+    expect(print(STEPS, pluck(a, "b c")).ok).toBe(false);
+    for (const source of ["a && (b || c)", "x[inputs.key].y", "format-x.*.message", "fromJSON(a.b)[0].c", "a.*[0].*.b", "'it''s'[0]", "!(a == b)"]) {
+      const first = doc(STEPS, source);
+      expect(doc(STEPS, text(STEPS, first)), source).toEqual(first);
+    }
+  });
+
+  it("[SYNTAX.STEP-PRINT] gives the same document back for 2000 seeded documents with steps", () => {
+    const leaves: Json[] = [x, y, a, ref("names", "a-b"), ref("names", "a", 0), ref("names", "a", "b c"), ref("names", "true"), 1, 0.5, "s", "it's", true, null];
+    // A literal key of a reference reads as a step of the reference, thus such an index has no text.
+    const index = (term: Json, key: Json): Json => (typeof key === "string" || typeof key === "number") && typeof term === "object" && term !== null && !Array.isArray(term) && (term as Readonly<Record<string, Json>>)["type"] === "ref" ? at(term, x) : at(term, key);
+    const build = (rng: Random, depth: number): Json => {
+      const choice = depth > 3 ? 0 : rng.int(7);
+      const sub = (): Json => build(rng, depth + 1);
+      if (choice === 0) return pick(rng, leaves);
+      if (choice === 1) return { type: pick(rng, ["and", "or"]), value: [sub(), sub(), ...(rng.int(2) === 0 ? [sub()] : [])] };
+      if (choice === 2) return op(pick(rng, ["eq", "ne", "lt"]), sub(), sub());
+      if (choice === 3) return op(pick(rng, ["not", "fromJSON"]), sub());
+      if (choice === 4) return index(sub(), pick(rng, [0, 2, "k", "b c", x]));
+      if (choice === 5) return index(sub(), sub());
+      return pluck(sub(), ...["k", "full-name"].slice(0, rng.int(3)));
+    };
+    let printed = 0;
+    for (let seed = 1; seed <= 2000; seed += 1) {
+      const made = build(random(seed), 0);
+      if (typeof made !== "object" || made === null || Array.isArray(made)) continue;
+      const result = print(STEPS, made);
+      if (!result.ok) continue;
+      printed += 1;
+      expect(doc(STEPS, result.value), `${String(seed)}: ${result.value}`).toEqual(made);
+    }
+    expect(printed).toBeGreaterThan(1000);
+  });
+
+  it("[SYNTAX.STEP-PROFILE] refuses a profile whose steps take the text or the kind of another part", () => {
+    const reason = (profile: SyntaxProfile): unknown => checkSyntax(profile)[0];
+    expect(reason({ refs: { filter: "ops.pluck" } })).toMatchObject({ code: "invalid", reason: "A filter step needs an index step." });
+    expect(reason({ ...STD_SYNTAX, refs: { dash: true } })).toMatchObject({ code: "invalid" });
+    expect(reason({ ...STD_SYNTAX, refs: { index: "ops.add" } })).toMatchObject({ code: "invalid" });
+    expect(reason({ refs: { index: "ops.at", filter: "ops.at" } })).toMatchObject({ code: "invalid" });
+    expect(reason({ calls: { caseless: true } })).toMatchObject({ code: "invalid" });
+    expect(reason({ calls: { ops: ["fromJSON", "fromJson"], caseless: true } })).toMatchObject({ code: "invalid" });
+  });
+});
