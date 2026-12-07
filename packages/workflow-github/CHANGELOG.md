@@ -1,5 +1,17 @@
 # @mark1russell7/workflow-github
 
+## 0.1.17
+
+### Patch Changes
+
+- 3da7a73: The steps of a workflow give the mode of the builder. A call of a procedure gives a general workflow, and a step of GitHub gives a GitHub workflow. The bar shows the mode. The general check gives the error `step-call` for a step that is not a call of the host. The GitHub check gives this error for a call of a procedure.
+- 59c3dcf: A workflow keeps the hashes of its catalogs in the field `catalogs`. The functions `catalogHash` and `startsHash` compute them from the facts of the check. The check gives the warning `catalog-changed` for an old hash. The function `catalogDiff` gives the changes of each procedure. The builder shows the changes for the open workflow after a load of a catalog, and a save writes the new hashes.
+- Updated dependencies [3da7a73]
+- Updated dependencies [59c3dcf]
+- Updated dependencies [e7b6948]
+  - @mark1russell7/workflow@0.2.7
+  - @mark1russell7/workflow-runner@0.3.5
+
 ## 0.1.16
 
 ### Patch Changes
