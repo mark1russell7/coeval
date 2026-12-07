@@ -287,6 +287,38 @@ describe("the feed of a join workspace", () => {
   });
 });
 
+describe("a nested workspace input", () => {
+  const procedures: Record<string, RunnerProcedure> = { "repo.sync": { workspaces: { write: ["/target/workspace", "/targets/*/workspace"] } } };
+  const script = { "repo.sync": () => ({ synced: true }) };
+  const sync = (value: unknown) => oneStep({ do: { type: ["procedure", "repo", "sync"], value } });
+
+  test("the runner asks each nested target, and runs the call when each one has a grant", async () => {
+    const { runner, calls, asked } = host({ procedures }, script);
+    const result = await runner.start(manual(sync({ target: { workspace: "technical" }, targets: [{ workspace: "technical" }] })));
+    expect(result.status, result.why).toBe("succeeded");
+    expect(asked.map((request) => [request.access, request.target])).toEqual([
+      ["write", "technical"],
+      ["write", "technical"],
+    ]);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a nested target with no grant, or with no value, stops the call", async () => {
+    const cases: readonly (readonly [unknown, string])[] = [
+      [{ target: { workspace: "product" }, targets: [] }, "the input target.workspace"],
+      [{ target: { workspace: "technical" }, targets: [{ workspace: "technical" }, { workspace: "product" }] }, "the input targets.1.workspace"],
+      [{ targets: [] }, "the input target"],
+    ];
+    for (const [value, where] of cases) {
+      const { runner, calls } = host({ procedures }, script);
+      const result = await runner.start(manual(sync(value)));
+      expect(result.status).toBe("refused");
+      expect(result.why).toContain(where);
+      expect(calls).toEqual([]);
+    }
+  });
+});
+
 describe("the limits", () => {
   test("a step with no id makes the run invalid", async () => {
     const { runner, calls } = host();

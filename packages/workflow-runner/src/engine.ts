@@ -4,7 +4,7 @@ import { readRecord } from "@mark1russell7/optional/read";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
-import { type ProcedureInfo, checkWorkflow, triggersOf, workflowMachine } from "@mark1russell7/workflow";
+import { type ProcedureInfo, checkWorkflow, inputTargets, triggersOf, workflowMachine } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { type Outcome, type RunEntry, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 
@@ -1192,8 +1192,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       const payload = effect.payload;
       for (const access of ["read", "write"] as const) {
         for (const input of info.workspaces?.[access] ?? []) {
-          const answer = await this.ask(at, access, payload[input]);
-          if (!answer.ok) return refuse(`The workspace ${this.first.owner} cannot ${access} ${JSON.stringify(payload[input] ?? null)} (the input ${input} of ${name}): ${answer.why}`);
+          // A nested workspace input (a JSON Pointer) can give many targets: one for each item of a list.
+          for (const target of inputTargets(payload, input)) {
+            const answer = await this.ask(at, access, target.value);
+            if (!answer.ok) return refuse(`The workspace ${this.first.owner} cannot ${access} ${JSON.stringify(target.value ?? null)} (the input ${target.at.join(".")} of ${name}): ${answer.why}`);
+          }
         }
       }
       const before = this.prior.starts.get(at);

@@ -85,7 +85,8 @@ export function fieldsOfSchema(schema: unknown): readonly CatalogField[] {
   if (!isRecord(schema) || !isRecord(schema["properties"])) return [];
   const required = new Set(textsOf(schema["required"]));
   return Object.entries(schema["properties"]).map(([name, property]) => {
-    const one: Rec = isRecord(property) ? property : {};
+    // A property behind a local $ref gets the facts of the schema that the $ref names.
+    const one: Rec = isRecord(property) ? { ...(derefSchema(schema, property) ?? {}), ...property } : {};
     const kind = kindOf(one);
     const choices = Array.isArray(one["enum"]) ? one["enum"] : "const" in one ? [one["const"]] : undefined;
     const workspace = one["x-workspace"] === "read" || one["x-workspace"] === "write" ? one["x-workspace"] : undefined;
@@ -281,8 +282,7 @@ export function catalogOfManifest(manifest: unknown): Catalog {
     seen.add(key);
     const fields = fieldsOfSchema(value["input"]);
     const effects: Rec = isRecord(value["effects"]) ? value["effects"] : {};
-    const read = fields.filter((f) => f.workspace === "read").map((f) => f.name);
-    const write = fields.filter((f) => f.workspace === "write").map((f) => f.name);
+    const { read, write } = workspaceInputsOfSchema(value["input"]);
     const required = fields.filter((f) => f.required).map((f) => f.name);
     const description = filledText(value["description"]);
     const pkg = filledText(value["package"]);
@@ -309,6 +309,90 @@ export function catalogOfManifest(manifest: unknown): Catalog {
   });
   const hash = filledText(manifest["hash"]);
   return { ...(hash === undefined ? {} : { hash }), entries, problems };
+}
+
+/** The deepest level of a schema that the search of workspace inputs reads. */
+const MAX_WORKSPACE_DEPTH = 8;
+
+/** This function gives the schema that a local `$ref` (`#/$defs/...` or `#/definitions/...`) names, or the schema itself. */
+function derefSchema(root: Rec, schema: Rec, seen: ReadonlySet<string> = new Set()): Rec | undefined {
+  const ref = schema["$ref"];
+  if (typeof ref !== "string") return schema;
+  if (seen.has(ref) || !ref.startsWith("#/")) return undefined;
+  let target: unknown = root;
+  for (const part of ref.slice(2).split("/")) {
+    const key = part.replace(/~1/gu, "/").replace(/~0/gu, "~");
+    target = isRecord(target) && Object.hasOwn(target, key) ? target[key] : undefined;
+  }
+  return isRecord(target) ? derefSchema(root, target, new Set([...seen, ref])) : undefined;
+}
+
+/** This function writes one part of a JSON Pointer (RFC 6901). */
+const pointerPart = (part: string): string => part.replace(/~/gu, "~0").replace(/\//gu, "~1");
+
+/**
+ * This function finds the workspace inputs of an input schema: each property with the keyword `x-workspace`, also in
+ * a nested record, in the items of a list, in a branch of `anyOf` or `oneOf`, or behind a local `$ref`. A top property
+ * keeps its name. A nested one gets a JSON Pointer from the inputs, and the part `*` stands for each item of a list.
+ */
+export function workspaceInputsOfSchema(schema: unknown): { readonly read: readonly string[]; readonly write: readonly string[] } {
+  const read = new Set<string>();
+  const write = new Set<string>();
+  if (!isRecord(schema)) return { read: [], write: [] };
+  const visit = (node: unknown, path: readonly string[], depth: number, seen: ReadonlySet<string>): void => {
+    if (!isRecord(node) || depth > MAX_WORKSPACE_DEPTH) return;
+    const ref = node["$ref"];
+    const next = typeof ref === "string" ? new Set([...seen, ref]) : seen;
+    if (typeof ref === "string" && seen.has(ref)) return;
+    const one = derefSchema(schema, node, seen);
+    if (one === undefined) return;
+    const access = one["x-workspace"] ?? node["x-workspace"];
+    if (path.length > 0 && (access === "read" || access === "write")) {
+      // A top name that starts with "/" is written as a pointer too, thus the two forms do not clash.
+      const top = path[0] as string;
+      const name = path.length === 1 && top !== "*" && !top.startsWith("/") ? top : `/${path.map(pointerPart).join("/")}`;
+      (access === "read" ? read : write).add(name);
+    }
+    if (isRecord(one["properties"])) for (const [key, child] of Object.entries(one["properties"])) visit(child, [...path, key], depth + 1, next);
+    if (isRecord(one["items"])) visit(one["items"], [...path, "*"], depth + 1, next);
+    for (const branch of [...(Array.isArray(one["anyOf"]) ? one["anyOf"] : []), ...(Array.isArray(one["oneOf"]) ? one["oneOf"] : []), ...(Array.isArray(one["allOf"]) ? one["allOf"] : [])]) visit(branch, path, depth + 1, next);
+  };
+  visit(schema, [], 0, new Set());
+  return { read: [...read], write: [...write] };
+}
+
+/** One value of a workspace input in the inputs of a call: its path from the inputs, and its value. */
+export interface InputTarget {
+  readonly at: readonly (string | number)[];
+  readonly value: unknown;
+  /** True: an expression gives the value, thus only the run knows it. */
+  readonly computed: boolean;
+}
+
+/**
+ * This function gives the values of a workspace input of `workspaceInputsOfSchema` in the inputs of a call. A JSON
+ * Pointer goes into records, and the part `*` goes into each item of a list. A missing value gives one target with the
+ * value `undefined`, thus a grant check refuses it. The function `read` gives the value of a document, or `undefined`
+ * for an expression: the check reads documents, and the runner reads plain values.
+ */
+export function inputTargets(inputs: unknown, input: string, read: (value: unknown) => { readonly value: unknown } | undefined = (value) => ({ value })): readonly InputTarget[] {
+  const parts = input.startsWith("/") ? input.slice(1).split("/").map((part) => part.replace(/~1/gu, "/").replace(/~0/gu, "~")) : [input];
+  const out: InputTarget[] = [];
+  const walk = (node: unknown, rest: readonly string[], at: readonly (string | number)[]): void => {
+    const known = read(node);
+    if (known === undefined) {
+      out.push({ at, value: undefined, computed: true });
+      return;
+    }
+    const value = known.value;
+    const [head, ...tail] = rest;
+    if (head === undefined) out.push({ at, value, computed: false });
+    else if (head === "*" && Array.isArray(value)) value.forEach((item, index) => walk(item, tail, [...at, index]));
+    else if (head !== "*" && isRecord(value) && Object.hasOwn(value, head)) walk(value[head], tail, [...at, head]);
+    else out.push({ at: [...at, head], value: undefined, computed: false });
+  };
+  walk(inputs, parts, []);
+  return out;
 }
 
 /** This function gives the procedures of a catalog in the form that `checkWorkflow` and the runner read. */

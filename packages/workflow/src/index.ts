@@ -42,6 +42,9 @@ export {
   typeLabel,
   typeOfInput,
   typeOfSchema,
+  type InputTarget,
+  inputTargets,
+  workspaceInputsOfSchema,
 } from "./catalog.ts";
 export { BASE_STARTS, STARTS_FORMAT, STARTS_LIMIT, type StartEntry, type StartKind, type Starts, startKey, startKeyOf, startsOf } from "./starts.ts";
 export { addJob, addStep, freeId, getIn, moveStep, refChoices, removeJob, renameJob, setIn, setNeed } from "./edit.ts";
