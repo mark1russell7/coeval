@@ -744,8 +744,9 @@ export function callPath(doc: unknown): string {
 /** The options of `workflowGraph`. */
 export interface WorkflowGraphOptions {
   /**
-   * True: each output of a job and of the workflow is a node. Each value that moves through an output has its own data
-   * edges: from the step that the output reads to the output, and from the output to each reader. The default is false.
+   * True: each output of a job and of the workflow is a node. Each value that moves through an output has two data
+   * edges. One goes from the step that the output reads to the output. One goes from the output to each reader. The
+   * default is false.
    */
   readonly outputs?: boolean;
 }
