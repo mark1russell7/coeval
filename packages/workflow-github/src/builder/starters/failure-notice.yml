@@ -1,0 +1,14 @@
+name: Failure notice
+on:
+  workflow_run:
+    workflows: [<workflow name>]
+    types: [completed]
+jobs:
+  notice:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -fsS -d "The run $RUN_URL failed." "https://ntfy.sh/$NTFY_TOPIC"
+        env:
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}

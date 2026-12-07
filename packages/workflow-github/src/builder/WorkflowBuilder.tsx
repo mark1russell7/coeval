@@ -65,6 +65,7 @@ import {
 } from "./model.ts";
 import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
+import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type WorkflowStarter } from "./starters.ts";
 import { type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, nameOf, savedId as newSavedId, secretValuesIn } from "./store.ts";
 
 export type { WorkflowBuilderProps } from "./store.ts";
@@ -1357,20 +1358,93 @@ function Yaml({ doc }: { readonly doc: unknown }) {
   );
 }
 
+/**
+ * This function goes to the place of a path in the form: the nearest place with a `data-path`. It opens the step of the
+ * place, scrolls to the place and focuses its first control.
+ */
+function goToPath(path: Path): void {
+  let at = path;
+  let place: Element | null = null;
+  while (place === null && at.length > 0) {
+    place = document.querySelector(`[data-path="${CSS.escape(pathKey(at))}"]`);
+    at = at.slice(0, -1);
+  }
+  const details = place?.closest("details");
+  if (details !== null && details !== undefined) details.open = true;
+  place?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
+  place?.querySelector<HTMLElement>("button, input, textarea")?.focus({ preventScroll: true });
+}
+
+/** The gallery of starters: a card for each starter, in a group for each task. */
+function StarterGallery({ onUse }: { readonly onUse: (starter: WorkflowStarter) => void }) {
+  return (
+    <section className="wfb-gallery" aria-label="The starters">
+      <p className="wfb-hint">A starter is a workflow for a task, with blanks. Use a starter, then fill each blank.</p>
+      {startersByTask().map((group) => (
+        <div key={group.task} className="wfb-gallery-group" role="group" aria-label={group.task}>
+          <h3 className="wfb-panel-title">{group.task}</h3>
+          <ul className="wfb-gallery-list">
+            {group.starters.map((starter) => (
+              <li key={starter.id} className="wfb-starter">
+                <div className="wfb-card-head">
+                  <strong>{starter.title}</strong>
+                  <span className="wfb-badge">{starterMode(starter) === "github" ? "GitHub" : "Any procedure"}</span>
+                </div>
+                <p className="wfb-hint">{starter.summary}</p>
+                <div className="wfb-card-head">
+                  <span className="wfb-hint">{`${String(starter.blanks.length)} ${starter.blanks.length === 1 ? "blank" : "blanks"}`}</span>
+                  <button type="button" className="wfb-btn" data-variant="primary" aria-label={`Use the starter: ${starter.title}`} onClick={() => onUse(starter)}>
+                    Use
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+/** The blanks of the open starter: each blank with its places that still hold its mark. A click goes to the first place. */
+function StarterBlanks({ starter, doc }: { readonly starter: WorkflowStarter; readonly doc: unknown }) {
+  const places = blankPlaces(doc, starter.blanks);
+  const open = places.filter((item) => item.paths.length > 0).length;
+  return (
+    <section className="wfb-card wfb-blanks" aria-label="The blanks of the starter">
+      <div className="wfb-card-head">
+        <h3 className="wfb-panel-title">The blanks</h3>
+        <span className="wfb-verdict" data-ok={open === 0 ? "" : undefined} aria-live="polite">
+          {open === 0 ? "✓ Each blank is filled" : `${String(open)} to fill`}
+        </span>
+      </div>
+      <p className="wfb-hint">{`From the starter: ${starter.title}. Replace each text in angle brackets.`}</p>
+      <ul className="wfb-blank-list">
+        {places.map(({ blank, paths }) => (
+          <li key={blank.mark} data-filled={paths.length === 0 ? "" : undefined}>
+            <span className="wfb-blank-mark" aria-hidden="true">{paths.length === 0 ? "✓" : "…"}</span>
+            <span className="wfb-blank-text">
+              <span>
+                {blank.label} <code>{blank.mark}</code>
+                {paths.length === 0 ? " (filled)" : paths.length > 1 ? ` (${String(paths.length)} places)` : ""}
+              </span>
+              <span className="wfb-hint">{blank.hint}</span>
+            </span>
+            {paths.length === 0 ? null : (
+              <button type="button" className="wfb-btn" aria-label={`Show the blank: ${blank.label}`} onClick={() => goToPath(paths[0] ?? [])}>
+                Show
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** The list of all problems. A click goes to the place of the problem. */
 function AllProblems({ issues }: { readonly issues: readonly WorkflowIssue[] }) {
-  const go = (issue: WorkflowIssue) => {
-    let at = issue.at;
-    let place: Element | null = null;
-    while (place === null && at.length > 0) {
-      place = document.querySelector(`[data-path="${CSS.escape(pathKey(at))}"]`);
-      at = at.slice(0, -1);
-    }
-    const details = place?.closest("details");
-    if (details !== null && details !== undefined) details.open = true;
-    place?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
-    place?.querySelector<HTMLElement>("button, input, textarea")?.focus({ preventScroll: true });
-  };
+  const go = (issue: WorkflowIssue) => goToPath(issue.at);
   return (
     <section className="wfb-card" aria-label="The problems of the workflow">
       <div className="wfb-card-head">
@@ -1721,6 +1795,9 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const [selected, setSelected] = useState<Selection | undefined>(undefined);
   const [message, setMessage] = useState<{ readonly text: string; readonly tone: MessageTone }>({ text: "", tone: "problem" });
   const [pasting, setPasting] = useState(false);
+  const [gallery, setGallery] = useState(false);
+  // The starter of the open workflow. A load of another workflow clears it, and a use of a starter sets it after the load.
+  const [starter, setStarter] = useState<WorkflowStarter | undefined>(undefined);
   const [pasted, setPasted] = useState("");
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
@@ -1739,7 +1816,19 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     setImportProblems(problems);
     setSelected(undefined);
     setOpened(undefined);
+    setStarter(undefined);
     setVersion((n) => n + 1);
+  };
+  const openStarter = (chosen: WorkflowStarter) => {
+    const next = starterDoc(chosen);
+    const general = starterMode(chosen) === "general";
+    setStart(`starter:${chosen.id}`);
+    setMode(starterMode(chosen));
+    setSavedId(undefined);
+    load(general && workspace !== undefined ? setIn(next.doc, ["value", "workspace"], workspace) : next.doc, next.problems);
+    setStarter(chosen);
+    setGallery(false);
+    say(`The starter ${chosen.title} is open. Fill each blank.`, "done");
   };
   const builder: Builder = {
     doc,
@@ -1775,6 +1864,11 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
                 load(placed, next.problems);
               }}
             >
+              {starter !== undefined && start === `starter:${starter.id}` ? (
+                <option value={start} disabled>
+                  {`The starter: ${starter.title}`}
+                </option>
+              ) : null}
               {start === "saved" ? (
                 <option value="saved" disabled>
                   A saved workflow
@@ -1792,10 +1886,14 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
           <button type="button" className="wfb-btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
             Paste YAML
           </button>
+          <button type="button" className="wfb-btn" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
+            {`Starters (${String(WORKFLOW_STARTERS.length)})`}
+          </button>
           <span className="wfb-verdict" data-ok={issues.length === 0 ? "" : undefined} aria-live="polite">
             {issues.length === 0 ? "✓ No problem" : `${String(issues.length)} ${issues.length === 1 ? "problem" : "problems"}`}
           </span>
         </div>
+        {gallery ? <StarterGallery onUse={openStarter} /> : null}
         {pasting ? (
           <form
             className="wfb-paste"
@@ -1906,6 +2004,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
           </div>
           <div className="wfb-side">
             <Diagram doc={live} issues={issues} />
+            {starter === undefined ? null : <StarterBlanks starter={starter} doc={live} />}
             <AllProblems issues={issues} />
             {mode === "general" ? (
               <CatalogPanel
