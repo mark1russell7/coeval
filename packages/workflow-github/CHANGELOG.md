@@ -1,5 +1,15 @@
 # @mark1russell7/workflow-github
 
+## 0.1.23
+
+### Patch Changes
+
+- b4b1dbd: A step repeats until a condition (D254). The field `repeat` has `until`, `passes`, `every`, `within` and `carry`. The runner records each pass as an instance `job/step#n` and a new record entry `pass`. The runner limit `repeatPasses` counts all the passes of a run. A reader of records that knows each kind of entry must read the kind `pass`.
+- Updated dependencies [5800655]
+- Updated dependencies [b4b1dbd]
+  - @mark1russell7/workflow-runner@0.5.0
+  - @mark1russell7/workflow@0.2.9
+
 ## 0.1.22
 
 ### Patch Changes
