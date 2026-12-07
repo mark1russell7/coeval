@@ -430,7 +430,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W48 | The builder edits the field `repeat` of a step and shows the error `github-repeat` during an edit. The run view shows each pass | later | W17 |
 | W49 | A named group of jobs repeats until a condition. The group has no edge to an earlier job, thus the graph keeps no cycle | later | W17 |
 | W50 | A byte limit for the record of each run, with a clear reason when a run meets it | later | W17 |
-| W51 | Bug: the time limit of a job counts from its start in each process, thus a resume gives a new full limit. It counts from the recorded start | later | W4 |
+| W51 | Bug: the time limit of a job counts from its start in each process, thus a resume gives a new full limit. It counts from the recorded start | done (2026-12-07: the runner reads the start of each job from the record, and a test resumes a job after its limit) | W4 |
 | W18 | A `reconcile` port: the host tells if an in-doubt effect happened, and the run continues | done (2026-12-06, D235: the optional port `reconcile`, the answers `happened`, `not-happened` and `unknown`, and the flag `reconciled` of an `effect-end`) | W4 |
 | W19 | A blob store for large outcomes, and retention rules for the records of runs | done (D249: `blobRecords` moves each large value of an entry to a content-addressed blob store, and `retentionPlan` reads rules as data. The sweep of orphan blobs is W47) | W4 |
 | W47 | The sweep of the blobs that no record names: a blob of an append that stopped before its entry, and a blob that two runners name across processes during a sweep. It reads the keys of a blob store of the runs only | later | W19 |
