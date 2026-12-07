@@ -468,6 +468,38 @@ joinRecords: build/layers.d.ts#joinRecords
 joinSetting: build/layers.d.ts#joinSetting
 readLayer: build/layers.d.ts#readLayer
 
+## ./versions (build/versions.d.ts): names
+
+ChangeAlgebra: build/versions.d.ts#ChangeAlgebra
+DecideProblem: build/versions.d.ts#DecideProblem
+DecideProposal: build/versions.d.ts#DecideProposal
+Decision: build/versions.d.ts#Decision
+DocCheckOptions: build/versions.d.ts#DocCheckOptions
+FieldProblem: build/versions.d.ts#FieldProblem
+PROPOSAL_DECISIONS: build/versions.d.ts#PROPOSAL_DECISIONS
+ProposalDecision: build/versions.d.ts#ProposalDecision
+ProposalDoc: build/versions.d.ts#ProposalDoc
+ProposalEnd: build/versions.d.ts#ProposalEnd
+ProposalFields: build/versions.d.ts#ProposalFields
+ReplayProblem: build/versions.d.ts#ReplayProblem
+VersionConflict: build/versions.d.ts#VersionConflict
+VersionDoc: build/versions.d.ts#VersionDoc
+VersionFields: build/versions.d.ts#VersionFields
+VersionStep: build/versions.d.ts#VersionStep
+changeWords: build/versions.d.ts#changeWords
+conflictOf: build/versions.d.ts#conflictOf
+decide: build/versions.d.ts#decide
+decideProblemText: build/versions.d.ts#decideProblemText
+firstChanges: build/versions.d.ts#firstChanges
+proposalId: build/versions.d.ts#proposalId
+proposalProblems: build/versions.d.ts#proposalProblems
+readProposal: build/versions.d.ts#readProposal
+readVersion: build/versions.d.ts#readVersion
+replayAt: build/versions.d.ts#replayAt
+replayProblemText: build/versions.d.ts#replayProblemText
+versionId: build/versions.d.ts#versionId
+versionProblems: build/versions.d.ts#versionProblems
+
 ## Declarations
 
 ### build/index.d.ts#ATTRIBUTE_RUNGS
@@ -3170,3 +3202,162 @@ export declare function joinSetting<Layer, Value extends string | number | boole
 
 ### build/layers.d.ts#readLayer
 export declare function readLayer<Layer>(doc: Layered, addOn: Pick<AddOn<Layer, never>, "schema" | "parse">): LayerParse<Layer> | undefined;
+
+### build/versions.d.ts#ChangeAlgebra
+export interface ChangeAlgebra<D, C, P = unknown> {
+  readonly empty: () => D;
+  readonly diff: (before: D, after: D) => readonly C[];
+  readonly apply: (doc: D, changes: readonly C[]) => Result<D, readonly P[]>;
+  readonly read: (data: unknown) => Result<D, readonly P[]>;
+  readonly changeText: (change: C, before: D) => string;
+  readonly problemText: (problem: P) => string;
+  readonly isChange?: ((value: unknown) => boolean) | undefined;
+}
+
+### build/versions.d.ts#DecideProblem
+export type DecideProblem<P> = {
+  readonly kind: "decided";
+} | {
+  readonly kind: "position";
+  readonly positions: readonly number[];
+  readonly count: number;
+} | {
+  readonly kind: "misfit";
+  readonly problems: readonly P[];
+};
+
+### build/versions.d.ts#DecideProposal
+export interface DecideProposal<C> {
+  readonly changes: readonly C[];
+  readonly decided?: ProposalEnd | undefined;
+}
+
+### build/versions.d.ts#Decision
+export interface Decision<D, C> {
+  readonly doc: D;
+  readonly kept: readonly C[];
+  readonly decisions: readonly ProposalDecision[];
+  readonly changes: readonly C[];
+}
+
+### build/versions.d.ts#DocCheckOptions
+export interface DocCheckOptions<K extends string = "subject"> {
+  readonly subject?: K;
+  readonly isChange?: ((value: unknown) => boolean) | undefined;
+}
+
+### build/versions.d.ts#FieldProblem
+export interface FieldProblem {
+  readonly path: string;
+  readonly text: string;
+}
+
+### build/versions.d.ts#PROPOSAL_DECISIONS
+export declare const PROPOSAL_DECISIONS: readonly ProposalDecision[];
+
+### build/versions.d.ts#ProposalDecision
+export type ProposalDecision = "open" | "kept" | "dropped";
+
+### build/versions.d.ts#ProposalDoc
+export type ProposalDoc<C, K extends string = "subject"> = ProposalFields<C> & { readonly [key in K]: string; };
+
+### build/versions.d.ts#ProposalEnd
+export interface ProposalEnd {
+  readonly at: string;
+  readonly by: string;
+  readonly version: number | null;
+}
+
+### build/versions.d.ts#ProposalFields
+export interface ProposalFields<C> {
+  readonly id: string;
+  readonly number: number;
+  readonly base: number;
+  readonly at: string;
+  readonly by: string;
+  readonly note: string;
+  readonly changes: readonly C[];
+  readonly decisions: readonly ProposalDecision[];
+  readonly decided?: ProposalEnd | undefined;
+}
+
+### build/versions.d.ts#ReplayProblem
+export type ReplayProblem<P> = {
+  readonly kind: "range";
+  readonly version: number;
+} | {
+  readonly kind: "missing";
+  readonly version: number;
+} | {
+  readonly kind: "twice";
+  readonly version: number;
+} | {
+  readonly kind: "misfit";
+  readonly version: number;
+  readonly problems: readonly P[];
+} | {
+  readonly kind: "bad";
+  readonly problems: readonly P[];
+};
+
+### build/versions.d.ts#VersionConflict
+export interface VersionConflict {
+  readonly code: "CONFLICT";
+  readonly read: number;
+  readonly head: number;
+}
+
+### build/versions.d.ts#VersionDoc
+export type VersionDoc<C, K extends string = "subject"> = VersionFields<C> & { readonly [key in K]: string; };
+
+### build/versions.d.ts#VersionFields
+export interface VersionFields<C> extends VersionStep<C> {
+  readonly id: string;
+  readonly at: string;
+  readonly by: string;
+}
+
+### build/versions.d.ts#VersionStep
+export interface VersionStep<C> {
+  readonly version: number;
+  readonly changes: readonly C[];
+}
+
+### build/versions.d.ts#changeWords
+export declare function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, before: D, changes: readonly C[]): readonly string[];
+
+### build/versions.d.ts#conflictOf
+export declare function conflictOf(read: number, head: number): VersionConflict | undefined;
+
+### build/versions.d.ts#decide
+export declare function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, now: D, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>>;
+
+### build/versions.d.ts#decideProblemText
+export declare function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, problem: DecideProblem<P>): string;
+
+### build/versions.d.ts#firstChanges
+export declare function firstChanges<D, C, P>(algebra: ChangeAlgebra<D, C, P>, doc: D): readonly C[];
+
+### build/versions.d.ts#proposalId
+export declare function proposalId(subject: string, number: number): string;
+
+### build/versions.d.ts#proposalProblems
+export declare function proposalProblems<K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): readonly FieldProblem[];
+
+### build/versions.d.ts#readProposal
+export declare function readProposal<C, K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): Result<ProposalDoc<C, K>, readonly FieldProblem[]>;
+
+### build/versions.d.ts#readVersion
+export declare function readVersion<C, K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): Result<VersionDoc<C, K>, readonly FieldProblem[]>;
+
+### build/versions.d.ts#replayAt
+export declare function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], version: number): Result<D, ReplayProblem<P>>;
+
+### build/versions.d.ts#replayProblemText
+export declare function replayProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, problem: ReplayProblem<P>): string;
+
+### build/versions.d.ts#versionId
+export declare function versionId(subject: string, version: number): string;
+
+### build/versions.d.ts#versionProblems
+export declare function versionProblems<K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): readonly FieldProblem[];

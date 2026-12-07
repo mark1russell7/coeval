@@ -207,6 +207,50 @@ A join with a finding gives no layers. Each finding has the field `from`, with t
 | `RecordsJoin`, `RecordTwice`, `SettingJoin` | The results of the two tools |
 | `RecordsJoinOptions` | The options `equal` and `text` of `joinRecords`: a record that is equal to the first record of its key joins it, and the message of a fault gives the records |
 
+## Versions and proposals
+
+The entry `@mark1russell7/coeval/versions` keeps the versions of a document and the proposals against a version (D257). It has no I/O and no store.
+
+- A document type gives a change algebra: `empty`, `diff`, `apply`, `read`, `changeText` and `problemText`.
+- A version document holds the changes from the version before. `replayAt` gives the document at a version.
+- A proposal holds changes against one base version, and one decision for each change.
+- `decide` applies the kept changes to the head document. A decide that keeps no change makes no version.
+- `conflictOf` gives `CONFLICT` when a write read an old version.
+
+```ts
+import { type ChangeAlgebra, decide, replayAt } from "@mark1russell7/coeval/versions";
+import { err, ok } from "@mark1russell7/optional";
+
+type Doc = Readonly<Record<string, number>>;
+type Change = { readonly key: string; readonly value: number };
+
+const numbers: ChangeAlgebra<Doc, Change, string> = {
+  empty: () => ({}),
+  diff: (before, after) => Object.entries(after).filter(([key, value]) => before[key] !== value).map(([key, value]) => ({ key, value })),
+  apply: (doc, changes) => ok(Object.fromEntries([...Object.entries(doc), ...changes.map((c) => [c.key, c.value])])),
+  read: (data) => (typeof data === "object" && data !== null ? ok(data as Doc) : err(["not a record"])),
+  changeText: (change) => `set ${change.key} to ${change.value}`,
+  problemText: (problem) => problem,
+};
+
+replayAt(numbers, [{ version: 1, changes: [{ key: "a", value: 1 }] }], 1);
+// => { tag: "ok", value: { a: 1 } }
+decide(numbers, { a: 1 }, { changes: [{ key: "a", value: 2 }, { key: "b", value: 3 }] }, [1]);
+// => ok: the document { a: 1, b: 3 }, the decisions ["dropped", "kept"], and the changes of one new version
+```
+
+| Name | What it is |
+| --- | --- |
+| `ChangeAlgebra` | The functions of a document type that the core uses. The type is structural |
+| `VersionDoc`, `ProposalDoc`, `ProposalEnd`, `ProposalDecision`, `PROPOSAL_DECISIONS` | The stored documents. The key `K` names the field of the subject |
+| `versionId`, `proposalId` | The ids `<subject>-v<version>` and `<subject>-p<number>` |
+| `replayAt`, `ReplayProblem`, `replayProblemText` | The document at a version from the versions in any order, or the problem |
+| `firstChanges` | The changes of version 1: the diff from the empty document |
+| `changeWords` | The words of each change of a list, each with the document before it |
+| `decide`, `Decision`, `DecideProblem`, `decideProblemText` | The kept changes on the head document, or the problem |
+| `conflictOf`, `VersionConflict` | The conflict rule of a write |
+| `versionProblems`, `proposalProblems`, `readVersion`, `readProposal`, `FieldProblem` | The checks of the two documents, with a JSON Pointer to each bad field |
+
 ## License
 
 MIT

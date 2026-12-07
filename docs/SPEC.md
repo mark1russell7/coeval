@@ -821,6 +821,17 @@ A document can have many fragments, for example one file for each owner. Each fr
 | --- | --- |
 | SEM.RULES | Each inference rule of `SEMANTICS.md` names the IDs of this file that it covers. Each of these IDs is in this file and has a test. |
 
+## Versions and proposals
+
+The entry `/versions` keeps the versions of a document and the proposals against a version. A document type gives its change algebra (D257).
+
+| ID | Rule |
+| --- | --- |
+| VER.REPLAY | The replay at a version applies the changes of versions 1 to that version, in the order of their numbers. The order of the stored versions does not change the result. |
+| VER.KEEP-ALL | A decide that keeps each change of a proposal gives the same document as the apply of those changes to the head document. |
+| VER.KEEP-NONE | A decide that keeps no change gives the head document and an empty list of changes. It makes no version. |
+| VER.FIRST | The first changes of a document, applied to the empty document, give that document again. |
+
 ## The package
 
 | ID | Rule |

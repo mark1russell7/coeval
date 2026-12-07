@@ -7322,3 +7322,27 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The list belongs in the core, not in the package of the builder. | Accepted. `OPERATIONS` is in the core, and the host table adds to it. |
 
 **SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: the table, `applyOperation`, `applyOperations` and `GITHUB_OPERATIONS` are new, and no export changes. Before 1.0.0, a new feature is a PATCH.
+
+## D257 (2026-12-07): document versions and proposals are a new entry `/versions`, generic over a change algebra
+
+**Context.** Hosts keep the versions of documents and the proposals of a helper against a version. A person keeps or drops each change of a proposal. One host had this core in its own code, for one document type. A drawing board, a page document and a workflow need the same core.
+
+**The decision.**
+
+- The new entry `/versions` holds the core. It knows a document only through a change algebra: `empty`, `diff`, `apply`, `read`, `changeText` and `problemText`. The function `isChange` is optional.
+- The type `ChangeAlgebra` is structural. A package gives its algebra as a plain object, with no import of coeval.
+- `apply` and `read` give a `Result` of `@mark1russell7/optional`, the home of results.
+- A version document holds the changes from the version before. `replayAt` applies the versions in any order, and the reader of the algebra reads the result.
+- A proposal holds changes against one base version, a note and one decision for each change: `open`, `kept` or `dropped`.
+- `decide` applies the kept changes to the head document, not to the base version. A decide that keeps no change makes no version.
+- `conflictOf` gives `CONFLICT` when the head version is not the version that the write read.
+- The checks give a JSON Pointer and the words of each bad field. A host names the field of its subject, for example `board`, so its stored documents do not change.
+- The entry has no I/O and no store. The host keeps the documents in its own collections, with its own ids.
+
+**Alternatives.**
+
+- An entry of the board package. Rejected. A page document then depends on the drawing boards.
+- A new package. Rejected. coeval owns the stored envelope of a document, and `version` is one of its store keys.
+- A core that holds whole documents, not changes. Rejected. A proposal needs the words of each change, and a version of changes is small.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH. Before 1.0.0, a new entry is a feature, and a feature is a PATCH.
