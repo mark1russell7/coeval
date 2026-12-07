@@ -219,6 +219,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D249 | A run store adapter moves each large value of a record to a content-addressed blob store. Retention rules as data decide which ended runs go (W19). |
 | D250 | A workspace input tells its default workspace for the value `null`. The grant check then asks the grant of that default (W45). |
 | D251 | The check and the runner examine each step value against the input schema of its procedure. A bad field gives `input-schema` or `#INPUT!` (W46). |
+| D252 | The run budget gets a budget for each workspace from the host, a share for each document and a trace of the origin of each run (W37). |
 
 ## Open
 

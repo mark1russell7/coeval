@@ -27,6 +27,19 @@ export interface TriggerEvent {
    * the depth 0. The host gives the depth of the calling run plus 1.
    */
   readonly depth?: number;
+  /**
+   * The runs above this run, the oldest first: the trace of its origin. The host gives the field `origin` of the call or
+   * of the write that caused this event. The runner refuses a run when its document is in the trace too many times.
+   */
+  readonly origin?: readonly RunOrigin[];
+}
+
+/** One run in the trace of the origin of a run: the run id, its workspace and its document. */
+export interface RunOrigin {
+  readonly run: string;
+  readonly workspace: string;
+  /** The id of the document: the field `document` of the start request, or the hash of the document. */
+  readonly document: string;
 }
 
 /** The outcome of one effect, after the redaction of the host. */
@@ -44,6 +57,8 @@ export type RunEntry =
       readonly trigger: TriggerEvent;
       readonly inputs: unknown;
       readonly time: number;
+      /** The id of the document in the store of the host, from the start request. */
+      readonly document?: string;
     }
   | { readonly type: "grant"; readonly at: string; readonly from: string; readonly access: "read" | "write"; readonly target: string; readonly ok: boolean; readonly why: string; readonly time: number }
   | { readonly type: "transition"; readonly machine: "workflow.run" | "workflow.step"; readonly instance: string; readonly from: string; readonly on: string; readonly to: string; readonly time: number; readonly due?: number }
@@ -119,6 +134,7 @@ export interface RunStore {
    * This function gives the runs of a workspace with a `start` entry at the wall time `since` or later, and with no end as `refused`.
    * The list is in the order of the appends of the `start` entries. The run budget reads it, so the count includes the runs of each runner and stays after a restart.
    * With no such function, each runner counts only its own runs since its start.
+   * Each start gives the id of its document, so the share of a document covers each runner too.
    */
   readonly starts?: (owner: string, since: number) => Promise<readonly RunStart[]> | readonly RunStart[];
 }
@@ -127,6 +143,8 @@ export interface RunStore {
 export interface RunStart {
   readonly run: string;
   readonly time: number;
+  /** The id of the document of the run. The share of a document counts only the starts that have it. */
+  readonly document?: string;
 }
 
 /** The answer of a resume of a run that another runner holds: its lease is live. */
@@ -167,7 +185,7 @@ export function memoryStore(): RunStore & { readonly runs: () => readonly string
       [...records.values()].flatMap((list) => {
         const first = list[0];
         const refused = list.some((entry) => entry.type === "end" && entry.status === "refused");
-        return first?.type === "start" && first.owner === owner && first.time >= since && !refused ? [{ run: first.run, time: first.time }] : [];
+        return first?.type === "start" && first.owner === owner && first.time >= since && !refused ? [{ run: first.run, time: first.time, document: first.document ?? first.docHash }] : [];
       }),
     runs: () => [...records.keys()],
   };

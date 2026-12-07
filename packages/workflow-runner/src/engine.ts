@@ -6,7 +6,7 @@ import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type ProcedureInfo, checkWorkflow, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
-import { type Outcome, type RunEntry, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
+import { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
 export interface RunnerProcedure extends ProcedureInfo {
@@ -34,6 +34,11 @@ export interface ProcedureCall {
    * The host takes the depth from this field, not from the inputs of the call.
    */
   readonly depth: number;
+  /**
+   * The trace of the origin of this call: the origin of the run, and the run at its end. A host starts a workflow
+   * from this call, or from a write of this call. Then it gives this list in the field `origin` of the trigger.
+   */
+  readonly origin: readonly RunOrigin[];
   /** The signal of the time limit of the step. */
   readonly signal: AbortSignal;
 }
@@ -117,6 +122,15 @@ export interface RunnerLimits {
   readonly starts?: number;
   /** The time of the run budget, in milliseconds. The default is 600000 (10 minutes). */
   readonly startWindow?: number;
+  /**
+   * The share of one document: the part of the run budget that the runs of one document can use, from 0 to 1. The runner
+   * refuses a run of a document that has its share of starts in the window. A manual run gets no check of the share. The default is 0.5.
+   */
+  readonly share?: number;
+  /** The most times that the document of a run is in the trace of its origin. The runner refuses a run with more. The default is 8. */
+  readonly loops?: number;
+  /** The most runs in the trace of the origin of a run. The runner refuses a run with more. The default is 64. */
+  readonly origin?: number;
   /** The most time of one question to the `reconcile` port, in milliseconds. With no answer in this time, the effect stays in doubt. The default is 30000. */
   readonly reconcile?: number;
   /**
@@ -141,6 +155,16 @@ export interface RunnerWarning {
   readonly until: number;
   /** The text of the warning. */
   readonly message: string;
+}
+
+/** The run budget of one workspace from the host. A field that is not given, or that is not valid, keeps the value of the limits. */
+export interface RunBudget {
+  /** The most runs that start in the workspace in the time `startWindow`. */
+  readonly starts?: number;
+  /** The time of the budget, in milliseconds. */
+  readonly startWindow?: number;
+  /** The part of the budget that the runs of one document can use, from 0 to 1. */
+  readonly share?: number;
 }
 
 /** The ports of the runner. The runner names no host: the host gives each port. */
@@ -175,6 +199,11 @@ export interface RunnerOptions {
   /** The limits. */
   readonly limits?: RunnerLimits;
   /**
+   * The budget port. It gives the run budget of a workspace, so each workspace can have its own numbers. No port, no
+   * answer and a throw keep the limits of the runner.
+   */
+  readonly budget?: (workspace: string) => RunBudget | undefined | Promise<RunBudget | undefined>;
+  /**
    * The id of this runner in the leases of the runs. A runner with the same id resumes its runs at once after a restart.
    * Another runner waits for the end of the lease. The default is a new random id. Each runner instance also writes a
    * random nonce in its leases. A live lease of this id with another nonce gives `RunHeld` and a warning.
@@ -197,6 +226,11 @@ export interface StartRequest {
   readonly trigger: TriggerEvent;
   /** The inputs of the run. */
   readonly inputs?: Readonly<Record<string, unknown>>;
+  /**
+   * The id of the document in the store of the host. The share of a document and the trace of an origin use it. With no
+   * id, they use the hash of the document. The run id does not use it.
+   */
+  readonly document?: string;
 }
 
 /** The end of a run. */
@@ -424,6 +458,30 @@ function startsBefore(starts: readonly RunStart[], run: string, time: number): n
   return starts.filter((start, index) => start.run !== run && (start.time < time || (start.time === time && (place < 0 || index < place)))).length;
 }
 
+/** This function reads the trace of the origin of a trigger. A trace of a wrong shape gives the reason of a refusal. */
+function originOf(given: unknown): readonly RunOrigin[] | string {
+  if (given === undefined) return [];
+  if (!Array.isArray(given)) return "The origin of the trigger is not a list.";
+  const out: RunOrigin[] = [];
+  for (const [index, item] of given.entries()) {
+    const one = readRecord(item);
+    const run = one?.["run"];
+    const workspace = one?.["workspace"];
+    const document = one?.["document"];
+    if (typeof run !== "string" || typeof workspace !== "string" || typeof document !== "string") {
+      return `The item ${String(index)} of the origin of the trigger is not a run. It needs the text fields run, workspace and document.`;
+    }
+    out.push({ run, workspace, document });
+  }
+  return out;
+}
+
+/** This function gives the ids of some runs of a trace for a message: at most 5, and the count of the others. */
+function runsText(runs: readonly RunOrigin[]): string {
+  const shown = runs.slice(0, 5).map((one) => one.run).join(", ");
+  return runs.length > 5 ? `${shown} and ${String(runs.length - 5)} more` : shown;
+}
+
 /**
  * This function reads an answer of the reconcile port. It gives the outcome to record, or the reason of a doubt. The
  * outcome gets the redaction and the size limit of a call. An answer of a wrong shape gives a doubt.
@@ -454,7 +512,7 @@ const INPUT_PROBLEMS_SHOWN = 5;
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, reconcile: 30_000, releaseWait: 60_000 };
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, releaseWait: 60_000 };
 
 /**
  * This function makes a runner of workflows. The runner records each run in the store, and each record is the log of
@@ -495,6 +553,22 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       // A failure of the store at this check changes nothing.
     }
   }
+  /** This function gives the run budget of a workspace: the answer of the budget port. Each field that it does not give comes from the limits. */
+  async function budgetOf(owner: string): Promise<Required<RunBudget>> {
+    let given: RunBudget | undefined;
+    try {
+      given = await options.budget?.(owner);
+    } catch {
+      given = undefined;
+    }
+    const pick = (value: unknown, fallback: number, valid: (value: number) => boolean): number => (typeof value === "number" && Number.isFinite(value) && valid(value) ? value : fallback);
+    return {
+      starts: pick(given?.starts, limits.starts, (value) => Number.isInteger(value) && value >= 0),
+      startWindow: pick(given?.startWindow, limits.startWindow, (value) => value > 0),
+      share: pick(given?.share, limits.share, (value) => value > 0 && value <= 1),
+    };
+  }
+
   /** The starts of the new runs of this runner, by workspace. The runner reads them when the store gives no function `starts`. */
   const started = new Map<string, RunStart[]>();
 
@@ -523,9 +597,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       trigger: options.redact(request.trigger) as TriggerEvent,
       inputs: options.redact({ ...defaultsOf(request.doc), ...request.inputs }),
       time: wall(),
+      ...(request.document === undefined ? {} : { document: request.document }),
     };
     await options.store.append(id, 0, start);
-    started.set(request.owner, [...(started.get(request.owner) ?? []), { run: id, time: start.time }]);
+    started.set(request.owner, [...(started.get(request.owner) ?? []), { run: id, time: start.time, document: start.document ?? start.docHash }]);
     return resume(id);
   }
 
@@ -609,12 +684,15 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
     private readonly id: string;
     private readonly first: RunEntry & { readonly type: "start" };
+    /** The id of the document of the run: the field `document` of the start, or the hash of the document. */
+    private readonly document: string;
     private readonly entries: RunEntry[];
     private readonly prior: Prior;
 
     constructor(id: string, first: RunEntry & { readonly type: "start" }, entries: RunEntry[], prior: Prior) {
       this.id = id;
       this.first = first;
+      this.document = first.document ?? first.docHash;
       this.entries = entries;
       this.prior = prior;
       this.doc = first.doc;
@@ -837,6 +915,12 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return this.finish("succeed", "succeeded", "Each job succeeded or was skipped.", outputs);
     }
 
+    /** This function gives the trace of the origin of a call of this run: the origin of the run, and this run. */
+    private callOrigin(): readonly RunOrigin[] {
+      const origin = originOf(this.first.trigger.origin);
+      return [...(typeof origin === "string" ? [] : origin), { run: this.id, workspace: this.first.owner, document: this.document }];
+    }
+
     /** The checks before the first effect: the document, the owner and the trigger. */
     private async precheck(): Promise<RunResult | undefined> {
       const problems = [
@@ -849,14 +933,48 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       if (this.first.workspace !== this.first.owner) {
         return this.finish("refuse", "refused", `The document names the workspace ${JSON.stringify(this.first.workspace)}, and the workspace ${this.first.owner} holds it.`);
       }
-      const earlier = startsBefore(await startsSince(this.first.owner, this.first.time - limits.startWindow), this.id, this.first.time);
-      if (earlier >= limits.starts) {
-        started.set(this.first.owner, (started.get(this.first.owner) ?? []).filter((start) => start.run !== this.id));
+      const unstart = (): void => void started.set(this.first.owner, (started.get(this.first.owner) ?? []).filter((start) => start.run !== this.id));
+      const origin = originOf(this.first.trigger.origin);
+      if (typeof origin === "string") {
+        unstart();
+        return this.finish("refuse", "refused", origin);
+      }
+      if (origin.length > limits.origin) {
+        unstart();
+        return this.finish("refuse", "refused", `The origin of the run holds ${String(origin.length)} runs. The limit is ${String(limits.origin)}.`);
+      }
+      const loops = origin.filter((one) => one.workspace === this.first.owner && one.document === this.document);
+      if (loops.length > limits.loops) {
+        unstart();
         return this.finish(
           "refuse",
           "refused",
-          `The run budget of the workspace ${this.first.owner} is ${String(limits.starts)} runs in ${String(limits.startWindow / 1000)} seconds, and ${String(earlier)} runs started before this run in that time. A loop through a feed or a wide tree of runs can cause it.`,
+          `The document of this run is ${String(loops.length)} times in the origin of the run. The limit is ${String(limits.loops)}. A loop goes through the runs ${runsText(loops)}.`,
         );
+      }
+      const budget = await budgetOf(this.first.owner);
+      const window = `${String(budget.startWindow / 1000)} seconds`;
+      const recent = await startsSince(this.first.owner, this.first.time - budget.startWindow);
+      const earlier = startsBefore(recent, this.id, this.first.time);
+      if (earlier >= budget.starts) {
+        unstart();
+        return this.finish(
+          "refuse",
+          "refused",
+          `The run budget of the workspace ${this.first.owner} is ${String(budget.starts)} runs in ${window}, and ${String(earlier)} runs started before this run in that time. A loop through a feed or a wide tree of runs can cause it.`,
+        );
+      }
+      if (this.first.trigger.kind !== "manual") {
+        const share = Math.max(1, Math.ceil(budget.starts * budget.share));
+        const mine = startsBefore(recent.filter((one) => one.document === this.document), this.id, this.first.time);
+        if (mine >= share) {
+          unstart();
+          return this.finish(
+            "refuse",
+            "refused",
+            `The share of one document is ${String(share)} of the ${String(budget.starts)} runs in ${window}, and ${String(mine)} runs of this document started before this run in that time. A manual run of the document can still start.`,
+          );
+        }
       }
       const trigger = this.first.trigger;
       const depth = trigger.depth ?? 0;
@@ -1234,7 +1352,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       open.add(at);
       let outcome: Outcome;
       try {
-        const value = options.redact(await options.call({ procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, depth: this.first.trigger.depth ?? 0, signal }));
+        const value = options.redact(await options.call({ procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, depth: this.first.trigger.depth ?? 0, origin: this.callOrigin(), signal }));
         const bytes = JSON.stringify(value ?? null).length;
         outcome = bytes > limits.outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(limits.outcomeBytes)}.` } : { ok: true, value: value ?? null };
       } catch (error) {
