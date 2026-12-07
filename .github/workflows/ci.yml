@@ -26,7 +26,7 @@ defaults:
 
 jobs:
   ci:
-    uses: mark1russell7/template/.github/workflows/reusable-ci.yml@1c012ca75898046cf806b464c99514d0b2fade3d # main
+    uses: mark1russell7/template/.github/workflows/reusable-ci.yml@07b6c23e2b9df1b144b41e230bf37f70a1f86c2c # main
     with:
       # The property test of one meaning (K9) examines more documents in CI than in a local run
       env: '{"COEVAL_AGREE_COUNT": "2000"}'
@@ -34,7 +34,7 @@ jobs:
   # The site of .github/site.json: the build, the site check and the probe, with no deploy (CI.md of the
   # template, "The site config"). The Pages workflow deploys the same site from main.
   site:
-    uses: mark1russell7/template/.github/workflows/reusable-pages-check.yml@1c012ca75898046cf806b464c99514d0b2fade3d # main
+    uses: mark1russell7/template/.github/workflows/reusable-pages-check.yml@07b6c23e2b9df1b144b41e230bf37f70a1f86c2c # main
     permissions:
       contents: read
 
