@@ -1,5 +1,13 @@
 # @mark1russell7/workflow
 
+## 0.2.7
+
+### Patch Changes
+
+- 3da7a73: The steps of a workflow give the mode of the builder. A call of a procedure gives a general workflow, and a step of GitHub gives a GitHub workflow. The bar shows the mode. The general check gives the error `step-call` for a step that is not a call of the host. The GitHub check gives this error for a call of a procedure.
+- 59c3dcf: A workflow keeps the hashes of its catalogs in the field `catalogs`. The functions `catalogHash` and `startsHash` compute them from the facts of the check. The check gives the warning `catalog-changed` for an old hash. The function `catalogDiff` gives the changes of each procedure. The builder shows the changes for the open workflow after a load of a catalog, and a save writes the new hashes.
+- e7b6948: The search of workspace inputs reads nested records, the items of a list, `anyOf`, `oneOf`, `allOf` and a local `$ref`. A nested input gets a JSON Pointer as its name. The part `*` stands for each item of a list. The check and the runner ask the grant of each target. A missing target stops the call.
+
 ## 0.2.6
 
 ### Patch Changes
