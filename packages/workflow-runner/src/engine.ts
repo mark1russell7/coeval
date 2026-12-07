@@ -321,7 +321,14 @@ interface Prior {
   readonly jobs: ReadonlyMap<string, RunEntry & { readonly type: "job-end" }>;
   readonly rows: ReadonlyMap<string, readonly unknown[]>;
   readonly states: ReadonlyMap<string, { readonly state: string; readonly runs: number; readonly due?: number }>;
+  /** The recorded start of each job: the wall time of its first entry, the rows of its matrix or a transition of a step. */
+  readonly jobStarts: ReadonlyMap<string, number>;
   readonly end?: RunEntry & { readonly type: "end" };
+}
+
+/** This function gives the job id of a step instance: `build`, `build[a1b2]` and `build/test#2` all give `build`. */
+function jobOfInstance(instance: string): string {
+  return /^[^/[]*/.exec(instance)?.[0] ?? instance;
 }
 
 function priorOf(entries: readonly RunEntry[]): Prior {
@@ -331,8 +338,15 @@ function priorOf(entries: readonly RunEntry[]): Prior {
   const jobs = new Map<string, RunEntry & { readonly type: "job-end" }>();
   const rows = new Map<string, readonly unknown[]>();
   const states = new Map<string, { state: string; runs: number; due?: number }>();
+  const jobStarts = new Map<string, number>();
+  const begin = (job: string, time: number): void => {
+    const was = jobStarts.get(job);
+    if (was === undefined || time < was) jobStarts.set(job, time);
+  };
   let end: (RunEntry & { readonly type: "end" }) | undefined;
   for (const entry of entries) {
+    if (entry.type === "rows") begin(entry.job, entry.time);
+    else if (entry.type === "transition" && entry.machine === "workflow.step") begin(jobOfInstance(entry.instance), entry.time);
     if (entry.type === "effect-start") starts.set(entry.at, entry);
     else if (entry.type === "effect-end") ends.set(entry.at, entry.outcome);
     else if (entry.type === "step-end") steps.set(entry.instance, entry);
@@ -343,7 +357,7 @@ function priorOf(entries: readonly RunEntry[]): Prior {
       states.set(entry.instance, { state: entry.to, runs: was.runs + (entry.to === "running" ? 1 : 0), ...(entry.due === undefined ? {} : { due: entry.due }) });
     } else if (entry.type === "end") end = entry;
   }
-  return { ends, starts, steps, jobs, rows, states, ...(end === undefined ? {} : { end }) };
+  return { ends, starts, steps, jobs, rows, states, jobStarts, ...(end === undefined ? {} : { end }) };
 }
 
 /** The short hash of a matrix row. The address of a row does not change when the order of the rows changes. */
@@ -1045,8 +1059,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         });
         let status: StepStatus = "succeeded";
         let outputs: unknown = {};
-        // The time limit of the job counts from its start in this process. Each step of the job ends by it.
-        const deadline = typeof j["timeout"] === "number" ? options.clock.now() + j["timeout"] * 1000 : undefined;
+        // The time limit of the job counts from its recorded start, also across a resume. Each step of the job ends by it.
+        // The record keeps wall times, and the deadline is on the clock of the timers: the rest of the limit joins the two.
+        const started = this.prior.jobStarts.get(id) ?? wall();
+        const deadline = typeof j["timeout"] === "number" ? options.clock.now() + Math.max(0, started + j["timeout"] * 1000 - wall()) : undefined;
         for (const instance of instances) {
           const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline);
           if (ended.status !== "succeeded") status = ended.status;
