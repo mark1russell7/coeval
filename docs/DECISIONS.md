@@ -6974,3 +6974,28 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The new error `step-call` refuses a document that passed before. | Accepted. A step of another kind did not run on the runner at any time, thus the error tells an old fault early. Before 1.0.0, the change is a PATCH of `workflow`. |
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: a new error code of the check (before 1.0.0, a fix is a PATCH). `@mark1russell7/workflow-github` gets PATCH: the mode from the document and the error `step-call` of the GitHub check.
+
+## D247 (2026-12-07): a nested workspace input has a JSON Pointer as its name
+
+**The decision.**
+
+- The function `workspaceInputsOfSchema` finds each property with the keyword `x-workspace` in an input schema. It reads nested records, the items of a list, `anyOf`, `oneOf`, `allOf` and a local `$ref`.
+- A top property keeps its plain name, thus the old names do not change. A nested property gets a JSON Pointer (RFC 6901) from the inputs, for example `/target/workspace`.
+- The part `*` stands for each item of a list, for example `/targets/*/workspace`. A top name that starts with `/` is a pointer too, thus the two forms do not clash.
+- The function `inputTargets` gives each value of such a name in the inputs of a call. The check and the runner ask the grant of each value.
+- A missing value stops the call, the same as a missing top input before. A list with no items gives no target, because the call names no workspace.
+- The check gives the warning `grant-at-run` for a target that an expression gives. The runner then asks the grant at the run.
+- The search stops at a cycle of references, at a reference to another document and at a depth of 8.
+
+**The probe.** Before this change, a schema with the keyword `x-workspace` in a nested record gave no workspace input. The check and the runner then asked no grant for that call. The tests hold a nested record, a list, a branch of `anyOf`, a `$ref` and a cycle.
+
+**The case against.** No critic agent read the facts, because the machine was over its start cap. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| A host that reads the field `workspaces` as plain names misreads a pointer. | Accepted. A plain name does not change. Such a host finds no input with the pointer name, thus it refuses the call. |
+| A nullable record, for example `anyOf` of `null` and a record with a workspace, refuses the value `null`. | Accepted as a limit. The refusal is safe: the procedure can choose a default workspace for `null`. Row W45 records the follow-up. |
+| A record inside a literal value with a key `type` reads as an expression. | Accepted as a limit. The check then gives a warning, and the runner asks the grant at the run. |
+| A property deeper than 8 levels gives no workspace input. | Accepted as a limit. The limit stops a large schema, and no schema of the client is so deep. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the nested names and two new exports (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the grant of each nested target.
