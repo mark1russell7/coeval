@@ -1,4 +1,5 @@
-import { type WorkflowCheckOptions, type WorkflowIssue, checkWorkflow } from "@mark1russell7/workflow";
+import { isRecord } from "@mark1russell7/coeval";
+import { type WorkflowCheckOptions, type WorkflowIssue, checkWorkflow, getIn } from "@mark1russell7/workflow";
 import { githubContextIssues } from "./contexts.ts";
 import { scriptInjections } from "./inject.ts";
 import { GITHUB_CALLS, GITHUB_NAMES, githubMachine } from "./language.ts";
@@ -39,5 +40,23 @@ export function checkGitHub(doc: unknown, options: WorkflowCheckOptions = {}): r
   // The core check already tells about a name at these paths. One problem at a path is enough.
   const told = new Set(issues.filter((issue) => NAME_CODES.has(issue.code)).map((issue) => JSON.stringify(issue.at)));
   const contexts = githubContextIssues(doc).filter((issue) => !told.has(JSON.stringify(issue.at)));
-  return [...issues, ...contexts, ...scriptInjections(doc)];
+  return [...issues, ...contexts, ...scriptInjections(doc), ...procedureSteps(doc)];
+}
+
+/**
+ * This function finds each step that calls a procedure of a catalog. GitHub Actions runs actions, scripts and called
+ * workflows only, thus such a step is an error of the code `step-call` in a GitHub workflow.
+ */
+function procedureSteps(doc: unknown): readonly WorkflowIssue[] {
+  const jobs = getIn(doc, ["value", "jobs"]);
+  if (!isRecord(jobs)) return [];
+  return Object.entries(jobs).flatMap(([id, job]) => {
+    const steps = getIn(job, ["value", "steps"]);
+    return (Array.isArray(steps) ? steps : []).flatMap((step: unknown, index) => {
+      const kind = getIn(step, ["value", "do", "type"]);
+      if (!Array.isArray(kind) || kind[0] !== "procedure") return [];
+      const at = ["value", "jobs", id, "value", "steps", index, "value", "do"];
+      return [{ level: "error" as const, code: "step-call", at, message: `The step calls the procedure ${kind.slice(1).join(".")}. A GitHub workflow uses actions, scripts and called workflows only.` }];
+    });
+  });
 }

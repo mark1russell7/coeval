@@ -88,6 +88,14 @@ describe("checkWorkflow", () => {
     expect(codes).toContain("cron");
     expect(codes.some((code) => code.startsWith("#"))).toBe(true);
   });
+  it("finds a step that is not a call of the host, and accepts a call of a namespace of the options", () => {
+    const doc = clone(SAMPLE_WORKFLOW);
+    doc.value.jobs.build.value.steps[0].value.do = { type: ["github", "run"], value: { script: "make" } };
+    const issues = checkWorkflow(doc).filter((issue) => issue.code === "step-call");
+    expect(issues.map((issue) => issue.at.join("/"))).toEqual(["value/jobs/build/value/steps/0/value/do"]);
+    expect(issues[0]?.message).toContain("github.run");
+    expect(checkWorkflow(doc, { callNamespaces: ["github"] }).map((issue) => issue.code)).not.toContain("step-call");
+  });
 });
 
 describe("the language", () => {

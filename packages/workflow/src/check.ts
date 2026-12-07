@@ -312,6 +312,8 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   const jobs = recordOr(value["jobs"]);
   const jobIds = new Set(Object.keys(jobs));
   const hostNames = options.hostNames ?? [];
+  /** The namespaces of the calls that the host runs. */
+  const calls = new Set(["procedure", ...(options.callNamespaces ?? [])]);
 
   /** The output type of each step of the current job, by its id, from the procedures of the options. */
   let stepTypes = new Map<string, ValueType>();
@@ -477,7 +479,13 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       if (s["retry"] !== undefined) retryIssues(s["retry"], [...sat, "value", "retry"], options.maxTries, report);
       timeoutIssues(s["timeout"], [...sat, "value", "timeout"], report);
       const call = s["do"];
-      if (isEnvelope(call) && Array.isArray(call.type) && call.type[0] === "procedure") checkCall(call.type.slice(1).join("."), recordOr(call.value), [...sat, "value", "do"]);
+      const head = isEnvelope(call) && Array.isArray(call.type) ? call.type[0] : undefined;
+      if (head === "procedure" && isEnvelope(call) && Array.isArray(call.type)) checkCall(call.type.slice(1).join("."), recordOr(call.value), [...sat, "value", "do"]);
+      // The runner runs calls only. A step of another kind, for example a GitHub step in a general workflow, cannot run on this host.
+      else if (isEnvelope(call) && !(typeof head === "string" && calls.has(head))) {
+        const kind = Array.isArray(call.type) ? call.type.join(".") : String(call.type);
+        error("step-call", [...sat, "value", "do"], `The step does ${kind}. This host runs calls of ${[...calls].join(", ")} only, for example { type: ["procedure", "git", "clone"], value }.`);
+      }
       if (typeof s["id"] === "string") {
         if (!ID.test(s["id"])) error("step-id", [...sat, "value", "id"], `A step id has letters, digits, _ and -. ${JSON.stringify(s["id"])} does not.`);
         else if (seen.has(s["id"])) error("step-id-twice", [...sat, "value", "id"], `Two steps of the job ${id} have the id ${s["id"]}.`);
@@ -541,7 +549,6 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   }
 
   // The secrets: each one is declared, and only a call reads it.
-  const calls = new Set(["procedure", ...(options.callNamespaces ?? [])]);
   for (const secret of secretsIn(value, root, false, calls)) {
     if (options.openSecrets !== true && typeof secret.name === "string" && !secretNames.has(secret.name)) error("secret-unknown", secret.at, `The workflow declares no secret ${secret.name}.`);
     if (!secret.inCall) error("secret-place", secret.at, "A secret can only be an input of a call, a value of env or a test of its presence (secret != ''). A text, a condition or an output cannot hold it.");

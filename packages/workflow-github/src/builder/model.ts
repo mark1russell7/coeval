@@ -386,6 +386,34 @@ export function newGeneralWorkflow(catalog: Catalog): unknown {
   };
 }
 
+/** The two modes of the builder: a general workflow calls procedures, and a GitHub workflow uses actions and scripts. */
+export type BuilderMode = "general" | "github";
+
+/**
+ * This function reads the mode of a workflow from its document. A step that calls a procedure gives `general`. A step
+ * of GitHub (an action, a script or a called workflow) or a job with a GitHub layer gives `github`. A document with no
+ * such mark, or with marks of the two modes, gives `undefined`: the builder then keeps the mode of the last load.
+ */
+export function modeOfDoc(doc: unknown): BuilderMode | undefined {
+  const jobs = getIn(doc, ["value", "jobs"]);
+  if (!isRecord(jobs)) return undefined;
+  let general = false;
+  let github = false;
+  for (const job of Object.values(jobs)) {
+    if (isRecord(getIn(job, ["value", "layers", "github"]))) github = true;
+    const steps = getIn(job, ["value", "steps"]);
+    if (!Array.isArray(steps)) continue;
+    for (const step of steps) {
+      const kind = getIn(step, ["value", "do", "type"]);
+      const head = Array.isArray(kind) ? kind[0] : undefined;
+      if (head === "procedure") general = true;
+      else if (head === "github") github = true;
+    }
+  }
+  if (general === github) return undefined;
+  return general ? "general" : "github";
+}
+
 /** A job in the diagram: its box and its counts. */
 export interface JobBox {
   readonly id: string;

@@ -6950,3 +6950,27 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The table gives `secrets` and `vars` at many keys, but the tray offers no value of them. | Accepted. A secret or a variable of a repository is not in the document. The tray offers only the values that it knows. |
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The new exports are `contextKeyAt` and `githubChoicesAt`.
+
+## D246 (2026-12-07): the steps of the document give the mode of the builder, and each check refuses a step of the other mode
+
+**The decision.**
+
+- The function `modeOfDoc` reads the mode from the steps of a workflow. A call of a procedure gives `general`. An action, a script, a called workflow or a job with a GitHub layer gives `github`.
+- A document with no such step, or with steps of the two modes, gives no mode. The builder then keeps the mode of the last load: the start choice, the starter, the pasted YAML or the saved record.
+- The mode of a saved record is a hint for the list. The builder reads the document. A record with the wrong mode opens in the mode of its steps.
+- The bar of the builder shows the mode: "A general workflow" or "A GitHub workflow".
+- The general check gives the error `step-call` for a step that is not a call of the host. The kind of its `do` is then not `procedure` and not a namespace of `callNamespaces`. The runner runs calls only, thus such a step cannot run.
+- The GitHub check gives the error `step-call` for a step that calls a procedure. GitHub Actions runs actions, scripts and called workflows only.
+
+**The probe.** A test of a mixed document found the gap. The general check accepted a GitHub step, and the GitHub check accepted a call of a procedure. The test holds each check against a step of the other mode.
+
+**The case against.** No critic agent read the facts, because the machine was over its start cap. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| A new workflow with no step still takes its mode from the menu. | Accepted. A document with no step has no fact of its mode. The first step decides, and the check of the two modes gives the same problems for an empty job. |
+| A mixed document keeps the mode of its load, and the person does not see two modes. | Accepted in part. The check of either mode gives `step-call` at each step of the other mode, thus the problem shows at its step. |
+| The saved record keeps a mode, thus two sources tell the mode. | Accepted as a limit. The field `mode` is part of the store port, and its removal is a breaking change. The builder reads the document, and the record mode only labels the list. |
+| The new error `step-call` refuses a document that passed before. | Accepted. A step of another kind did not run on the runner at any time, thus the error tells an old fault early. Before 1.0.0, the change is a PATCH of `workflow`. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: a new error code of the check (before 1.0.0, a fix is a PATCH). `@mark1russell7/workflow-github` gets PATCH: the mode from the document and the error `step-call` of the GitHub check.

@@ -61,6 +61,8 @@ import {
   triggerText,
   type Path,
   choicesAt,
+  modeOfDoc,
+  type BuilderMode,
 } from "./model.ts";
 import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
@@ -70,7 +72,7 @@ import { type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, name
 export type { WorkflowBuilderProps } from "./store.ts";
 
 /** The mode of the builder: a general workflow calls procedures of a catalog, and a GitHub workflow is for Actions. */
-type Mode = "general" | "github";
+type Mode = BuilderMode;
 
 /** The type of the data of a drag: the JSON of the expression document that the drop puts in its place. */
 const DRAG = "application/x-coeval-block";
@@ -1769,7 +1771,9 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
       current = false;
     };
   }, [manifest, manifestUrl, loads]);
-  const [mode, setMode] = useState<Mode>("general");
+  // The mode comes from the steps of the document. A document with no step of one mode keeps the mode of its load.
+  const [loadedMode, setMode] = useState<Mode>("general");
+  const mode: Mode = useMemo(() => modeOfDoc(doc) ?? loadedMode, [doc, loadedMode]);
   const [savedId, setSavedId] = useState<string | undefined>(undefined);
   // A host can give another workspace with the open workflow (the update of mountBuilder). The workflow moves to it, and the next Save makes a new saved workflow there.
   const [placed, setPlaced] = useState(workspace);
@@ -1888,6 +1892,9 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
           <button type="button" className="wfb-btn" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
             {`Starters (${String(WORKFLOW_STARTERS.length)})`}
           </button>
+          <span className="wfb-tag" data-mode={mode} title="The steps of the document give the mode.">
+            {mode === "general" ? "A general workflow" : "A GitHub workflow"}
+          </span>
           <span className="wfb-verdict" data-ok={issues.length === 0 ? "" : undefined} aria-live="polite">
             {issues.length === 0 ? "✓ No problem" : `${String(issues.length)} ${issues.length === 1 ? "problem" : "problems"}`}
           </span>
