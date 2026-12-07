@@ -1,5 +1,11 @@
 # @mark1russell7/workflow-github
 
+## 0.1.16
+
+### Patch Changes
+
+- f22079f: The tray of a GitHub workflow offers only the contexts that GitHub gives at the key of the selected place. The add-on exports `contextKeyAt` and `githubChoicesAt`.
+
 ## 0.1.15
 
 ### Patch Changes
