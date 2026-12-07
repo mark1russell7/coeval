@@ -428,7 +428,8 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | later | W4, W14 |
 | W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | later | W4 |
 | W18 | A `reconcile` port: the host tells if an in-doubt effect happened, and the run continues | done (2026-12-06, D235: the optional port `reconcile`, the answers `happened`, `not-happened` and `unknown`, and the flag `reconciled` of an `effect-end`) | W4 |
-| W19 | A blob store for large outcomes, and retention rules for the records of runs | later | W4 |
+| W19 | A blob store for large outcomes, and retention rules for the records of runs | done (D249: `blobRecords` moves each large value of an entry to a content-addressed blob store, and `retentionPlan` reads rules as data. The sweep of orphan blobs is W47) | W4 |
+| W47 | The sweep of the blobs that no record names: a blob of an append that stopped before its entry, and a blob that two runners name across processes during a sweep. It reads the keys of a blob store of the runs only | later | W19 |
 | W20 | The first npm release of `@mark1russell7/workflow-runner`: the build, the files and a changeset (0.1.0) | waiting (on the release: the bootstrap is on npm, and the version PR #477 merged on 2026-12-05) | W4, W7 |
 | W21 | Schedules: the fire times of a cron text come from the home of schedules, and a loop of the service starts each run. Until then the host gives the fire times. The builder then shows the next fire times of a schedule | waiting (on the home of schedules: a cron parser) | W4 |
 | W22 | Recovery: at its start, the service resumes each open run under a lease. A bound limits the depth of call triggers | done (2026-12-05, D227) | W4 |

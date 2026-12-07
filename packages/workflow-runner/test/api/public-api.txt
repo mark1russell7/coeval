@@ -8,6 +8,12 @@
 
 type AccessAnswer: build/engine.chunk.d.ts#AccessAnswer
 type AccessRequest: build/engine.chunk.d.ts#AccessRequest
+BLOB_FIELDS: build/index.d.ts#BLOB_FIELDS
+BLOB_INLINE_BYTES: build/index.d.ts#BLOB_INLINE_BYTES
+BlobMissing: build/index.d.ts#BlobMissing
+type BlobRecordOptions: build/index.d.ts#BlobRecordOptions
+type BlobRef: build/index.d.ts#BlobRef
+type BlobRunStore: build/index.d.ts#BlobRunStore
 type JobFacts: build/graph.d.ts#JobFacts
 type Outcome: build/record.chunk.d.ts#Outcome
 type ProcedureCall: build/engine.chunk.d.ts#ProcedureCall
@@ -17,8 +23,13 @@ type ReconcileRequest: build/engine.chunk.d.ts#ReconcileRequest
 RecordConflict: build/record.chunk.d.ts#RecordConflict
 type RecoverOptions: build/engine.chunk.d.ts#RecoverOptions
 type RecoverReport: build/engine.chunk.d.ts#RecoverReport
+type RetentionGroup: build/index.d.ts#RetentionGroup
+type RetentionPlan: build/index.d.ts#RetentionPlan
+type RetentionRule: build/index.d.ts#RetentionRule
+type RunBlobs: build/index.d.ts#RunBlobs
 type RunEffect: build/graph.d.ts#RunEffect
 type RunEntry: build/record.chunk.d.ts#RunEntry
+type RunFacts: build/index.d.ts#RunFacts
 type RunFold: build/graph.d.ts#RunFold
 type RunGraph: build/graph.d.ts#RunGraph
 type RunGraphNode: build/graph.d.ts#RunGraphNode
@@ -40,9 +51,15 @@ type StepStatus: build/record.chunk.d.ts#StepStatus
 type TriggerEvent: build/record.chunk.d.ts#TriggerEvent
 type TriggerInputs: build/engine.chunk.d.ts#TriggerInputs
 type WorkflowRunner: build/engine.chunk.d.ts#WorkflowRunner
+blobIdsOf: build/index.d.ts#blobIdsOf
+blobRecords: build/index.d.ts#blobRecords
+blobsToRelease: build/index.d.ts#blobsToRelease
 foldRunEntry: build/graph.d.ts#foldRunEntry
 foldRunRecord: build/graph.d.ts#foldRunRecord
 memoryStore: build/record.chunk.d.ts#memoryStore
+retentionPlan: build/index.d.ts#retentionPlan
+retentionProblems: build/index.d.ts#retentionProblems
+runFactsOf: build/index.d.ts#runFactsOf
 runFold: build/graph.d.ts#runFold
 runGraph: build/graph.d.ts#runGraph
 runGraphOf: build/graph.d.ts#runGraphOf
@@ -338,11 +355,99 @@ export declare function runGraph(entries: readonly RunEntry[]): RunGraph;
 ### build/graph.d.ts#runGraphOf
 export declare function runGraphOf(fold: RunFold): RunGraph;
 
+### build/index.d.ts#BLOB_FIELDS
+export declare const BLOB_FIELDS: Readonly<Partial<Record<RunEntry["type"], readonly (readonly string[])[]>>>;
+
+### build/index.d.ts#BLOB_INLINE_BYTES
+export declare const BLOB_INLINE_BYTES: number;
+
+### build/index.d.ts#BlobMissing
+export declare class BlobMissing extends Error {
+  readonly run: string;
+  readonly id: string;
+  constructor(run: string, ref: BlobRef, why: "missing" | "bad");
+}
+
+### build/index.d.ts#BlobRecordOptions
+interface BlobRecordOptions {
+  readonly inlineBytes?: number;
+}
+
+### build/index.d.ts#BlobRef
+interface BlobRef {
+  readonly at: string;
+  readonly id: string;
+  readonly bytes: number;
+}
+
+### build/index.d.ts#BlobRunStore
+interface BlobRunStore extends RunStore {
+  readonly stored: (run: string) => Promise<readonly RunEntry[]>;
+}
+
 ### build/index.d.ts#RUN_MACHINE
 export declare const RUN_MACHINE: Machine;
 
+### build/index.d.ts#RetentionGroup
+type RetentionGroup = "all" | "workflow" | "owner";
+
+### build/index.d.ts#RetentionPlan
+interface RetentionPlan {
+  readonly keep: readonly {
+    readonly run: string;
+    readonly by: number | "open" | "no-rules";
+  }[];
+  readonly remove: readonly string[];
+}
+
+### build/index.d.ts#RetentionRule
+interface RetentionRule {
+  readonly status?: readonly RunStatus[];
+  readonly workflow?: string;
+  readonly owner?: string;
+  readonly days?: number;
+  readonly last?: number;
+  readonly by?: RetentionGroup;
+}
+
+### build/index.d.ts#RunBlobs
+interface RunBlobs {
+  readonly put: (bytes: Uint8Array) => Promise<{
+    readonly id: string;
+  }>;
+  readonly get: (id: string) => Promise<Uint8Array | undefined>;
+}
+
+### build/index.d.ts#RunFacts
+interface RunFacts {
+  readonly run: string;
+  readonly workflow: string;
+  readonly owner: string;
+  readonly status: RunStatus | "open";
+  readonly started: number;
+  readonly ended?: number;
+}
+
 ### build/index.d.ts#STEP_MACHINE
 export declare const STEP_MACHINE: Machine;
+
+### build/index.d.ts#blobIdsOf
+export declare function blobIdsOf(entries: readonly RunEntry[]): string[];
+
+### build/index.d.ts#blobRecords
+export declare function blobRecords(store: RunStore, blobs: RunBlobs, options?: BlobRecordOptions): BlobRunStore;
+
+### build/index.d.ts#blobsToRelease
+export declare function blobsToRelease(removed: readonly (readonly RunEntry[])[], kept: readonly (readonly RunEntry[])[]): string[];
+
+### build/index.d.ts#retentionPlan
+export declare function retentionPlan(runs: readonly RunFacts[], rules: readonly RetentionRule[], now: number): RetentionPlan;
+
+### build/index.d.ts#retentionProblems
+export declare function retentionProblems(value: unknown): string[];
+
+### build/index.d.ts#runFactsOf
+export declare function runFactsOf(entries: readonly RunEntry[]): RunFacts | undefined;
 
 ### build/record.chunk.d.ts#Outcome
 type Outcome = {

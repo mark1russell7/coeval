@@ -7025,3 +7025,35 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A full SHA-256 is long for a document that a person reads. | Accepted. The hash is short beside a step, and a short prefix makes collisions more probable. |
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: a new optional field, new exports, a new warning and a new error code (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-github` gets PATCH: the list of changes and the stamp at a save.
+
+## D249 (2026-12-07): a large value of a run record goes to a content-addressed blob store, and retention rules as data trim the records
+
+**The decision.**
+
+- `blobRecords(store, blobs)` wraps a run store. The runner and its engine do not change.
+- An append moves each value of `BLOB_FIELDS` with more than `inlineBytes` bytes (64 KiB by default) to the blob store. These values are the outcome, the payload, the value of a step, the outputs, the rows and the document of the start.
+- The blob is the UTF-8 bytes of the canonical JSON (RFC 8785) of the value. Its id is the SHA-256 of the bytes, so one value is one blob.
+- The entry keeps `null` at the place of the value, and its field `blobs` names the place (a JSON Pointer), the id and the count of bytes.
+- The blob goes first and the entry last. Thus each blob that an entry names is in the store.
+- The adapter computes the SHA-256 itself. A blob store that gives another id stops the append, and the record gets no entry.
+- A read puts each value back after a check of its SHA-256. A missing blob or a blob with other bytes gives `BlobMissing`.
+- `stored` gives the entries as the inner store holds them, for a view that does not need the large values.
+- The blob port is `put` and `get`. The blob store of the home of backups fits it, and a test uses that store.
+- The limit `outcomeBytes` of the runner stays the bound of one value in memory. A host with a blob store can raise it.
+- `retentionPlan(runs, rules, now)` is a pure query over the facts of all runs. A run with no end stays, and with no rules each run stays.
+- A rule matches by status, workflow and workspace. A matched run stays when it ended in the last `days` days, or when it is one of the `last` newest runs of its group.
+- `retentionProblems` checks rules as data from a settings file. `blobsToRelease` gives each blob that a removed run names and no kept run names.
+
+**The probe.** A test starts a run with an outcome of three times the inline limit. The record holds one blob for the outcome and the value of the step. A second runner resumes the run from the blobs with no new call. A second test sends the values through the blob store of the home of backups.
+
+**The case against.** No critic agent read the facts, because of the hold of the organizer on new processes. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| An append that stops after the blob and before the entry leaves a blob that no record names. `blobsToRelease` does not see it. | Accepted as a limit with an end: W47 sweeps the keys of a blob store of the runs. Such a blob takes space and changes no record. |
+| Two runners in two processes: a sweep can remove a blob that a new run names again, because a second put of the same bytes writes nothing. | Accepted as a limit with an end (W47). A host with one writer starts the sweep in the process of its appends. |
+| The retention rules belong in the home of backups, which plans rules of snapshots. | The facts differ: the rules of a run read its status, its workflow and its workspace. The rules of snapshots keep calendar buckets. When that home gives buckets of times, `days` can use them. |
+| A view that reads the record gets each large value back. | `stored` gives the record with no large value. |
+| A larger `inlineBytes` keeps more in the record, and a smaller one makes more blobs. | The default of 64 KiB keeps an ordinary record whole. A host sets its own value. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new exports, and no change of the runner (before 1.0.0, a feature is a PATCH).
