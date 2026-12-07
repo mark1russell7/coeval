@@ -1,5 +1,17 @@
 # @mark1russell7/workflow-runner
 
+## 0.5.0
+
+### Minor Changes
+
+- b4b1dbd: A step repeats until a condition (D254). The field `repeat` has `until`, `passes`, `every`, `within` and `carry`. The runner records each pass as an instance `job/step#n` and a new record entry `pass`. The runner limit `repeatPasses` counts all the passes of a run. A reader of records that knows each kind of entry must read the kind `pass`.
+
+### Patch Changes
+
+- 5800655: The time limit of a job counts from its recorded start, also across a resume. Before this fix, each resume of a run gave the job a new full limit.
+- Updated dependencies [b4b1dbd]
+  - @mark1russell7/workflow@0.2.9
+
 ## 0.4.0
 
 ### Minor Changes
