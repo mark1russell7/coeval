@@ -153,6 +153,6 @@ describe("the catalog of a host in the builder", () => {
   it("without a catalog of the host, the builder shows the sample", async () => {
     const { host } = await mount({});
     expect(host.textContent).toContain("A sample catalog.");
-    expect(texts(host, ".wfb-card-head .wfb-tag")).toContain("7 procedures");
+    expect(texts(host, ".wfb-card-head .wfb-tag")).toContain("9 procedures");
   });
 });

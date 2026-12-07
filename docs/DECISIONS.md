@@ -6903,6 +6903,27 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The exports do not change.
 
+## D243 (2026-12-07): the sample of a cited answer is a starter of three procedures, and the search is BM25 with no embedding step
+
+**The decision.** The gallery has the starter "Answer from your documents", in the new task "Answer" (W16).
+
+- The step `text.load` reads the Markdown and text files of a folder. The folder is the one blank of the starter.
+- The step `text.search` divides each file into passages and ranks them with BM25 for the input `question`. It gives the best five passages as a numbered context.
+- The step `llm.complete` gets the context and the question. Its system text tells the model to cite each fact by the number of its passage.
+- The functions of the split and the rank are in the home of plain text. The procedures only read the files and write the context.
+- The sample manifest gets the entries of `text.load` and `text.search`, from the manifest of the client packages at one commit.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A search with embeddings finds a passage with other words of the same meaning. BM25 finds only the same words. | Accepted. BM25 needs no model and no index server, and its rank is the same on each host. An embedding step is a later option, with the vectors home. |
+| A host with no language model cannot do the last step. | Accepted. The check marks the step as a problem, as for each sample procedure that a host lacks. A local model is a base address of the same procedure. |
+| The model can cite a passage that does not hold the fact. | Accepted. Each hit gives its start and its end in the source text, so a page can show the cited passage next to the answer. A check of each citation is a later step. |
+| A large folder makes a large context. | Rejected. `text.load` stops at 1000 files or 20 MB by default, and `text.search` keeps five passages of at most 120 words. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The type `StarterTask` gets one more value.
+
 ## D244 (2026-12-07): the table of contexts of GitHub is data in the add-on, and the core checks the outputs of a job
 
 **The decision.** The check of a GitHub workflow knows where GitHub gives each context, and what a step and a job give.
