@@ -221,6 +221,9 @@ importers:
       '@mark1russell7/collections':
         specifier: ^0.12.0
         version: 0.12.6(zod@4.6.7)
+      '@mark1russell7/optional':
+        specifier: ^1.7.0
+        version: 1.7.0
       '@mark1russell7/rigor-generators':
         specifier: ^0.2.0
         version: 0.2.10
@@ -234,6 +237,9 @@ importers:
       '@mark1russell7/rigor-statistics':
         specifier: ^0.2.0
         version: 0.2.43
+      '@mark1russell7/rigor-testkit':
+        specifier: ^0.2.14
+        version: 0.2.14(@opentelemetry/api@1.10.0)(fast-check@4.11.0)(vitest@5.1.2)
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.11
@@ -243,6 +249,9 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      fast-check:
+        specifier: ^4.11.0
+        version: 4.11.0
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -1367,6 +1376,43 @@ packages:
     resolution: {integrity: sha512-+vYZpQa1XHYNwFiARzumnBSiXDoO6QXkGyyksg773x+HBIiAbODHmNaylF7XehFfxpayx4/2s6k6TWIn1DkgjA==}
     engines: {node: '>=22'}
 
+  '@mark1russell7/rigor-testkit@0.2.14':
+    resolution: {integrity: sha512-/nODUdlKtpj8eCvv4p+gA2hnrKA0J3Xbh8aiGQ8PJc4i2LXDGWQL/2vrqUMsGg0UgEdYxcYl+c8kzvHN3SiARg==}
+    engines: {node: '>=22'}
+    hasBin: true
+    peerDependencies:
+      '@mark1russell7/rigor-chaos': ^0.5.0
+      '@mark1russell7/rigor-proxy': ^0.5.3
+      '@opentelemetry/api': ^1.10.0
+      '@opentelemetry/api-logs': ^0.213.0 || ^0.223.0
+      '@opentelemetry/sdk-logs': ^3.0.0
+      '@opentelemetry/sdk-metrics': ^3.0.0
+      '@opentelemetry/sdk-trace': ^3.0.0
+      fast-check: ^4.0.0
+      ltx: ^3.1.2
+      vitest: ^5.0.0
+    peerDependenciesMeta:
+      '@mark1russell7/rigor-chaos':
+        optional: true
+      '@mark1russell7/rigor-proxy':
+        optional: true
+      '@opentelemetry/api':
+        optional: true
+      '@opentelemetry/api-logs':
+        optional: true
+      '@opentelemetry/sdk-logs':
+        optional: true
+      '@opentelemetry/sdk-metrics':
+        optional: true
+      '@opentelemetry/sdk-trace':
+        optional: true
+      fast-check:
+        optional: true
+      ltx:
+        optional: true
+      vitest:
+        optional: true
+
   '@mark1russell7/service@0.13.9':
     resolution: {integrity: sha512-FIVvtZvG4v7F79Bz7uPnTN+yqDRQM3JoeflqOePoROQ+d2vflHKwszlER1whzcHNKLDO8rgM9qJkNr0SUyttIA==}
     engines: {node: '>=22.19'}
@@ -2219,6 +2265,10 @@ packages:
   extend@3.0.2:
     resolution: {integrity: sha512-fjquC59cD7CyW6urNXK0FBufkZcoiGG80wTuPujX590cB5Ttln20E2UB4S/WARVqhXffZl2LNgS+gQdPIIim/g==}
 
+  fast-check@4.11.0:
+    resolution: {integrity: sha512-V4Uc238rhQOdQlc+Gz7JG6SGBtrWnWL8d/6RyiBeCMcNKMhF6DZ0KkAVHJSyNV5r4lA0PmIpZ6iRpTVoz4qjoA==}
+    engines: {node: '>=12.17.0'}
+
   fast-string-truncated-width@3.0.3:
     resolution: {integrity: sha512-0jjjIEL6+0jag3l2XWWizO64/aZVtpiGE3t0Zgqxv0DPuxiMjvB3M24fCyhZUO4KomJQPj3LTSUnDP3GpdwC0g==}
 
@@ -2724,6 +2774,9 @@ packages:
     resolution: {integrity: sha512-WMMbn/d7JqRlfXQL/JUI4n5skC8cJ5WVr8/wT5mmiYWkUdENkZr1I5rgs2+dQPVRgoJd+JRYtB46MTsuDylw9g==}
     engines: {node: '>=18'}
     hasBin: true
+
+  pure-rand@8.4.2:
+    resolution: {integrity: sha512-vvuOGgcuPJAirlHvuQw1TrOiw7ptaIXXmIbNuiNOY6lNGJJH49PQ1Kj4nd783nPdQhQdicgOjVI2yI/9BD6/Ng==}
 
   quansync@1.0.0:
     resolution: {integrity: sha512-5xZacEEufv3HSTPQuchrvV6soaiACMFnq1H8wkVioctoH3TRha9Sz66lOxRwPK/qZj7HPiSveih9yAyh98gvqA==}
@@ -4103,6 +4156,15 @@ snapshots:
     dependencies:
       '@mark1russell7/rigor-generators': 0.2.10
 
+  '@mark1russell7/rigor-testkit@0.2.14(@opentelemetry/api@1.10.0)(fast-check@4.11.0)(vitest@5.1.2)':
+    dependencies:
+      '@mark1russell7/files': 0.0.13
+      '@mark1russell7/rigor-generators': 0.2.10
+    optionalDependencies:
+      '@opentelemetry/api': 1.10.0
+      fast-check: 4.11.0
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(tsx@4.23.15)(yaml@2.9.1))
+
   '@mark1russell7/service@0.13.9(@mark1russell7/otel-ts@0.16.9)(@opentelemetry/api@1.10.0)(ws@8.23.1)(zod@4.6.7)':
     dependencies:
       '@mark1russell7/algebra': 0.9.18(zod@4.6.7)
@@ -4850,6 +4912,10 @@ snapshots:
 
   extend@3.0.2: {}
 
+  fast-check@4.11.0:
+    dependencies:
+      pure-rand: 8.4.2
+
   fast-string-truncated-width@3.0.3: {}
 
   fast-string-width@3.0.2:
@@ -5490,6 +5556,8 @@ snapshots:
       package-manager-detector: 1.10.0
       picocolors: 1.1.1
       sade: 1.8.1
+
+  pure-rand@8.4.2: {}
 
   quansync@1.0.0: {}
 

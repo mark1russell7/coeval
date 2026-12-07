@@ -1,0 +1,336 @@
+/**
+ * The entry `/versions`: document versions and proposals, generic over the change algebra of a document type.
+ *
+ * A version document holds the changes from the version before. The replay applies them in order. A proposal holds changes
+ * against one base version, with one decision for each change. The decide applies the kept changes to the head document.
+ * The entry has no I/O and no store: a host keeps the documents in its own collections.
+ */
+
+import { err, ok, type Result } from "@mark1russell7/optional";
+
+/**
+ * The change algebra of a document type. The core of the versions knows a document only through these functions.
+ * The type is structural, so a package gives its algebra as a plain object with no import of this entry.
+ */
+export interface ChangeAlgebra<D, C, P = unknown> {
+  /** This function gives the document before version 1. */
+  readonly empty: () => D;
+  /** This function gives the changes from `before` to `after`. Their apply to `before` gives `after`. */
+  readonly diff: (before: D, after: D) => readonly C[];
+  /** This function applies the changes in order, or gives the problems of the first change that does not fit. */
+  readonly apply: (doc: D, changes: readonly C[]) => Result<D, readonly P[]>;
+  /** This function reads a document from data, or gives its problems. */
+  readonly read: (data: unknown) => Result<D, readonly P[]>;
+  /** This function gives the words of one change for a person. `before` is the document that the change applies to. */
+  readonly changeText: (change: C, before: D) => string;
+  /** This function gives the words of one problem for a person. */
+  readonly problemText: (problem: P) => string;
+  /** This function tells if a value has the form of a change. With no function, each object is a change. */
+  readonly isChange?: ((value: unknown) => boolean) | undefined;
+}
+
+/** The decision of the owner for one change of a proposal. */
+export type ProposalDecision = "open" | "kept" | "dropped";
+
+/** The decisions of a proposal, in a fixed order. */
+export const PROPOSAL_DECISIONS: readonly ProposalDecision[] = ["open", "kept", "dropped"];
+
+/** The part of a version that the replay needs: its number and the changes from the version before. */
+export interface VersionStep<C> {
+  readonly version: number;
+  readonly changes: readonly C[];
+}
+
+/** The fields of a version document, with the subject in the field `subject`. */
+export interface VersionFields<C> extends VersionStep<C> {
+  /** `<subject>-v<version>`. */
+  readonly id: string;
+  readonly at: string;
+  /** The id of the sender of the save. */
+  readonly by: string;
+}
+
+/** A version document. The key `K` names the field of the subject, for example `board`. */
+export type VersionDoc<C, K extends string = "subject"> = VersionFields<C> & { readonly [key in K]: string };
+
+/** The end of a proposal: who decided, when, and the version that the kept changes made (null when they made none). */
+export interface ProposalEnd {
+  readonly at: string;
+  readonly by: string;
+  readonly version: number | null;
+}
+
+/** The fields of a proposal document, with the subject in the field `subject`. */
+export interface ProposalFields<C> {
+  /** `<subject>-p<number>`. */
+  readonly id: string;
+  /** The number of the proposal: 1 for the first proposal of the subject. */
+  readonly number: number;
+  /** The version that the changes apply to. */
+  readonly base: number;
+  readonly at: string;
+  /** The id of the sender of the proposal. */
+  readonly by: string;
+  /** The words of the proposal for the person. */
+  readonly note: string;
+  readonly changes: readonly C[];
+  /** One decision for each change, in the order of the changes. */
+  readonly decisions: readonly ProposalDecision[];
+  /** The end of the proposal. An open proposal has no end. */
+  readonly decided?: ProposalEnd | undefined;
+}
+
+/** A proposal document. The key `K` names the field of the subject, for example `board`. */
+export type ProposalDoc<C, K extends string = "subject"> = ProposalFields<C> & { readonly [key in K]: string };
+
+/** This function gives the id of the document of a version. */
+export function versionId(subject: string, version: number): string {
+  return `${subject}-v${version}`;
+}
+
+/** This function gives the id of the document of a proposal. */
+export function proposalId(subject: string, number: number): string {
+  return `${subject}-p${number}`;
+}
+
+/** The changes of version 1: the changes from the empty document to `doc`. */
+export function firstChanges<D, C, P>(algebra: ChangeAlgebra<D, C, P>, doc: D): readonly C[] {
+  return algebra.diff(algebra.empty(), doc);
+}
+
+/** A problem of a replay. */
+export type ReplayProblem<P> =
+  /** The asked version is not an integer of 0 or more. */
+  | { readonly kind: "range"; readonly version: number }
+  /** A version from 1 to the asked version has no document. */
+  | { readonly kind: "missing"; readonly version: number }
+  /** Two documents have the same version number. */
+  | { readonly kind: "twice"; readonly version: number }
+  /** The changes of a version do not fit the document before it. */
+  | { readonly kind: "misfit"; readonly version: number; readonly problems: readonly P[] }
+  /** The document after the changes is not a good document. */
+  | { readonly kind: "bad"; readonly problems: readonly P[] };
+
+/** This function gives the words of a problem of a replay. */
+export function replayProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, problem: ReplayProblem<P>): string {
+  switch (problem.kind) {
+    case "range":
+      return `the version ${problem.version} is not an integer of 0 or more`;
+    case "missing":
+      return `version ${problem.version} is missing`;
+    case "twice":
+      return `version ${problem.version} has more than one document`;
+    case "misfit":
+      return `version ${problem.version}: ${problem.problems.map(algebra.problemText).join("; ")}`;
+    case "bad":
+      return problem.problems.map(algebra.problemText).join("; ");
+  }
+}
+
+/**
+ * This function gives the document at a version from the version documents of the subject, in any order.
+ * It starts from the empty document, and applies the changes of versions 1 to `version` in order.
+ * The result goes through the reader of the algebra, because the changes come from a store.
+ */
+export function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], version: number): Result<D, ReplayProblem<P>> {
+  if (!Number.isSafeInteger(version) || version < 0) return err({ kind: "range", version });
+  const byNumber = new Map<number, VersionStep<C>>();
+  for (const step of versions) {
+    if (step.version < 1 || step.version > version) continue;
+    if (byNumber.has(step.version)) return err({ kind: "twice", version: step.version });
+    byNumber.set(step.version, step);
+  }
+  let doc = algebra.empty();
+  for (let n = 1; n <= version; n++) {
+    const step = byNumber.get(n);
+    if (step === undefined) return err({ kind: "missing", version: n });
+    const next = algebra.apply(doc, step.changes);
+    if (next.tag === "err") return err({ kind: "misfit", version: n, problems: next.error });
+    doc = next.value;
+  }
+  const read = algebra.read(doc);
+  return read.tag === "ok" ? read : err({ kind: "bad", problems: read.error });
+}
+
+/**
+ * This function gives the words of each change of a list, for a person. Each change gets the document before it:
+ * `before`, then each change before it. A change that does not fit leaves the document as it is.
+ */
+export function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, before: D, changes: readonly C[]): readonly string[] {
+  let doc = before;
+  return changes.map((change) => {
+    const words = algebra.changeText(change, doc);
+    const next = algebra.apply(doc, [change]);
+    if (next.tag === "ok") doc = next.value;
+    return words;
+  });
+}
+
+/** The part of a proposal that the decide needs. */
+export interface DecideProposal<C> {
+  readonly changes: readonly C[];
+  readonly decided?: ProposalEnd | undefined;
+}
+
+/** The result of a decide. */
+export interface Decision<D, C> {
+  /** The document after the kept changes. It is the head document when the decide keeps no change. */
+  readonly doc: D;
+  /** The kept changes, in the order of the proposal. */
+  readonly kept: readonly C[];
+  /** One decision for each change of the proposal: kept or dropped. */
+  readonly decisions: readonly ProposalDecision[];
+  /** The changes of the new version: the diff from the head document. An empty list makes no version. */
+  readonly changes: readonly C[];
+}
+
+/** A problem of a decide. */
+export type DecideProblem<P> =
+  /** The proposal has an end. */
+  | { readonly kind: "decided" }
+  /** A position to keep is not a position of a change. */
+  | { readonly kind: "position"; readonly positions: readonly number[]; readonly count: number }
+  /** The kept changes do not fit the head document, or give a bad document. Nothing changes. */
+  | { readonly kind: "misfit"; readonly problems: readonly P[] };
+
+/** This function gives the words of a problem of a decide. */
+export function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, problem: DecideProblem<P>): string {
+  switch (problem.kind) {
+    case "decided":
+      return "the proposal is decided";
+    case "position":
+      return `the proposal has ${problem.count} changes, so ${problem.positions.join(", ")} is not a position`;
+    case "misfit":
+      return `the kept changes do not fit the head document: ${problem.problems.map(algebra.problemText).join("; ")}`;
+  }
+}
+
+/**
+ * This function keeps the changes at the positions `keep` and drops the others.
+ * The kept changes apply to the head document, not to the base version of the proposal.
+ * A decide that keeps no change, or whose changes change nothing, makes no version.
+ */
+export function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, now: D, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>> {
+  if (proposal.decided !== undefined) return err({ kind: "decided" });
+  const count = proposal.changes.length;
+  const positions = new Set(keep);
+  const wrong = [...positions].filter((n) => !Number.isSafeInteger(n) || n < 0 || n >= count).sort((a, b) => a - b);
+  if (wrong.length > 0) return err({ kind: "position", positions: wrong, count });
+  const kept = proposal.changes.filter((_change, n) => positions.has(n));
+  const decisions = proposal.changes.map((_change, n): ProposalDecision => (positions.has(n) ? "kept" : "dropped"));
+  if (kept.length === 0) return ok({ doc: now, kept, decisions, changes: [] });
+  const applied = algebra.apply(now, kept);
+  const after = applied.tag === "ok" ? algebra.read(applied.value) : applied;
+  if (after.tag === "err") return err({ kind: "misfit", problems: after.error });
+  return ok({ doc: after.value, kept, decisions, changes: algebra.diff(now, after.value) });
+}
+
+/** The answer to a write that read an old version: the version that it read, and the head version. */
+export interface VersionConflict {
+  readonly code: "CONFLICT";
+  readonly read: number;
+  readonly head: number;
+}
+
+/**
+ * This function applies the conflict rule. A write names the version that it read. When the head version is not that
+ * version, the write gives `CONFLICT`, and the writer reads again. A good write gives `undefined`.
+ */
+export function conflictOf(read: number, head: number): VersionConflict | undefined {
+  return read === head ? undefined : { code: "CONFLICT", read, head };
+}
+
+/** A bad field of a document: a JSON Pointer to the field, and the words of its problem. */
+export interface FieldProblem {
+  readonly path: string;
+  readonly text: string;
+}
+
+/** The options of the checks of a document. */
+export interface DocCheckOptions<K extends string = "subject"> {
+  /** The name of the field of the subject. The default is `subject`. */
+  readonly subject?: K;
+  /** This function tells if a value has the form of a change. The default accepts each object. */
+  readonly isChange?: ((value: unknown) => boolean) | undefined;
+}
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+const isTime = (value: unknown): value is string => typeof value === "string" && value !== "" && !Number.isNaN(Date.parse(value));
+const isDecision = (value: unknown): value is ProposalDecision => PROPOSAL_DECISIONS.includes(value as ProposalDecision);
+
+/** This function escapes a field name for a JSON Pointer (RFC 6901). */
+function pointer(...parts: readonly (string | number)[]): string {
+  return parts.map((part) => `/${String(part).replaceAll("~", "~0").replaceAll("/", "~1")}`).join("");
+}
+
+function changeProblems(value: unknown, isChange: (value: unknown) => boolean, atLeastOne: boolean): FieldProblem[] {
+  if (!Array.isArray(value)) return [{ path: pointer("changes"), text: "must be a list of changes" }];
+  if (atLeastOne && value.length === 0) return [{ path: pointer("changes"), text: "must have one change or more" }];
+  const out: FieldProblem[] = [];
+  value.forEach((change, n) => {
+    if (!isChange(change)) out.push({ path: pointer("changes", n), text: "is not a change" });
+  });
+  return out;
+}
+
+const anyObject = (value: unknown): boolean => isObject(value);
+
+/** This function gives the problems of a version document, one for each bad field. It does not apply the changes. */
+export function versionProblems<K extends string = "subject">(data: unknown, options: DocCheckOptions<K> = {}): readonly FieldProblem[] {
+  if (!isObject(data)) return [{ path: "", text: "the version must be a JSON object" }];
+  const key = options.subject ?? "subject";
+  const out: FieldProblem[] = [];
+  const subject = data[key];
+  if (!isText(subject)) out.push({ path: pointer(key), text: "must be a text that is not empty" });
+  if (!isCount(data["version"])) out.push({ path: pointer("version"), text: "must be an integer of 1 or more" });
+  if (isText(subject) && isCount(data["version"]) && data["id"] !== versionId(subject, data["version"])) out.push({ path: pointer("id"), text: `must be <${key}>-v<version>` });
+  if (!isTime(data["at"])) out.push({ path: pointer("at"), text: "must be a time" });
+  if (!isText(data["by"])) out.push({ path: pointer("by"), text: "must be a text that is not empty" });
+  out.push(...changeProblems(data["changes"], options.isChange ?? anyObject, false));
+  return out;
+}
+
+/** This function gives the problems of a proposal document, one for each bad field. It does not apply the changes. */
+export function proposalProblems<K extends string = "subject">(data: unknown, options: DocCheckOptions<K> = {}): readonly FieldProblem[] {
+  if (!isObject(data)) return [{ path: "", text: "the proposal must be a JSON object" }];
+  const key = options.subject ?? "subject";
+  const out: FieldProblem[] = [];
+  const subject = data[key];
+  if (!isText(subject)) out.push({ path: pointer(key), text: "must be a text that is not empty" });
+  if (!isCount(data["number"])) out.push({ path: pointer("number"), text: "must be an integer of 1 or more" });
+  if (isText(subject) && isCount(data["number"]) && data["id"] !== proposalId(subject, data["number"])) out.push({ path: pointer("id"), text: `must be <${key}>-p<number>` });
+  if (!isCount(data["base"])) out.push({ path: pointer("base"), text: "must be an integer of 1 or more" });
+  if (!isTime(data["at"])) out.push({ path: pointer("at"), text: "must be a time" });
+  if (!isText(data["by"])) out.push({ path: pointer("by"), text: "must be a text that is not empty" });
+  if (typeof data["note"] !== "string") out.push({ path: pointer("note"), text: "must be a text" });
+  const changes = data["changes"];
+  out.push(...changeProblems(changes, options.isChange ?? anyObject, true));
+  const decisions = data["decisions"];
+  if (!Array.isArray(decisions) || !decisions.every(isDecision) || !Array.isArray(changes) || decisions.length !== changes.length) {
+    out.push({ path: pointer("decisions"), text: "must have one decision (open, kept or dropped) for each change" });
+  }
+  const end = data["decided"];
+  if (end !== undefined) {
+    if (!isObject(end)) out.push({ path: pointer("decided"), text: "must be { at, by, version }" });
+    else {
+      if (!isTime(end["at"])) out.push({ path: pointer("decided", "at"), text: "must be a time" });
+      if (!isText(end["by"])) out.push({ path: pointer("decided", "by"), text: "must be a text that is not empty" });
+      if (end["version"] !== null && !isCount(end["version"])) out.push({ path: pointer("decided", "version"), text: "must be an integer of 1 or more, or null" });
+    }
+  }
+  return out;
+}
+
+/** This function gives the version document of the data, or the problems of each bad field. */
+export function readVersion<C, K extends string = "subject">(data: unknown, options: DocCheckOptions<K> = {}): Result<VersionDoc<C, K>, readonly FieldProblem[]> {
+  const problems = versionProblems(data, options);
+  return problems.length > 0 ? err(problems) : ok(data as VersionDoc<C, K>);
+}
+
+/** This function gives the proposal document of the data, or the problems of each bad field. */
+export function readProposal<C, K extends string = "subject">(data: unknown, options: DocCheckOptions<K> = {}): Result<ProposalDoc<C, K>, readonly FieldProblem[]> {
+  const problems = proposalProblems(data, options);
+  return problems.length > 0 ? err(problems) : ok(data as ProposalDoc<C, K>);
+}
