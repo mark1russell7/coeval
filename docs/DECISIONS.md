@@ -6880,3 +6880,25 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The positional name of a trigger with no id changes when the order changes. | Accepted. A host that keeps the state of a trigger needs its id. |
 
 **SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-runner` get PATCH: before 1.0.0, a new feature raises PATCH. Each new field is optional, and the new rules apply only to the new fields, or give warnings.
+
+## D242 (2026-12-06): a starter is a workflow with blanks, and each blank is a mark text in the document
+
+**The decision.** The builder has a gallery of starter workflows, in a group for each task. A starter is data in `starters.ts`.
+
+- A GitHub starter is a YAML file. A general starter is a workflow document that calls procedures of the sample catalog.
+- A blank is a mark text in angle brackets, for example `<image>`. The builder finds each text value that holds the mark.
+- A blank is filled when no text value holds its mark. The card of the blanks shows each blank, its hint and a link to its first place.
+- The check of the workflow gives its errors only at the places of the blanks. A test holds this for each starter, and also the YAML byte for byte.
+- The secret of a GitHub starter goes through the env of its step, because the check refuses a secret in a script.
+- A load of another workflow clears the starter. The saved workflow keeps no record of its starter.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A blank as a typed field of the document, with a path, is more exact than a mark text. | Rejected. A field needs a new part of the format and of each check. A mark text is a value of each format, also of YAML, and a person sees it in each view. |
+| A real value can hold a mark text. | Accepted. Each mark has angle brackets, so a real value seldom holds one. A false blank only adds a line to the card. |
+| A general starter calls procedures of the sample catalog. The catalog of a host can lack them. | Accepted. The check then marks the steps as problems, as for the samples. The starters of a workspace (W43) use the catalog of the host. |
+| The starters of a workspace are not in this change. | Accepted. W43 records them. They need the store of a host and a release of the builder entry. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The exports do not change.
