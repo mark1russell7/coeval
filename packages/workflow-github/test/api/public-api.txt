@@ -6,10 +6,12 @@
 
 ## . (build/index.d.ts): names
 
+type ContextRule: build/index.d.ts#ContextRule
 type ExpressionIssue: build/index.d.ts#ExpressionIssue
 type ExpressionResult: build/index.d.ts#ExpressionResult
 GITHUB_CALLS: build/index.d.ts#GITHUB_CALLS
 GITHUB_CONTEXT_CHOICES: build/index.d.ts#GITHUB_CONTEXT_CHOICES
+GITHUB_CONTEXT_TABLE: build/index.d.ts#GITHUB_CONTEXT_TABLE
 GITHUB_FUNCTIONS: build/index.d.ts#GITHUB_FUNCTIONS
 GITHUB_LANGUAGE: build/index.d.ts#GITHUB_LANGUAGE
 GITHUB_LAYER: build/index.d.ts#GITHUB_LAYER
@@ -21,10 +23,12 @@ type ImportIssue: build/index.d.ts#ImportIssue
 type ImportOptions: build/index.d.ts#ImportOptions
 type ImportResult: build/index.d.ts#ImportResult
 type ReadTrust: build/index.d.ts#ReadTrust
+type ScriptOutputs: build/index.d.ts#ScriptOutputs
 type TextPart: build/index.d.ts#TextPart
 type TextValue: build/index.d.ts#TextValue
 checkGitHub: build/index.d.ts#checkGitHub
 fromGitHub: build/index.d.ts#fromGitHub
+githubContextIssues: build/index.d.ts#githubContextIssues
 githubMachine: build/index.d.ts#githubMachine
 moveToEnv: build/index.d.ts#moveToEnv
 parseExpression: build/index.d.ts#parseExpression
@@ -33,6 +37,7 @@ readText: build/index.d.ts#readText
 readTrust: build/index.d.ts#readTrust
 sameJson: build/index.d.ts#sameJson
 scriptInjections: build/index.d.ts#scriptInjections
+scriptOutputs: build/index.d.ts#scriptOutputs
 splitText: build/index.d.ts#splitText
 toGitHub: build/index.d.ts#toGitHub
 toGitHubObject: build/index.d.ts#toGitHubObject
@@ -126,6 +131,12 @@ export declare function mountBuilder(element: Element, props?: WorkflowBuilderPr
 ### build/builder.d.ts#mountRunGraph
 export declare function mountRunGraph(element: Element, props: RunGraphProps, options?: MountOptions): MountedRunGraph;
 
+### build/index.d.ts#ContextRule
+interface ContextRule {
+  readonly contexts: readonly string[];
+  readonly functions: readonly string[];
+}
+
 ### build/index.d.ts#ExpressionIssue
 interface ExpressionIssue {
   readonly offset: number;
@@ -146,6 +157,9 @@ export declare const GITHUB_CALLS: readonly string[];
 
 ### build/index.d.ts#GITHUB_CONTEXT_CHOICES
 export declare const GITHUB_CONTEXT_CHOICES: readonly RefChoice[];
+
+### build/index.d.ts#GITHUB_CONTEXT_TABLE
+export declare const GITHUB_CONTEXT_TABLE: Readonly<Record<string, ContextRule>>;
 
 ### build/index.d.ts#GITHUB_FUNCTIONS
 export declare const GITHUB_FUNCTIONS: Readonly<Record<string, string>>;
@@ -194,6 +208,12 @@ interface ImportResult {
 ### build/index.d.ts#ReadTrust
 type ReadTrust = "trusted" | "outside" | "unknown";
 
+### build/index.d.ts#ScriptOutputs
+interface ScriptOutputs {
+  readonly names: ReadonlySet<string>;
+  readonly open: boolean;
+}
+
 ### build/index.d.ts#TextPart
 type TextPart = {
   readonly text: string;
@@ -213,6 +233,9 @@ export declare function checkGitHub(doc: unknown, options?: WorkflowCheckOptions
 
 ### build/index.d.ts#fromGitHub
 export declare function fromGitHub(text: string, options?: ImportOptions): ImportResult;
+
+### build/index.d.ts#githubContextIssues
+export declare function githubContextIssues(doc: unknown): WorkflowIssue[];
 
 ### build/index.d.ts#githubMachine
 export declare function githubMachine(...more: readonly Language[]): Machine;
@@ -237,6 +260,9 @@ export declare function sameJson(a: unknown, b: unknown): boolean;
 
 ### build/index.d.ts#scriptInjections
 export declare function scriptInjections(doc: unknown): WorkflowIssue[];
+
+### build/index.d.ts#scriptOutputs
+export declare function scriptOutputs(script: unknown): ScriptOutputs;
 
 ### build/index.d.ts#splitText
 export declare function splitText(text: string): TextPart[] | undefined;

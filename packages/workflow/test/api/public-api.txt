@@ -407,6 +407,7 @@ interface WorkflowCheckOptions {
   readonly starts?: readonly StartEntry[];
   readonly unknownStart?: "warning" | "error";
   readonly maxTries?: number;
+  readonly caseless?: boolean;
 }
 
 ### build/index.d.ts#WorkflowEdge
