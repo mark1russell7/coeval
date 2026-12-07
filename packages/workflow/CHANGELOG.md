@@ -1,5 +1,17 @@
 # @mark1russell7/workflow
 
+## 0.3.0
+
+### Minor Changes
+
+- 460bf4c: This release adds the reverse pick of a value of another job. `outputChoices` gives each value with the edits that bring it into scope, and `takeOutput` applies them. An output read of a job with no map `outputs` is a warning. A catalog entry keeps the manifest field `workflow`. `workflowGraph` has the option `outputs`, with a node for each output.
+
+### Patch Changes
+
+- c783fe5: The table `OPERATIONS` gives each change of a workflow document as data. Each operation has an id, a summary, a JSON Schema of its input and a pure function. `applyOperation` and `applyOperations` apply them, and `newGeneralWorkflow` is in the core. `GITHUB_OPERATIONS` adds the fix of a script injection, and the builder changes a document only through it.
+- Updated dependencies [f82814a]
+  - @mark1russell7/coeval@0.39.3
+
 ## 0.2.9
 
 ### Patch Changes

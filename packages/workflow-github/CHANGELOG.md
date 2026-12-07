@@ -1,5 +1,17 @@
 # @mark1russell7/workflow-github
 
+## 0.1.24
+
+### Patch Changes
+
+- c783fe5: The table `OPERATIONS` gives each change of a workflow document as data. Each operation has an id, a summary, a JSON Schema of its input and a pure function. `applyOperation` and `applyOperations` apply them, and `newGeneralWorkflow` is in the core. `GITHUB_OPERATIONS` adds the fix of a script injection, and the builder changes a document only through it.
+- Updated dependencies [460bf4c]
+- Updated dependencies [f82814a]
+- Updated dependencies [c783fe5]
+  - @mark1russell7/workflow@0.3.0
+  - @mark1russell7/coeval@0.39.3
+  - @mark1russell7/workflow-runner@0.5.1
+
 ## 0.1.23
 
 ### Patch Changes
