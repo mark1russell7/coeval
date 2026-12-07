@@ -223,6 +223,9 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D252 | The run budget gets a budget for each workspace from the host, a share for each document and a trace of the origin of each run (W37). |
 | D253 | A new null stays `null` in a flow list. The board ids come from the job ids, and the page imports the diagram only for a workflow with a job (W12). |
 | D254 | A step repeats until a condition, with a limit of passes and of time. Each pass is a record instance, and the graph of jobs keeps no cycle (W17). |
+| D255 | A value of another job comes with the edits that bring it into scope. An output read of a job with no map is a warning (W30). |
+| D256 | A workflow document changes only through a table of operations. The builder uses the same table, and a test holds it (W54). |
+| D257 | Document versions and proposals are the entry `/versions`, generic over the change algebra of a document type (K305). |
 
 ## Open
 

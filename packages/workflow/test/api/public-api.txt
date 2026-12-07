@@ -23,7 +23,17 @@ type InputProblem: build/index.d.ts#InputProblem
 type InputTarget: build/index.d.ts#InputTarget
 MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
 MAX_WAIT_SECONDS: build/index.d.ts#MAX_WAIT_SECONDS
+OPERATIONS: build/index.d.ts#OPERATIONS
 type ObjectSchema: build/index.d.ts#ObjectSchema
+type Operation: build/index.d.ts#Operation
+type OperationContext: build/index.d.ts#OperationContext
+type OperationId: build/index.d.ts#OperationId
+type OperationResult: build/index.d.ts#OperationResult
+type OperationSpec: build/index.d.ts#OperationSpec
+type OperationTable: build/index.d.ts#OperationTable
+type OperationsResult: build/index.d.ts#OperationsResult
+type OutputChoice: build/index.d.ts#OutputChoice
+type OutputEdit: build/index.d.ts#OutputEdit
 PASSES_WARNING: build/index.d.ts#PASSES_WARNING
 type ProcedureInfo: build/index.d.ts#ProcedureInfo
 type RefChoice: build/index.d.ts#RefChoice
@@ -45,6 +55,7 @@ WORKFLOW_WORLD: build/index.d.ts#WORKFLOW_WORLD
 type WorkflowCheckOptions: build/index.d.ts#WorkflowCheckOptions
 type WorkflowEdge: build/index.d.ts#WorkflowEdge
 type WorkflowGraph: build/index.d.ts#WorkflowGraph
+type WorkflowGraphOptions: build/index.d.ts#WorkflowGraphOptions
 type WorkflowIssue: build/index.d.ts#WorkflowIssue
 type WorkflowNode: build/index.d.ts#WorkflowNode
 type WorkflowProcedure: build/index.d.ts#WorkflowProcedure
@@ -55,6 +66,8 @@ type WorkflowTrigger: build/index.d.ts#WorkflowTrigger
 type WorkspaceDefault: build/index.d.ts#WorkspaceDefault
 addJob: build/index.d.ts#addJob
 addStep: build/index.d.ts#addStep
+applyOperation: build/index.d.ts#applyOperation
+applyOperations: build/index.d.ts#applyOperations
 callPath: build/index.d.ts#callPath
 catalogDiff: build/index.d.ts#catalogDiff
 catalogHash: build/index.d.ts#catalogHash
@@ -73,6 +86,8 @@ isPresenceTest: build/index.d.ts#isPresenceTest
 isSecretRef: build/index.d.ts#isSecretRef
 knownInputs: build/index.d.ts#knownInputs
 moveStep: build/index.d.ts#moveStep
+newGeneralWorkflow: build/index.d.ts#newGeneralWorkflow
+outputChoices: build/index.d.ts#outputChoices
 procedureKeysOf: build/index.d.ts#procedureKeysOf
 procedureOfWorkflow: build/index.d.ts#procedureOfWorkflow
 procedureStep: build/index.d.ts#procedureStep
@@ -87,6 +102,7 @@ startKey: build/index.d.ts#startKey
 startKeyOf: build/index.d.ts#startKeyOf
 startsHash: build/index.d.ts#startsHash
 startsOf: build/index.d.ts#startsOf
+takeOutput: build/index.d.ts#takeOutput
 triggerIdOf: build/index.d.ts#triggerIdOf
 triggersOf: build/index.d.ts#triggersOf
 typeAtPath: build/index.d.ts#typeAtPath
@@ -143,6 +159,10 @@ interface CatalogEntry {
   readonly tags: readonly string[];
   readonly package?: string;
   readonly host?: string;
+  readonly workflow?: {
+    readonly id: string;
+    readonly workspace: string;
+  };
   readonly fields: readonly CatalogField[];
   readonly output?: ValueType;
   readonly info: ProcedureInfo & {
@@ -205,6 +225,9 @@ export declare const MANIFEST_FORMAT = "procedures.manifest/1";
 ### build/index.d.ts#MAX_WAIT_SECONDS
 export declare const MAX_WAIT_SECONDS = 2147483;
 
+### build/index.d.ts#OPERATIONS
+export declare const OPERATIONS: Readonly<Record<OperationId, OperationSpec>>;
+
 ### build/index.d.ts#ObjectSchema
 interface ObjectSchema {
   readonly type: "object";
@@ -212,6 +235,71 @@ interface ObjectSchema {
   readonly required?: readonly string[];
   readonly additionalProperties: boolean;
 }
+
+### build/index.d.ts#Operation
+interface Operation {
+  readonly op: string;
+  readonly [field: string]: unknown;
+}
+
+### build/index.d.ts#OperationContext
+interface OperationContext {
+  readonly catalog?: Catalog;
+}
+
+### build/index.d.ts#OperationId
+type OperationId = "set" | "setName" | "setWorkspace" | "addTrigger" | "addJob" | "removeJob" | "renameJob" | "setNeed" | "addStep" | "addProcedureStep" | "moveStep" | "removeStep" | "takeOutput";
+
+### build/index.d.ts#OperationResult
+type OperationResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+  readonly created?: string;
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
+
+### build/index.d.ts#OperationSpec
+interface OperationSpec {
+  readonly summary: string;
+  readonly input: Readonly<Rec$1>;
+  readonly apply: (doc: unknown, input: Readonly<Rec$1>, context: OperationContext) => OperationResult;
+}
+
+### build/index.d.ts#OperationTable
+type OperationTable = Readonly<Record<string, OperationSpec>>;
+
+### build/index.d.ts#OperationsResult
+type OperationsResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+  readonly created: readonly string[];
+} | {
+  readonly ok: false;
+  readonly why: string;
+  readonly refused: number;
+};
+
+### build/index.d.ts#OutputChoice
+interface OutputChoice extends RefChoice {
+  readonly job: string;
+  readonly source?: string;
+  readonly edits: readonly OutputEdit[];
+  readonly lastRow?: true;
+}
+
+### build/index.d.ts#OutputEdit
+type OutputEdit = {
+  readonly kind: "need";
+  readonly job: string;
+  readonly need: string;
+} | {
+  readonly kind: "output";
+  readonly job: string;
+  readonly name: string;
+  readonly value: unknown;
+};
 
 ### build/index.d.ts#PASSES_WARNING
 export declare const PASSES_WARNING = 100;
@@ -484,6 +572,11 @@ interface WorkflowGraph {
   readonly layers: readonly (readonly string[])[];
 }
 
+### build/index.d.ts#WorkflowGraphOptions
+interface WorkflowGraphOptions {
+  readonly outputs?: boolean;
+}
+
 ### build/index.d.ts#WorkflowIssue
 interface WorkflowIssue {
   readonly level: "error" | "warning";
@@ -495,7 +588,7 @@ interface WorkflowIssue {
 ### build/index.d.ts#WorkflowNode
 interface WorkflowNode {
   readonly id: string;
-  readonly kind: "trigger" | "job" | "step";
+  readonly kind: "trigger" | "job" | "step" | "output";
   readonly job?: string;
   readonly label: string;
   readonly at: readonly Key$1[];
@@ -558,6 +651,12 @@ export declare function addJob(doc: unknown, base: string, steps: readonly unkno
 ### build/index.d.ts#addStep
 export declare function addStep(doc: unknown, job: string, step: unknown, index?: number): unknown;
 
+### build/index.d.ts#applyOperation
+export declare function applyOperation(doc: unknown, operation: Operation, context?: OperationContext, table?: OperationTable): OperationResult;
+
+### build/index.d.ts#applyOperations
+export declare function applyOperations(doc: unknown, operations: readonly Operation[], context?: OperationContext, table?: OperationTable): OperationsResult;
+
 ### build/index.d.ts#callPath
 export declare function callPath(doc: unknown): string;
 
@@ -617,6 +716,12 @@ export declare function knownInputs(value: unknown): {
 ### build/index.d.ts#moveStep
 export declare function moveStep(doc: unknown, job: string, from: number, to: number): unknown;
 
+### build/index.d.ts#newGeneralWorkflow
+export declare function newGeneralWorkflow(catalog: Catalog): unknown;
+
+### build/index.d.ts#outputChoices
+export declare function outputChoices(doc: unknown, at: readonly Key[], catalog?: Catalog): OutputChoice[];
+
 ### build/index.d.ts#procedureKeysOf
 export declare function procedureKeysOf(doc: unknown): readonly string[];
 
@@ -661,6 +766,9 @@ export declare function startsHash(starts: Starts): string;
 ### build/index.d.ts#startsOf
 export declare function startsOf(doc: unknown): Starts;
 
+### build/index.d.ts#takeOutput
+export declare function takeOutput(doc: unknown, at: readonly Key[], picked: OutputChoice): EditResult;
+
 ### build/index.d.ts#triggerIdOf
 export declare function triggerIdOf(trigger: unknown, index: number): string;
 
@@ -686,7 +794,7 @@ export declare function typeOfSchema(schema: unknown, depth?: number): ValueType
 export declare function withCatalogs(doc: unknown, hashes: CatalogHashes): unknown;
 
 ### build/index.d.ts#workflowGraph
-export declare function workflowGraph(doc: unknown): WorkflowGraph;
+export declare function workflowGraph(doc: unknown, options?: WorkflowGraphOptions): WorkflowGraph;
 
 ### build/index.d.ts#workflowMachine
 export declare function workflowMachine(...more: readonly Language[]): Machine;

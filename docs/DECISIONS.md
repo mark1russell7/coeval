@@ -7246,6 +7246,83 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: a new optional field of a step and new check errors. `@mark1russell7/workflow-github` gets PATCH: the new error `github-repeat`. `@mark1russell7/workflow-runner` gets MINOR: the type of a record entry gets the kind `pass`, and a reader of records that knows each kind must read it. Before 1.0.0, a change that can break a caller is a MINOR. The loop and the limit `repeatPasses` are also new.
 
+## D255 (2026-12-07): a value of another job comes with the edits that bring it into scope, and an output read of a job with no map is a warning
+
+**Context.** A job declares its outputs in the map `outputs`, and a later job reads `needs.<job>.outputs.<name>`. The workflow reads `jobs.<job>.outputs.<name>` in its own map `outputs`. Row W30 asks for value edges: a person picks the job or the workflow first, then the value. The builder offered only the values in scope, thus a value of a job that is not a need was not a choice.
+
+**The decision.**
+
+- The function `outputChoices(doc, at, catalog)` gives the values of the other jobs for the reverse pick.
+  - In a job, each declared output of another job is a choice. When that job is not a need, the choice has the edit `need`.
+  - Each read of a step of another job is a choice too, with the edit `output`. The edit declares a new output with a free name.
+  - In the map `outputs` of the workflow, the choices are the outputs of each job and the reads of their steps, with no need.
+  - A job that runs after the job of the path is not a choice, because its need makes a cycle.
+  - A choice of a job with a matrix has the flag `lastRow`. The runner gives the outputs of the last row, and GitHub gives the outputs of the last row to end.
+- The function `takeOutput(doc, at, choice)` makes each edit, then it writes the reference. A need that makes a cycle is refused, and the document does not change.
+- The edits are data (`OutputEdit`), thus the builder shows them before a person takes the choice.
+- A read of an output of a job with no map `outputs` gets the warning `ref-needs-output-none` or `ref-job-output-none`. Such a job gives no output, thus the read gives no value.
+- A catalog entry keeps the manifest field `workflow` (`{ id, workspace }`). The builder and the host use it to find the procedures that call a workflow.
+- `workflowGraph(doc, { outputs: true })` gives a node of the kind `output` for each output of a job and of the workflow. Each value that moves through an output has its own data edge. Without the option, the graph does not change.
+
+**Alternatives.**
+
+- A list of the outputs of other workflows in the reverse pick. Rejected. A value of another workflow comes from a step that calls it. A person adds the call first, and the choices of the step then give its outputs.
+- No reverse pick: a person adds the need, then the output, then the reference. Rejected. That is three edits in three places for one value.
+- A check error for an output read of a job with no map. Rejected. Old documents have such reads, and a warning tells the problem without a refusal.
+
+**The case against.** One critic read the facts and the plan before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The check gives each name of a job with no map, thus an edge to a value that does not exist passes. | Accepted. Such a read gets a warning. |
+| A caller breaks when a called workflow changes the name of an output. | Accepted. The host finds the callers of each workflow and checks them when a person saves a workflow: row W53. |
+| A list of the outputs of other workflows in the pick hides the call. | Accepted. The pick gives only the jobs of the workflow. A call step gives the outputs of its workflow. |
+| A workflow can call itself through a picker. | Accepted. The builder leaves its own workflow out of the picker, and the host checks the cycles of calls: rows W52 and W53. |
+| The pick offers the steps of other jobs, but their values are not outputs. | Accepted. The choice declares the output and adds the need. |
+| The graph shows one edge for each pair of jobs, not for each value. | Accepted. The option `outputs` gives a node for each output. |
+| A new node kind can break a reader of the graph. | Accepted. The kind `output` occurs only with the option, and the SemVer is MINOR. |
+| A matrix job gives the outputs of one row only. | Accepted. The choice has the flag `lastRow`, and the builder labels it. |
+
+**SemVer.** `@mark1russell7/workflow` gets MINOR: the union of the node kinds of the graph gets `output`, and a reader that knows each kind must read it. Before 1.0.0, a change that can break a caller is a MINOR. The functions `outputChoices` and `takeOutput`, the field `workflow` and the new warnings are also new.
+
+## D256 (2026-12-07): a workflow document changes only through a table of operations, and the builder uses the same table
+
+**Context.** A program and an agent change a workflow with the edit functions of the core. The builder used them too, but most clicks wrote a path with `setIn`, and some edits lived only in the builder. Thus no list told which changes the builder can make, and a new click could add a change that no program has.
+
+**The decision.**
+
+- The core has the table `OPERATIONS`. Each operation has an id, a summary, a JSON Schema of its input and a pure function.
+  - The operations are `set`, `setName`, `setWorkspace`, `addTrigger`, `addJob`, `removeJob`, `renameJob`, `setNeed`, `addStep`, `addProcedureStep`, `moveStep`, `removeStep` and `takeOutput`.
+  - `set` writes any path. The other operations know the shape of the document, and they refuse a bad input with a reason.
+- The function `applyOperation(doc, { op, ...input }, context, table)` gives `{ ok, doc, created }` or `{ ok: false, why }`. Each operation has this one result shape.
+- The function `applyOperations` applies a list in its order. The first refusal stops the list and names its index.
+- A host adds its own operations to the table. `@mark1russell7/workflow-github` gives `GITHUB_OPERATIONS`: the core table and `moveToEnv`.
+- The builder changes the document only through `applyOperation` and a load. A test fails on an import of an edit function in the builder. It also fails on a new place that sets the document, and on an operation that is not in the table.
+- `newGeneralWorkflow` moves to the core. The builder exports it again.
+- The procedures and the MCP tools of the operations come next, in the client repository. They wrap `applyOperation`, the check and the choices, not one tool for each edit function.
+
+**Alternatives.**
+
+- A list of the operations of the builder, with a test that each one names an export of the core. Rejected. A click that writes the document directly passes such a test, thus the list proves no parity.
+- One generated procedure for each edit function of the core. Rejected. An agent then sends the whole document and a path grammar to each tool, and the tool list grows with each function.
+- A named operation for each field of the form. Rejected for this step. `set` covers the fields, and a named operation comes when a program needs its check.
+
+**The case against.** One critic read the facts and the plan before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A test that each listed operation names an export proves nothing, because a click can call `setIn` directly. | Accepted. The builder imports no edit function, and a test pins each place that sets the document. |
+| A generic `setIn` is not a good tool for an agent. | Accepted in part. The table has named operations for the jobs, the steps, the needs and the outputs. `set` stays for the fields of the form. |
+| Some key functions do not wrap cleanly: the check takes a machine, and `scopeAt` gives sets. | Accepted. The client wrap reads each schema before it ships, and the tools take the table, the check and the choices only. |
+| A whole document in and out of each call costs tokens and loses concurrent changes. | Accepted. The host procedures edit a saved workflow by id and version. That part is in the host. |
+| The goal depends on the host of the builder. | Accepted. The roadmap names the host part, and this step ships in the core first. |
+| A new package of procedures needs a release of the core first. | Accepted. The wrap pins a released version of the core. |
+| The results of the edit functions have different shapes. | Accepted. Each operation gives one result shape. |
+| The tool list grows by one tool for each function. | Accepted. The tools are the table, the check and the choices. |
+| The list belongs in the core, not in the package of the builder. | Accepted. `OPERATIONS` is in the core, and the host table adds to it. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: the table, `applyOperation`, `applyOperations` and `GITHUB_OPERATIONS` are new, and no export changes. Before 1.0.0, a new feature is a PATCH.
+
 ## D257 (2026-12-07): document versions and proposals are a new entry `/versions`, generic over a change algebra
 
 **Context.** Hosts keep the versions of documents and the proposals of a helper against a version. A person keeps or drops each change of a proposal. One host had this core in its own code, for one document type. A drawing board, a page document and a workflow need the same core.

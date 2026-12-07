@@ -33,6 +33,8 @@ export interface CatalogEntry {
   readonly package?: string;
   /** The host that runs the procedure (the manifest field `host`). The check compares it with the hosts of the workspace. */
   readonly host?: string;
+  /** The workflow that the procedure calls, when the procedure is a workflow (the manifest field `workflow`). */
+  readonly workflow?: { readonly id: string; readonly workspace: string };
   readonly fields: readonly CatalogField[];
   /** The type of the value that the procedure gives (the manifest field `output`). An entry with no output schema has none. */
   readonly output?: ValueType;
@@ -287,6 +289,8 @@ export function catalogOfManifest(manifest: unknown): Catalog {
     const description = filledText(value["description"]);
     const pkg = filledText(value["package"]);
     const host = filledText(value["host"]);
+    const flow: Rec = isRecord(value["workflow"]) ? value["workflow"] : {};
+    const workflow = { id: filledText(flow["id"]), workspace: filledText(flow["workspace"]) };
     entries.push({
       key,
       path,
@@ -294,6 +298,7 @@ export function catalogOfManifest(manifest: unknown): Catalog {
       tags: textsOf(value["tags"]),
       ...(pkg === undefined ? {} : { package: pkg }),
       ...(host === undefined ? {} : { host }),
+      ...(workflow.id === undefined || workflow.workspace === undefined ? {} : { workflow: { id: workflow.id, workspace: workflow.workspace } }),
       fields,
       ...(isRecord(value["output"]) ? { output: typeOfSchema(value["output"]) } : {}),
       info: {
@@ -488,4 +493,21 @@ export function emptyValueOf(field: CatalogField): unknown {
 export function procedureStep(entry: CatalogEntry, id?: string): unknown {
   const inputs = Object.fromEntries(entry.fields.filter((f) => f.required).map((f) => [f.name, emptyValueOf(f)]));
   return { type: "step", value: { ...(id === undefined ? {} : { id }), do: { type: ["procedure", ...entry.path], value: inputs } } };
+}
+
+/**
+ * This function gives a new general workflow: a manual start and one job with one call of the first procedure of
+ * the catalog. A general workflow names no GitHub fact.
+ */
+export function newGeneralWorkflow(catalog: Catalog): unknown {
+  const first = catalog.entries[0];
+  return {
+    type: "workflow",
+    value: {
+      name: "My workflow",
+      workspace: "default",
+      triggers: [{ type: ["trigger", "manual"], value: {} }],
+      jobs: { main: { type: "job", value: { steps: first === undefined ? [] : [procedureStep(first, first.path[first.path.length - 1])] } } },
+    },
+  };
 }

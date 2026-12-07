@@ -81,6 +81,18 @@ describe("the package and the host of an entry", () => {
     ]);
   });
 
+  test("the reader keeps the workflow of a procedure that calls a workflow, and drops a part of one", () => {
+    const flows = catalogOfManifest({
+      format: MANIFEST_FORMAT,
+      procedures: [
+        { path: ["wf", "team", "nightly"], workflow: { id: "nightly", workspace: "team" } },
+        { path: ["wf", "team", "half"], workflow: { id: "half" } },
+        { path: ["git", "clone"] },
+      ],
+    });
+    expect(flows.entries.map((entry) => entry.workflow)).toEqual([{ id: "nightly", workspace: "team" }, undefined, undefined]);
+  });
+
   test("a step that calls a procedure of a host outside the workspace gets a warning with the name of the host", () => {
     const doc = workflow(step(["git", "clone"], { url: "u" }), step(["site", "read"]), step(["json", "query"]));
     const issues = checkWorkflow(doc, { procedures: proceduresOfCatalog(catalog), hosts: ["site"] }).filter((issue) => issue.code === "procedure-host");

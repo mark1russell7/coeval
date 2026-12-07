@@ -6,6 +6,7 @@ import { GITHUB_CALLS, GITHUB_NAMES, githubMachine } from "./language.ts";
 
 export { type ContextRule, type ScriptOutputs, GITHUB_CONTEXT_TABLE, contextKeyAt, githubChoicesAt, githubContextIssues, scriptOutputs } from "./contexts.ts";
 export { type ReadTrust, moveToEnv, readTrust, scriptInjections } from "./inject.ts";
+export { GITHUB_OPERATIONS } from "./operations.ts";
 export { GITHUB_FUNCTIONS, GITHUB_SYNTAX, parseExpression, printExpression, splitText } from "./expression.ts";
 export type { ExpressionIssue, ExpressionResult, TextPart } from "./expression.ts";
 export { GITHUB_CALLS, GITHUB_CONTEXT_CHOICES, GITHUB_LANGUAGE, GITHUB_NAMES, GITHUB_OPS, GITHUB_VERSION, githubMachine } from "./language.ts";
