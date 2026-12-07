@@ -2,6 +2,12 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.39.3
+
+### Patch Changes
+
+- f82814a: The new entry `/versions` keeps document versions and proposals, generic over the change algebra of a document type (D257). It has the replay at a version, the decide, the conflict rule and the checks of the documents.
+
 ## 0.39.2
 
 ### Patch Changes
