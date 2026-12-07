@@ -2,7 +2,7 @@
 //
 // The entries are 9 procedures of the manifest that the client packages publish at
 // https://mark1russell7.github.io/client/data/procedures.manifest.json,
-// at the commit a1df8b5 (manifest hash 61638d4ef2d0). Each entry keeps only the fields that the catalog reads:
+// at the commit 31c153a (manifest hash d02b5678900c). Each entry keeps only the fields that the catalog reads:
 // path, key, description, tags, effects, input, package, host.
 //
 // To update the sample, take the same entries from the manifest of a new commit, keep the same fields, and change the
@@ -19,8 +19,8 @@ export interface SampleManifest {
 /** The source of the sample: the address of the manifest, its commit and its hash. */
 export const SAMPLE_MANIFEST_SOURCE: { readonly url: string; readonly commit: string; readonly hash: string } = {
   url: "https://mark1russell7.github.io/client/data/procedures.manifest.json",
-  commit: "a1df8b5af72aae786c818b709f66b91287f11a08",
-  hash: "61638d4ef2d0573c",
+  commit: "31c153a9962602b54dbd831dcdc5f7f3516960d1",
+  hash: "d02b5678900ce456",
 };
 
 /** A sample manifest for the public site: real entries of the client packages. A host gives its live manifest with the procedure `procedure.manifest`. */
