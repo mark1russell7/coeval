@@ -2,6 +2,7 @@ import { type Key, type Machine, type NodeGraph, check, cycles, isEnvelope, isRe
 import { CATALOG_NAMES, type CatalogHashes } from "./stamp.ts";
 import { workflowMachine } from "./language.ts";
 import { type StartEntry, startKeyOf } from "./starts.ts";
+import { inputProblems, knownInputs } from "./input-schema.ts";
 import { type FieldKind, type ValueType, inputTargets, typeAtPath, typeFits, typeLabel, typeOfInput, workspaceDefaultOf } from "./catalog.ts";
 
 /** This function gives the value of a literal document, or undefined for an expression that only the run knows. */
@@ -50,6 +51,11 @@ export interface ProcedureInfo {
   readonly output?: ValueType;
   /** The kind of each input. With it, a reference whose type does not fit its input gives a warning. */
   readonly inputKinds?: Readonly<Record<string, FieldKind>>;
+  /**
+   * The input schema of the procedure: a JSON Schema of draft 2020-12 (D251).
+   * With it, the check gives the error `input-schema` for each bad literal value, and the runner refuses bad inputs with `#INPUT!`.
+   */
+  readonly input?: unknown;
 }
 
 /** The options of `checkWorkflow`. */
@@ -562,6 +568,15 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       if (kind === undefined || !isRecord(input) || input["type"] !== "ref" || !Array.isArray(input["value"])) continue;
       const type = typeOfRef(input["value"]);
       if (type !== undefined && !typeFits(type, kind)) warn("ref-type", [...at, "value", name], `The input ${name} of ${path} has the kind ${kind}. The value has the type ${typeLabel(type)}.`);
+    }
+    // Each literal value against the input schema. An expression is known only at the run, thus its place is not checked.
+    const known = knownInputs(inputsOfCall);
+    const checked = inputProblems(info, known.value, known.computed);
+    if (checked.schemaProblem !== undefined) warn("input-schema-unread", at, `The check cannot read the input schema of ${path}, thus it does not check the values: ${checked.schemaProblem}`);
+    for (const problem of checked.problems) {
+      // A missing input that the facts name already gives the error input-missing.
+      if (problem.keyword === "required" && problem.at.length === 1 && info?.required?.includes(String(problem.at[0])) === true) continue;
+      error("input-schema", [...at, "value", ...problem.at], `${path}: ${problem.message}`);
     }
     if (options.access === undefined) return;
     for (const access of ["read", "write"] as const) {

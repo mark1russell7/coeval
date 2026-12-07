@@ -455,7 +455,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W43 | The starters of a workspace: a workspace saves a workflow as its own starter, and the gallery shows it next to the general starters. These starters use the catalog of the host (D242) | later | W28, W25 |
 | W44 | The builder offers only the contexts that GitHub gives at each key. The offer reads `GITHUB_CONTEXT_TABLE` of the add-on, and the core scope names no host (D244) | done (2026-12-07, D245: `githubChoicesAt` and the tray, in `workflow-github` 0.1.16) | W11 |
 | W45 | A nullable record with a workspace input accepts the value `null`: the procedure tells its default workspace, and the grant check asks it (D247) | done (2026-12-07, D250: the keyword `x-workspace-default` and `workspaceDefaultOf`) | W26 |
-| W46 | The check of each step value against the input schema of its procedure, in the builder and in the run. It uses the check of a value against a JSON Schema from its home, with the path of each bad field | later | W26, the JSON Schema check of the home of optional values |
+| W46 | The check of each step value against the input schema of its procedure, in the builder and in the run. It uses the check of a value against a JSON Schema from its home, with the path of each bad field | done (2026-12-07, D251: the error `input-schema`, the code `#INPUT!` and `inputProblems`) | W26, the JSON Schema check of the home of optional values |
 
 ## The research
 
