@@ -1,7 +1,10 @@
 import { type Key, type Machine, type NodeGraph, check, cycles, isEnvelope, isRecord, nodeLayers } from "@mark1russell7/coeval";
 import { workflowMachine } from "./language.ts";
 import { type StartEntry, startKeyOf } from "./starts.ts";
-import { type FieldKind, type ValueType, typeAtPath, typeFits, typeLabel, typeOfInput } from "./catalog.ts";
+import { type FieldKind, type ValueType, inputTargets, typeAtPath, typeFits, typeLabel, typeOfInput } from "./catalog.ts";
+
+/** This function gives the value of a literal document, or undefined for an expression that only the run knows. */
+const literalOf = (doc: unknown): { readonly value: unknown } | undefined => (isEnvelope(doc) ? (doc.type === "lit" ? { value: doc.value } : undefined) : { value: doc });
 
 /** One problem of a workflow, at the JSON path of its value. */
 export interface WorkflowIssue {
@@ -532,13 +535,16 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     if (options.access === undefined) return;
     for (const access of ["read", "write"] as const) {
       for (const name of info?.workspaces?.[access] ?? []) {
-        const target = inputsOfCall[name];
-        if (typeof target !== "string") {
-          warn("grant-at-run", [...at, "value", name], `The input ${name} is computed, thus the runner checks the grant at the run.`);
-          continue;
+        for (const target of inputTargets(inputsOfCall, name, literalOf)) {
+          const place = [...at, "value", ...target.at];
+          const label = target.at.join(".");
+          if (typeof target.value !== "string") {
+            warn("grant-at-run", place, target.computed ? `The input ${label} is computed, thus the runner checks the grant at the run.` : `The input ${label} has no text, thus the runner refuses the call.`);
+            continue;
+          }
+          const answer = options.access(workspace, access, target.value);
+          if (!answer.ok) error("grant", place, `The workspace ${workspace} cannot ${access} ${target.value}: ${answer.why}`);
         }
-        const answer = options.access(workspace, access, target);
-        if (!answer.ok) error("grant", [...at, "value", name], `The workspace ${workspace} cannot ${access} ${target}: ${answer.why}`);
       }
     }
   }

@@ -15,6 +15,7 @@ type CatalogEntry: build/index.d.ts#CatalogEntry
 type CatalogField: build/index.d.ts#CatalogField
 type EditResult: build/index.d.ts#EditResult
 type FieldKind: build/index.d.ts#FieldKind
+type InputTarget: build/index.d.ts#InputTarget
 MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
 MAX_WAIT_SECONDS: build/index.d.ts#MAX_WAIT_SECONDS
 type ObjectSchema: build/index.d.ts#ObjectSchema
@@ -56,6 +57,7 @@ fieldsOfSchema: build/index.d.ts#fieldsOfSchema
 freeId: build/index.d.ts#freeId
 getIn: build/index.d.ts#getIn
 grantsUnknown: build/index.d.ts#grantsUnknown
+inputTargets: build/index.d.ts#inputTargets
 isPresenceTest: build/index.d.ts#isPresenceTest
 isSecretRef: build/index.d.ts#isSecretRef
 moveStep: build/index.d.ts#moveStep
@@ -81,6 +83,7 @@ typeOfSchema: build/index.d.ts#typeOfSchema
 workflowGraph: build/index.d.ts#workflowGraph
 workflowMachine: build/index.d.ts#workflowMachine
 workflowMachineWith: build/index.d.ts#workflowMachineWith
+workspaceInputsOfSchema: build/index.d.ts#workspaceInputsOfSchema
 
 ## Declarations
 
@@ -145,6 +148,13 @@ type EditResult = {
 
 ### build/index.d.ts#FieldKind
 type FieldKind = "text" | "number" | "integer" | "boolean" | "choice" | "list" | "record" | "any";
+
+### build/index.d.ts#InputTarget
+interface InputTarget {
+  readonly at: readonly (string | number)[];
+  readonly value: unknown;
+  readonly computed: boolean;
+}
 
 ### build/index.d.ts#MANIFEST_FORMAT
 export declare const MANIFEST_FORMAT = "procedures.manifest/1";
@@ -519,6 +529,11 @@ export declare function getIn(doc: unknown, at: readonly Key[]): unknown;
 ### build/index.d.ts#grantsUnknown
 export declare function grantsUnknown(catalog: Catalog): readonly CatalogEntry[];
 
+### build/index.d.ts#inputTargets
+export declare function inputTargets(inputs: unknown, input: string, read?: (value: unknown) => {
+  readonly value: unknown;
+} | undefined): readonly InputTarget[];
+
 ### build/index.d.ts#isPresenceTest
 export declare function isPresenceTest(doc: unknown): boolean;
 
@@ -595,3 +610,9 @@ export declare function workflowMachine(...more: readonly Language[]): Machine;
 
 ### build/index.d.ts#workflowMachineWith
 export declare function workflowMachineWith(profile: FormulaProfile, ...more: readonly Language[]): Machine;
+
+### build/index.d.ts#workspaceInputsOfSchema
+export declare function workspaceInputsOfSchema(schema: unknown): {
+  readonly read: readonly string[];
+  readonly write: readonly string[];
+};

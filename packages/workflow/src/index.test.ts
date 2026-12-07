@@ -80,6 +80,20 @@ describe("checkWorkflow", () => {
     const issues = checkWorkflow(doc, { access, procedures });
     expect(issues.map((issue) => [issue.code, issue.at.join("/")])).toEqual([["grant", "value/jobs/build/value/steps/2/value/do/value/workspace"]]);
   });
+  it("asks the grants of a nested workspace input, and leaves a computed one to the run", () => {
+    const doc = clone(SAMPLE_WORKFLOW);
+    doc.value.workspace = "join";
+    const value = { target: { workspace: "technical" }, targets: [{ workspace: "join" }, { workspace: { type: "secret", value: "WS" } }] };
+    doc.value.jobs.build.value.steps.push({ type: "step", value: { do: { type: ["procedure", "repo", "sync"], value } } });
+    const access = (from: string, _kind: "read" | "write", target: string) => (from === target ? { ok: true, why: "granted" } : { ok: false, why: "no grant" });
+    const procedures = { "git.clone": {}, "pnpm.test": {}, "npm.publish": {}, "repo.sync": { workspaces: { write: ["/target/workspace", "/targets/*/workspace"] } } };
+    const issues = checkWorkflow(doc, { access, procedures }).filter((issue) => issue.code.startsWith("grant"));
+    const step = "value/jobs/build/value/steps/2/value/do/value";
+    expect(issues.map((issue) => [issue.code, issue.level, issue.at.join("/")])).toEqual([
+      ["grant", "error", `${step}/target/workspace`],
+      ["grant-at-run", "warning", `${step}/targets/1/workspace`],
+    ]);
+  });
   it("finds a bad cron line and a bad kind through the kernel", () => {
     const doc = clone(SAMPLE_WORKFLOW);
     doc.value.triggers.push({ type: ["trigger", "schedule"], value: { cron: "every day" } });

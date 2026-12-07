@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, grantsUnknown, procedureStep, proceduresOfCatalog, typeAtPath, typeLabel, typeOfSchema } from "./index.ts";
+import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, grantsUnknown, inputTargets, procedureStep, proceduresOfCatalog, typeAtPath, typeLabel, typeOfSchema, workspaceInputsOfSchema } from "./index.ts";
 
 const MANIFEST = {
   format: MANIFEST_FORMAT,
@@ -211,5 +211,57 @@ describe("the output type of an entry", () => {
     for (let i = 0; i < 20; i += 1) deep = { type: "object", properties: { next: deep } };
     expect(typeAtPath(typeOfSchema(deep), Array.from({ length: 20 }, () => "next"))).toEqual({ kind: "any" });
     expect(typeOfSchema(JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}'))).toEqual({ kind: "record", fields: {}, open: true });
+  });
+});
+
+describe("nested workspace inputs", () => {
+  const schema = {
+    type: "object",
+    $defs: { place: { type: "object", properties: { workspace: { type: "string", "x-workspace": "write" } } }, loop: { $ref: "#/$defs/loop" } },
+    properties: {
+      from: { type: "string", "x-workspace": "read" },
+      target: { $ref: "#/$defs/place" },
+      targets: { type: "array", items: { type: "object", properties: { workspace: { type: "string", "x-workspace": "write" } } } },
+      either: { anyOf: [{ type: "null" }, { type: "object", properties: { ws: { type: "string", "x-workspace": "read" } } }] },
+      "a/b": { type: "object", properties: { "c~d": { type: "string", "x-workspace": "read" } } },
+      "/odd": { type: "string", "x-workspace": "read" },
+      cycle: { $ref: "#/$defs/loop" },
+    },
+  };
+
+  test("the search finds each workspace input as a top name or a JSON Pointer", () => {
+    expect(workspaceInputsOfSchema(schema)).toEqual({ read: ["from", "/either/ws", "/a~1b/c~0d", "/~1odd"], write: ["/target/workspace", "/targets/*/workspace"] });
+  });
+
+  test("the search stops at a cycle of references, at a far reference and at the depth limit", () => {
+    expect(workspaceInputsOfSchema({ properties: { x: { $ref: "https://example.com/s" } } })).toEqual({ read: [], write: [] });
+    let deep: Record<string, unknown> = { type: "string", "x-workspace": "write" };
+    for (let i = 0; i < 12; i += 1) deep = { type: "object", properties: { next: deep } };
+    expect(workspaceInputsOfSchema(deep)).toEqual({ read: [], write: [] });
+    expect(workspaceInputsOfSchema(null)).toEqual({ read: [], write: [] });
+  });
+
+  test("the manifest gives the nested names to the facts of the check", () => {
+    const catalog = catalogOfManifest({ format: MANIFEST_FORMAT, procedures: [{ path: ["repo", "sync"], input: schema }] });
+    expect(proceduresOfCatalog(catalog)["repo.sync"]?.workspaces).toEqual({ read: ["from", "/either/ws", "/a~1b/c~0d", "/~1odd"], write: ["/target/workspace", "/targets/*/workspace"] });
+  });
+
+  test("the targets of an input go into records and lists, and a missing value is a target with no value", () => {
+    const inputs = { from: "a", target: { workspace: "b" }, targets: [{ workspace: "c" }, {}], "/odd": "d" };
+    expect(inputTargets(inputs, "from")).toEqual([{ at: ["from"], value: "a", computed: false }]);
+    expect(inputTargets(inputs, "/target/workspace")).toEqual([{ at: ["target", "workspace"], value: "b", computed: false }]);
+    expect(inputTargets(inputs, "/targets/*/workspace")).toEqual([
+      { at: ["targets", 0, "workspace"], value: "c", computed: false },
+      { at: ["targets", 1, "workspace"], value: undefined, computed: false },
+    ]);
+    expect(inputTargets(inputs, "/~1odd")).toEqual([{ at: ["/odd"], value: "d", computed: false }]);
+    expect(inputTargets({}, "/target/workspace")).toEqual([{ at: ["target"], value: undefined, computed: false }]);
+    expect(inputTargets({ targets: [] }, "/targets/*/workspace")).toEqual([]);
+    expect(inputTargets({ target: "x" }, "/target/workspace")).toEqual([{ at: ["target", "workspace"], value: undefined, computed: false }]);
+  });
+
+  test("a value that the reader cannot read is a computed target", () => {
+    const read = (value: unknown) => (value === "?" ? undefined : { value });
+    expect(inputTargets({ target: "?" }, "/target/workspace", read)).toEqual([{ at: ["target"], value: undefined, computed: true }]);
   });
 });
