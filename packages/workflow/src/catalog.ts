@@ -331,9 +331,10 @@ function derefSchema(root: Rec, schema: Rec, seen: ReadonlySet<string> = new Set
 const pointerPart = (part: string): string => part.replace(/~/gu, "~0").replace(/\//gu, "~1");
 
 /**
- * This function finds the workspace inputs of an input schema: each property with the keyword `x-workspace`, also in
- * a nested record, in the items of a list, in a branch of `anyOf` or `oneOf`, or behind a local `$ref`. A top property
- * keeps its name. A nested one gets a JSON Pointer from the inputs, and the part `*` stands for each item of a list.
+ * This function finds the workspace inputs of an input schema: each property with the keyword `x-workspace`. The
+ * search reads nested records, the items of a list, the branches of `anyOf`, `oneOf` and `allOf`, and a local `$ref`.
+ * A top property keeps its name. A nested one gets a JSON Pointer from the inputs, and the part `*` stands for each
+ * item of a list.
  */
 export function workspaceInputsOfSchema(schema: unknown): { readonly read: readonly string[]; readonly write: readonly string[] } {
   const read = new Set<string>();
