@@ -1,0 +1,35 @@
+---
+title: Versions and proposals
+description: The entry /versions keeps the versions of a document and the proposals against a version. A document type gives its change algebra.
+tableOfContents: false
+---
+
+import VersionsDiagram from "../../../components/VersionsDiagram.tsx";
+
+A document changes over time, and more than one person changes it. The entry `@mark1russell7/coeval/versions` keeps each saved version as a list of changes. It also keeps proposals: changes that a person keeps or drops one by one.
+
+The entry knows no document type. A type gives its change algebra: an empty document, a diff, an apply, a read and the words of a change. The diagram uses a small document of named fields. Each change sets or removes one field by its key.
+
+## A replay gives the document at a version
+
+A version holds only its changes. The function `replayAt` applies the changes of versions 1 to N to the empty document, in the order of their numbers. Thus the store keeps no copy of each document.
+
+Change a field and select **Save a version**. Then select a dot on the line. The replay goes to that version, and the table shows the document of that time.
+
+## A save carries the version that it read
+
+Two people can read the same version and save different changes. Then the second save can write over the first in silence. Thus each save carries the version that its draft read. The function `conflictOf` compares it with the head. A different head gives `CONFLICT`, and the save writes nothing.
+
+Select **Saves a change** under **Another person**, then save your draft. The diagram shows the `CONFLICT`. Select **Load the head** to read the new head, then save again.
+
+## A proposal is decided change by change
+
+Select **Propose the changes**. The proposal lists the words of each change against the head. Clear the box of a change to drop it, then select **Decide**. The function `decide` applies the kept changes, and they make one new version. A decide that keeps no change makes no version.
+
+The words of a proposal are true only for its base version. Thus the host of the diagram refuses a decide with `CONFLICT` when the head moved after the proposal. Drop the proposal and propose the changes again on the head.
+
+<VersionsDiagram client:visible />
+
+## The rules
+
+The tests of the entry hold four rules of the specification: `VER.REPLAY`, `VER.KEEP-ALL`, `VER.KEEP-NONE` and `VER.FIRST`. The diagram calls the same functions of the entry: `replayAt`, `changeWords`, `decide` and `conflictOf`.
