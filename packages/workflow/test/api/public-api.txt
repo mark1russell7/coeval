@@ -49,6 +49,7 @@ type WorkflowProcedureOptions: build/index.d.ts#WorkflowProcedureOptions
 type WorkflowProcedureResult: build/index.d.ts#WorkflowProcedureResult
 type WorkflowScope: build/index.d.ts#WorkflowScope
 type WorkflowTrigger: build/index.d.ts#WorkflowTrigger
+type WorkspaceDefault: build/index.d.ts#WorkspaceDefault
 addJob: build/index.d.ts#addJob
 addStep: build/index.d.ts#addStep
 callPath: build/index.d.ts#callPath
@@ -92,6 +93,7 @@ withCatalogs: build/index.d.ts#withCatalogs
 workflowGraph: build/index.d.ts#workflowGraph
 workflowMachine: build/index.d.ts#workflowMachine
 workflowMachineWith: build/index.d.ts#workflowMachineWith
+workspaceDefaultOf: build/index.d.ts#workspaceDefaultOf
 workspaceInputsOfSchema: build/index.d.ts#workspaceInputsOfSchema
 
 ## Declarations
@@ -176,6 +178,7 @@ interface InputTarget {
   readonly at: readonly (string | number)[];
   readonly value: unknown;
   readonly computed: boolean;
+  readonly defaulted?: true;
 }
 
 ### build/index.d.ts#MANIFEST_FORMAT
@@ -197,6 +200,7 @@ interface ProcedureInfo {
   readonly workspaces?: {
     readonly read?: readonly string[];
     readonly write?: readonly string[];
+    readonly defaults?: Readonly<Record<string, WorkspaceDefault>>;
   };
   readonly required?: readonly string[];
   readonly host?: string;
@@ -516,6 +520,11 @@ interface WorkflowTrigger {
   readonly inputs: Readonly<Record<string, unknown>>;
 }
 
+### build/index.d.ts#WorkspaceDefault
+type WorkspaceDefault = "caller" | {
+  readonly workspace: string;
+};
+
 ### build/index.d.ts#addJob
 export declare function addJob(doc: unknown, base: string, steps: readonly unknown[]): {
   readonly doc: unknown;
@@ -564,7 +573,7 @@ export declare function grantsUnknown(catalog: Catalog): readonly CatalogEntry[]
 ### build/index.d.ts#inputTargets
 export declare function inputTargets(inputs: unknown, input: string, read?: (value: unknown) => {
   readonly value: unknown;
-} | undefined): readonly InputTarget[];
+} | undefined, fallback?: string): readonly InputTarget[];
 
 ### build/index.d.ts#isPresenceTest
 export declare function isPresenceTest(doc: unknown): boolean;
@@ -652,8 +661,12 @@ export declare function workflowMachine(...more: readonly Language[]): Machine;
 ### build/index.d.ts#workflowMachineWith
 export declare function workflowMachineWith(profile: FormulaProfile, ...more: readonly Language[]): Machine;
 
+### build/index.d.ts#workspaceDefaultOf
+export declare function workspaceDefaultOf(workspaces: ProcedureInfo["workspaces"], input: string, caller: string): string | undefined;
+
 ### build/index.d.ts#workspaceInputsOfSchema
 export declare function workspaceInputsOfSchema(schema: unknown): {
   readonly read: readonly string[];
   readonly write: readonly string[];
+  readonly defaults?: Readonly<Record<string, WorkspaceDefault>>;
 };
