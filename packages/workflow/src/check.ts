@@ -432,7 +432,8 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
 
   /**
    * The value of a job for a later part is `{ result, outputs }`. This function checks the rest of a reference to it.
-   * With a map `outputs` in the job, a read of an output that the map does not declare is an error.
+   * With a map `outputs` in the job, a read of an output that the map does not declare is an error. A job with no map
+   * `outputs` gives no output, thus a read of one of its outputs is a warning.
    */
   const jobResultIssues = (prefix: "needs" | "job", id: string, rest: readonly unknown[], at: readonly Key[]): void => {
     const [field, output] = rest;
@@ -444,7 +445,11 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     }
     const job = jobs[id];
     const declared = isEnvelope(job) ? recordOr(job.value)["outputs"] : undefined;
-    if (!same(field, "outputs") || typeof output !== "string" || !isRecord(declared)) return;
+    if (!same(field, "outputs") || typeof output !== "string") return;
+    if (!isRecord(declared)) {
+      warn(`${code}-output-none`, at, `The job ${id} has no map outputs, thus it gives no output ${output}. Declare the output in the job.`);
+      return;
+    }
     const names = Object.keys(declared);
     if (!names.some((own) => same(own, output))) {
       error(`${code}-output`, at, `The job ${id} declares no output ${output}. Its outputs are ${names.join(", ") || "none"}.`);
@@ -671,8 +676,9 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
 /** One node of the graph of a workflow. */
 export interface WorkflowNode {
   readonly id: string;
-  readonly kind: "trigger" | "job" | "step";
-  /** The job of a step. */
+  /** The kind of the node. The kind `output` occurs only with the option `outputs` of `workflowGraph`. */
+  readonly kind: "trigger" | "job" | "step" | "output";
+  /** The job of a step or of a job output. A workflow output has none. */
   readonly job?: string;
   readonly label: string;
   /** The JSON path of the node in the document. */
@@ -735,20 +741,45 @@ export function callPath(doc: unknown): string {
   return isEnvelope(doc) && Array.isArray(doc.type) && doc.type[0] === "procedure" ? doc.type.slice(1).join(".") : "";
 }
 
+/** The options of `workflowGraph`. */
+export interface WorkflowGraphOptions {
+  /**
+   * True: each output of a job and of the workflow is a node. Each value that moves through an output has its own data
+   * edges: from the step that the output reads to the output, and from the output to each reader. The default is false.
+   */
+  readonly outputs?: boolean;
+}
+
 /**
  * This function gives the graph of a workflow from its document. The data edges come from the references of the
  * expressions. Thus the graph shows each value that moves from a step or a job to another.
  *
  * @param doc - The workflow document.
+ * @param options - The options. The option `outputs` adds a node for each output.
  * @returns The nodes, the edges, and the layers of the jobs.
  */
-export function workflowGraph(doc: unknown): WorkflowGraph {
+export function workflowGraph(doc: unknown, options: WorkflowGraphOptions = {}): WorkflowGraph {
   const nodes: WorkflowNode[] = [];
   const edges: WorkflowEdge[] = [];
   if (!isEnvelope(doc) || !isRecord(doc.value)) return { nodes, edges, layers: [] };
   const value = doc.value;
   const jobs = recordOr(value["jobs"]);
   const jobGraph = new Map<string, { edges: { to: string; lazy: boolean }[] }>();
+  // The output nodes, known before the jobs, because a step can read an output of a job that comes later in the map.
+  const outputNodes = new Set<string>();
+  if (options.outputs === true) {
+    for (const [id, job] of Object.entries(jobs)) for (const name of Object.keys(recordOr(isEnvelope(job) ? recordOr(job.value)["outputs"] : undefined))) outputNodes.add(`output:${id}:${name}`);
+  }
+  const sourceOf = (path: readonly unknown[], stepIds: ReadonlyMap<string, string>): string | undefined => {
+    const [first, name, key, field, output] = path;
+    if (first !== "names" || typeof key !== "string") return undefined;
+    if (name === "steps") return stepIds.get(key);
+    if ((name === "needs" || name === "jobs") && key in jobs) {
+      const node = `output:${key}:${String(output)}`;
+      return field === "outputs" && typeof output === "string" && outputNodes.has(node) ? node : name === "needs" ? `job:${key}` : undefined;
+    }
+    return undefined;
+  };
   listOr(value["triggers"]).forEach((trigger, index) => {
     const kind = isEnvelope(trigger) && Array.isArray(trigger.type) ? String(trigger.type[1]) : "trigger";
     const data = isEnvelope(trigger) ? recordOr(trigger.value) : {};
@@ -773,9 +804,7 @@ export function workflowGraph(doc: unknown): WorkflowGraph {
       previous = node;
       const seen = new Set<string>();
       for (const ref of refsIn(step, [])) {
-        const [first, name, key] = ref.path;
-        if (first !== "names" || typeof key !== "string") continue;
-        const from = name === "steps" ? stepIds.get(key) : name === "needs" && key in jobs ? `job:${key}` : undefined;
+        const from = sourceOf(ref.path, stepIds);
         if (from !== undefined && !seen.has(from)) {
           seen.add(from);
           edges.push({ from, to: node, kind: "data" });
@@ -783,6 +812,21 @@ export function workflowGraph(doc: unknown): WorkflowGraph {
       }
       if (typeof s["id"] === "string") stepIds.set(s["id"], node);
     });
+    if (options.outputs === true) {
+      for (const [name, expr] of Object.entries(recordOr(j["outputs"]))) {
+        const node = `output:${id}:${name}`;
+        nodes.push({ id: node, kind: "output", job: id, label: name, at: ["value", "jobs", id, "value", "outputs", name] });
+        const froms = new Set(refsIn(expr, []).flatMap((ref) => sourceOf(ref.path, stepIds) ?? []));
+        for (const from of froms.size === 0 ? [`job:${id}`] : froms) edges.push({ from, to: node, kind: "data" });
+      }
+    }
+  }
+  if (options.outputs === true) {
+    for (const [name, expr] of Object.entries(recordOr(value["outputs"]))) {
+      const node = `output:${name}`;
+      nodes.push({ id: node, kind: "output", label: name, at: ["value", "outputs", name] });
+      for (const from of new Set(refsIn(expr, []).flatMap((ref) => sourceOf(ref.path, new Map()) ?? []))) edges.push({ from, to: node, kind: "data" });
+    }
   }
   const layers = nodeLayers(jobGraph as NodeGraph<string>);
   return { nodes, edges, layers };
