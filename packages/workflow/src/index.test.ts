@@ -1,6 +1,6 @@
 import { context, prepare, run } from "@mark1russell7/coeval";
 import { describe, expect, it } from "vitest";
-import { SAMPLE_WORKFLOW, checkWorkflow, expandMatrix, triggersOf, workflowGraph, workflowMachine } from "./index.ts";
+import { SAMPLE_WORKFLOW, checkWorkflow, expandMatrix, scopeAt, triggersOf, workflowGraph, workflowMachine } from "./index.ts";
 
 const clone = <T>(value: T): any => JSON.parse(JSON.stringify(value));
 
@@ -240,5 +240,77 @@ describe("the id and the map inputs of a trigger", () => {
     ]);
     expect(triggersOf("not a workflow")).toEqual([]);
     expect(workflowGraph(doc).nodes.filter((node) => node.kind === "trigger").map((node) => node.id)).toEqual(["trigger:new-note", "trigger:1", "trigger:2"]);
+  });
+});
+
+describe("the repeat of a step (D254)", () => {
+  const ref = (...path: string[]) => ({ type: "ref", value: ["names", ...path] });
+  const eq = (a: unknown, b: unknown) => ({ type: ["ops", "eq"], value: [a, b] });
+  /** A workflow of one job: a step that reads pages until the cursor is null, and a later step. */
+  const pages = (repeat: Record<string, unknown>, later: unknown = ref("steps", "page", "items")): any => ({
+    type: "workflow",
+    value: {
+      name: "Pages",
+      workspace: "alpha",
+      triggers: [{ type: ["trigger", "manual"], value: {} }],
+      jobs: {
+        read: {
+          type: "job",
+          value: {
+            steps: [
+              { type: "step", value: { id: "page", do: { type: ["procedure", "page", "read"], value: { cursor: ref("pass", "carry"), number: ref("pass", "number") } }, repeat } },
+              { type: "step", value: { id: "after", do: { type: ["procedure", "page", "read"], value: { items: later } } } },
+            ],
+          },
+        },
+      },
+    },
+  });
+  const loop = { until: eq(ref("pass", "value", "cursor"), { type: "lit", value: null }), carry: ref("pass", "value", "cursor"), passes: 20, every: 5, within: 600 };
+  const found = (doc: unknown, options = {}) => checkWorkflow(doc, options).map((issue) => [issue.level, issue.code, issue.at.join("/")]);
+
+  it("permits pass in the inputs of a repeated step, and pass.value in until and carry", () => {
+    expect(checkWorkflow(pages(loop))).toEqual([]);
+  });
+  it("refuses a read of pass outside a repeated step, and in the condition of a repeated step", () => {
+    const doc = pages(loop, ref("pass", "number"));
+    doc.value.jobs.read.value.steps[0].value.if = eq(ref("pass", "number"), 1);
+    doc.value.jobs.read.value.outputs = { last: ref("pass", "carry") };
+    expect(found(doc)).toEqual([
+      ["error", "ref-name", "value/jobs/read/value/steps/0/value/if/value/0"],
+      ["error", "ref-name", "value/jobs/read/value/steps/1/value/do/value/items"],
+      ["error", "ref-name", "value/jobs/read/value/outputs/last"],
+    ]);
+  });
+  it("refuses a read of pass.value in the inputs, and a field of pass that does not exist", () => {
+    const doc = pages({ ...loop, until: eq(ref("pass", "count"), 3) });
+    doc.value.jobs.read.value.steps[0].value.do.value.cursor = ref("pass", "value", "cursor");
+    expect(found(doc)).toEqual([
+      ["error", "ref-pass", "value/jobs/read/value/steps/0/value/do/value/cursor"],
+      ["error", "ref-pass", "value/jobs/read/value/steps/0/value/repeat/until/value/0"],
+    ]);
+  });
+  it("refuses passes above the limit of the runner, and warns above the default with no limit", () => {
+    expect(found(pages({ ...loop, passes: 200 }), { maxPasses: 100 })).toEqual([["error", "repeat-passes", "value/jobs/read/value/steps/0/value/repeat/passes"]]);
+    expect(found(pages({ ...loop, passes: 200 }), { maxPasses: 500 })).toEqual([]);
+    expect(found(pages({ ...loop, passes: 200 }))).toEqual([["warning", "repeat-passes-many", "value/jobs/read/value/steps/0/value/repeat/passes"]]);
+  });
+  it("refuses a wait or a time limit above the longest wait, a repeat with no until and an unknown field", () => {
+    expect(found(pages({ ...loop, every: 3_000_000, within: 3_000_000 }))).toEqual([
+      ["error", "repeat-value", "value/jobs/read/value/steps/0/value/repeat/every"],
+      ["error", "repeat-value", "value/jobs/read/value/steps/0/value/repeat/within"],
+    ]);
+    const { until: _until, ...noUntil } = loop;
+    expect(checkWorkflow(pages(noUntil)).some((issue) => issue.level === "error")).toBe(true);
+    expect(checkWorkflow(pages({ ...loop, max: 3 })).some((issue) => issue.level === "error")).toBe(true);
+  });
+  it("gives the name pass in the scope of the inputs and of the repeat rule only", () => {
+    const step = ["value", "jobs", "read", "value", "steps", 0, "value"];
+    const doc = pages(loop);
+    expect(scopeAt(doc, [...step, "do", "value", "cursor"])?.names.has("pass")).toBe(true);
+    expect([...(scopeAt(doc, [...step, "do", "value", "cursor"])?.pass ?? [])]).toEqual(["number", "carry"]);
+    expect([...(scopeAt(doc, [...step, "repeat", "until"])?.pass ?? [])]).toEqual(["number", "carry", "value"]);
+    expect(scopeAt(doc, [...step, "if"])?.names.has("pass")).toBe(false);
+    expect(scopeAt(doc, ["value", "jobs", "read", "value", "steps", 1, "value", "do"])?.names.has("pass")).toBe(false);
   });
 });

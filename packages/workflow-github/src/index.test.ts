@@ -239,3 +239,14 @@ describe("a new workflow", () => {
     expect(toGitHub(doc)).toContain("concurrency:\n  x:\n  y:\n    - null\n");
   });
 });
+
+describe("the repeat of a step (D254)", () => {
+  it("refuses a repeat rule in a GitHub workflow, because GitHub Actions has no loop", () => {
+    const text = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n";
+    const doc = fromGitHub(text).doc as any;
+    expect(checkGitHub(doc).filter((issue) => issue.level === "error")).toEqual([]);
+    doc.value.jobs.a.value.steps[0].value.repeat = { until: { type: "lit", value: true }, passes: 3 };
+    const errors = checkGitHub(doc).filter((issue) => issue.level === "error");
+    expect(errors.map((issue) => [issue.code, issue.at.join("/")])).toEqual([["github-repeat", "value/jobs/a/value/steps/0/value/repeat"]]);
+  });
+});

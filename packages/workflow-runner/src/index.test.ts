@@ -1337,3 +1337,198 @@ describe("the outputs of a workflow", () => {
     expect(result.outputs?.["folder"]).toBe("/work/***");
   });
 });
+
+describe("the repeat of a step (D254)", () => {
+  const ref = (...path: string[]) => ({ type: "ref", value: ["names", ...path] });
+  const eq = (a: unknown, b: unknown) => ({ type: ["ops", "eq"], value: [a, b] });
+  const NULL = { type: "lit", value: null };
+  const clone = (inputs: Record<string, unknown> = {}) => ({ type: ["procedure", "git", "clone"], value: inputs });
+  /** Three pages: each page names the cursor of the next page, and the last page has the cursor null. */
+  const PAGES: Record<string, { items: number[]; next: string | null }> = { start: { items: [1, 2], next: "p2" }, p2: { items: [3, 4], next: "p3" }, p3: { items: [5], next: null }, pX: { items: [9], next: null } };
+  const pages = { "git.clone": (call: ProcedureCall) => PAGES[String(call.inputs["cursor"] ?? "start")] };
+  /** A step that reads the pages until the cursor is null, with the cursor as its carry. */
+  const reader = (repeat: Record<string, unknown> = {}): unknown =>
+    oneStep({ do: clone({ cursor: ref("pass", "carry") }), repeat: { until: eq(ref("pass", "value", "next"), NULL), carry: ref("pass", "value", "next"), ...repeat } });
+  const passesOf = (entries: readonly RunEntry[]) => entries.flatMap((e) => (e.type === "pass" ? [e] : []));
+  const endOf = (entries: readonly RunEntry[], instance: string) => entries.find((e) => e.type === "step-end" && e.instance === instance);
+  const ends = (entries: readonly RunEntry[]) => entries.filter((e) => e.type === "effect-end").length;
+  async function advance(clock: { advance: (ms: number) => Promise<void> }, total: number, step = 1000): Promise<void> {
+    for (let moved = 0; moved < total; moved += step) await clock.advance(step);
+  }
+
+  test("a page loop carries the cursor and ends when the cursor is null", async () => {
+    const { runner, calls } = host({}, pages);
+    const result = await runner.start(manual(reader()));
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls.map((c) => c.inputs["cursor"])).toEqual([null, "p2", "p3"]);
+    expect(passesOf(result.entries).map((e) => [e.pass, e.until, e.carry])).toEqual([
+      [1, false, "p2"],
+      [2, false, "p3"],
+      [3, true, null],
+    ]);
+    // Each pass has its own instance. The step itself has one step-end, with the value of the last pass.
+    const instances = result.entries.flatMap((e) => (e.type === "step-end" ? [e.instance] : []));
+    expect(instances).toEqual(["only/s#1", "only/s#2", "only/s#3", "only/s"]);
+    expect(endOf(result.entries, "only/s")).toMatchObject({ status: "succeeded", value: PAGES["p3"] });
+    expect(result.entries.some((e) => e.type === "transition" && e.instance === "only/s")).toBe(false);
+    checkTrace(result.entries);
+  });
+
+  test("a step with no repeat keeps its old record: no pass entry and no pass instance", async () => {
+    const { runner } = host();
+    const result = await runner.start(manual(oneStep({ do: clone() })));
+    expect(result.status, result.why).toBe("succeeded");
+    expect(passesOf(result.entries)).toEqual([]);
+    const instances = result.entries.flatMap((e) => (e.type === "transition" && e.machine === "workflow.step") || e.type === "step-end" ? [e.instance] : []);
+    expect(new Set(instances)).toEqual(new Set(["only/s"]));
+    expect(endOf(result.entries, "only/s")).toMatchObject({ status: "succeeded", value: { folder: "/work/source" } });
+  });
+
+  test("until false at the last pass fails the step", async () => {
+    const { runner, calls } = host();
+    const result = await runner.start(manual(oneStep({ do: clone(), repeat: { until: { type: "lit", value: false }, passes: 3 } })));
+    expect(result.status).toBe("failed");
+    expect(calls).toHaveLength(3);
+    expect(passesOf(result.entries).map((e) => e.until)).toEqual([false, false, false]);
+    expect(JSON.stringify(endOf(result.entries, "only/s"))).toContain("The last pass 3 ended, and until is false.");
+    checkTrace(result.entries);
+  });
+
+  test("the limit repeatPasses stops a loop with no passes, and a document with more passes is invalid", async () => {
+    const loop = (repeat: Record<string, unknown>) => oneStep({ do: clone(), repeat: { until: { type: "lit", value: false }, ...repeat } });
+    const { runner, calls } = host({ limits: { repeatPasses: 4 } });
+    const result = await runner.start(manual(loop({})));
+    expect(result.status).toBe("failed");
+    expect(calls).toHaveLength(4);
+    expect(JSON.stringify(endOf(result.entries, "only/s"))).toContain("The limit repeatPasses is 4");
+    checkTrace(result.entries);
+    const strict = host({ limits: { repeatPasses: 4 } });
+    const invalid = await strict.runner.start(manual(loop({ passes: 5 })));
+    expect(invalid.status).toBe("invalid");
+    expect(strict.calls).toEqual([]);
+  });
+
+  test("the limit repeatPasses counts the passes of each matrix row", async () => {
+    const doc = oneStep({ do: clone(), repeat: { until: eq(ref("pass", "number"), 3) } }) as { value: { jobs: { only: { value: Record<string, unknown> } } } };
+    doc.value.jobs.only.value["matrix"] = { type: "matrix", value: { axes: { row: { type: "list", value: [1, 2] } } } };
+    const { runner, calls } = host({ limits: { repeatPasses: 5 } });
+    const result = await runner.start(manual(doc));
+    expect(result.status).toBe("failed");
+    expect(calls).toHaveLength(5);
+    expect(passesOf(result.entries)).toHaveLength(5);
+    const ended = result.entries.flatMap((e) => (e.type === "step-end" && !e.instance.includes("#") ? [e] : []));
+    expect(ended.map((e) => e.status).sort()).toEqual(["failed", "succeeded"]);
+    expect(JSON.stringify(ended)).toContain("no passes left");
+    checkTrace(result.entries);
+  });
+
+  test("within ends the loop before a pass that starts too late, and during a pass", async () => {
+    const late = host();
+    const pending = late.runner.start(manual(oneStep({ do: clone(), repeat: { until: { type: "lit", value: false }, every: 10, within: 25 } })));
+    await advance(late.clock, 40_000);
+    const result = await pending;
+    expect(result.status).toBe("failed");
+    expect(late.calls).toHaveLength(3);
+    expect(passesOf(result.entries).map((e) => e.due! - e.time)).toEqual([10_000, 10_000, 10_000]);
+    expect(JSON.stringify(endOf(result.entries, "only/s"))).toContain("ends before the pass 4");
+    checkTrace(result.entries);
+    const hang = (call: ProcedureCall): Promise<unknown> =>
+      new Promise((_resolve, reject) => {
+        call.signal.addEventListener("abort", () => {
+          reject(new Error("aborted"));
+        });
+      });
+    const cut = host({}, { "git.clone": hang });
+    const held = cut.runner.start(manual(oneStep({ do: clone(), repeat: { until: { type: "lit", value: true }, within: 2 } })));
+    await advance(cut.clock, 5000);
+    const during = await held;
+    expect(during.status).toBe("failed");
+    expect(endOf(during.entries, "only/s#1")).toMatchObject({ status: "timed-out" });
+    expect(JSON.stringify(endOf(during.entries, "only/s"))).toContain("ended during the pass 1");
+    checkTrace(during.entries);
+  });
+
+  test("an error in until fails the step after the pass, and a carry above 10,000 bytes fails it too", async () => {
+    const { runner, calls } = host();
+    const bad = await runner.start(manual(oneStep({ do: clone(), repeat: { until: { type: ["ops", "add"], value: ["x", { type: "record", value: {} }] } } })));
+    expect(bad.status).toBe("failed");
+    expect(calls).toHaveLength(1);
+    expect(passesOf(bad.entries)).toEqual([]);
+    expect(endOf(bad.entries, "only/s#1")).toMatchObject({ status: "succeeded" });
+    expect(JSON.stringify(endOf(bad.entries, "only/s"))).toContain("The repeat rule failed after the pass 1");
+    checkTrace(bad.entries);
+    const big = host({}, { "git.clone": () => ({ text: "x".repeat(20_000) }) });
+    const large = await big.runner.start(manual(oneStep({ do: clone(), repeat: { until: { type: "lit", value: false }, carry: ref("pass", "value", "text") } })));
+    expect(large.status).toBe("failed");
+    expect(big.calls).toHaveLength(1);
+    expect(JSON.stringify(endOf(large.entries, "only/s"))).toContain("The limit is 10000");
+  });
+
+  test("a resume from each prefix of the record of a loop calls only the effects with no end", async () => {
+    const full = await host({}, pages).runner.start(manual(reader()));
+    const total = ends(full.entries);
+    for (let cut = 1; cut < full.entries.length; cut++) {
+      const store = memoryStore();
+      copyRecord(store, full.run, full.entries.slice(0, cut));
+      const { runner, calls } = host({ store }, pages);
+      const resumed = await runner.resume(full.run);
+      expect(resumed.status, `cut ${String(cut)}`).toBe("succeeded");
+      expect(calls.length, `cut ${String(cut)}`).toBe(total - ends(full.entries.slice(0, cut)));
+      expect(passesOf(resumed.entries), `cut ${String(cut)}`).toEqual(passesOf(full.entries).map((e) => ({ ...e, time: expect.any(Number) })));
+      checkTrace(resumed.entries);
+    }
+  });
+
+  test("a resume in the middle of a loop reads the pass entries and does not evaluate until or carry again", async () => {
+    const full = await host({}, pages).runner.start(manual(reader()));
+    const second = full.entries.findIndex((e) => e.type === "pass" && e.pass === 2);
+    // A changed carry: the next pass reads the recorded carry, not a new value of the expression carry.
+    const moved = full.entries.slice(0, second + 1).map((e) => (e.type === "pass" && e.pass === 2 ? { ...e, carry: "pX" } : e));
+    const store = memoryStore();
+    copyRecord(store, full.run, moved);
+    const a = host({ store }, pages);
+    const resumed = await a.runner.resume(full.run);
+    expect(resumed.status, resumed.why).toBe("succeeded");
+    expect(a.calls.map((c) => c.inputs["cursor"])).toEqual(["pX"]);
+    expect(endOf(resumed.entries, "only/s")).toMatchObject({ value: PAGES["pX"] });
+    // A changed until: the loop ends at the recorded pass, with no call and no new evaluation.
+    const ended = full.entries.slice(0, second + 1).map((e) => (e.type === "pass" && e.pass === 2 ? { ...e, until: true } : e));
+    const other = memoryStore();
+    copyRecord(other, full.run, ended);
+    const b = host({ store: other }, pages);
+    const stopped = await b.runner.resume(full.run);
+    expect(stopped.status, stopped.why).toBe("succeeded");
+    expect(b.calls).toEqual([]);
+    expect(passesOf(stopped.entries)).toHaveLength(2);
+    expect(endOf(stopped.entries, "only/s")).toMatchObject({ value: PAGES["p2"] });
+    checkTrace(stopped.entries);
+  });
+
+  test("a resume during the wait of every waits only the rest of the time", async () => {
+    const doc = oneStep({ do: clone(), repeat: { until: eq(ref("pass", "number"), 2), every: 600 } });
+    const store = memoryStore();
+    const a = host({ store, holder: "a" });
+    void a.runner.start(manual(doc));
+    await a.clock.advance(1000);
+    const [run] = (await store.open?.()) ?? [];
+    if (run === undefined) throw new Error("no open run");
+    const entries = await store.read(run);
+    const [first] = passesOf(entries);
+    expect(first).toMatchObject({ pass: 1, until: false, due: 1_000_000 + 600_000 });
+    expect(a.calls).toHaveLength(1);
+    // A second runner resumes the copy of the record. The wait releases the lease, so the copy has no live lease.
+    const copy = memoryStore();
+    copyRecord(copy, run, entries);
+    const b = host({ store: copy, holder: "b" });
+    await b.clock.advance(300_000);
+    const resumed = b.runner.resume(run);
+    await advance(b.clock, 290_000, 10_000);
+    expect(b.calls).toEqual([]);
+    await advance(b.clock, 20_000, 10_000);
+    const result = await resumed;
+    expect(result.status, result.why).toBe("succeeded");
+    expect(b.calls).toHaveLength(1);
+    expect(passesOf(result.entries).map((e) => e.pass)).toEqual([1, 2]);
+    checkTrace(result.entries);
+  });
+});

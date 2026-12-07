@@ -23,6 +23,7 @@ const NAME_CODES: ReadonlySet<string> = new Set(["ref-name", "ref-step", "secret
  * - A script that reads an untrusted value with `${{ }}` is an error (`scriptInjections`).
  * - A context or a special function that GitHub does not give at a key is an error (`githubContextIssues`).
  * - A read of a GitHub step that the step does not give is an error or a warning (`githubContextIssues`).
+ * - A step with a repeat rule is an error (`github-repeat`), because GitHub Actions has no loop.
  *
  * @param doc - The workflow document.
  * @param options - More options of `checkWorkflow`.
@@ -40,7 +41,24 @@ export function checkGitHub(doc: unknown, options: WorkflowCheckOptions = {}): r
   // The core check already tells about a name at these paths. One problem at a path is enough.
   const told = new Set(issues.filter((issue) => NAME_CODES.has(issue.code)).map((issue) => JSON.stringify(issue.at)));
   const contexts = githubContextIssues(doc).filter((issue) => !told.has(JSON.stringify(issue.at)));
-  return [...issues, ...contexts, ...scriptInjections(doc), ...procedureSteps(doc)];
+  return [...issues, ...contexts, ...scriptInjections(doc), ...procedureSteps(doc), ...repeatSteps(doc)];
+}
+
+/**
+ * This function finds each step with a repeat rule (D254). GitHub Actions has no loop, thus such a step is an error of
+ * the code `github-repeat` in a GitHub workflow.
+ */
+function repeatSteps(doc: unknown): readonly WorkflowIssue[] {
+  const jobs = getIn(doc, ["value", "jobs"]);
+  if (!isRecord(jobs)) return [];
+  return Object.entries(jobs).flatMap(([id, job]) => {
+    const steps = getIn(job, ["value", "steps"]);
+    return (Array.isArray(steps) ? steps : []).flatMap((step: unknown, index) => {
+      if (getIn(step, ["value", "repeat"]) === undefined) return [];
+      const at = ["value", "jobs", id, "value", "steps", index, "value", "repeat"];
+      return [{ level: "error" as const, code: "github-repeat", at, message: "GitHub Actions has no loop, thus a step of a GitHub workflow cannot repeat. Remove the repeat rule." }];
+    });
+  });
 }
 
 /**

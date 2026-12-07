@@ -55,6 +55,11 @@ export interface StepRun {
   readonly effects: readonly RunEffect[];
   /** The output of the step: the value of a success, or the reason of a failure. */
   readonly value?: unknown;
+  /**
+   * For a repeated step (D254): the number of the last pass that started, from 1. Each pass is a record instance
+   * `job/step#n`, and the run of the step holds the tries and the effects of all its passes.
+   */
+  readonly pass?: number;
 }
 
 /** The end of a job, from the entry `job-end`, and the rows of its matrix. */
@@ -146,17 +151,35 @@ function stateOfMachine(state: string): RunState {
   return stateOfStatus(state as StepStatus);
 }
 
-/** The instance of a step is `job/step` or `job[row]/step`. Job ids and step ids have no `/`, `[` or `@`. */
-const INSTANCE = /^([^/[\]@]+)(?:\[([^\]]*)\])?\/([^/@]+)$/;
+/**
+ * The instance of a step is `job/step` or `job[row]/step`. A pass of a repeated step adds `#n`: `job/step#n` (D254).
+ * Job ids and step ids have no `/`, `[`, `@` or `#`.
+ */
+const INSTANCE = /^([^/[\]@#]+)(?:\[([^\]]*)\])?\/([^/@#]+)(?:#(\d+))?$/;
 
-/** This function gives the run of an instance, or a new run that has not started. */
-function runOf(fold: RunFold, instance: string): StepRun | undefined {
-  const known = fold.steps[instance];
-  if (known !== undefined) return known;
+/** The parts of an instance: the instance of its step, the job, the row, the step and the number of a pass. */
+interface InstanceParts {
+  readonly step: string;
+  readonly job: string;
+  readonly row?: string;
+  readonly id: string;
+  readonly pass?: number;
+}
+
+/** This function reads an instance of the record, or gives `undefined` for a text that is not an instance. */
+function partsOf(instance: string): InstanceParts | undefined {
   const match = INSTANCE.exec(instance);
   if (match === null) return undefined;
-  const [, job = "", row, step = ""] = match;
-  return { instance, job, step, ...(row === undefined ? {} : { row }), state: "waiting", tries: 0, effects: [] };
+  const [, job = "", row, id = "", pass] = match;
+  const step = pass === undefined ? instance : instance.slice(0, instance.lastIndexOf("#"));
+  return { step, job, id, ...(row === undefined ? {} : { row }), ...(pass === undefined ? {} : { pass: Number(pass) }) };
+}
+
+/** This function gives the run of the step of an instance, or a new run that has not started. A pass gives the run of its step. */
+function runOf(fold: RunFold, parts: InstanceParts): StepRun {
+  const known = fold.steps[parts.step];
+  if (known !== undefined) return known;
+  return { instance: parts.step, job: parts.job, step: parts.id, ...(parts.row === undefined ? {} : { row: parts.row }), state: "waiting", tries: 0, effects: [] };
 }
 
 function withRun(fold: RunFold, run: StepRun): RunFold {
@@ -185,32 +208,47 @@ export function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold {
       return { ...next, end: entry };
     case "transition": {
       if (entry.machine === "workflow.run") return { ...next, runState: entry.to };
-      const run = runOf(next, entry.instance);
-      if (run === undefined) return next;
+      const parts = partsOf(entry.instance);
+      if (parts === undefined) return next;
+      const run = runOf(next, parts);
       const starts = entry.to === "running";
       const { due: _due, ...rest } = run;
       return withRun(next, {
         ...rest,
-        state: stateOfMachine(entry.to),
+        // The end of a pass is not the end of its step: the step runs until its own entry step-end.
+        state: parts.pass === undefined ? stateOfMachine(entry.to) : "running",
         ...(starts ? { tries: run.tries + 1, started: run.started ?? entry.time } : {}),
         ...(entry.due === undefined ? {} : { due: entry.due }),
+        ...(parts.pass === undefined ? {} : { pass: Math.max(run.pass ?? 0, parts.pass) }),
       });
     }
     case "step-end": {
-      const run = runOf(next, entry.instance);
-      if (run === undefined) return next;
+      const parts = partsOf(entry.instance);
+      // The step-end of a pass does not end its step. The entry pass and the step-end of the step tell the rest.
+      if (parts === undefined || parts.pass !== undefined) return next;
+      const run = runOf(next, parts);
       const { due: _due, ...rest } = run;
       return withRun(next, { ...rest, state: stateOfStatus(entry.status), status: entry.status, ended: entry.time, ...(entry.value === undefined ? {} : { value: entry.value }) });
     }
+    case "pass": {
+      const parts = partsOf(entry.instance);
+      if (parts === undefined) return next;
+      const run = runOf(next, parts);
+      const { due: _due, ...rest } = run;
+      // The step waits for its next pass until the due time.
+      return withRun(next, { ...rest, state: "running", pass: Math.max(run.pass ?? 0, entry.pass), ...(entry.due === undefined ? {} : { due: entry.due }) });
+    }
     case "effect-start": {
-      const run = runOf(next, instanceOfEffect(entry.at));
-      if (run === undefined) return next;
+      const parts = partsOf(instanceOfEffect(entry.at));
+      if (parts === undefined) return next;
+      const run = runOf(next, parts);
       const effect: RunEffect = { at: entry.at, procedure: entry.procedure, try: entry.try, payload: entry.payload, started: entry.time };
       return withRun(next, { ...run, effects: [...run.effects, effect] });
     }
     case "effect-end": {
-      const run = runOf(next, instanceOfEffect(entry.at));
-      if (run === undefined) return next;
+      const parts = partsOf(instanceOfEffect(entry.at));
+      if (parts === undefined) return next;
+      const run = runOf(next, parts);
       const open = run.effects.findLastIndex((effect) => effect.at === entry.at && effect.outcome === undefined);
       const reconciled = entry.reconciled === true ? { reconciled: true } : {};
       const effects =

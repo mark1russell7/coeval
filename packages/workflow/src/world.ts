@@ -65,6 +65,26 @@ const PROCEDURES: Namespace = {
   },
 };
 
+/**
+ * The repeat rule of a step (D254): the step runs again until the expression `until` gives `true`.
+ *
+ * - `passes` is the most passes of the step. `every` is the time between two passes, in seconds.
+ * - `within` is the time limit of the loop, in seconds, from the start of the first pass.
+ * - `carry` gives the value that the next pass reads as `pass.carry`. At the first pass, this value is `null`.
+ */
+const repeat: Shape = {
+  shape: "record",
+  fields: {
+    until: term,
+    passes: { shape: "number", whole: true, min: 1 },
+    every: { shape: "number", min: 0 },
+    within: { shape: "number", min: 0 },
+    carry: term,
+  },
+  required: ["until"],
+  closed: true,
+};
+
 const step: Kind = {
   verbs: { eval: "workflow.step" },
   parts: {
@@ -78,12 +98,13 @@ const step: Kind = {
       retry: data,
       timeout: { shape: "number", min: 0 },
       continue: { shape: "one", values: [true, false] },
+      repeat,
       layers: data,
     },
     required: ["do"],
     closed: true,
   },
-  summary: "One step of a job: a call of a procedure, with a condition, a retry rule and a time limit.",
+  summary: "One step of a job: a call of a procedure, with a condition, a retry rule, a time limit and a repeat rule.",
 };
 
 const job: Kind = {

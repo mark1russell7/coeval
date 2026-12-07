@@ -91,6 +91,11 @@ export interface WorkflowCheckOptions {
    */
   readonly maxTries?: number;
   /**
+   * The most passes of a repeated step. A runner gives its limit `repeatPasses`, and more passes are an error. Without
+   * it, more than `PASSES_WARNING` passes give a warning.
+   */
+  readonly maxPasses?: number;
+  /**
    * With `true`, the keys of a reference have no case, as in the expressions of GitHub. These keys are the ids of
    * inputs, steps, jobs and axes, and the fields of a job. The default is `false`: `needs.build.Outputs` then names no field of the job `build`.
    */
@@ -104,6 +109,15 @@ export interface WorkflowCheckOptions {
 
 /** The count of tries of a retry above which the check gives a warning, when no limit of tries is given. */
 export const TRIES_WARNING = 10;
+
+/** The count of passes of a repeat above which the check gives a warning, when no limit of passes is given. */
+export const PASSES_WARNING = 100;
+
+/** The fields of the name `pass` that the inputs of a repeated step can read. */
+const PASS_INPUT_FIELDS: ReadonlySet<string> = new Set(["number", "carry"]);
+/** The fields of the name `pass` that the expressions `until` and `carry` of a repeat can read. */
+const PASS_REPEAT_FIELDS: ReadonlySet<string> = new Set(["number", "carry", "value"]);
+const REPEAT_FIELDS: ReadonlySet<string> = new Set(["do", "env"]);
 
 /**
  * The longest wait and the longest time limit, in seconds: 2,147,483 seconds, approximately 24.8 days. A runner holds the lease of a
@@ -134,8 +148,25 @@ export interface WorkflowScope {
   readonly needs?: ReadonlySet<string>;
   /** The axes of the matrix of the job. `any` is a computed matrix. */
   readonly matrix?: ReadonlySet<string> | "any" | undefined;
+  /** The fields of the name `pass` that the position can read. Only a position in a repeated step has them. */
+  readonly pass?: ReadonlySet<string>;
 }
 type Scope = WorkflowScope;
+
+/** This function adds the name `pass` with its fields to a scope. */
+function withPass(scope: WorkflowScope, fields: ReadonlySet<string>): WorkflowScope {
+  return { ...scope, names: new Set([...scope.names, "pass"]), pass: fields };
+}
+
+/**
+ * This function gives the scope of a field of a step. The inputs of a repeated step (`do` and `env`) read `pass.number`
+ * and `pass.carry`. The expressions `until` and `carry` of its repeat also read `pass.value`. The condition `if` reads no `pass`.
+ */
+function stepFieldScope(scope: WorkflowScope, step: Readonly<Record<string, unknown>>, field: unknown): WorkflowScope {
+  if (step["repeat"] === undefined) return scope;
+  if (field === "repeat") return withPass(scope, PASS_REPEAT_FIELDS);
+  return typeof field === "string" && REPEAT_FIELDS.has(field) ? withPass(scope, PASS_INPUT_FIELDS) : scope;
+}
 
 /** This function gives the axes of the matrix of a job: `undefined` with no matrix, `any` for a computed one. */
 function matrixAxes(matrix: unknown): ReadonlySet<string> | "any" | undefined {
@@ -186,7 +217,7 @@ function jobScopeOf(job: Readonly<Record<string, unknown>>, part: JobPart): Work
  */
 export function scopeAt(doc: unknown, at: readonly Key[]): WorkflowScope | undefined {
   if (!isEnvelope(doc) || doc.type !== "workflow" || !isRecord(doc.value) || at[0] !== "value") return undefined;
-  const [, field, id, , part, index] = at;
+  const [, field, id, , part, index, , stepField] = at;
   if (field === "triggers") return { names: new Set() };
   if (field === "env") return { names: new Set(["inputs"]) };
   if (field === "outputs") return { names: new Set(["inputs", "jobs"]) };
@@ -194,7 +225,10 @@ export function scopeAt(doc: unknown, at: readonly Key[]): WorkflowScope | undef
   const job = recordOr(doc.value["jobs"])[id];
   if (!isEnvelope(job)) return undefined;
   const j = recordOr(job.value);
-  if (part === "steps" && typeof index === "number") return jobScopeOf(j, { step: index });
+  if (part === "steps" && typeof index === "number") {
+    const step = listOr(j["steps"])[index];
+    return stepFieldScope(jobScopeOf(j, { step: index }), isEnvelope(step) ? recordOr(step.value) : {}, stepField);
+  }
   if (part === "if" || part === "env" || part === "matrix" || part === "outputs") return jobScopeOf(j, part);
   return undefined;
 }
@@ -290,6 +324,23 @@ function retryIssues(retry: unknown, at: readonly Key[], maxTries: number | unde
   if (last > MAX_WAIT_SECONDS) report("error", "retry-wait-long", at, `The wait before the last try is longer than ${String(MAX_WAIT_SECONDS)} seconds. Give a cap.`);
 }
 
+/**
+ * This function checks a repeat rule `{ until, passes?, every?, within?, carry? }` (D254). The kernel checks its shape.
+ * This function compares `passes` with the limit of the runner, and `every` and `within` with `MAX_WAIT_SECONDS`.
+ */
+function repeatIssues(repeat: unknown, at: readonly Key[], maxPasses: number | undefined, report: Report): void {
+  if (!isRecord(repeat)) return;
+  const passes = repeat["passes"];
+  if (typeof passes === "number" && Number.isInteger(passes) && passes >= 1) {
+    if (maxPasses !== undefined && passes > maxPasses) report("error", "repeat-passes", [...at, "passes"], `The runner gives at most ${String(maxPasses)} passes to the loops of one run.`);
+    else if (maxPasses === undefined && passes > PASSES_WARNING) report("warning", "repeat-passes-many", [...at, "passes"], `More than ${String(PASSES_WARNING)} passes can pass the limit of a runner.`);
+  }
+  for (const key of ["every", "within"] as const) {
+    const value = repeat[key];
+    if (isAmount(value) && value > MAX_WAIT_SECONDS) report("error", "repeat-value", [...at, key], `The repeat ${key} is at most ${String(MAX_WAIT_SECONDS)} seconds, approximately 24 days.`);
+  }
+}
+
 /** This function warns about an axis of a matrix with no value: the job then runs zero times. */
 function matrixIssues(matrix: unknown, at: readonly Key[], report: Report): void {
   if (!isEnvelope(matrix) || matrix.type !== "matrix") return;
@@ -323,7 +374,8 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     return issues;
   }
   const machine = options.machine ?? workflowMachine();
-  const names = ["inputs", "env", "steps", "needs", "job", "jobs", "matrix", ...(options.hostNames ?? [])];
+  // The kernel knows the name `pass` everywhere. The workflow rules permit it only in a repeated step (`ref-name`).
+  const names = ["inputs", "env", "steps", "needs", "job", "jobs", "matrix", "pass", ...(options.hostNames ?? [])];
   for (const issue of check(machine, doc, { names })) {
     // A kernel issue has the JSON path of its value when it has one, else the place through the parts.
     error(issue.code, issue.at ?? issue.place, issue.reason);
@@ -422,6 +474,9 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
         continue;
       }
       if (typeof key !== "string") continue;
+      if (name === "pass" && scope.pass !== undefined && !scope.pass.has(key)) {
+        error("ref-pass", ref.at, `The name pass has no field ${key} here. Here a workflow can read: ${[...scope.pass].map((field) => `pass.${field}`).join(", ")}.`);
+      }
       if (name === "inputs" && !has(inputs, key)) error("ref-input", ref.at, `The workflow has no input ${key}.`);
       if (name === "steps" && scope.steps !== undefined && !has(scope.steps, key)) error("ref-step", ref.at, `No earlier step of this job has the id ${key}.`);
       else if (name === "steps" && stepTypes.has(key) && ref.path.length > 3 && typeOfRef(ref.path) === undefined && ref.path.slice(3).every((part) => typeof part === "string")) {
@@ -515,8 +570,13 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       }
       const s = recordOr(step.value);
       const scope = jobScopeOf(j, { step: index });
-      for (const field of ["if", "do", "env"] as const) if (s[field] !== undefined) checkRefs(s[field], [...sat, "value", field], scope);
+      for (const field of ["if", "do", "env"] as const) if (s[field] !== undefined) checkRefs(s[field], [...sat, "value", field], stepFieldScope(scope, s, field));
       if (s["retry"] !== undefined) retryIssues(s["retry"], [...sat, "value", "retry"], options.maxTries, report);
+      if (s["repeat"] !== undefined) {
+        repeatIssues(s["repeat"], [...sat, "value", "repeat"], options.maxPasses, report);
+        const rule = recordOr(s["repeat"]);
+        for (const field of ["until", "carry"] as const) if (rule[field] !== undefined) checkRefs(rule[field], [...sat, "value", "repeat", field], stepFieldScope(scope, s, "repeat"));
+      }
       timeoutIssues(s["timeout"], [...sat, "value", "timeout"], report);
       const call = s["do"];
       const head = isEnvelope(call) && Array.isArray(call.type) ? call.type[0] : undefined;
