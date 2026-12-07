@@ -10,9 +10,12 @@ ANY_TYPE: build/index.d.ts#ANY_TYPE
 type Access: build/index.d.ts#Access
 type AccessAnswer: build/index.d.ts#AccessAnswer
 BASE_STARTS: build/index.d.ts#BASE_STARTS
+CATALOG_NAMES: build/index.d.ts#CATALOG_NAMES
 type Catalog: build/index.d.ts#Catalog
+type CatalogChange: build/index.d.ts#CatalogChange
 type CatalogEntry: build/index.d.ts#CatalogEntry
 type CatalogField: build/index.d.ts#CatalogField
+type CatalogHashes: build/index.d.ts#CatalogHashes
 type EditResult: build/index.d.ts#EditResult
 type FieldKind: build/index.d.ts#FieldKind
 type InputTarget: build/index.d.ts#InputTarget
@@ -49,7 +52,10 @@ type WorkflowTrigger: build/index.d.ts#WorkflowTrigger
 addJob: build/index.d.ts#addJob
 addStep: build/index.d.ts#addStep
 callPath: build/index.d.ts#callPath
+catalogDiff: build/index.d.ts#catalogDiff
+catalogHash: build/index.d.ts#catalogHash
 catalogOfManifest: build/index.d.ts#catalogOfManifest
+catalogsOf: build/index.d.ts#catalogsOf
 checkWorkflow: build/index.d.ts#checkWorkflow
 emptyValueOf: build/index.d.ts#emptyValueOf
 expandMatrix: build/index.d.ts#expandMatrix
@@ -61,6 +67,7 @@ inputTargets: build/index.d.ts#inputTargets
 isPresenceTest: build/index.d.ts#isPresenceTest
 isSecretRef: build/index.d.ts#isSecretRef
 moveStep: build/index.d.ts#moveStep
+procedureKeysOf: build/index.d.ts#procedureKeysOf
 procedureOfWorkflow: build/index.d.ts#procedureOfWorkflow
 procedureStep: build/index.d.ts#procedureStep
 proceduresOfCatalog: build/index.d.ts#proceduresOfCatalog
@@ -72,6 +79,7 @@ setIn: build/index.d.ts#setIn
 setNeed: build/index.d.ts#setNeed
 startKey: build/index.d.ts#startKey
 startKeyOf: build/index.d.ts#startKeyOf
+startsHash: build/index.d.ts#startsHash
 startsOf: build/index.d.ts#startsOf
 triggerIdOf: build/index.d.ts#triggerIdOf
 triggersOf: build/index.d.ts#triggersOf
@@ -80,6 +88,7 @@ typeFits: build/index.d.ts#typeFits
 typeLabel: build/index.d.ts#typeLabel
 typeOfInput: build/index.d.ts#typeOfInput
 typeOfSchema: build/index.d.ts#typeOfSchema
+withCatalogs: build/index.d.ts#withCatalogs
 workflowGraph: build/index.d.ts#workflowGraph
 workflowMachine: build/index.d.ts#workflowMachine
 workflowMachineWith: build/index.d.ts#workflowMachineWith
@@ -102,11 +111,21 @@ interface AccessAnswer {
 ### build/index.d.ts#BASE_STARTS
 export declare const BASE_STARTS: readonly StartEntry[];
 
+### build/index.d.ts#CATALOG_NAMES
+export declare const CATALOG_NAMES: readonly ["procedures", "starts"];
+
 ### build/index.d.ts#Catalog
 interface Catalog {
   readonly hash?: string;
   readonly entries: readonly CatalogEntry[];
   readonly problems: readonly string[];
+}
+
+### build/index.d.ts#CatalogChange
+interface CatalogChange {
+  readonly key: string;
+  readonly kind: "added" | "removed" | "changed";
+  readonly what: readonly string[];
 }
 
 ### build/index.d.ts#CatalogEntry
@@ -136,6 +155,9 @@ interface CatalogField {
   readonly default?: unknown;
   readonly workspace?: "read" | "write";
 }
+
+### build/index.d.ts#CatalogHashes
+type CatalogHashes = Partial<Record<(typeof CATALOG_NAMES)[number], string>>;
 
 ### build/index.d.ts#EditResult
 type EditResult = {
@@ -418,6 +440,7 @@ interface WorkflowCheckOptions {
   readonly unknownStart?: "warning" | "error";
   readonly maxTries?: number;
   readonly caseless?: boolean;
+  readonly catalogs?: CatalogHashes;
 }
 
 ### build/index.d.ts#WorkflowEdge
@@ -505,8 +528,17 @@ export declare function addStep(doc: unknown, job: string, step: unknown, index?
 ### build/index.d.ts#callPath
 export declare function callPath(doc: unknown): string;
 
+### build/index.d.ts#catalogDiff
+export declare function catalogDiff(before: Catalog, after: Catalog, keys?: Iterable<string>): readonly CatalogChange[];
+
+### build/index.d.ts#catalogHash
+export declare function catalogHash(catalog: Catalog): string;
+
 ### build/index.d.ts#catalogOfManifest
 export declare function catalogOfManifest(manifest: unknown): Catalog;
+
+### build/index.d.ts#catalogsOf
+export declare function catalogsOf(doc: unknown): CatalogHashes | undefined;
 
 ### build/index.d.ts#checkWorkflow
 export declare function checkWorkflow(doc: unknown, options?: WorkflowCheckOptions): readonly WorkflowIssue[];
@@ -543,6 +575,9 @@ export declare function isSecretRef(value: unknown): value is SecretRef;
 ### build/index.d.ts#moveStep
 export declare function moveStep(doc: unknown, job: string, from: number, to: number): unknown;
 
+### build/index.d.ts#procedureKeysOf
+export declare function procedureKeysOf(doc: unknown): readonly string[];
+
 ### build/index.d.ts#procedureOfWorkflow
 export declare function procedureOfWorkflow(doc: unknown, options: WorkflowProcedureOptions): WorkflowProcedureResult;
 
@@ -578,6 +613,9 @@ export declare function startKey(kind: StartKind, ...parts: readonly string[]): 
 ### build/index.d.ts#startKeyOf
 export declare function startKeyOf(trigger: unknown): string | undefined;
 
+### build/index.d.ts#startsHash
+export declare function startsHash(starts: Starts): string;
+
 ### build/index.d.ts#startsOf
 export declare function startsOf(doc: unknown): Starts;
 
@@ -601,6 +639,9 @@ export declare function typeOfInput(declaration: unknown): ValueType;
 
 ### build/index.d.ts#typeOfSchema
 export declare function typeOfSchema(schema: unknown, depth?: number): ValueType;
+
+### build/index.d.ts#withCatalogs
+export declare function withCatalogs(doc: unknown, hashes: CatalogHashes): unknown;
 
 ### build/index.d.ts#workflowGraph
 export declare function workflowGraph(doc: unknown): WorkflowGraph;
