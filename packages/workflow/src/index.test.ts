@@ -94,6 +94,25 @@ describe("checkWorkflow", () => {
       ["grant-at-run", "warning", `${step}/targets/1/workspace`],
     ]);
   });
+  it("asks the grant of the default workspace for a null nested input", () => {
+    const doc = clone(SAMPLE_WORKFLOW);
+    doc.value.workspace = "join";
+    doc.value.jobs.build.value.steps.push({ type: "step", value: { do: { type: ["procedure", "repo", "sync"], value: { target: null, targets: [null] } } } });
+    const access = (from: string, _kind: "read" | "write", target: string) => (from === target ? { ok: true, why: "granted" } : { ok: false, why: "no grant" });
+    const workspaces = { write: ["/target/workspace", "/targets/*/workspace"] };
+    const run = (defaults?: Record<string, unknown>) => {
+      const procedures = { "git.clone": {}, "pnpm.test": {}, "npm.publish": {}, "repo.sync": { workspaces: defaults === undefined ? workspaces : { ...workspaces, defaults } } };
+      return checkWorkflow(doc, { access, procedures } as Parameters<typeof checkWorkflow>[1]).filter((issue) => issue.code.startsWith("grant")).map((issue) => [issue.code, issue.at.join("/")]);
+    };
+    const step = "value/jobs/build/value/steps/2/value/do/value";
+    // Without a default, a null input has no text, thus the runner refuses the call.
+    expect(run()).toEqual([
+      ["grant-at-run", `${step}/target/workspace`],
+      ["grant-at-run", `${step}/targets/0/workspace`],
+    ]);
+    // The default caller is the workspace of the workflow. A named default asks the grant of that workspace.
+    expect(run({ "/target/workspace": "caller", "/targets/*/workspace": { workspace: "product" } })).toEqual([["grant", `${step}/targets/0/workspace`]]);
+  });
   it("finds a bad cron line and a bad kind through the kernel", () => {
     const doc = clone(SAMPLE_WORKFLOW);
     doc.value.triggers.push({ type: ["trigger", "schedule"], value: { cron: "every day" } });

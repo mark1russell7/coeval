@@ -317,6 +317,23 @@ describe("a nested workspace input", () => {
       expect(calls).toEqual([]);
     }
   });
+
+  test("a null nested input asks the grant of its default workspace", async () => {
+    const defaults = { "/target/workspace": "caller", "/targets/*/workspace": { workspace: "product" } } as const;
+    const withDefaults: Record<string, RunnerProcedure> = { "repo.sync": { workspaces: { write: ["/target/workspace", "/targets/*/workspace"], defaults } } };
+    const ok = host({ procedures: withDefaults }, script);
+    const result = await ok.runner.start(manual(sync({ target: null, targets: [] })));
+    expect(result.status, result.why).toBe("succeeded");
+    expect(ok.asked.map((request) => [request.access, request.target])).toEqual([["write", "technical"]]);
+    const refused = host({ procedures: withDefaults }, script);
+    const other = await refused.runner.start(manual(sync({ target: null, targets: [null] })));
+    expect(other.status).toBe("refused");
+    expect(other.why).toContain("the default of the input targets.0.workspace");
+    expect(refused.calls).toEqual([]);
+    // Without a default, the same null input stops the call.
+    const plain = host({ procedures }, script);
+    expect((await plain.runner.start(manual(sync({ target: null, targets: [] })))).status).toBe("refused");
+  });
 });
 
 describe("the limits", () => {

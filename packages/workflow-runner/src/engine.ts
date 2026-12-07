@@ -4,7 +4,7 @@ import { readRecord } from "@mark1russell7/optional/read";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
-import { type ProcedureInfo, checkWorkflow, inputTargets, triggersOf, workflowMachine } from "@mark1russell7/workflow";
+import { type ProcedureInfo, checkWorkflow, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { type Outcome, type RunEntry, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 
@@ -1193,9 +1193,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       for (const access of ["read", "write"] as const) {
         for (const input of info.workspaces?.[access] ?? []) {
           // A nested workspace input (a JSON Pointer) can give many targets: one for each item of a list.
-          for (const target of inputTargets(payload, input)) {
+          // A null or missing input with a default workspace (`x-workspace-default`) asks the grant of that default.
+          for (const target of inputTargets(payload, input, undefined, workspaceDefaultOf(info.workspaces, input, this.first.owner))) {
             const answer = await this.ask(at, access, target.value);
-            if (!answer.ok) return refuse(`The workspace ${this.first.owner} cannot ${access} ${JSON.stringify(target.value ?? null)} (the input ${target.at.join(".")} of ${name}): ${answer.why}`);
+            const place = target.defaulted === true ? `the default of the input ${target.at.join(".")}` : `the input ${target.at.join(".")}`;
+            if (!answer.ok) return refuse(`The workspace ${this.first.owner} cannot ${access} ${JSON.stringify(target.value ?? null)} (${place} of ${name}): ${answer.why}`);
           }
         }
       }

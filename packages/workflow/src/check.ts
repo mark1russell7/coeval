@@ -2,7 +2,7 @@ import { type Key, type Machine, type NodeGraph, check, cycles, isEnvelope, isRe
 import { CATALOG_NAMES, type CatalogHashes } from "./stamp.ts";
 import { workflowMachine } from "./language.ts";
 import { type StartEntry, startKeyOf } from "./starts.ts";
-import { type FieldKind, type ValueType, inputTargets, typeAtPath, typeFits, typeLabel, typeOfInput } from "./catalog.ts";
+import { type FieldKind, type ValueType, inputTargets, typeAtPath, typeFits, typeLabel, typeOfInput, workspaceDefaultOf } from "./catalog.ts";
 
 /** This function gives the value of a literal document, or undefined for an expression that only the run knows. */
 const literalOf = (doc: unknown): { readonly value: unknown } | undefined => (isEnvelope(doc) ? (doc.type === "lit" ? { value: doc.value } : undefined) : { value: doc });
@@ -29,10 +29,19 @@ export interface AccessAnswer {
  */
 export type Access = (from: string, access: "read" | "write", target: string) => AccessAnswer;
 
+/**
+ * The workspace that a procedure uses when a workspace input is `null` or missing (keyword `x-workspace-default`).
+ * The value `caller` is the workspace of the call. A record `{ workspace }` names one workspace.
+ */
+export type WorkspaceDefault = "caller" | { readonly workspace: string };
+
 /** The facts of one procedure for a check. */
 export interface ProcedureInfo {
-  /** The inputs that name a workspace, by the access of the call to that workspace. */
-  readonly workspaces?: { readonly read?: readonly string[]; readonly write?: readonly string[] };
+  /**
+   * The inputs that name a workspace, by the access of the call to that workspace.
+   * The field `defaults` gives the default workspace of an input, by its name. Without a default, a `null` input stops the call.
+   */
+  readonly workspaces?: { readonly read?: readonly string[]; readonly write?: readonly string[]; readonly defaults?: Readonly<Record<string, WorkspaceDefault>> };
   /** The names of the inputs that the procedure needs. */
   readonly required?: readonly string[];
   /** The host that runs the procedure. With the option `hosts`, a host outside that list gives the warning `procedure-host`. */
@@ -557,7 +566,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     if (options.access === undefined) return;
     for (const access of ["read", "write"] as const) {
       for (const name of info?.workspaces?.[access] ?? []) {
-        for (const target of inputTargets(inputsOfCall, name, literalOf)) {
+        for (const target of inputTargets(inputsOfCall, name, literalOf, workspaceDefaultOf(info?.workspaces, name, workspace))) {
           const place = [...at, "value", ...target.at];
           const label = target.at.join(".");
           if (typeof target.value !== "string") {
