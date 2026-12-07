@@ -1081,7 +1081,7 @@ describe("the reconcile port (W18)", () => {
   });
 });
 
-describe("the outputs of a workflow (WF-57)", () => {
+describe("the outputs of a workflow", () => {
   /** A workflow with one job output and two workflow outputs: one from the job, and one from an input. */
   function withOutputs(output: unknown): unknown {
     const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } }) as { value: Record<string, unknown> & { jobs: { only: { value: Record<string, unknown> } } } };

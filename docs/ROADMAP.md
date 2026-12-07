@@ -420,7 +420,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W7 | The first npm release of `@mark1russell7/workflow` and `@mark1russell7/workflow-github` 0.1.0. The packages have a build and a `publishConfig` as the core has | done (2026-12-05: both packages 0.1.0 on npm) | W1, W2 |
 | W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes | done (2026-12-06, D239): the profile `GITHUB_SYNTAX` replaces the parser of the add-on | W2 |
 | W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | done (2026-12-05, D233): in `@mark1russell7/workflow-github` 0.1.5 | W3 |
-| W11 | The check knows the outputs of a step, and the scope of each key follows the table of contexts of GitHub | in progress (D244: the check part. W44 is the offer of the builder) | W3 |
+| W11 | The check knows the outputs of a step, and the scope of each key follows the table of contexts of GitHub | done (2026-12-07, D244: the check, in `workflow` 0.2.6 and `workflow-github` 0.1.15. W44 is the offer of the builder) | W3 |
 | W12 | The builder: board ids from the job ids, a source position for a new null, and `highways` loaded only when the diagram shows | later | W3 |
 | W13 | The builder as an entry that mounts in each page. A host keeps its workflows in its store and runs them with W4 | done (2026-12-05, D226) | W3, W4 |
 | W14 | A general mode of the builder: a step picks a procedure from the live catalog, and its inputs come from its schema. The YAML becomes one view | done (2026-12-05, D226) | W3, W4 |
@@ -452,7 +452,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W42 | Each trigger has an id and a map from the fields of the event to the inputs of the workflow (D241). A host derives its table of starts from the triggers and starts the procedure with the inputs of the map | done (2026-12-06): the format, the check and `triggerInputs` (#518), in `workflow` 0.2.5 and `workflow-runner` 0.3.3. The dispatcher is in the host | W40 |
 | W41 | A package of the syntax kit with no dependencies. The kernel uses it, and the conventions package reads GitHub expressions with `GITHUB_SYNTAX` from it. Then the reader of the conventions package goes (D240) | later | W6 |
 | W43 | The starters of a workspace: a workspace saves a workflow as its own starter, and the gallery shows it next to the general starters. These starters use the catalog of the host (D242) | later | W28, W25 |
-| W44 | The builder offers only the contexts that GitHub gives at each key. The offer reads `GITHUB_CONTEXT_TABLE` of the add-on, and the core scope names no host (D244) | next | W11 |
+| W44 | The builder offers only the contexts that GitHub gives at each key. The offer reads `GITHUB_CONTEXT_TABLE` of the add-on, and the core scope names no host (D244) | in progress (D245: `githubChoicesAt` and the tray) | W11 |
 
 ## The research
 

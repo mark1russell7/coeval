@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { MANIFEST_FORMAT } from "@mark1russell7/workflow";
 import { mountBuilder } from "./index.tsx";
 
-// The values in scope in the builder (WF-43): the output of a step, the inputs, the env and the outputs of the workflow.
+// The values in scope in the builder: the output of a step, the inputs, the env and the outputs of the workflow.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 /** A manifest of two procedures. The procedure `git.clone` gives a record with a folder and a count. */
@@ -51,7 +51,7 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-describe("the values in scope in the builder (WF-43)", () => {
+describe("the values in scope in the builder", () => {
   it("a step of a procedure with an output schema tells the fields that a later step reads", async () => {
     const host = await mount();
     await click(host, "+ Call a procedure");

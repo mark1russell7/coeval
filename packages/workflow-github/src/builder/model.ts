@@ -1,8 +1,9 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { emptyBoard, readBoard, type Board, type BoardShape } from "@mark1russell7/board";
 import { cornersRouter, curveOf, toSvgPath } from "@mark1russell7/highways";
-import { type Catalog, getIn, procedureStep, type RefChoice, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, procedureStep, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
+import { githubChoicesAt } from "../contexts.ts";
 import { GITHUB_CONTEXT_CHOICES } from "../language.ts";
 import { layers, layout, node } from "ireko";
 
@@ -545,8 +546,22 @@ export function expressionsOf(doc: unknown): readonly { readonly at: Path; reado
 
 /**
  * This function gives the names of the host that a workflow of a mode can read. A GitHub workflow reads the contexts of GitHub.
- * A general workflow reads none, because its check refuses each name that is not in its scope (WF-48).
+ * A general workflow reads none, because its check refuses each name that is not in its scope.
  */
 export function hostChoicesOf(mode: "general" | "github"): readonly RefChoice[] {
   return mode === "github" ? GITHUB_CONTEXT_CHOICES : [];
+}
+
+/**
+ * This function gives the values of the tray for an expression at a JSON path. A GitHub workflow gets only the
+ * contexts that GitHub gives at the key of the path. A general workflow gets the output of each earlier step from the catalog.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param mode - The mode of the builder.
+ * @param catalog - The catalog of procedures, for the general mode.
+ * @returns The choices, in groups.
+ */
+export function choicesAt(doc: unknown, at: readonly (string | number)[], mode: "general" | "github", catalog?: Catalog): readonly RefChoice[] {
+  return mode === "github" ? githubChoicesAt(doc, at) : refChoices(doc, at, hostChoicesOf(mode), catalog);
 }

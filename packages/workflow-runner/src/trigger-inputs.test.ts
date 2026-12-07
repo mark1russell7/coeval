@@ -1,4 +1,4 @@
-// The inputs of a workflow from an event, by the map inputs of a trigger (WF-60). A host starts the workflow with them, as a call does.
+// The inputs of a workflow from an event, by the map inputs of a trigger. A host starts the workflow with them, as a call does.
 import { describe, expect, it } from "vitest";
 import { triggerInputs } from "./index.ts";
 

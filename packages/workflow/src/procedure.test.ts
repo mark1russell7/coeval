@@ -7,7 +7,7 @@ const doc = (fields: Record<string, unknown>): unknown => ({
   value: { name: "Small", workspace: "alpha", triggers: [{ type: ["trigger", "call"], value: {} }], jobs: {}, ...fields },
 });
 
-describe("the procedure of a workflow (WF-57)", () => {
+describe("the procedure of a workflow", () => {
   test("the sample gives its path, its workspace and an input schema of its inputs", () => {
     const result = procedureOfWorkflow(SAMPLE_WORKFLOW, { id: "release-1" });
     expect(result.ok).toBe(true);

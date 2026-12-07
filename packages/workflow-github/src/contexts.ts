@@ -1,6 +1,7 @@
 import { isEnvelope, isRecord } from "@mark1russell7/coeval";
-import type { WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, type RefChoice, type WorkflowIssue, getIn, refChoices, setIn } from "@mark1russell7/workflow";
 import { parseExpression, splitText } from "./expression.ts";
+import { GITHUB_CONTEXT_CHOICES } from "./language.ts";
 
 /**
  * The places of the contexts of GitHub, and the outputs of a GitHub step.
@@ -324,4 +325,39 @@ export function githubContextIssues(doc: unknown): WorkflowIssue[] {
     }
   }
   return issues;
+}
+
+/**
+ * This function gives the key of the table of contexts for a JSON path of a workflow, or undefined. The path can name
+ * an empty place, for example a condition that a person adds. The longest place that holds the path gives the key.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of an expression.
+ * @returns The key, for example `jobs.<job_id>.if`.
+ */
+export function contextKeyAt(doc: unknown, at: readonly (string | number)[]): string | undefined {
+  // A text at an empty place makes the place exist, so the place map finds its key.
+  const probe = getIn(doc, at) === undefined ? setIn(doc, at, "") : doc;
+  let found: Place | undefined;
+  for (const place of contextPlaces(probe)) {
+    const holds = place.at.length <= at.length && place.at.every((key, index) => key === at[index]);
+    if (holds && (found === undefined || place.at.length > found.at.length)) found = place;
+  }
+  return found?.key;
+}
+
+/**
+ * This function gives the values that an expression at a JSON path of a GitHub workflow can read. These are the
+ * choices of `refChoices` with the contexts of GitHub. At a key of the table, only the contexts of its row stay.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param catalog - The catalog of procedures, for the output type of each step.
+ * @returns The choices, in groups.
+ */
+export function githubChoicesAt(doc: unknown, at: readonly (string | number)[], catalog?: Catalog): RefChoice[] {
+  const choices = refChoices(doc, at, GITHUB_CONTEXT_CHOICES, catalog);
+  const key = contextKeyAt(doc, at);
+  const row = key === undefined ? undefined : GITHUB_CONTEXT_TABLE[key];
+  return row === undefined ? choices : choices.filter((choice) => row.contexts.includes(choice.group));
 }

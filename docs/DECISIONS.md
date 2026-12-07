@@ -6931,3 +6931,22 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The text of a raw key is read again at each check. | Accepted. The texts are short, and a parse is fast. |
 
 **SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: before 1.0.0, a new feature raises PATCH. The option `caseless` is optional, and its default keeps the old behavior. The new exports of the add-on are `GITHUB_CONTEXT_TABLE`, `githubContextIssues` and `scriptOutputs`. The new problems are real errors of a workflow.
+
+## D245 (2026-12-07): the tray of a GitHub workflow offers only the contexts of the key of the place
+
+**The decision.** The builder offers at each place only the values that the check of D244 accepts there.
+
+- `contextKeyAt` gives the key of the table of contexts for a JSON path. The path can name an empty place, for example a new condition.
+- `githubChoicesAt` gives the choices of `refChoices` with the contexts of GitHub. At a key of the table, only the contexts of its row stay.
+- The tray of the builder uses `githubChoicesAt` for a GitHub workflow. A general workflow keeps the choices of the core scope and of the catalog.
+- A test puts each offered value at its place and checks the workflow. No offered value gives an error there. This test holds the offer and the check together.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The core scope `scopeAt` can take a filter of the host, so each caller of `refChoices` gets the right offer. | Rejected for this change. The core names no host. The add-on filters the result of `refChoices`, and the result is the same. A second host with a table can change this. |
+| The key of an empty place comes from a probe document with a text at the place. A probe costs a copy of the document. | Accepted. A copy for each selection of a place is small, and the place map then stays one function. |
+| The table gives `secrets` and `vars` at many keys, but the tray offers no value of them. | Accepted. A secret or a variable of a repository is not in the document. The tray offers only the values that it knows. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The new exports are `contextKeyAt` and `githubChoicesAt`.

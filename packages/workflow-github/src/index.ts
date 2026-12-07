@@ -3,7 +3,7 @@ import { githubContextIssues } from "./contexts.ts";
 import { scriptInjections } from "./inject.ts";
 import { GITHUB_CALLS, GITHUB_NAMES, githubMachine } from "./language.ts";
 
-export { type ContextRule, type ScriptOutputs, GITHUB_CONTEXT_TABLE, githubContextIssues, scriptOutputs } from "./contexts.ts";
+export { type ContextRule, type ScriptOutputs, GITHUB_CONTEXT_TABLE, contextKeyAt, githubChoicesAt, githubContextIssues, scriptOutputs } from "./contexts.ts";
 export { type ReadTrust, moveToEnv, readTrust, scriptInjections } from "./inject.ts";
 export { GITHUB_FUNCTIONS, GITHUB_SYNTAX, parseExpression, printExpression, splitText } from "./expression.ts";
 export type { ExpressionIssue, ExpressionResult, TextPart } from "./expression.ts";

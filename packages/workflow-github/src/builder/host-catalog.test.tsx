@@ -132,7 +132,7 @@ describe("the catalog of a host in the builder", () => {
     expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Use the catalog of the host")).toBe(true);
   });
 
-  it("a pick of a new workflow in the select gives no step with a catalog of the host (WF-47)", async () => {
+  it("a pick of a new workflow in the select gives no step with a catalog of the host", async () => {
     const { host } = await mount({ manifest: MANIFEST });
     expect(host.textContent).toContain("The job main has no step.");
     await pick(host, "new-github");

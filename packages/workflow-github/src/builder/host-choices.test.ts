@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { checkGitHub } from "../index.ts";
 import { hostChoicesOf } from "./model.ts";
 
-// Each value of the tray passes the check of its mode (WF-48). A general workflow got the contexts of GitHub, and its check refused them.
+// Each value of the tray passes the check of its mode. A general workflow got the contexts of GitHub, and its check refused them.
 
 const CATALOG = catalogOfManifest({
   format: MANIFEST_FORMAT,
@@ -38,7 +38,7 @@ const DOC = {
 const refProblems = (issues: readonly { readonly level: string; readonly code: string; readonly message: string }[]): string[] =>
   issues.filter((issue) => issue.level === "error" && issue.code.startsWith("ref-")).map((issue) => `${issue.code}: ${issue.message}`);
 
-describe("the values of the tray pass the check of their mode (WF-48)", () => {
+describe("the values of the tray pass the check of their mode", () => {
   const general = (doc: unknown) => checkWorkflow(doc, { procedures: proceduresOfCatalog(CATALOG) });
   const places: readonly (readonly (string | number)[])[] = [
     ["value", "jobs", "main", "value", "steps", 1, "value", "do", "value", "path"],
