@@ -27,6 +27,7 @@ type RetentionGroup: build/index.d.ts#RetentionGroup
 type RetentionPlan: build/index.d.ts#RetentionPlan
 type RetentionRule: build/index.d.ts#RetentionRule
 type RunBlobs: build/index.d.ts#RunBlobs
+type RunBudget: build/engine.chunk.d.ts#RunBudget
 type RunEffect: build/graph.d.ts#RunEffect
 type RunEntry: build/record.chunk.d.ts#RunEntry
 type RunFacts: build/index.d.ts#RunFacts
@@ -34,6 +35,7 @@ type RunFold: build/graph.d.ts#RunFold
 type RunGraph: build/graph.d.ts#RunGraph
 type RunGraphNode: build/graph.d.ts#RunGraphNode
 RunHeld: build/record.chunk.d.ts#RunHeld
+type RunOrigin: build/record.chunk.d.ts#RunOrigin
 type RunResult: build/engine.chunk.d.ts#RunResult
 type RunStart: build/record.chunk.d.ts#RunStart
 type RunState: build/graph.d.ts#RunState
@@ -111,6 +113,7 @@ interface ProcedureCall {
   readonly try: number;
   readonly workspace: string;
   readonly depth: number;
+  readonly origin: readonly RunOrigin[];
   readonly signal: AbortSignal;
 }
 
@@ -168,6 +171,13 @@ interface RecoverReport {
   }[];
 }
 
+### build/engine.chunk.d.ts#RunBudget
+interface RunBudget {
+  readonly starts?: number;
+  readonly startWindow?: number;
+  readonly share?: number;
+}
+
 ### build/engine.chunk.d.ts#RunResult
 interface RunResult {
   readonly run: string;
@@ -187,6 +197,9 @@ interface RunnerLimits {
   readonly callDepth?: number;
   readonly starts?: number;
   readonly startWindow?: number;
+  readonly share?: number;
+  readonly loops?: number;
+  readonly origin?: number;
   readonly reconcile?: number;
   readonly releaseWait?: number;
 }
@@ -204,6 +217,7 @@ interface RunnerOptions {
   readonly machine?: Machine;
   readonly callNamespaces?: readonly string[];
   readonly limits?: RunnerLimits;
+  readonly budget?: (workspace: string) => RunBudget | undefined | Promise<RunBudget | undefined>;
   readonly holder?: string;
   readonly warn?: (warning: RunnerWarning) => void;
 }
@@ -228,6 +242,7 @@ interface StartRequest {
   readonly owner: string;
   readonly trigger: TriggerEvent;
   readonly inputs?: Readonly<Record<string, unknown>>;
+  readonly document?: string;
 }
 
 ### build/engine.chunk.d.ts#TriggerInputs
@@ -476,6 +491,7 @@ type RunEntry = {
   readonly trigger: TriggerEvent;
   readonly inputs: unknown;
   readonly time: number;
+  readonly document?: string;
 } | {
   readonly type: "grant";
   readonly at: string;
@@ -547,10 +563,18 @@ declare class RunHeld extends Error {
   constructor(run: string, holder: string, until: number);
 }
 
+### build/record.chunk.d.ts#RunOrigin
+interface RunOrigin {
+  readonly run: string;
+  readonly workspace: string;
+  readonly document: string;
+}
+
 ### build/record.chunk.d.ts#RunStart
 interface RunStart {
   readonly run: string;
   readonly time: number;
+  readonly document?: string;
 }
 
 ### build/record.chunk.d.ts#RunStatus
@@ -578,6 +602,7 @@ interface TriggerEvent {
   readonly collection?: string;
   readonly caller?: string;
   readonly depth?: number;
+  readonly origin?: readonly RunOrigin[];
 }
 
 ### build/record.chunk.d.ts#memoryStore
