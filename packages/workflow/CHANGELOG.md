@@ -1,5 +1,11 @@
 # @mark1russell7/workflow
 
+## 0.2.6
+
+### Patch Changes
+
+- ee52ee4: The check finds a read of `needs.<job>` or `jobs.<job>` with a field other than `result` and `outputs`. It also finds a read of an output that the job does not declare. The new option `caseless` reads the keys of a reference without case.
+
 ## 0.2.5
 
 ### Patch Changes

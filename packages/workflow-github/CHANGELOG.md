@@ -1,5 +1,14 @@
 # @mark1russell7/workflow-github
 
+## 0.1.15
+
+### Patch Changes
+
+- ee52ee4: The check of a GitHub workflow knows the table of contexts of GitHub. A context or a special function that a key does not give is an error. A field that a GitHub step does not give is an error. An output that the script of a step does not write is a warning. The add-on exports `GITHUB_CONTEXT_TABLE`, `githubContextIssues` and `scriptOutputs`.
+- Updated dependencies [ee52ee4]
+  - @mark1russell7/workflow@0.2.6
+  - @mark1russell7/workflow-runner@0.3.4
+
 ## 0.1.14
 
 ### Patch Changes
