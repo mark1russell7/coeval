@@ -1,5 +1,5 @@
 import { isEnvelope, isRecord } from "@mark1russell7/coeval";
-import { type Document, isAlias, isScalar, isSeq, parseDocument, stringify, visit } from "yaml";
+import { Document, isAlias, isCollection, isScalar, isSeq, parseDocument, visit } from "yaml";
 import { parseExpression, printExpression, splitText } from "./expression.ts";
 
 /** The name of the format of the layer of the add-on. */
@@ -645,6 +645,23 @@ function patch(tree: Document, path: Path, before: unknown, after: unknown): voi
 }
 
 /**
+ * This function prints a new null that is the value of a key in a block map as an empty value (`workflow_dispatch:`).
+ * Each other new null stays `null`, because an empty item of a flow list (`[a, ]`) reads back with no item. A parsed
+ * null keeps its source text.
+ */
+function emptyNulls(tree: Document): string {
+  visit(tree, {
+    Pair(_key, pair, path) {
+      if (!isScalar(pair.value) || pair.value.value !== null || typeof pair.value.source === "string") return;
+      // a collection in a flow collection prints in the flow form too
+      if (path.some((node) => isCollection(node) && node.flow === true)) return;
+      pair.value.source = "";
+    },
+  });
+  return tree.toString({ lineWidth: 0 });
+}
+
+/**
  * This function writes a workflow document as the YAML of a GitHub workflow.
  *
  * - A document from `fromGitHub` keeps its source text in its layer. When the document did not change, the result is
@@ -664,7 +681,7 @@ export function toGitHub(doc: unknown): string {
     const before = tree.toJS() as unknown;
     if (sameJson(before, after)) return gh["source"];
     patch(tree, [], before, after);
-    return tree.toString({ lineWidth: 0, nullStr: "" });
+    return emptyNulls(tree);
   }
-  return stringify(after, { lineWidth: 0, nullStr: "" });
+  return emptyNulls(new Document(after));
 }

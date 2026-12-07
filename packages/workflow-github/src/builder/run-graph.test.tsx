@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
 import { type MountedRunGraph, mountRunGraph } from "./index.tsx";
 import { clockText, spanText } from "./RunGraphView.tsx";
+import { loadDiagram } from "./lazy-diagram.ts";
 
 // The view of a run: the state of each job from the record, a click that opens the steps and the calls, a live record
 // that grows, and a replay with the slider.
@@ -62,6 +63,11 @@ async function click(element: Element | null | undefined): Promise<void> {
     element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
 }
+
+// the view imports the module of the diagram at its first job: the tests import it first, so each mount draws at once
+beforeAll(async () => {
+  await loadDiagram();
+});
 
 afterEach(() => {
   document.body.replaceChildren();

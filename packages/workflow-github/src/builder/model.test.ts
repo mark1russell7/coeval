@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { addJob, addStep, getIn, refChoices, setNeed } from "@mark1russell7/workflow";
 import { GITHUB_CONTEXT_CHOICES, checkGitHub, fromGitHub, toGitHub } from "../index.ts";
 import { describe, expect, it } from "vitest";
-import { PALETTE, actionStep, blockOf, expressionsOf, githubJob, jobDiagram, jobsBoard, newWorkflow, runStep, type Block } from "./model.ts";
+import { jobDiagram, jobsBoard } from "./diagram.ts";
+import { PALETTE, actionStep, blockOf, expressionsOf, githubJob, newWorkflow, runStep, type Block } from "./model.ts";
 
 const CORPUS = join(import.meta.dirname, "../../corpus/template");
 const files = readdirSync(CORPUS).filter((name) => name.endsWith(".yml"));
@@ -117,6 +118,28 @@ describe("the diagram", () => {
     const board = jobsBoard("CI", diagram);
     expect(board.shapes.filter((shape) => shape.kind === "box")).toHaveLength(diagram.boxes.length);
     expect(board.shapes.filter((shape) => shape.kind === "arrow")).toHaveLength(diagram.routes.length);
+  });
+
+  it("gives board ids from the job ids, the same in each order of the jobs", () => {
+    const long = `deploy_${"x".repeat(60)}`;
+    const box = (id: string) => ({ id, x: 0, y: 0, w: 100, h: 56, steps: 1, errors: 0 });
+    const route = (from: string, to: string) => ({ id: `${from}->${to}`, from, to, d: "M 0 0", head: { x: 0, y: 0, angle: 0 } });
+    // two needs whose plain ids are the same text: a-b to c, and a to b-c
+    const boxes = [box("build"), box(long), box(`${long}2`), box("a-b"), box("c"), box("a"), box("b-c")];
+    const routes = [route("build", long), route("a-b", "c"), route("a", "b-c")];
+    const ids = (order: readonly number[]) => {
+      const board = jobsBoard("CI", { boxes: order.map((at) => boxes[at]!), routes: [...routes].reverse(), width: 100, height: 100 });
+      return Object.fromEntries(board.shapes.map((shape) => [shape.kind === "box" ? shape.text : `${String(shape.kind)} ${JSON.stringify(shape.kind === "arrow" ? [shape.from, shape.to] : [])}`, shape.id]));
+    };
+    const first = ids([0, 1, 2, 3, 4, 5, 6]);
+    expect(ids([6, 5, 4, 3, 2, 1, 0])).toEqual(first);
+    expect(first["build"]).toBe("job-build");
+    expect(first["a-b"]).toBe("job-a-b");
+    const all = Object.values(first);
+    expect(new Set(all).size).toBe(all.length);
+    for (const id of all) expect(id).toMatch(/^[A-Za-z0-9_-]{1,40}$/);
+    expect(first[long]).toMatch(/^job-deploy_x+-[0-9a-f]{8}$/);
+    expect(first[long]).not.toBe(first[`${long}2`]);
   });
 
   it("lays out each workflow of the corpus", () => {

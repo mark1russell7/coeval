@@ -6294,8 +6294,8 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - The edits are in `packages/workflow` (`edit.ts`): `addJob`, `removeJob`, `renameJob`, `setNeed`, `addStep`, `moveStep`, `getIn` and `setIn`. `setNeed` refuses a cycle. `renameJob` changes the needs and each reference.
 - `scopeAt(doc, at)` gives the scope of a place, and the check uses it. `refChoices` builds the tray from it, thus each offered value passes the check.
 - The result of a step has no declared shape. `refChoices` thus offers the reads that the document already makes.
-- The diagram uses `ireko` for the layers and the corner router of `@mark1russell7/highways` for the needs. The board export uses new ids (`job-N`, `need-N`), because a board id permits only 40 characters of `[A-Za-z0-9_-]`.
-- `toGitHub` prints a new null as an empty value (`workflow_dispatch:`). A parsed null keeps its source text.
+- The diagram uses `ireko` for the layers and the corner router of `@mark1russell7/highways` for the needs. The board export uses new ids (`job-N`, `need-N`), because a board id permits only 40 characters of `[A-Za-z0-9_-]`. D253 gives ids from the job ids.
+- `toGitHub` prints a new null as an empty value (`workflow_dispatch:`). A parsed null keeps its source text. D253 keeps `null` in a flow list.
 - `readText` of the add-on reads a typed text with the rules of the import. The page uses it when a script field loses the focus.
 - The add-on finds a script injection (`scriptInjections`, the problem `script-injection` of `checkGitHub`). A list of full paths gives the safe reads, and each other read is unsafe.
 - A read of `github.event` or `github.head_ref` is an error. Each other unsafe read is a warning. A script with a text `${{` that no reader read is the error `raw-expression`.
@@ -6311,7 +6311,7 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 
 - The quote scanner does not read heredocs, `$'...'`, `$(`, backticks, nested templates or regular expressions. Before such a part, the move refuses. The person moves the value by hand.
 - The move refuses `cmd`, `python` and a `runs-on` with `${{ }}`. The person sets a shell first.
-- `highways` is large. Only this page imports it.
+- `highways` is large. Only this page imports it. Since D253, the page imports it only for a workflow with a job.
 
 **The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
 
@@ -6323,7 +6323,7 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A typed script with an open `${{` stays a text, and the export writes it as an expression that the check did not see. | Accepted. Such a script is the error `raw-expression`. A `name:` with `${{` stays a text and is no problem, because a name runs no code. |
 | Other places also run text: other `with:` inputs, writes to `$GITHUB_ENV`, and `pull_request_target` with a checkout of the head. | Correct, and not in this row. Row W10 adds these places. |
 | The check does not know the outputs of a step, and the scope does not follow the table of contexts of GitHub for each key. | Correct. Row W11 checks the outputs of a step and each key against the table. |
-| The positions of a new null have no source, and the ids of the board change with the order of the jobs. The page loads `highways` at once. | Correct, and these are small. Row W12 has them. |
+| The positions of a new null have no source, and the ids of the board change with the order of the jobs. The page loads `highways` at once. | Correct, and these are small. Row W12 has them, and D253 corrects them. |
 
 **SemVer.** The two packages are private and not on npm. They get new exports, and no export changes.
 
@@ -7143,3 +7143,30 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A throw of the budget port keeps the limits, and nothing tells the host. | Accepted. The limits are the safe default. A refusal of each run for a fault of the port stops the workspace. |
 
 **SemVer.** `@mark1russell7/workflow-runner` gets MINOR, because the default share refuses runs that started before (before 1.0.0, a breaking change is a MINOR). The new parts are the budget port, the type `RunBudget` and the limits `share`, `loops` and `origin`. The field `document`, the type `RunOrigin` and the field `origin` of a trigger and of a call are also new.
+
+## D253 (2026-12-07): new nulls stay `null` in flow lists, board ids come from the job ids, and the diagram module loads late
+
+**Context.** The case against D224 found three small faults of the builder (row W12). A new null in a flow list printed as an empty item, and `[a, ]` reads back with no item. The board ids `job-N` and `need-N` changed with the order of the jobs. The page imported `ireko` and `highways` at once, also for a workflow with no job.
+
+**Decision.**
+
+- `toGitHub` prints a new null as an empty value only when it is the value of a key in a block map (`workflow_dispatch:`). Each other new null stays `null`. A parsed null keeps its source text.
+- The id of a box is `job-` and the job id. The id of an arrow is `need-` and its two jobs. An id longer than 40 characters, or with other characters, gets the start of the key. Then it gets 8 hex characters of the SHA-256 of the key. A taken id gets the hash of the key and a count.
+- The board sorts the jobs and the needs before it gives the ids. Thus each order of the jobs gives the same ids.
+- The diagram and the board are in the module `builder/diagram.ts`. The hook `useJobDiagram` imports it at the first workflow with a job, and the build makes a separate chunk of it. A failed import shows a message and a button that tries again.
+
+**Alternatives.**
+
+- The empty form in each position. A flow list then loses an item, and a test reads back each position.
+- A hash for each id. The ids are then hard to read in a board editor.
+- The index of the job in the sorted order. A new job then changes the ids of the jobs after it.
+
+**The case against.** No critic read this small change. These are the points that the author recorded before the decision.
+
+| Point | Answer |
+| --- | --- |
+| Two jobs with ids longer than 40 characters and the same start get different ids only by the hash. | Correct. 8 hex characters give one collision in approximately 4 billion pairs, and a collision gets a count. |
+| The ids `a-b` to `c` and `a` to `b-c` give the same plain arrow id `need-a-b-c`. | Correct. The second arrow in the sorted order gets the hash, and a test holds the case. |
+| A late import shows an empty diagram for a moment. | Correct. The page shows "The diagram loads." for that moment. A workflow with no job imports nothing. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH. The exports do not change. The board ids and the text of new nulls in flow lists change, and a test of the export holds each.

@@ -202,4 +202,40 @@ describe("a new workflow", () => {
     expect(text).toContain("workflow_dispatch:\n");
     expect(text).not.toContain("null");
   });
+
+  // each position of a new null: a value of a key, an item of a list, in the block and in the flow form
+  const NULLS: Record<string, unknown> = {
+    value: { x: null },
+    item: [null],
+    "last item": ["a", null],
+    "list in a list": [[null]],
+    "map in a list": [{ x: null }],
+    "list in a map": { x: [null, "a"] },
+    "map in a map": { x: { y: null } },
+  };
+  const SOURCE = "on: push\nconcurrency: {group: g}\npermissions: [read]\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n";
+
+  it.each(Object.entries(NULLS))("reads back a new null at the position '%s', in each form", (_name, value) => {
+    const parsed = fromGitHub(SOURCE);
+    const flow = structuredClone(parsed.doc) as unknown as { value: { layers: { github: Record<string, unknown> & { keys: Record<string, unknown> } } } };
+    flow.value.layers.github.keys["concurrency"] = value;
+    flow.value.layers.github.keys["permissions"] = value;
+    const block = structuredClone(flow);
+    delete block.value.layers.github["source"];
+    for (const doc of [flow, block]) {
+      const text = toGitHub(doc);
+      const back = parse(text) as Record<string, unknown>;
+      expect(back["concurrency"]).toEqual(value);
+      expect(back["permissions"]).toEqual(value);
+    }
+    // the flow form keeps the word null, and only a value of a key in the block form is empty
+    expect(toGitHub(flow)).not.toMatch(/: *[,}]|, *\]/);
+  });
+
+  it("prints a new null of a key in the block form as an empty value, and a new null of a list as null", () => {
+    const doc = structuredClone(fromGitHub(SOURCE).doc) as unknown as { value: { layers: { github: Record<string, unknown> & { keys: Record<string, unknown> } } } };
+    delete doc.value.layers.github["source"];
+    doc.value.layers.github.keys["concurrency"] = { x: null, y: [null] };
+    expect(toGitHub(doc)).toContain("concurrency:\n  x:\n  y:\n    - null\n");
+  });
 });
