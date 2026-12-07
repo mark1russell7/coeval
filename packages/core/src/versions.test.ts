@@ -98,7 +98,7 @@ describe("the laws of the versions", () => {
     expect(result.equal).toBe(inputs.length);
   });
 
-  it("[VER.KEEP-NONE] a decide that keeps no change gives the document of now and makes no version", () => {
+  it("[VER.KEEP-NONE] a decide that keeps no change gives the head document and makes no version", () => {
     fc.assert(
       fc.property(docArb, docArb, (now, target) => {
         const changes = records.diff(now, target);
@@ -175,7 +175,7 @@ describe("the decide", () => {
     { op: "remove", key: "b" },
   ];
 
-  it("keeps some changes and applies them to the document of now", () => {
+  it("keeps some changes and applies them to the head document", () => {
     const decision = decide(records, { b: 5 }, { changes }, [1]);
     expect(decision).toEqual(ok({ doc: {}, kept: [changes[1]], decisions: ["dropped", "kept"], changes: [{ op: "remove", key: "b" }] }));
   });
@@ -191,12 +191,12 @@ describe("the decide", () => {
     const wrong = decide(records, {}, { changes }, [5, -1, 0]);
     expect(wrong.tag === "err" && decideProblemText(records, wrong.error)).toBe("the proposal has 2 changes, so -1, 5 is not a position");
     const misfit = decide(records, {}, { changes }, [0, 1]);
-    expect(misfit.tag === "err" && decideProblemText(records, misfit.error)).toBe("the kept changes do not fit the document of now: b removes an unknown key");
+    expect(misfit.tag === "err" && decideProblemText(records, misfit.error)).toBe("the kept changes do not fit the head document: b removes an unknown key");
   });
 });
 
 describe("the conflict rule", () => {
-  it("gives CONFLICT when the version of now is not the version that the write read", () => {
+  it("gives CONFLICT when the head version is not the version that the write read", () => {
     expect(conflictOf(3, 3)).toBeUndefined();
     expect(conflictOf(2, 3)).toEqual({ code: "CONFLICT", read: 2, head: 3 });
     expect(conflictOf(4, 3)).toEqual({ code: "CONFLICT", read: 4, head: 3 });
