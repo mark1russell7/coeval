@@ -12,7 +12,7 @@
     "template": "template repo",
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r run typecheck",
-    "lint:ste": "ste-lint",
+    "lint:ste": "ste-lint && node scripts/changeset-lines.mjs",
     "check:conventions": "conventions check",
     "check:api": "api-report check"
   },
