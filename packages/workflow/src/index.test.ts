@@ -27,6 +27,26 @@ describe("checkWorkflow", () => {
     expect(found).toContainEqual(["ref-needs", "value/jobs/release/value/steps/0/value/do/value/cwd"]);
     expect(found).toContainEqual(["ref-input", "value/jobs/release/value/steps/0/value/do/value/tag"]);
   });
+  it("finds a read of a field or an output that a job does not give", () => {
+    const doc = clone(SAMPLE_WORKFLOW);
+    const inputs = doc.value.jobs.release.value.steps[0].value.do.value;
+    const ref = (...path: string[]) => ({ type: "ref", value: ["names", ...path] });
+    inputs.cwd = ref("needs", "build", "outputs", "nothing");
+    inputs.tag = ref("needs", "build", "status");
+    inputs.note = ref("needs", "build", "result");
+    doc.value.outputs = { a: ref("jobs", "build", "outputs", "folder"), b: ref("jobs", "build", "outputs", "Folder"), c: ref("jobs", "release", "state") };
+    const found = checkWorkflow(doc).map((issue) => [issue.code, issue.at.join("/")]);
+    expect(found).toEqual([
+      ["ref-job-output", "value/outputs/b"],
+      ["ref-job-field", "value/outputs/c"],
+      ["ref-needs-output", "value/jobs/release/value/steps/0/value/do/value/cwd"],
+      ["ref-needs-field", "value/jobs/release/value/steps/0/value/do/value/tag"],
+    ]);
+    // GitHub reads the keys without case. A job with no map outputs gives each name.
+    expect(checkWorkflow(doc, { caseless: true }).map((issue) => issue.code)).toEqual(["ref-job-field", "ref-needs-output", "ref-needs-field"]);
+    delete doc.value.jobs.build.value.outputs;
+    expect(checkWorkflow(doc, { caseless: true }).map((issue) => issue.code)).toEqual(["ref-job-field", "ref-needs-field"]);
+  });
   it("refuses a secret outside the inputs of a call, an undeclared secret and a read of secrets as a name", () => {
     const doc = clone(SAMPLE_WORKFLOW);
     const inputs = doc.value.jobs.release.value.steps[0].value.do.value;

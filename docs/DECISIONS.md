@@ -6902,3 +6902,32 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | The starters of a workspace are not in this change. | Accepted. W43 records them. They need the store of a host and a release of the builder entry. |
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The exports do not change.
+
+## D244 (2026-12-07): the table of contexts of GitHub is data in the add-on, and the core checks the outputs of a job
+
+**The decision.** The check of a GitHub workflow knows where GitHub gives each context, and what a step and a job give.
+
+- The table of contexts is data in the add-on: `GITHUB_CONTEXT_TABLE`, with the 34 keys of the section "Context availability" of the GitHub documentation.
+- `githubContextIssues` finds the key of each expression. This includes the text of a key that the layer keeps, for example `runs-on`.
+- A context that the key does not give is the error `context-unavailable`. A special function outside its keys is the error `function-unavailable`.
+- A GitHub step gives `outputs`, `outcome` and `conclusion`. Another field is the error `step-field`.
+- A `run` step writes its outputs to `GITHUB_OUTPUT`. `scriptOutputs` reads the fixed writes of the script.
+- An output that the script does not write is the warning `step-output-unknown`. A computed write, a command output or a script with no write gives no warning.
+- The value of a job is `{ result, outputs }` in the runner and on GitHub. Thus the core checks `needs.<job>` and `jobs.<job>`.
+- Another field is the error `ref-needs-field` or `ref-job-field`. With a map `outputs` in the job, an output that the map does not declare is the error `ref-needs-output` or `ref-job-output`.
+- The new option `caseless` of the core reads the keys of a reference without case. `checkGitHub` sets it, because GitHub reads keys without case.
+- The core check already tells about a name at some paths. `checkGitHub` then gives no second problem at that path.
+- The corpus of real workflows gives no new problem. A test holds this, because a workflow that runs on GitHub is the ground truth of the table.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The table belongs in the scope of the core, `scopeAt`, so the builder offers only the contexts that GitHub gives. | Rejected for the check, accepted for the builder. The core names no host, so the table of one host is add-on data. W44 makes the builder offer only the contexts of the table at each key. |
+| The core permits the presence test of a secret in a condition (D224). GitHub gives no `secrets` in an `if`. | Accepted. The GitHub check refuses it. The safe form puts the secret in the env of the step, and the condition reads `env`. |
+| A program that the script starts can also write to `GITHUB_OUTPUT`. The read of a script is not exact. | Accepted. Thus a missing output is only a warning. The check gives it only when each write of the script has a fixed name. |
+| The table has no row for `shell` and `uses`. GitHub gives no expression there. | Accepted. The check examines only the keys of the table. A key with no row gets no new problem. |
+| A job with no map `outputs` can still give outputs: a job that calls a reusable workflow gives the outputs of that workflow. | Accepted. The core checks the outputs of a job only when the job declares them. |
+| The text of a raw key is read again at each check. | Accepted. The texts are short, and a parse is fast. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: before 1.0.0, a new feature raises PATCH. The option `caseless` is optional, and its default keeps the old behavior. The new exports of the add-on are `GITHUB_CONTEXT_TABLE`, `githubContextIssues` and `scriptOutputs`. The new problems are real errors of a workflow.
