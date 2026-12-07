@@ -7,6 +7,7 @@ export {
   type RecoverOptions,
   type RecoverReport,
   type RunResult,
+  type RunBudget,
   type RunnerLimits,
   type RunnerOptions,
   type RunnerProcedure,
@@ -52,4 +53,4 @@ export {
   runFactsOf,
 } from "./blobs.ts";
 export { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
-export { type Outcome, type RunEntry, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, memoryStore } from "./record.ts";
+export { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, memoryStore } from "./record.ts";

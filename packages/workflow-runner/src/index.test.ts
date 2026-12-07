@@ -576,7 +576,7 @@ describe("the recovery of open runs", () => {
 
   test("the run budget refuses a loop of runs in one workspace with no call, and not the runs of another workspace", async () => {
     const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
-    const { runner, calls, clock } = host({ limits: { starts: 3, startWindow: 60_000 } });
+    const { runner, calls, clock } = host({ limits: { starts: 3, startWindow: 60_000, share: 1 } });
     const feed = (id: string, owner = "technical", body = doc): StartRequest => ({ doc: body, owner, trigger: { kind: "feed", id, from: owner } });
     const first = await Promise.all(["f-1", "f-2", "f-3"].map((id) => runner.start(feed(id))));
     expect(first.map((result) => result.status)).toEqual(["succeeded", "succeeded", "succeeded"]);
@@ -620,6 +620,93 @@ describe("the recovery of open runs", () => {
     expect((await c.runner.start(call("m-4"))).status).toBe("succeeded");
     expect((await c.runner.start(call("m-5"))).status).toBe("succeeded");
     expect((await c.runner.start(call("m-6"))).status).toBe("refused");
+  });
+
+  test("the share of one document leaves the rest of the budget to the other documents and to a manual run (W37)", async () => {
+    const hot = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const cool = oneStep({ id: "t", do: { type: ["procedure", "git", "clone"], value: {} } });
+    const { runner } = host({ limits: { starts: 4 } });
+    const feed = (id: string, doc = hot): StartRequest => ({ doc, owner: "technical", trigger: { kind: "feed", id, from: "technical" } });
+    expect((await runner.start(feed("h-1"))).status).toBe("succeeded");
+    expect((await runner.start(feed("h-2"))).status).toBe("succeeded");
+    const over = await runner.start(feed("h-3"));
+    expect(over.status).toBe("refused");
+    expect(over.why).toContain("share of one document is 2 of the 4 runs");
+    expect((await runner.start(feed("c-1", cool))).status).toBe("succeeded");
+    const person = await runner.start({ doc: hot, owner: "technical", trigger: { kind: "manual", id: "m-1" } });
+    expect(person.status, person.why).toBe("succeeded");
+    // The budget of the workspace still holds a manual run.
+    const full = await runner.start({ doc: hot, owner: "technical", trigger: { kind: "manual", id: "m-2" } });
+    expect(full.why).toContain("run budget of the workspace technical is 4 runs");
+  });
+
+  test("the share counts the runs by the id of the document from the host, so a change of the document keeps its share", async () => {
+    const first = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const edited = oneStep({ id: "t", do: { type: ["procedure", "git", "clone"], value: {} } });
+    const { runner } = host({ limits: { starts: 2 } });
+    const feed = (id: string, doc: unknown): StartRequest => ({ doc, owner: "technical", document: "docs/one", trigger: { kind: "feed", id, from: "technical" } });
+    expect((await runner.start(feed("e-1", first))).status).toBe("succeeded");
+    const again = await runner.start(feed("e-2", edited));
+    expect(again.status).toBe("refused");
+    expect(again.why).toContain("share of one document");
+    expect(again.entries[0]).toMatchObject({ type: "start", document: "docs/one" });
+  });
+
+  test("the budget port gives the numbers of each workspace, and a throw or a bad field keeps the limits", async () => {
+    const doc = (workspace: string) => oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } }, workspace);
+    const asked: string[] = [];
+    const { runner } = host({
+      limits: { starts: 3, share: 1 },
+      budget: (workspace) => {
+        asked.push(workspace);
+        if (workspace === "broken") throw new Error("no budget");
+        return workspace === "small" ? { starts: 1, startWindow: 5_000 } : { starts: -2, share: 7 };
+      },
+    });
+    const manualOf = (workspace: string, id: string): StartRequest => ({ doc: doc(workspace), owner: workspace, trigger: { kind: "manual", id } });
+    expect((await runner.start(manualOf("small", "s-1"))).status).toBe("succeeded");
+    const small = await runner.start(manualOf("small", "s-2"));
+    expect(small.why).toContain("run budget of the workspace small is 1 runs in 5 seconds");
+    for (const workspace of ["broken", "technical"]) {
+      const results = await Promise.all(["1", "2", "3", "4"].map((id) => runner.start(manualOf(workspace, `${workspace}-${id}`))));
+      expect(results.map((result) => result.status)).toEqual(["succeeded", "succeeded", "succeeded", "refused"]);
+    }
+    expect(new Set(asked)).toEqual(new Set(["small", "broken", "technical"]));
+  });
+
+  test("the trace of the origin goes to each call, and a loop through a feed is refused exactly, before any budget (W37)", async () => {
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const { runner, calls } = host({ limits: { loops: 1 } });
+    const first = await runner.start({ doc, owner: "technical", document: "docs/loop", trigger: { kind: "manual", id: "o-1" } });
+    expect(first.status, first.why).toBe("succeeded");
+    expect(calls[0]?.origin).toEqual([{ run: first.run, workspace: "technical", document: "docs/loop" }]);
+    // The host gives the origin of the write to the feed event. The run of the feed adds itself to the trace of its calls.
+    const fed = await runner.start({ doc, owner: "technical", document: "docs/loop", trigger: { kind: "feed", id: "o-2", from: "technical", origin: calls[0]?.origin ?? [] } });
+    expect(fed.status, fed.why).toBe("succeeded");
+    expect(calls[1]?.origin.map((one) => one.run)).toEqual([first.run, fed.run]);
+    const looped = await runner.start({ doc, owner: "technical", document: "docs/loop", trigger: { kind: "feed", id: "o-3", from: "technical", origin: calls[1]?.origin ?? [] } });
+    expect(looped.status).toBe("refused");
+    expect(looped.why).toContain(`The document of this run is 2 times in the origin of the run. The limit is 1. A loop goes through the runs ${first.run}, ${fed.run}.`);
+    expect(calls).toHaveLength(2);
+    checkTrace(looped.entries);
+    // The same document in another workspace is not the same loop.
+    const other = await runner.start({ doc: oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } }, "product"), owner: "product", document: "docs/loop", trigger: { kind: "feed", id: "o-4", from: "product", origin: calls[1]?.origin ?? [] } });
+    expect(other.status, other.why).toBe("succeeded");
+  });
+
+  test("a trace of a wrong shape or over its limit is refused, and the trace does not change the run id", async () => {
+    const doc = oneStep({ do: { type: ["procedure", "git", "clone"], value: {} } });
+    const { runner, calls } = host({ limits: { origin: 2 } });
+    const feed = (origin: unknown): StartRequest => ({ doc, owner: "technical", trigger: { kind: "feed", id: "w-1", from: "technical", origin } as StartRequest["trigger"] });
+    expect(runner.runIdOf(feed([]))).toBe(runner.runIdOf(feed(undefined)));
+    const one = (run: string) => ({ run, workspace: "product", document: "d" });
+    const bad = host();
+    expect((await bad.runner.start(feed("not a list"))).why).toBe("The origin of the trigger is not a list.");
+    const item = host();
+    expect((await item.runner.start(feed([one("a"), { run: "b" }]))).why).toContain("The item 1 of the origin of the trigger is not a run.");
+    const long = await runner.start(feed([one("a"), one("b"), one("c")]));
+    expect(long.why).toBe("The origin of the run holds 3 runs. The limit is 2.");
+    expect([...calls, ...bad.calls, ...item.calls]).toEqual([]);
   });
 
   test("a runner that loses its lease stops its call in flight, and writes nothing more", async () => {

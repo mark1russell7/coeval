@@ -7111,3 +7111,35 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A message can show the type of a secret value. | Accepted. A message tells only the type that the checker found, not the value. |
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: the field `input` of the facts, the error `input-schema` and the new exports `inputProblems` and `knownInputs` (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the code `#INPUT!`.
+
+## D252 (2026-12-07): the run budget gets a budget for each workspace, a share for each document and a trace of the origin of each run
+
+**The decision.**
+
+- The budget port `budget(workspace)` of the runner gives the numbers of one workspace: `starts`, `startWindow` and `share`. A field that the port does not give keeps the limit of the runner.
+- A field that is not valid, no answer and a throw of the port also keep the limits.
+- The share of one document is the part of the budget that the runs of one document can use. The default limit `share` is 0.5.
+- The runner refuses a run when its document has its share of starts in the window. A manual run gets no check of the share, but the budget of the workspace still holds it.
+- The field `document` of a start request is the id of the document in the store of the host. With no id, the runner uses the hash of the document. The run id does not use it.
+- The field `origin` of a trigger is the trace of the runs above the run, the oldest first. Each item has the run id, the workspace and the document.
+- Each call gets the field `origin`: the trace of its run, and the run at its end. A host that starts a run from a call, or from a write of a call, gives this trace to the trigger.
+- The runner refuses a run when its document and workspace are in its trace more than `loops` times (default 8). The reason names the runs of the loop.
+- The runner refuses a trace of a wrong shape, and a trace with more than `origin` runs (default 64).
+- The check of the trace comes before the budget, so a loop gets its exact reason.
+
+**The probe.** Before this change, a loop through a feed used the budget of the whole workspace, and its reason did not name the loop. The tests hold a hot document that the share stops, a manual run past the share and the id of a document across an edit. They also hold the budget port with a throw and bad fields, a loop of three runs and a trace of a wrong shape.
+
+**The case against.** No critic agent read the facts. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| The default share refuses automatic runs that started before this change: a document with more than 60 starts in 10 minutes. | Accepted. The runner gets MINOR for this change of behavior. A host keeps the old behavior with `share: 1`. |
+| A manual run gets no check of the share, and a script can start a run as manual. | Accepted. The host names the kind of the trigger, and the budget of the workspace still holds each manual run. |
+| The trace needs the host. A feed event has a trace only when the host keeps the origin of each write. | Accepted. With no trace, the budget and the share still hold. The site of the owner adds the trace to its writes as a next step. |
+| A host can drop or change the trace. | Accepted. The host is trusted, the same as for the depth of a call. |
+| With no id, an edit of a document gives it a new share and a new place in the trace. | Accepted. A loop does not edit its document. A host gives the field `document` for a stable id. |
+| The default `loops` of 8 lets a loop go 8 times through a feed. | Accepted. The value is the same as `callDepth`, so a chain of calls of one document keeps working. The share stops a hot loop sooner. A host can set a lower value. |
+| A store that gives no field `document` in its starts gets no check of the share. | Accepted as a limit. The memory store gives the field. A store adapter adds it from the start entry. |
+| A throw of the budget port keeps the limits, and nothing tells the host. | Accepted. The limits are the safe default. A refusal of each run for a fault of the port stops the workspace. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR, because the default share refuses runs that started before (before 1.0.0, a breaking change is a MINOR). The new parts are the budget port, the type `RunBudget` and the limits `share`, `loops` and `origin`. The field `document`, the type `RunOrigin` and the field `origin` of a trigger and of a call are also new.
