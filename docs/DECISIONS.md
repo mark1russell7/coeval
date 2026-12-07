@@ -6999,3 +6999,29 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A property deeper than 8 levels gives no workspace input. | Accepted as a limit. The limit stops a large schema, and no schema of the client is so deep. |
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: the nested names and two new exports (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the grant of each nested target.
+
+## D248 (2026-12-07): a workflow keeps the hashes of its catalogs, and the builder shows the changes of a new catalog
+
+**The decision.**
+
+- A workflow has the optional field `catalogs`: `{ procedures, starts }`. Each value is a hash of the facts of a catalog.
+- `catalogHash` gives the canonical hash (RFC 8785 and SHA-256) of the facts of `proceduresOfCatalog`. These facts are the needed inputs, the kinds of the inputs, the workspace inputs, the output, the host and the idempotence.
+- `startsHash` gives the hash of the key, the types and the fields of each start. The order of the starts and of the types does not change the hash.
+- The reader computes each hash. The claimed hash of a manifest has no effect, and a change of a description keeps the hash.
+- With the option `catalogs`, the check gives the warning `catalog-changed` for a hash of the document that is not the hash of the host. A field `catalogs` of a wrong form is the error `catalogs`.
+- `catalogDiff` gives the changes of each procedure from one catalog to another: added, removed, or changed with a sentence for each fact.
+- After a load of a catalog, the builder shows the changes of the procedures that the open workflow calls. A load of another workflow closes the list.
+- A save of a general workflow writes the hashes of the open catalogs in the document. The open document then has the new hashes, thus the warning goes.
+
+**The probe.** A test loads a second catalog under a saved workflow. The builder shows a removed and a changed procedure, the check warns of the old hash, and the save writes the new hash.
+
+**The case against.** No critic agent read the facts, because the machine was over its start cap. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| A hash does not tell what changed after a reload of the page, because the old catalog is not in the document. | Accepted as a limit. The warning tells that the catalog changed, and the check shows each problem at its step. The list of changes needs the two catalogs, thus it shows after a load in the same page. |
+| A save with problems writes the new hash, and the warning goes before the person corrects each step. | Accepted. The warning tells of a change, not of a problem. Each problem of a step stays an issue of the check. |
+| A host with a different catalog for each workspace warns at each move of a workflow. | Accepted. A move to another workspace is a change of the catalog for the check. |
+| A full SHA-256 is long for a document that a person reads. | Accepted. The hash is short beside a step, and a short prefix makes collisions more probable. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: a new optional field, new exports, a new warning and a new error code (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-github` gets PATCH: the list of changes and the stamp at a save.

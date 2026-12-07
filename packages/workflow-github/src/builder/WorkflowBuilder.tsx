@@ -2,6 +2,10 @@ import { createContext, useContext, useDeferredValue, useEffect, useId, useMemo,
 import {
   BASE_STARTS,
   type Catalog,
+  type CatalogChange,
+  type CatalogHashes,
+  catalogDiff,
+  catalogHash,
   catalogOfManifest,
   type CatalogEntry,
   type StartEntry,
@@ -15,11 +19,14 @@ import {
   grantsUnknown,
   moveStep,
   procedureStep,
+  procedureKeysOf,
   proceduresOfCatalog,
   removeJob,
   renameJob,
   setIn,
   setNeed,
+  withCatalogs,
+  startsHash,
   startsOf,
   typeLabel,
   type RefChoice,
@@ -1631,12 +1638,15 @@ function SavedBar(props: {
   readonly workspace: string;
   readonly doc: unknown;
   readonly mode: Mode;
+  /** The hashes of the open catalogs. A save of a general workflow stamps them in the document. */
+  readonly hashes: CatalogHashes;
   readonly savedId: string | undefined;
   readonly say: (text: string, tone?: MessageTone) => void;
-  readonly onSaved: (id: string | undefined) => void;
+  /** The id of the saved workflow, and the saved document: the open document then has the hashes of the save. */
+  readonly onSaved: (id: string | undefined, body?: unknown) => void;
   readonly onOpen: (item: SavedWorkflow) => void;
 }) {
-  const { store, workspace, doc, mode, savedId, say, onSaved, onOpen } = props;
+  const { store, workspace, doc, mode, hashes, savedId, say, onSaved, onOpen } = props;
   const [items, setItems] = useState<readonly SavedWorkflow[] | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const refresh = () =>
@@ -1655,12 +1665,12 @@ function SavedBar(props: {
     }
     const name = nameOf(doc);
     const id = savedId ?? newSavedId(name, new Date());
-    const body = mode === "general" ? setIn(doc, ["value", "workspace"], workspace) : doc;
+    const body = mode === "general" ? withCatalogs(setIn(doc, ["value", "workspace"], workspace), hashes) : doc;
     setBusy(true);
     store
       .save({ id, name, mode, workspace, updated: new Date().toISOString(), doc: body })
       .then(() => {
-        onSaved(id);
+        onSaved(id, body);
         say(`Saved “${name}” in the workspace ${workspace}.`, "done");
         return refresh();
       })
@@ -1794,6 +1804,14 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const zones = useId();
   const zoneList = useMemo(() => timeZones(), []);
   const procedures = useMemo(() => proceduresOfCatalog(catalog), [catalog]);
+  const hashes: CatalogHashes = useMemo(() => ({ procedures: catalogHash(catalog), starts: startsHash(starts) }), [catalog, starts]);
+  // A new catalog shows the changes of the procedures that the open workflow calls. A load of another workflow clears them.
+  const [shownCatalog, setShownCatalog] = useState(catalog);
+  const [catalogChanges, setCatalogChanges] = useState<readonly CatalogChange[]>([]);
+  if (shownCatalog !== catalog) {
+    setShownCatalog(catalog);
+    setCatalogChanges(catalogDiff(shownCatalog, catalog, procedureKeysOf(doc)));
+  }
   const [importProblems, setImportProblems] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<Selection | undefined>(undefined);
   const [message, setMessage] = useState<{ readonly text: string; readonly tone: MessageTone }>({ text: "", tone: "problem" });
@@ -1805,7 +1823,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
   const live = useDeferredValue(doc);
-  const issues = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures, starts: starts.entries, ...(hosts === undefined ? {} : { hosts }) }) : checkGitHub(live)), [live, mode, procedures, starts, hosts]);
+  const issues = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures, starts: starts.entries, catalogs: hashes, ...(hosts === undefined ? {} : { hosts }) }) : checkGitHub(live)), [live, mode, procedures, starts, hosts, hashes]);
   const startCatalog = mode === "general" ? starts : GITHUB_STARTS;
   const messageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -1817,6 +1835,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const load = (next: unknown, problems: readonly string[]) => {
     setDoc(next);
     setImportProblems(problems);
+    setCatalogChanges([]);
     setSelected(undefined);
     setOpened(undefined);
     setStarter(undefined);
@@ -1924,6 +1943,24 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             </button>
           </form>
         ) : null}
+        {catalogChanges.length > 0 ? (
+          <section className="wfb-changes" aria-label="The changes of the new catalog">
+            <p className="wfb-note">
+              The new catalog changes {catalogChanges.length === 1 ? "one procedure" : `${catalogChanges.length} procedures`} of this workflow.
+            </p>
+            <ul className="wfb-problems">
+              {catalogChanges.map((change) => (
+                <li key={change.key} data-level={change.kind === "removed" ? "error" : "warning"}>
+                  <span className="wfb-problem-mark" aria-hidden="true">{change.kind === "removed" ? "!" : "?"}</span>
+                  <code>{change.key}</code> {change.what.join(" ")}
+                </li>
+              ))}
+            </ul>
+            <button type="button" className="wfb-btn" onClick={() => setCatalogChanges([])}>
+              Close the changes
+            </button>
+          </section>
+        ) : null}
         {importProblems.length > 0 ? (
           <ul className="wfb-problems wfb-import">
             {importProblems.map((problem, index) => (
@@ -1940,9 +1977,13 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             workspace={workspace ?? "default"}
             doc={doc}
             mode={mode}
+            hashes={hashes}
             savedId={savedId}
             say={say}
-            onSaved={setSavedId}
+            onSaved={(id, body) => {
+              setSavedId(id);
+              if (body !== undefined) setDoc(body);
+            }}
             onOpen={(item) => {
               setStart("saved");
               setMode(item.mode);

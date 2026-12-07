@@ -1,4 +1,5 @@
 import { type Key, type Machine, type NodeGraph, check, cycles, isEnvelope, isRecord, nodeLayers } from "@mark1russell7/coeval";
+import { CATALOG_NAMES, type CatalogHashes } from "./stamp.ts";
 import { workflowMachine } from "./language.ts";
 import { type StartEntry, startKeyOf } from "./starts.ts";
 import { type FieldKind, type ValueType, inputTargets, typeAtPath, typeFits, typeLabel, typeOfInput } from "./catalog.ts";
@@ -79,6 +80,11 @@ export interface WorkflowCheckOptions {
    * inputs, steps, jobs and axes, and the fields of a job. The default is `false`: `needs.build.Outputs` then names no field of the job `build`.
    */
   readonly caseless?: boolean;
+  /**
+   * The hashes of the catalogs of the host, from `catalogHash` and `startsHash`. A document that has another hash in its
+   * field `catalogs` gives the warning `catalog-changed`: the catalog changed after the last save.
+   */
+  readonly catalogs?: CatalogHashes;
 }
 
 /** The count of tries of a retry above which the check gives a warning, when no limit of tries is given. */
@@ -317,6 +323,22 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   const hostNames = options.hostNames ?? [];
   /** The namespaces of the calls that the host runs. */
   const calls = new Set(["procedure", ...(options.callNamespaces ?? [])]);
+
+  // The field catalogs holds the hashes of the catalogs of the last save.
+  const stamped = value["catalogs"];
+  if (stamped !== undefined) {
+    const names: readonly string[] = CATALOG_NAMES;
+    if (!isRecord(stamped) || Object.entries(stamped).some(([name, hash]) => !names.includes(name) || typeof hash !== "string")) {
+      error("catalogs", [...root, "catalogs"], "The field catalogs is a record { procedures, starts } of the hashes of catalogHash and startsHash.");
+    } else {
+      for (const name of CATALOG_NAMES) {
+        const was = stamped[name];
+        const now = options.catalogs?.[name];
+        if (typeof was !== "string" || now === undefined || was === now) continue;
+        warn("catalog-changed", [...root, "catalogs", name], name === "procedures" ? "The catalog of procedures changed after the last save. Look at the steps that call a changed procedure, then save." : "The catalog of starts changed after the last save. Look at the triggers, then save.");
+      }
+    }
+  }
 
   /** The output type of each step of the current job, by its id, from the procedures of the options. */
   let stepTypes = new Map<string, ValueType>();
