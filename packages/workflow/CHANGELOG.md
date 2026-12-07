@@ -1,5 +1,12 @@
 # @mark1russell7/workflow
 
+## 0.2.8
+
+### Patch Changes
+
+- d9137e3: The check and the runner examine each step value against the input schema of its procedure. A bad field gives the error `input-schema` or the code `#INPUT!` (D251).
+- 7437a18: A workspace input can tell its default workspace with the keyword `x-workspace-default`: `caller` or `{ workspace }`. A `null` or a missing value then gets the grant check of that default (D250).
+
 ## 0.2.7
 
 ### Patch Changes
