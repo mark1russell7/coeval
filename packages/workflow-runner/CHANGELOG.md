@@ -1,5 +1,11 @@
 # @mark1russell7/workflow-runner
 
+## 0.4.0
+
+### Minor Changes
+
+- c826e1b: The run budget gets a budget port for each workspace and a share for each document (default 0.5). A trace of the origin of each run finds a loop exactly (D252).
+
 ## 0.3.7
 
 ### Patch Changes
