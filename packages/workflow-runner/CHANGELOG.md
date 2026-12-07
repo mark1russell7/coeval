@@ -1,5 +1,11 @@
 # @mark1russell7/workflow-runner
 
+## 0.3.6
+
+### Patch Changes
+
+- 76e278f: A run store adapter keeps each large value of a run record in a content-addressed blob store. Retention rules as data decide which ended runs go (D249).
+
 ## 0.3.5
 
 ### Patch Changes
