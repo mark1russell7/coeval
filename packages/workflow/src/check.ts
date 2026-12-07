@@ -71,6 +71,11 @@ export interface WorkflowCheckOptions {
    * `TRIES_WARNING` tries give a warning.
    */
   readonly maxTries?: number;
+  /**
+   * With `true`, the keys of a reference have no case, as in the expressions of GitHub. These keys are the ids of
+   * inputs, steps, jobs and axes, and the fields of a job. The default is `false`: `needs.build.Outputs` then names no field of the job `build`.
+   */
+  readonly caseless?: boolean;
 }
 
 /** The count of tries of a retry above which the check gives a warning, when no limit of tries is given. */
@@ -328,6 +333,30 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     return typeAtPath(output, rest);
   };
 
+  const same = (a: string, b: string): boolean => (options.caseless === true ? a.toLowerCase() === b.toLowerCase() : a === b);
+  const has = (names: ReadonlySet<string>, key: string): boolean => names.has(key) || (options.caseless === true && [...names].some((own) => same(own, key)));
+
+  /**
+   * The value of a job for a later part is `{ result, outputs }`. This function checks the rest of a reference to it.
+   * With a map `outputs` in the job, a read of an output that the map does not declare is an error.
+   */
+  const jobResultIssues = (prefix: "needs" | "job", id: string, rest: readonly unknown[], at: readonly Key[]): void => {
+    const [field, output] = rest;
+    if (typeof field !== "string") return;
+    const code = prefix === "needs" ? "ref-needs" : "ref-job";
+    if (!same(field, "result") && !same(field, "outputs")) {
+      error(`${code}-field`, at, `The value of the job ${id} has the fields result and outputs. It has no field ${field}.`);
+      return;
+    }
+    const job = jobs[id];
+    const declared = isEnvelope(job) ? recordOr(job.value)["outputs"] : undefined;
+    if (!same(field, "outputs") || typeof output !== "string" || !isRecord(declared)) return;
+    const names = Object.keys(declared);
+    if (!names.some((own) => same(own, output))) {
+      error(`${code}-output`, at, `The job ${id} declares no output ${output}. Its outputs are ${names.join(", ") || "none"}.`);
+    }
+  };
+
   const checkRefs = (expr: unknown, at: readonly Key[], scope: Scope, inTrigger = false): void => {
     for (const ref of refsIn(expr, at)) {
       const [first, name, key] = ref.path;
@@ -351,14 +380,17 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
         continue;
       }
       if (typeof key !== "string") continue;
-      if (name === "inputs" && !inputs.has(key)) error("ref-input", ref.at, `The workflow has no input ${key}.`);
-      if (name === "steps" && scope.steps !== undefined && !scope.steps.has(key)) error("ref-step", ref.at, `No earlier step of this job has the id ${key}.`);
+      if (name === "inputs" && !has(inputs, key)) error("ref-input", ref.at, `The workflow has no input ${key}.`);
+      if (name === "steps" && scope.steps !== undefined && !has(scope.steps, key)) error("ref-step", ref.at, `No earlier step of this job has the id ${key}.`);
       else if (name === "steps" && stepTypes.has(key) && ref.path.length > 3 && typeOfRef(ref.path) === undefined && ref.path.slice(3).every((part) => typeof part === "string")) {
         error("ref-output", ref.at, `The output of the step ${key} has no field ${ref.path.slice(3).join(".")}.`);
       }
-      if (name === "needs" && scope.needs !== undefined && !scope.needs.has(key)) error("ref-needs", ref.at, `The job does not need the job ${key}. Add ${key} to its needs.`);
-      if (name === "jobs" && !jobIds.has(key)) error("ref-job", ref.at, `The workflow has no job ${key}.`);
-      if (name === "matrix" && scope.matrix !== undefined && scope.matrix !== "any" && !scope.matrix.has(key)) error("ref-matrix", ref.at, `The matrix of the job has no axis ${key}.`);
+      const job = name === "needs" || name === "jobs" ? [...jobIds].find((own) => same(own, key)) : undefined;
+      if (name === "needs" && scope.needs !== undefined && !has(scope.needs, key)) error("ref-needs", ref.at, `The job does not need the job ${key}. Add ${key} to its needs.`);
+      else if (name === "needs" && job !== undefined) jobResultIssues("needs", job, ref.path.slice(3), ref.at);
+      if (name === "jobs" && job === undefined) error("ref-job", ref.at, `The workflow has no job ${key}.`);
+      else if (name === "jobs" && job !== undefined) jobResultIssues("job", job, ref.path.slice(3), ref.at);
+      if (name === "matrix" && scope.matrix !== undefined && scope.matrix !== "any" && !has(scope.matrix, key)) error("ref-matrix", ref.at, `The matrix of the job has no axis ${key}.`);
     }
   };
 
