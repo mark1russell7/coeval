@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, grantsUnknown, inputTargets, procedureStep, proceduresOfCatalog, typeAtPath, typeLabel, typeOfSchema, workspaceInputsOfSchema } from "./index.ts";
+import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, emptyValueOf, grantsUnknown, inputTargets, procedureStep, proceduresOfCatalog, typeAtPath, typeLabel, typeOfSchema, workspaceDefaultOf, workspaceInputsOfSchema } from "./index.ts";
 
 const MANIFEST = {
   format: MANIFEST_FORMAT,
@@ -258,6 +258,52 @@ describe("nested workspace inputs", () => {
     expect(inputTargets({}, "/target/workspace")).toEqual([{ at: ["target"], value: undefined, computed: false }]);
     expect(inputTargets({ targets: [] }, "/targets/*/workspace")).toEqual([]);
     expect(inputTargets({ target: "x" }, "/target/workspace")).toEqual([{ at: ["target", "workspace"], value: undefined, computed: false }]);
+  });
+
+  test("the keyword x-workspace-default gives the default workspace of an input", () => {
+    const place = (fallback: unknown) => ({ type: "object", properties: { workspace: { type: "string", "x-workspace": "write", "x-workspace-default": fallback } } });
+    const withDefaults = {
+      type: "object",
+      properties: {
+        target: { anyOf: [{ type: "null" }, place("caller")] },
+        shared: { anyOf: [{ type: "null" }, place({ workspace: "common" })] },
+        bad: place("anyone"),
+        empty: place({ workspace: "" }),
+        // Two different defaults of one name give no default.
+        split: { anyOf: [place("caller"), place({ workspace: "common" })] },
+        same: { anyOf: [place("caller"), place("caller")] },
+      },
+    };
+    expect(workspaceInputsOfSchema(withDefaults)).toEqual({
+      read: [],
+      write: ["/target/workspace", "/shared/workspace", "/bad/workspace", "/empty/workspace", "/split/workspace", "/same/workspace"],
+      defaults: { "/target/workspace": "caller", "/shared/workspace": { workspace: "common" }, "/same/workspace": "caller" },
+    });
+    const catalog = catalogOfManifest({ format: MANIFEST_FORMAT, procedures: [{ path: ["repo", "sync"], input: withDefaults }] });
+    const workspaces = proceduresOfCatalog(catalog)["repo.sync"]?.workspaces;
+    expect(workspaceDefaultOf(workspaces, "/target/workspace", "team")).toBe("team");
+    expect(workspaceDefaultOf(workspaces, "/shared/workspace", "team")).toBe("common");
+    expect(workspaceDefaultOf(workspaces, "/split/workspace", "team")).toBeUndefined();
+    expect(workspaceDefaultOf(workspaces, "constructor", "team")).toBeUndefined();
+    expect(workspaceDefaultOf(undefined, "/target/workspace", "team")).toBeUndefined();
+  });
+
+  test("with a default, a null or a missing value is one target with the default, and a value of another type is not", () => {
+    const named = (at: readonly (string | number)[]) => ({ at, value: "team", computed: false, defaulted: true });
+    expect(inputTargets({ target: null }, "/target/workspace", undefined, "team")).toEqual([named(["target", "workspace"])]);
+    expect(inputTargets({}, "/target/workspace", undefined, "team")).toEqual([named(["target"])]);
+    expect(inputTargets({ target: {} }, "/target/workspace", undefined, "team")).toEqual([named(["target", "workspace"])]);
+    expect(inputTargets({ target: { workspace: null } }, "/target/workspace", undefined, "team")).toEqual([named(["target", "workspace"])]);
+    expect(inputTargets({ targets: [null, { workspace: "b" }] }, "/targets/*/workspace", undefined, "team")).toEqual([
+      named(["targets", 0, "workspace"]),
+      { at: ["targets", 1, "workspace"], value: "b", computed: false },
+    ]);
+    expect(inputTargets({ targets: null }, "/targets/*/workspace", undefined, "team")).toEqual([named(["targets", "*"])]);
+    expect(inputTargets({ workspace: null }, "workspace", undefined, "team")).toEqual([named(["workspace"])]);
+    expect(inputTargets({ target: "x" }, "/target/workspace", undefined, "team")).toEqual([{ at: ["target", "workspace"], value: undefined, computed: false }]);
+    expect(inputTargets({ targets: "x" }, "/targets/*/workspace", undefined, "team")).toEqual([{ at: ["targets", "*"], value: undefined, computed: false }]);
+    // Without a default, a null value stays null, thus a grant check refuses it.
+    expect(inputTargets({ workspace: null }, "workspace")).toEqual([{ at: ["workspace"], value: null, computed: false }]);
   });
 
   test("a value that the reader cannot read is a computed target", () => {

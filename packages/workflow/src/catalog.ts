@@ -1,5 +1,5 @@
 import { isRecord } from "@mark1russell7/coeval";
-import type { ProcedureInfo } from "./check.ts";
+import type { ProcedureInfo, WorkspaceDefault } from "./check.ts";
 import { readText } from "@mark1russell7/optional/read";
 
 /** The format of a procedure manifest that a host of procedures gives (`procedure.manifest`). */
@@ -282,7 +282,7 @@ export function catalogOfManifest(manifest: unknown): Catalog {
     seen.add(key);
     const fields = fieldsOfSchema(value["input"]);
     const effects: Rec = isRecord(value["effects"]) ? value["effects"] : {};
-    const { read, write } = workspaceInputsOfSchema(value["input"]);
+    const { read, write, defaults } = workspaceInputsOfSchema(value["input"]);
     const required = fields.filter((f) => f.required).map((f) => f.name);
     const description = filledText(value["description"]);
     const pkg = filledText(value["package"]);
@@ -299,7 +299,7 @@ export function catalogOfManifest(manifest: unknown): Catalog {
       info: {
         ...(host === undefined ? {} : { host }),
         ...(required.length > 0 ? { required } : {}),
-        ...(read.length + write.length > 0 ? { workspaces: { ...(read.length > 0 ? { read } : {}), ...(write.length > 0 ? { write } : {}) } } : {}),
+        ...(read.length + write.length > 0 ? { workspaces: { ...(read.length > 0 ? { read } : {}), ...(write.length > 0 ? { write } : {}), ...(defaults === undefined ? {} : { defaults }) } } : {}),
         // A destructive procedure is not idempotent, whatever its manifest says.
         ...(effects["idempotent"] === true && effects["destructive"] !== true ? { idempotent: true } : {}),
       },
@@ -335,10 +335,17 @@ const pointerPart = (part: string): string => part.replace(/~/gu, "~0").replace(
  * search reads nested records, the items of a list, the branches of `anyOf`, `oneOf` and `allOf`, and a local `$ref`.
  * A top property keeps its name. A nested one gets a JSON Pointer from the inputs, and the part `*` stands for each
  * item of a list.
+ * The keyword `x-workspace-default` of such a property gives its default workspace in the field `defaults`. Two
+ * different defaults of one name give no default, thus a `null` value stops the call.
  */
-export function workspaceInputsOfSchema(schema: unknown): { readonly read: readonly string[]; readonly write: readonly string[] } {
+export function workspaceInputsOfSchema(schema: unknown): {
+  readonly read: readonly string[];
+  readonly write: readonly string[];
+  readonly defaults?: Readonly<Record<string, WorkspaceDefault>>;
+} {
   const read = new Set<string>();
   const write = new Set<string>();
+  const defaults = new Map<string, WorkspaceDefault | null>();
   if (!isRecord(schema)) return { read: [], write: [] };
   const visit = (node: unknown, path: readonly string[], depth: number, seen: ReadonlySet<string>): void => {
     if (!isRecord(node) || depth > MAX_WORKSPACE_DEPTH) return;
@@ -353,13 +360,39 @@ export function workspaceInputsOfSchema(schema: unknown): { readonly read: reado
       const top = path[0] as string;
       const name = path.length === 1 && top !== "*" && !top.startsWith("/") ? top : `/${path.map(pointerPart).join("/")}`;
       (access === "read" ? read : write).add(name);
+      const fallback = workspaceDefaultOfSchema(one["x-workspace-default"] ?? node["x-workspace-default"]);
+      if (fallback !== undefined) {
+        const before = defaults.get(name);
+        // A null marks two different defaults: it stays, thus a third default does not bring one back.
+        defaults.set(name, before === undefined || (before !== null && sameDefault(before, fallback)) ? fallback : null);
+      }
     }
     if (isRecord(one["properties"])) for (const [key, child] of Object.entries(one["properties"])) visit(child, [...path, key], depth + 1, next);
     if (isRecord(one["items"])) visit(one["items"], [...path, "*"], depth + 1, next);
     for (const branch of [...(Array.isArray(one["anyOf"]) ? one["anyOf"] : []), ...(Array.isArray(one["oneOf"]) ? one["oneOf"] : []), ...(Array.isArray(one["allOf"]) ? one["allOf"] : [])]) visit(branch, path, depth + 1, next);
   };
   visit(schema, [], 0, new Set());
-  return { read: [...read], write: [...write] };
+  const known = [...defaults].filter((pair): pair is [string, WorkspaceDefault] => pair[1] !== null);
+  return { read: [...read], write: [...write], ...(known.length > 0 ? { defaults: Object.fromEntries(known) } : {}) };
+}
+
+/** This function reads the keyword `x-workspace-default`: `caller`, or a record with a filled text `workspace`. Another value gives no default. */
+function workspaceDefaultOfSchema(value: unknown): WorkspaceDefault | undefined {
+  if (value === "caller") return "caller";
+  const workspace = isRecord(value) ? filledText(value["workspace"]) : undefined;
+  return workspace === undefined ? undefined : { workspace };
+}
+
+const sameDefault = (a: WorkspaceDefault, b: WorkspaceDefault): boolean => (a === "caller" || b === "caller" ? a === b : a.workspace === b.workspace);
+
+/**
+ * This function gives the default workspace of a workspace input as a name, for the grant check: the workspace `caller`
+ * for the default `caller`. It gives `undefined` when the input has no default.
+ */
+export function workspaceDefaultOf(workspaces: ProcedureInfo["workspaces"], input: string, caller: string): string | undefined {
+  const fallback = workspaces?.defaults !== undefined && Object.hasOwn(workspaces.defaults, input) ? workspaces.defaults[input] : undefined;
+  if (fallback === undefined) return undefined;
+  return fallback === "caller" ? caller : fallback.workspace;
 }
 
 /** One value of a workspace input in the inputs of a call: its path from the inputs, and its value. */
@@ -368,6 +401,8 @@ export interface InputTarget {
   readonly value: unknown;
   /** True: an expression gives the value, thus only the run knows it. */
   readonly computed: boolean;
+  /** True: the inputs have `null` or no value at this place, thus the target is the default workspace of the input. */
+  readonly defaulted?: true;
 }
 
 /**
@@ -375,10 +410,20 @@ export interface InputTarget {
  * Pointer goes into records, and the part `*` goes into each item of a list. A missing value gives one target with the
  * value `undefined`, thus a grant check refuses it. The function `read` gives the value of a document, or `undefined`
  * for an expression: the check reads documents, and the runner reads plain values.
+ * With `fallback` (from `workspaceDefaultOf`), a `null` or a missing value on the way gives one target with the value
+ * `fallback`. A value of another type still gives the value `undefined`.
  */
-export function inputTargets(inputs: unknown, input: string, read: (value: unknown) => { readonly value: unknown } | undefined = (value) => ({ value })): readonly InputTarget[] {
+export function inputTargets(
+  inputs: unknown,
+  input: string,
+  read: (value: unknown) => { readonly value: unknown } | undefined = (value) => ({ value }),
+  fallback?: string,
+): readonly InputTarget[] {
   const parts = input.startsWith("/") ? input.slice(1).split("/").map((part) => part.replace(/~1/gu, "/").replace(/~0/gu, "~")) : [input];
   const out: InputTarget[] = [];
+  const absent = (at: readonly (string | number)[]): void => {
+    out.push(fallback === undefined ? { at, value: undefined, computed: false } : { at, value: fallback, computed: false, defaulted: true });
+  };
   const walk = (node: unknown, rest: readonly string[], at: readonly (string | number)[]): void => {
     const known = read(node);
     if (known === undefined) {
@@ -387,9 +432,12 @@ export function inputTargets(inputs: unknown, input: string, read: (value: unkno
     }
     const value = known.value;
     const [head, ...tail] = rest;
-    if (head === undefined) out.push({ at, value, computed: false });
-    else if (head === "*" && Array.isArray(value)) value.forEach((item, index) => walk(item, tail, [...at, index]));
+    if (head === undefined) {
+      if (value === null && fallback !== undefined) absent(at);
+      else out.push({ at, value, computed: false });
+    } else if (head === "*" && Array.isArray(value)) value.forEach((item, index) => walk(item, tail, [...at, index]));
     else if (head !== "*" && isRecord(value) && Object.hasOwn(value, head)) walk(value[head], tail, [...at, head]);
+    else if (value === null || (head !== "*" && isRecord(value))) absent([...at, head]);
     else out.push({ at: [...at, head], value: undefined, computed: false });
   };
   walk(inputs, parts, []);

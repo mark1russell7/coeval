@@ -7057,3 +7057,28 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A larger `inlineBytes` keeps more in the record, and a smaller one makes more blobs. | The default of 64 KiB keeps an ordinary record whole. A host sets its own value. |
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new exports, and no change of the runner (before 1.0.0, a feature is a PATCH).
+
+## D250 (2026-12-07): a workspace input tells its default workspace for the value `null`
+
+**The decision.**
+
+- A property with the keyword `x-workspace` can have the keyword `x-workspace-default`. Its value is `caller` or a record `{ workspace }`.
+- The value `caller` is the workspace of the call. A record names one workspace.
+- `workspaceInputsOfSchema` gives the defaults in the field `defaults`, by the name of the input. The facts of a catalog entry keep them.
+- `workspaceDefaultOf` gives the default of an input as a name. The check gives the workspace of the workflow for `caller`, and the runner gives the owner of the run.
+- With a default, `inputTargets` gives one target with the default for a `null` or a missing value on the path. The target has `defaulted: true`.
+- A value of another type still gives no value, thus the call stops. Without a default, the old behavior does not change.
+- Two different defaults of one name give no default. An unknown value of the keyword gives no default.
+
+**The probe.** Before this change, the input `{ target: null }` of a procedure with the input `/target/workspace` stopped each call. The tests hold a `null` record, a missing record, a `null` item of a list and a `null` list. They also hold two different defaults and a value of another type.
+
+**The case against.** No critic agent read the facts. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| A manifest can name a default that the procedure does not use. The check then asks the grant of the wrong workspace. | Accepted. The keyword `x-workspace` has the same trust. The manifest comes from the host that runs the procedure. |
+| A missing value gets the default, the same as `null`. A procedure can do another thing for a missing record. | Accepted. The keyword tells the workspace for the two cases. A procedure with another rule for a missing record does not use the keyword. |
+| The default `caller` always passes the check, because a workspace can read and write itself. | Accepted. This is the purpose: the procedure acts in the workspace of the call. |
+| A `null` list with a default asks the grant of the default, but the call can name no workspace. | Accepted. The grant check asks one more grant. This is stricter, thus it is safe. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the keyword, the field `defaults` and the new export `workspaceDefaultOf` (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the grant of the default.

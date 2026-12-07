@@ -10,6 +10,7 @@ export {
   type WorkflowIssue,
   type WorkflowNode,
   type WorkflowScope,
+  type WorkspaceDefault,
   MAX_WAIT_SECONDS,
   TRIES_WARNING,
   callPath,
@@ -44,6 +45,7 @@ export {
   typeOfSchema,
   type InputTarget,
   inputTargets,
+  workspaceDefaultOf,
   workspaceInputsOfSchema,
 } from "./catalog.ts";
 export { BASE_STARTS, STARTS_FORMAT, STARTS_LIMIT, type StartEntry, type StartKind, type Starts, startKey, startKeyOf, startsOf } from "./starts.ts";
