@@ -474,6 +474,46 @@ describe("the time limits", () => {
     checkTrace(result.entries);
   });
 
+  // A time limit counts from the recorded start, not from the start of the process: a resume gives no new full limit.
+  test.each([
+    { name: "a job", matrix: undefined },
+    { name: "a job with a matrix", matrix: { type: "matrix", value: { axes: { version: { type: "list", value: [20] } } } } },
+  ])("the time limit of $name counts from its recorded start across a resume", async ({ matrix }) => {
+    const steps = [
+      { type: "step", value: { id: "a", do: { type: ["procedure", "git", "clone"], value: {} } } },
+      { type: "step", value: { id: "b", do: { type: ["procedure", "pnpm", "test"], value: {} } } },
+    ];
+    const doc = {
+      type: "workflow",
+      value: {
+        name: "Test",
+        workspace: "technical",
+        triggers: [{ type: ["trigger", "manual"], value: {} }],
+        jobs: { only: { type: "job", value: { timeout: 3, ...(matrix === undefined ? {} : { matrix }), steps } } },
+      },
+    };
+    const full = await host().runner.start(manual(doc));
+    expect(full.status, full.why).toBe("succeeded");
+    // The record stops after the end of the step a, and a second process resumes it later.
+    const cut = full.entries.findIndex((e) => e.type === "step-end" && e.instance.endsWith("/a")) + 1;
+    const resumeAfter = async (ms: number) => {
+      const store = memoryStore();
+      copyRecord(store, full.run, full.entries.slice(0, cut));
+      let wall = (): number => 0;
+      const second = host({ store, wall: () => wall() });
+      wall = () => second.clock.now() + ms;
+      return { result: await second.runner.resume(full.run), calls: second.calls };
+    };
+    const late = await resumeAfter(10_000);
+    expect(late.result.status, late.result.why).toBe("failed");
+    expect(late.calls).toEqual([]);
+    expect(late.result.entries.find((e) => e.type === "step-end" && e.instance.endsWith("/b"))).toMatchObject({ status: "cancelled" });
+    checkTrace(late.result.entries);
+    const early = await resumeAfter(1_000);
+    expect(early.result.status, early.result.why).toBe("succeeded");
+    expect(early.calls.map((c) => c.procedure.join("."))).toEqual(["pnpm.test"]);
+  });
+
   test("a job after a skipped job is skipped", async () => {
     const step = { type: "step", value: { id: "a", do: { type: ["procedure", "git", "clone"], value: {} } } };
     const doc = {
