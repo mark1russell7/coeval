@@ -21,7 +21,7 @@ export interface StarterBlank {
 }
 
 /** The tasks of the gallery, in the order of the gallery. */
-export const STARTER_TASKS = ["Build and ship", "Test", "Release", "Watch", "Tell"] as const;
+export const STARTER_TASKS = ["Build and ship", "Test", "Release", "Watch", "Tell", "Answer"] as const;
 
 /** A task of the gallery. */
 export type StarterTask = (typeof STARTER_TASKS)[number];
@@ -43,11 +43,18 @@ export interface WorkflowStarter {
 /** This function gives a step that calls a procedure with the given inputs. */
 const call = (id: string, path: readonly string[], inputs: Readonly<Record<string, unknown>>): unknown => ({ type: "step", value: { id, do: { type: ["procedure", ...path], value: { ...inputs } } } });
 
-/** This function gives a general workflow with one job of the given steps. */
-const general = (name: string, triggers: readonly unknown[], steps: readonly unknown[]): unknown => ({
+/** This function gives a general workflow with one job of the given steps, and the given inputs of the workflow. */
+const general = (name: string, triggers: readonly unknown[], steps: readonly unknown[], inputs?: Readonly<Record<string, unknown>>): unknown => ({
   type: "workflow",
-  value: { name, workspace: "default", triggers: [...triggers], jobs: { main: { type: "job", value: { steps: [...steps] } } } },
+  value: { name, workspace: "default", triggers: [...triggers], ...(inputs === undefined ? {} : { inputs: { ...inputs } }), jobs: { main: { type: "job", value: { steps: [...steps] } } } },
 });
+
+/** This function gives a reference to a name, for example an input of the workflow or an output of a step. */
+const ref = (...path: readonly string[]): unknown => ({ type: "ref", value: ["names", ...path] });
+
+/** The instructions to the model in the starter "Answer from your documents". */
+const CITE_RULE =
+  "Answer only from the numbered passages. After each fact, cite its passage by its number, for example [2]. When the passages do not hold the answer, say that they do not.";
 
 const TOPIC: StarterBlank = { mark: "<topic>", label: "The ntfy topic", hint: "A long random name, with letters, digits, - and _ only. Anyone who knows it can read the notices." };
 
@@ -117,6 +124,29 @@ export const WORKFLOW_STARTERS: readonly WorkflowStarter[] = [
       doc: general("Release notice", [{ type: ["trigger", "event"], value: { event: "release", types: ["published"] } }], [call("notice", ["notify", "send"], { topic: "<topic>", title: "A new release", message: "A package of the workspace has a new version." })]),
     },
     blanks: [TOPIC],
+  },
+  {
+    id: "answer-from-documents",
+    task: "Answer",
+    title: "Answer from your documents",
+    summary: "A person asks a question. The workflow finds the best passages of the text files of a folder, and a language model answers from them with a citation for each fact.",
+    source: {
+      kind: "general",
+      doc: general(
+        "Answer from your documents",
+        [{ type: ["trigger", "manual"], value: { id: "ask", summary: "Ask a question" } }],
+        [
+          call("load", ["text", "load"], { folder: "<documents folder>" }),
+          call("search", ["text", "search"], { query: ref("inputs", "question"), sources: ref("steps", "load", "sources"), limit: 5 }),
+          call("answer", ["llm", "complete"], {
+            system: CITE_RULE,
+            prompt: { type: "template", value: ["The passages:\n\n", ref("steps", "search", "context"), "\n\nThe question: ", ref("inputs", "question")] },
+          }),
+        ],
+        { question: { type: "string", description: "The question to answer from the documents.", required: true } },
+      ),
+    },
+    blanks: [{ mark: "<documents folder>", label: "The folder of the documents", hint: "A folder on the host with Markdown or text files, for example /srv/guides." }],
   },
 ];
 

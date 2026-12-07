@@ -16,6 +16,7 @@ const FILL: Readonly<Record<string, string>> = {
   "<repository folder>": "/srv/app",
   "<topic>": "k3v9-daily-check",
   "<workflow name>": "CI",
+  "<documents folder>": "/srv/guides",
 };
 
 const errorsOf = (starter: WorkflowStarter, doc: unknown): readonly WorkflowIssue[] =>

@@ -1,6 +1,6 @@
 // The sample manifest of the public site. Do not edit the entries by hand.
 //
-// The entries are 7 procedures of the manifest that the client packages publish at
+// The entries are 9 procedures of the manifest that the client packages publish at
 // https://mark1russell7.github.io/client/data/procedures.manifest.json,
 // at the commit a1df8b5 (manifest hash 61638d4ef2d0). Each entry keeps only the fields that the catalog reads:
 // path, key, description, tags, effects, input, package, host.
@@ -535,6 +535,151 @@ export const SAMPLE_MANIFEST: SampleManifest = {
         ]
       },
       "package": "@procedures/llm",
+      "host": "mark"
+    },
+    {
+      "path": [
+        "text",
+        "load"
+      ],
+      "key": "text.load",
+      "description": "Read the text files of a folder that match the glob patterns, as sources for text.search",
+      "effects": {
+        "reads": [
+          "fs"
+        ],
+        "writes": [],
+        "idempotent": true,
+        "destructive": false
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The folder to read"
+          },
+          "include": {
+            "default": [
+              "**/*.md",
+              "**/*.txt"
+            ],
+            "description": "The glob patterns of the files, from the folder",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "ignore": {
+            "default": [],
+            "description": "The glob patterns of the files to leave out",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "maxFiles": {
+            "default": 1000,
+            "description": "The most files. More files is an error.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "maxBytes": {
+            "default": 20000000,
+            "description": "The most bytes of all the files. More bytes is an error.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000000
+          }
+        },
+        "required": [
+          "folder"
+        ]
+      },
+      "package": "@procedures/text",
+      "host": "mark"
+    },
+    {
+      "path": [
+        "text",
+        "search"
+      ],
+      "key": "text.search",
+      "description": "Rank the passages of a set of texts for a question with BM25, and give the best passages as numbered context for a prompt",
+      "effects": {
+        "reads": [],
+        "writes": [],
+        "idempotent": true,
+        "destructive": false
+      },
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The question or the search words"
+          },
+          "sources": {
+            "maxItems": 10000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The id of the source, unique in the list"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The plain text of the source"
+                },
+                "source": {
+                  "description": "The name that a citation shows, for example a file path. The default is the id.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "text"
+              ]
+            },
+            "description": "The texts to search, for example the output of text.load"
+          },
+          "limit": {
+            "default": 5,
+            "description": "The most passages in the result",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "maxWords": {
+            "default": 120,
+            "description": "The most words of one passage",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "overlapWords": {
+            "default": 0,
+            "description": "The words that a cut of a long paragraph repeats",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1999
+          }
+        },
+        "required": [
+          "query",
+          "sources"
+        ]
+      },
+      "package": "@procedures/text",
       "host": "mark"
     }
   ],

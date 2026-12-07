@@ -425,7 +425,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W13 | The builder as an entry that mounts in each page. A host keeps its workflows in its store and runs them with W4 | done (2026-12-05, D226) | W3, W4 |
 | W14 | A general mode of the builder: a step picks a procedure from the live catalog, and its inputs come from its schema. The YAML becomes one view | done (2026-12-05, D226) | W3, W4 |
 | W15 | Vex formulas in steps, conditions and inputs | later | W14 |
-| W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | later | W4, W14 |
+| W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | in progress (D243: the starter "Answer from your documents" calls `text.load`, `text.search` and `llm.complete`. The procedures wait for their first release) | W4, W14 |
 | W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | later | W4 |
 | W18 | A `reconcile` port: the host tells if an in-doubt effect happened, and the run continues | done (2026-12-06, D235: the optional port `reconcile`, the answers `happened`, `not-happened` and `unknown`, and the flag `reconciled` of an `effect-end`) | W4 |
 | W19 | A blob store for large outcomes, and retention rules for the records of runs | done (D249: `blobRecords` moves each large value of an entry to a content-addressed blob store, and `retentionPlan` reads rules as data. The sweep of orphan blobs is W47) | W4 |
