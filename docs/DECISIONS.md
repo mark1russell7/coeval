@@ -7284,3 +7284,41 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A matrix job gives the outputs of one row only. | Accepted. The choice has the flag `lastRow`, and the builder labels it. |
 
 **SemVer.** `@mark1russell7/workflow` gets MINOR: the union of the node kinds of the graph gets `output`, and a reader that knows each kind must read it. Before 1.0.0, a change that can break a caller is a MINOR. The functions `outputChoices` and `takeOutput`, the field `workflow` and the new warnings are also new.
+
+## D256 (2026-12-07): a workflow document changes only through a table of operations, and the builder uses the same table
+
+**Context.** A program and an agent change a workflow with the edit functions of the core. The builder used them too, but most clicks wrote a path with `setIn`, and some edits lived only in the builder. Thus no list told which changes the builder can make, and a new click could add a change that no program has.
+
+**The decision.**
+
+- The core has the table `OPERATIONS`. Each operation has an id, a summary, a JSON Schema of its input and a pure function.
+  - The operations are `set`, `setName`, `setWorkspace`, `addTrigger`, `addJob`, `removeJob`, `renameJob`, `setNeed`, `addStep`, `addProcedureStep`, `moveStep`, `removeStep` and `takeOutput`.
+  - `set` writes any path. The other operations know the shape of the document, and they refuse a bad input with a reason.
+- The function `applyOperation(doc, { op, ...input }, context, table)` gives `{ ok, doc, created }` or `{ ok: false, why }`. Each operation has this one result shape.
+- The function `applyOperations` applies a list in its order. The first refusal stops the list and names its index.
+- A host adds its own operations to the table. `@mark1russell7/workflow-github` gives `GITHUB_OPERATIONS`: the core table and `moveToEnv`.
+- The builder changes the document only through `applyOperation` and a load. A test fails on an import of an edit function in the builder. It also fails on a new place that sets the document, and on an operation that is not in the table.
+- `newGeneralWorkflow` moves to the core. The builder exports it again.
+- The procedures and the MCP tools of the operations come next, in the client repository. They wrap `applyOperation`, the check and the choices, not one tool for each edit function.
+
+**Alternatives.**
+
+- A list of the operations of the builder, with a test that each one names an export of the core. Rejected. A click that writes the document directly passes such a test, thus the list proves no parity.
+- One generated procedure for each edit function of the core. Rejected. An agent then sends the whole document and a path grammar to each tool, and the tool list grows with each function.
+- A named operation for each field of the form. Rejected for this step. `set` covers the fields, and a named operation comes when a program needs its check.
+
+**The case against.** One critic read the facts and the plan before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A test that each listed operation names an export proves nothing, because a click can call `setIn` directly. | Accepted. The builder imports no edit function, and a test pins each place that sets the document. |
+| A generic `setIn` is not a good tool for an agent. | Accepted in part. The table has named operations for the jobs, the steps, the needs and the outputs. `set` stays for the fields of the form. |
+| Some key functions do not wrap cleanly: the check takes a machine, and `scopeAt` gives sets. | Accepted. The client wrap reads each schema before it ships, and the tools take the table, the check and the choices only. |
+| A whole document in and out of each call costs tokens and loses concurrent changes. | Accepted. The host procedures edit a saved workflow by id and version. That part is in the host. |
+| The goal depends on the host of the builder. | Accepted. The roadmap names the host part, and this step ships in the core first. |
+| A new package of procedures needs a release of the core first. | Accepted. The wrap pins a released version of the core. |
+| The results of the edit functions have different shapes. | Accepted. Each operation gives one result shape. |
+| The tool list grows by one tool for each function. | Accepted. The tools are the table, the check and the choices. |
+| The list belongs in the core, not in the package of the builder. | Accepted. `OPERATIONS` is in the core, and the host table adds to it. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: the table, `applyOperation`, `applyOperations` and `GITHUB_OPERATIONS` are new, and no export changes. Before 1.0.0, a new feature is a PATCH.
