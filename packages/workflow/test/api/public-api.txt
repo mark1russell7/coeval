@@ -18,6 +18,8 @@ type CatalogField: build/index.d.ts#CatalogField
 type CatalogHashes: build/index.d.ts#CatalogHashes
 type EditResult: build/index.d.ts#EditResult
 type FieldKind: build/index.d.ts#FieldKind
+type InputCheck: build/index.d.ts#InputCheck
+type InputProblem: build/index.d.ts#InputProblem
 type InputTarget: build/index.d.ts#InputTarget
 MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
 MAX_WAIT_SECONDS: build/index.d.ts#MAX_WAIT_SECONDS
@@ -64,9 +66,11 @@ fieldsOfSchema: build/index.d.ts#fieldsOfSchema
 freeId: build/index.d.ts#freeId
 getIn: build/index.d.ts#getIn
 grantsUnknown: build/index.d.ts#grantsUnknown
+inputProblems: build/index.d.ts#inputProblems
 inputTargets: build/index.d.ts#inputTargets
 isPresenceTest: build/index.d.ts#isPresenceTest
 isSecretRef: build/index.d.ts#isSecretRef
+knownInputs: build/index.d.ts#knownInputs
 moveStep: build/index.d.ts#moveStep
 procedureKeysOf: build/index.d.ts#procedureKeysOf
 procedureOfWorkflow: build/index.d.ts#procedureOfWorkflow
@@ -173,6 +177,19 @@ type EditResult = {
 ### build/index.d.ts#FieldKind
 type FieldKind = "text" | "number" | "integer" | "boolean" | "choice" | "list" | "record" | "any";
 
+### build/index.d.ts#InputCheck
+interface InputCheck {
+  readonly problems: readonly InputProblem[];
+  readonly schemaProblem?: string;
+}
+
+### build/index.d.ts#InputProblem
+interface InputProblem {
+  readonly at: readonly Key$1[];
+  readonly keyword: string;
+  readonly message: string;
+}
+
 ### build/index.d.ts#InputTarget
 interface InputTarget {
   readonly at: readonly (string | number)[];
@@ -206,6 +223,7 @@ interface ProcedureInfo {
   readonly host?: string;
   readonly output?: ValueType;
   readonly inputKinds?: Readonly<Record<string, FieldKind>>;
+  readonly input?: unknown;
 }
 
 ### build/index.d.ts#RefChoice
@@ -570,6 +588,9 @@ export declare function getIn(doc: unknown, at: readonly Key[]): unknown;
 ### build/index.d.ts#grantsUnknown
 export declare function grantsUnknown(catalog: Catalog): readonly CatalogEntry[];
 
+### build/index.d.ts#inputProblems
+export declare function inputProblems(info: ProcedureInfo | undefined, inputs: unknown, computed?: readonly (readonly Key$1[])[]): InputCheck;
+
 ### build/index.d.ts#inputTargets
 export declare function inputTargets(inputs: unknown, input: string, read?: (value: unknown) => {
   readonly value: unknown;
@@ -580,6 +601,12 @@ export declare function isPresenceTest(doc: unknown): boolean;
 
 ### build/index.d.ts#isSecretRef
 export declare function isSecretRef(value: unknown): value is SecretRef;
+
+### build/index.d.ts#knownInputs
+export declare function knownInputs(value: unknown): {
+  readonly value: unknown;
+  readonly computed: readonly (readonly Key$1[])[];
+};
 
 ### build/index.d.ts#moveStep
 export declare function moveStep(doc: unknown, job: string, from: number, to: number): unknown;
