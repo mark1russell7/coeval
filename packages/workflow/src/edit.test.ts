@@ -66,7 +66,7 @@ describe("the edits of a workflow", () => {
   });
 });
 
-describe("the typed values in scope (WF-43)", () => {
+describe("the typed values in scope", () => {
   const catalog = catalogOfManifest({
     format: MANIFEST_FORMAT,
     procedures: [

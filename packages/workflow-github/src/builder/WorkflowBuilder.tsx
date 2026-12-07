@@ -16,7 +16,6 @@ import {
   moveStep,
   procedureStep,
   proceduresOfCatalog,
-  refChoices,
   removeJob,
   renameJob,
   setIn,
@@ -61,7 +60,7 @@ import {
   workflowStepTitle,
   triggerText,
   type Path,
-  hostChoicesOf,
+  choicesAt,
 } from "./model.ts";
 import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
@@ -301,7 +300,7 @@ function Tray() {
   const [open, setOpen] = useState(false);
   const shown = open || selected !== undefined;
   // In the general mode, the catalog gives the output of each earlier step and the type of each value.
-  const choices: readonly RefChoice[] = selected === undefined ? [] : refChoices(doc, selected.at, hostChoicesOf(mode), mode === "general" ? catalog : undefined);
+  const choices: readonly RefChoice[] = selected === undefined ? [] : choicesAt(doc, selected.at, mode, mode === "general" ? catalog : undefined);
   const groups = [...new Set(PALETTE.map((item) => item.group))];
   const valueGroups = [...new Set(choices.map((choice) => choice.group))];
   const pick = (value: unknown) => {

@@ -66,7 +66,7 @@
 
 ### Patch Changes
 
-- 5a870b8: The tray of a general workflow does not offer the contexts of GitHub. The general check refused each of them (WF-48).
+- 5a870b8: The tray of a general workflow does not offer the contexts of GitHub. The general check refused each of them.
 
 ## 0.1.6
 

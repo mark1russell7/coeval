@@ -188,7 +188,7 @@ describe.skipIf(bash === undefined)("a moved script reads a hostile value as dat
   });
 });
 
-describe("more places that run text (WF-10)", () => {
+describe("more places that run text", () => {
   const codes = (yaml: string): [string, string][] => scriptInjections(fromGitHub(yaml).doc).map((issue) => [issue.code, issue.level]);
 
   test("a code input of a known action is a script, and an action with no safe form refuses the move", () => {

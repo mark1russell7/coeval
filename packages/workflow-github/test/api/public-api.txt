@@ -27,7 +27,9 @@ type ScriptOutputs: build/index.d.ts#ScriptOutputs
 type TextPart: build/index.d.ts#TextPart
 type TextValue: build/index.d.ts#TextValue
 checkGitHub: build/index.d.ts#checkGitHub
+contextKeyAt: build/index.d.ts#contextKeyAt
 fromGitHub: build/index.d.ts#fromGitHub
+githubChoicesAt: build/index.d.ts#githubChoicesAt
 githubContextIssues: build/index.d.ts#githubContextIssues
 githubMachine: build/index.d.ts#githubMachine
 moveToEnv: build/index.d.ts#moveToEnv
@@ -231,8 +233,14 @@ interface TextValue {
 ### build/index.d.ts#checkGitHub
 export declare function checkGitHub(doc: unknown, options?: WorkflowCheckOptions): readonly WorkflowIssue[];
 
+### build/index.d.ts#contextKeyAt
+export declare function contextKeyAt(doc: unknown, at: readonly (string | number)[]): string | undefined;
+
 ### build/index.d.ts#fromGitHub
 export declare function fromGitHub(text: string, options?: ImportOptions): ImportResult;
+
+### build/index.d.ts#githubChoicesAt
+export declare function githubChoicesAt(doc: unknown, at: readonly (string | number)[], catalog?: Catalog): RefChoice[];
 
 ### build/index.d.ts#githubContextIssues
 export declare function githubContextIssues(doc: unknown): WorkflowIssue[];

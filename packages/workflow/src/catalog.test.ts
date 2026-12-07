@@ -151,7 +151,7 @@ describe("a catalog from a manifest", () => {
   });
 });
 
-describe("the output type of an entry (WF-43)", () => {
+describe("the output type of an entry", () => {
   const output = {
     type: "object",
     properties: {
