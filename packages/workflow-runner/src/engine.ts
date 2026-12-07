@@ -139,6 +139,11 @@ export interface RunnerLimits {
    * The default is the time of the lease.
    */
   readonly releaseWait?: number;
+  /**
+   * The most passes of all the repeated steps of one run, also across the rows of a matrix (D254). A step with a field
+   * `passes` above it is an error of the check. The default is 100.
+   */
+  readonly repeatPasses?: number;
 }
 
 /**
@@ -323,8 +328,13 @@ interface Prior {
   readonly states: ReadonlyMap<string, { readonly state: string; readonly runs: number; readonly due?: number }>;
   /** The recorded start of each job: the wall time of its first entry, the rows of its matrix or a transition of a step. */
   readonly jobStarts: ReadonlyMap<string, number>;
+  /** The entries `pass` of each repeated step, by the instance of the step and the number of the pass. */
+  readonly passes: ReadonlyMap<string, ReadonlyMap<number, PassEntry>>;
   readonly end?: RunEntry & { readonly type: "end" };
 }
+
+/** The entry that ends one pass of a repeated step. */
+type PassEntry = RunEntry & { readonly type: "pass" };
 
 /** This function gives the job id of a step instance: `build`, `build[a1b2]` and `build/test#2` all give `build`. */
 function jobOfInstance(instance: string): string {
@@ -343,6 +353,7 @@ function priorOf(entries: readonly RunEntry[]): Prior {
     const was = jobStarts.get(job);
     if (was === undefined || time < was) jobStarts.set(job, time);
   };
+  const passes = new Map<string, Map<number, PassEntry>>();
   let end: (RunEntry & { readonly type: "end" }) | undefined;
   for (const entry of entries) {
     if (entry.type === "rows") begin(entry.job, entry.time);
@@ -352,12 +363,13 @@ function priorOf(entries: readonly RunEntry[]): Prior {
     else if (entry.type === "step-end") steps.set(entry.instance, entry);
     else if (entry.type === "job-end") jobs.set(entry.instance, entry);
     else if (entry.type === "rows") rows.set(entry.job, entry.rows);
+    else if (entry.type === "pass") passes.set(entry.instance, (passes.get(entry.instance) ?? new Map<number, PassEntry>()).set(entry.pass, entry));
     else if (entry.type === "transition" && entry.machine === "workflow.step") {
       const was = states.get(entry.instance) ?? { state: "pending", runs: 0 };
       states.set(entry.instance, { state: entry.to, runs: was.runs + (entry.to === "running" ? 1 : 0), ...(entry.due === undefined ? {} : { due: entry.due }) });
     } else if (entry.type === "end") end = entry;
   }
-  return { ends, starts, steps, jobs, rows, states, jobStarts, ...(end === undefined ? {} : { end }) };
+  return { ends, starts, steps, jobs, rows, states, jobStarts, passes, ...(end === undefined ? {} : { end }) };
 }
 
 /** The short hash of a matrix row. The address of a row does not change when the order of the rows changes. */
@@ -526,7 +538,10 @@ const INPUT_PROBLEMS_SHOWN = 5;
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, releaseWait: 60_000 };
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, releaseWait: 60_000, repeatPasses: 100 };
+
+/** The most bytes of the value `carry` of one pass of a repeated step, as JSON text (D254). */
+const CARRY_BYTES = 10_000;
 
 /**
  * This function makes a runner of workflows. The runner records each run in the store, and each record is the log of
@@ -695,6 +710,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private readonly lost = new AbortController();
     private readonly event: unknown;
     private readonly doc: unknown;
+    /** The count of the passes of the repeated steps of the run that started, for the limit `repeatPasses`. */
+    private passCount: number;
 
     private readonly id: string;
     private readonly first: RunEntry & { readonly type: "start" };
@@ -714,6 +731,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       for (const entry of entries) if (entry.type === "transition" && entry.machine === "workflow.run") state = entry.to;
       this.runState = state;
       this.event = eventValueOf(first.trigger);
+      // A job id and a step id have no `#`, thus only the instance of a pass has one.
+      this.passCount = [...prior.states.keys()].filter((instance) => instance.includes("#")).length;
     }
 
     /** This function appends one entry. The appends of one run go in one order, and a conflict stops the run. */
@@ -938,7 +957,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     /** The checks before the first effect: the document, the owner and the trigger. */
     private async precheck(): Promise<RunResult | undefined> {
       const problems = [
-        ...checkWorkflow(this.doc, { machine, procedures: options.procedures, callNamespaces: options.callNamespaces ?? [], maxTries: limits.tries })
+        ...checkWorkflow(this.doc, { machine, procedures: options.procedures, callNamespaces: options.callNamespaces ?? [], maxTries: limits.tries, maxPasses: limits.repeatPasses })
           .filter((issue) => issue.level === "error")
           .map((issue) => `${issue.code}: ${issue.message}`),
         ...runnerProblems(this.doc),
@@ -1085,9 +1104,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       for (const step of listOf(j["steps"])) {
         const s = valueOf(step);
         const instance = `${key}/${String(s["id"])}`;
-        const status = await this.step(instance, s, { ...base, env: jobEnv, job: { status: failedBefore ? "failure" : "success" }, steps }, failedBefore, (value) => {
+        const names = { ...base, env: jobEnv, job: { status: failedBefore ? "failure" : "success" }, steps };
+        const keep = (value: unknown): void => {
           steps[String(s["id"])] = value;
-        }, deadline);
+        };
+        const status = s["repeat"] === undefined ? await this.step(instance, s, names, failedBefore, keep, deadline) : await this.loop(instance, s, names, failedBefore, keep, deadline);
         if (status === "failed" && s["continue"] !== true) failedBefore = true;
         if (status === "timed-out" || status === "cancelled") failedBefore = true;
         if (status === "refused" || status === "in-doubt") return { status, outputs: {} };
@@ -1176,6 +1197,105 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         await this.wait(delay);
         await this.stepMove(instance, state, "due");
         attempt += 1;
+      }
+    }
+
+    /**
+     * One repeated step (D254). The runner evaluates the condition `if` one time, before the first pass. Each pass is a step instance
+     * `job/step#n` with its own tries, transitions, effects and `step-end`. After each pass that succeeds, the entry `pass`
+     * records the result of `until`, the carry and the due time of the next pass. A resume reads these entries and does
+     * not evaluate `until` or `carry` again. One `step-end` with the key of the step ends the loop, with the value of the last pass.
+     */
+    private async loop(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline?: number): Promise<StepStatus> {
+      const recorded = this.prior.steps.get(instance);
+      if (recorded !== undefined) {
+        if (recorded.status === "succeeded") keep(recorded.value);
+        return recorded.status;
+      }
+      const rule = fieldsOrEmpty(s["repeat"]);
+      const passes = typeof rule["passes"] === "number" ? rule["passes"] : Infinity;
+      const every = typeof rule["every"] === "number" ? rule["every"] * 1000 : 0;
+      const within = typeof rule["within"] === "number" ? rule["within"] * 1000 : undefined;
+      const done = this.prior.passes.get(instance) ?? new Map<number, PassEntry>();
+      const fail = (why: string): Promise<StepStatus> => this.stepEnd(instance, "failed", { why });
+      if (done.size === 0 && !this.prior.states.has(`${instance}#1`)) {
+        // The first pass did not start: the condition, the cancel and the skip of the step, as for a step with no repeat.
+        const state = { value: this.prior.states.get(instance)?.state ?? "pending" };
+        if (state.value !== "pending") return this.stepEnd(instance, state.value as StepStatus, { why: "The record ended after the last transition of the step." });
+        if (this.halt !== undefined || (deadline !== undefined && options.clock.now() >= deadline)) {
+          await this.stepMove(instance, state, "cancel");
+          return this.stepEnd(instance, "cancelled");
+        }
+        const first = { ...names, pass: { number: 1, carry: null } };
+        const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], first)) };
+        const go = s["if"] === undefined ? !failedBefore : (await this.part(s["if"], { ...first, env })) === true;
+        if (!go) {
+          await this.stepMove(instance, state, "skip");
+          return this.stepEnd(instance, "skipped");
+        }
+      }
+      // A pass has no condition: the condition of the step ran one time.
+      const { if: _if, repeat: _repeat, ...each } = s;
+      /** The wall time at the end of the time `within`: it counts from the first transition of the first pass in the record. */
+      const withinEnd = (): number | undefined => {
+        if (within === undefined) return undefined;
+        const begun = this.entries.find((entry) => entry.type === "transition" && entry.instance === `${instance}#1`);
+        return (begun?.time ?? wall()) + within;
+      };
+      let carry: unknown = null;
+      for (let n = 1; ; n += 1) {
+        const key = `${instance}#${String(n)}`;
+        let entry = done.get(n);
+        let value: unknown = this.prior.steps.get(key)?.value ?? null;
+        if (entry === undefined) {
+          const end = withinEnd();
+          if (!this.prior.states.has(key)) {
+            // A new pass. A pass that started before this resume counts already.
+            if (end !== undefined && wall() >= end) return fail(`The time limit within of the loop ended before the pass ${String(n)}.`);
+            if (this.passCount >= limits.repeatPasses) return fail(`The run has no passes left. The limit repeatPasses is ${String(limits.repeatPasses)} passes for all the loops of one run.`);
+            this.passCount += 1;
+          }
+          // The time limit within ends a pass, as the time limit of a job ends a step.
+          const limit = end === undefined ? deadline : Math.min(deadline ?? Infinity, options.clock.now() + Math.max(0, end - wall()));
+          const status = await this.step(key, each, { ...names, pass: { number: n, carry } }, false, (given) => {
+            value = given;
+          }, limit);
+          if (status !== "succeeded") {
+            if ((status === "timed-out" || status === "cancelled") && end !== undefined && wall() >= end && this.halt === undefined) {
+              return fail(`The time limit within of the loop ended during the pass ${String(n)}.`);
+            }
+            if (status === "failed") return fail(`The pass ${String(n)} failed.`);
+            return this.stepEnd(instance, status, { why: `The pass ${String(n)} ended as ${status}.` });
+          }
+          let until: boolean;
+          let next: unknown = null;
+          try {
+            const scope = { ...names, pass: { number: n, value, carry } };
+            const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], scope)) };
+            until = (await this.part(rule["until"], { ...scope, env })) === true;
+            if (rule["carry"] !== undefined) next = options.redact(await this.part(rule["carry"], { ...scope, env })) ?? null;
+          } catch (error) {
+            if (!(error instanceof PartError)) throw error;
+            return fail(`The repeat rule failed after the pass ${String(n)}: ${error.message}`);
+          }
+          const bytes = JSON.stringify(next).length;
+          if (bytes > CARRY_BYTES) return fail(`The carry of the pass ${String(n)} has ${String(bytes)} bytes. The limit is ${String(CARRY_BYTES)}.`);
+          const due = !until && n < passes && every > 0 ? wall() + every : undefined;
+          entry = { type: "pass", instance, pass: n, until, ...(rule["carry"] === undefined ? {} : { carry: next }), ...(due === undefined ? {} : { due }), time: wall() };
+          await this.write(entry);
+        }
+        if (entry.until) {
+          keep(value);
+          return this.stepEnd(instance, "succeeded", value);
+        }
+        if (n >= passes) return fail(`The last pass ${String(n)} ended, and until is false.`);
+        carry = entry.carry ?? null;
+        if (entry.due !== undefined) {
+          const end = withinEnd();
+          if (end !== undefined && entry.due >= end) return fail(`The time limit within of the loop ends before the pass ${String(n + 1)}.`);
+          // The durable wait of a retry: a resume waits only the rest of the time.
+          await this.wait(entry.due - wall());
+        }
       }
     }
 

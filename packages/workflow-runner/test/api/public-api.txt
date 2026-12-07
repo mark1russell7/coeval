@@ -202,6 +202,7 @@ interface RunnerLimits {
   readonly origin?: number;
   readonly reconcile?: number;
   readonly releaseWait?: number;
+  readonly repeatPasses?: number;
 }
 
 ### build/engine.chunk.d.ts#RunnerOptions
@@ -353,6 +354,7 @@ export interface StepRun {
   readonly due?: number;
   readonly effects: readonly RunEffect[];
   readonly value?: unknown;
+  readonly pass?: number;
 }
 
 ### build/graph.d.ts#foldRunEntry
@@ -534,6 +536,14 @@ type RunEntry = {
   readonly instance: string;
   readonly status: StepStatus;
   readonly value?: unknown;
+  readonly time: number;
+} | {
+  readonly type: "pass";
+  readonly instance: string;
+  readonly pass: number;
+  readonly until: boolean;
+  readonly carry?: unknown;
+  readonly due?: number;
   readonly time: number;
 } | {
   readonly type: "job-end";

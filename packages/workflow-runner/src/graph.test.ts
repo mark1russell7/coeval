@@ -338,3 +338,57 @@ describe("the fold", () => {
     }
   });
 });
+
+describe("the passes of a repeated step (D254)", () => {
+  const REPEAT_DOC = {
+    type: "workflow",
+    value: {
+      name: "Poll",
+      workspace: "w",
+      triggers: [{ type: ["trigger", "manual"], value: {} }],
+      jobs: { build: { type: "job", value: { steps: [{ ...step("test", "pnpm.test"), value: { ...step("test", "pnpm.test").value, repeat: { until: true, every: 10 } } }] } } },
+    },
+  };
+  /** The record of a loop of two passes: the first pass gives until false and a due time, the second gives until true. */
+  const LOOP: readonly RunEntry[] = [
+    start(REPEAT_DOC),
+    runMove("queued", "start", "running", 101),
+    ...okStep("build/test#1", "pnpm.test", 110, { ready: false }),
+    { type: "pass", instance: "build/test", pass: 1, until: false, due: 10_113, time: 113 },
+    ...okStep("build/test#2", "pnpm.test", 10_113, { ready: true }),
+    { type: "pass", instance: "build/test", pass: 2, until: true, time: 10_116 },
+    { type: "step-end", instance: "build/test", status: "succeeded", value: { ready: true }, time: 10_117 },
+    { type: "job-end", instance: "build", status: "succeeded", time: 10_118 },
+    runMove("running", "succeed", "succeeded", 10_119),
+    { type: "end", status: "succeeded", why: "Each job succeeded.", time: 10_119 },
+  ];
+
+  test("an old record with no pass gives runs with no field pass and no instance with #", () => {
+    const fold = foldRunRecord(runFold(), SUCCESS);
+    expect(Object.keys(fold.steps)).toEqual(["build/source", "build/test", "release/publish"]);
+    expect(Object.values(fold.steps).some((run) => run.pass !== undefined)).toBe(false);
+  });
+
+  test("the passes fold into the run of their step, with the count of the passes and the effects of each pass", () => {
+    const fold = foldRunRecord(runFold(), LOOP);
+    expect(Object.keys(fold.steps)).toEqual(["build/test"]);
+    const run = fold.steps["build/test"];
+    expect(run).toMatchObject({ instance: "build/test", job: "build", step: "test", state: "done", status: "succeeded", pass: 2, tries: 2, started: 110, ended: 10_117, value: { ready: true } });
+    expect(run?.effects.map((effect) => effect.at)).toEqual(["build/test#1@1/do", "build/test#2@1/do"]);
+    expect(run?.due).toBeUndefined();
+    const graph = runGraph(LOOP);
+    expect(node(graph, "step:build:0")).toMatchObject({ state: "done", status: "succeeded", started: 110, ended: 10_117 });
+  });
+
+  test("between two passes the step runs, with the number of the last pass and the due time of the next pass", () => {
+    const place = LOOP.findIndex((entry) => entry.type === "pass") + 1;
+    const fold = foldRunRecord(runFold(), LOOP.slice(0, place));
+    expect(fold.steps["build/test"]).toMatchObject({ state: "running", pass: 1, due: 10_113 });
+    expect(fold.steps["build/test"]?.status).toBeUndefined();
+    // The step-end of the first pass does not end the step.
+    const afterEnd = foldRunRecord(runFold(), LOOP.slice(0, place - 1));
+    expect(afterEnd.steps["build/test"]).toMatchObject({ state: "running", pass: 1 });
+    expect(afterEnd.steps["build/test"]?.status).toBeUndefined();
+    expect(node(runGraph(LOOP.slice(0, place)), "step:build:0").state).toBe("running");
+  });
+});

@@ -12,6 +12,7 @@ export {
   type WorkflowScope,
   type WorkspaceDefault,
   MAX_WAIT_SECONDS,
+  PASSES_WARNING,
   TRIES_WARNING,
   callPath,
   triggerIdOf,

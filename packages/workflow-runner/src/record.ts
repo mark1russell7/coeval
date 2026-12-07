@@ -73,6 +73,24 @@ export type RunEntry =
       readonly reconciled?: boolean;
     }
   | { readonly type: "step-end"; readonly instance: string; readonly status: StepStatus; readonly value?: unknown; readonly time: number }
+  | {
+      /**
+       * The end of one pass of a repeated step that succeeded (D254). A resume reads this entry and does not evaluate
+       * `until` or `carry` again.
+       */
+      readonly type: "pass";
+      /** The step instance of the loop, for example `build/poll`. The pass itself has the instance `build/poll#2`. */
+      readonly instance: string;
+      /** The number of the pass, from 1. */
+      readonly pass: number;
+      /** The value of the expression `until` after this pass. `true` ends the loop. */
+      readonly until: boolean;
+      /** The value of the expression `carry` after this pass, after the redaction. Only a repeat with `carry` has it. */
+      readonly carry?: unknown;
+      /** The wall time of the start of the next pass, in milliseconds. Only a repeat with `every` has it. */
+      readonly due?: number;
+      readonly time: number;
+    }
   | { readonly type: "job-end"; readonly instance: string; readonly status: StepStatus; readonly outputs?: unknown; readonly time: number }
   | {
       readonly type: "end";

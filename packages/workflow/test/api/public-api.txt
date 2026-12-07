@@ -24,6 +24,7 @@ type InputTarget: build/index.d.ts#InputTarget
 MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
 MAX_WAIT_SECONDS: build/index.d.ts#MAX_WAIT_SECONDS
 type ObjectSchema: build/index.d.ts#ObjectSchema
+PASSES_WARNING: build/index.d.ts#PASSES_WARNING
 type ProcedureInfo: build/index.d.ts#ProcedureInfo
 type RefChoice: build/index.d.ts#RefChoice
 SAMPLE_WORKFLOW: build/index.d.ts#SAMPLE_WORKFLOW
@@ -211,6 +212,9 @@ interface ObjectSchema {
   readonly required?: readonly string[];
   readonly additionalProperties: boolean;
 }
+
+### build/index.d.ts#PASSES_WARNING
+export declare const PASSES_WARNING = 100;
 
 ### build/index.d.ts#ProcedureInfo
 interface ProcedureInfo {
@@ -461,6 +465,7 @@ interface WorkflowCheckOptions {
   readonly starts?: readonly StartEntry[];
   readonly unknownStart?: "warning" | "error";
   readonly maxTries?: number;
+  readonly maxPasses?: number;
   readonly caseless?: boolean;
   readonly catalogs?: CatalogHashes;
 }
@@ -527,6 +532,7 @@ interface WorkflowScope {
   readonly steps?: ReadonlySet<string>;
   readonly needs?: ReadonlySet<string>;
   readonly matrix?: ReadonlySet<string> | "any" | undefined;
+  readonly pass?: ReadonlySet<string>;
 }
 
 ### build/index.d.ts#WorkflowTrigger

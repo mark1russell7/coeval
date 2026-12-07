@@ -7191,3 +7191,57 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A late import shows an empty diagram for a moment. | Correct. The page shows "The diagram loads." for that moment. A workflow with no job imports nothing. |
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH. The exports do not change. The board ids and the text of new nulls in flow lists change, and a test of the export holds each.
+
+## D254 (2026-12-07): a step repeats until a condition, with a limit of passes and of time, and the graph of jobs keeps no cycle
+
+**Context.** A workflow has jobs with no cycle, conditions and matrices. The owner asked for loops: a step that repeats until a condition, and a job that starts again. D226 asked for a decision with a critic first. Row W17 has the request.
+
+**The decision.**
+
+- A step gets the optional field `repeat: { until, passes, every, within, carry }`.
+  - `until` is an expression. After each pass that succeeds, the runner evaluates it. The value `true` ends the loop, and the step succeeds.
+  - `passes` is the most passes of the step: a whole number from 1. The check refuses a value above the runner limit `repeatPasses` with the error `repeat-passes`. A repeat with no `passes` has no limit of its own, thus only `repeatPasses` stops it.
+  - `every` is the time between two passes, in seconds. It has no backoff. The wait is the durable wait of a retry, thus a long wait releases the lease.
+  - `within` is the time limit of the loop, in seconds. It counts from the recorded start of the first pass, also across a resume.
+  - `carry` is an expression. It gives the value that the next pass reads, for example the cursor of a page. At the first pass, this value is `null`.
+- The name `pass` gives `{ number, value, carry }`. The inputs of the step read `pass.number` and `pass.carry`. The expressions `until` and `carry` also read `pass.value`, the value of the pass that ended.
+- The value of the step is the value of its last pass. A step with no `repeat` does not change, and its record does not change.
+- A failed pass ends the loop, and the step fails. The rule `retry` applies to each pass, and `continue` applies to the whole step.
+- The step fails with its own reason in three cases. The last pass ends and `until` is false. The time `within` ends. `until` or `carry` gives an error.
+- The condition `if` of the step is evaluated one time, before the first pass.
+- The record:
+  - Each pass is an instance with the key `job/step#n`. A job id and a step id have no `#`, thus a new key does not collide with an old key.
+  - After each pass, a new record entry `pass` keeps three things: the result of `until`, the value of `carry` and the next due time. A resume reads these results and does not evaluate `until` again. Thus a new version of the evaluator cannot change a loop in progress.
+  - One `step-end` with the old key `job/step` ends the whole step. Thus `steps.<id>`, the outputs and the replay read the step as before.
+  - The run view reads the key `job/step#n` as a pass of the step. A test reads a record from before this decision.
+- The limit `repeatPasses` (default 100) is the most passes of all the loops of one run, also across the rows of a matrix.
+- `carry` keeps only the chosen fields for the next pass. It is the redacted value, as each recorded value is. A `carry` above 10,000 bytes fails the step.
+- The `needs` of the jobs keep no cycle. A loop over a set of jobs is a later row. It is a repeat of a named group of jobs, with no edge from the group to an earlier job.
+- The GitHub mode refuses `repeat`, because GitHub Actions has no loop. The check gives the error `github-repeat`.
+- The check gives `ref-pass` for a read of a field of `pass` that the place does not give. It gives `repeat-value` for an `every` or a `within` above approximately 24 days.
+
+**Alternatives.**
+
+- A back edge between jobs (an open graph). Rejected. It breaks the order of the jobs, the skip of a job after a failed need and the replay of the record. A repeat of a group of jobs gives the same loops and keeps the graph with no cycle.
+- A loop through a call of a second workflow. It is possible today, and it stays. Each pass is then a run, thus the run budget counts it. The group repeat is the general form.
+- A repeat of a job with no group. Rejected for this version. A job is a group of one job, thus the group repeat gives it.
+- No new entry in the record, because `until` is pure. Rejected after the critic. The table gives the reason.
+
+**The case against.** One critic read the facts and the draft before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| With no recorded result, a new evaluator can change `until`, and a resume repeats an effect. A crash during a long wait starts the wait again. | Accepted. The entry `pass` records the result of `until`, the carry and the due time. |
+| The run view drops a key, for example `build#2/test`, or reads `build#2` as a job. | Accepted. The pass number goes after the step: `job/step#n`. The run view reads it, and a test holds an old record. |
+| A record has no limit of size: 100 passes of 2 MB are 200 MB, and more with a matrix. | Accepted in part. A pass reads only `carry`, with a limit of 10,000 bytes, not the whole value of the last pass. The limit `repeatPasses` counts all the loops of a run. A byte limit for each run is row W50. |
+| A repeat in a repeat is not defined. | Accepted. This version has a step repeat only, thus a loop is not in a loop. |
+| Nothing limits the time of a loop. The job time limit starts again at each resume. | Accepted. The field `within` counts from the recorded start of the first pass. The job time limit is a bug of its own: row W51. |
+| A loop through a second workflow meets the run budget at the 61st pass, and the refusal is not clear. | Correct. A step repeat calls procedures and starts no run, thus the run budget does not count its passes. The limits `tries` and `repeatPasses` limit its effects. |
+| The call of a second workflow is not clearly better than a back edge. | Accepted. The plan is the repeat of a named group of jobs: row W49. |
+| `pass.previous` holds the redacted value, and the first pass has no value. | Accepted. `carry` replaces it, from the redacted value, and the first pass reads `null`. |
+| The rules of a failure have gaps. | Accepted. An error of `until` or `carry` fails the step with its reason. `if` is evaluated one time. A job repeat waits for row W49. |
+| A matrix row needs a rule. | Accepted. Each row loops on its own, and `repeatPasses` counts the passes of all the rows. |
+| The names are not clear: `max`, and `delay` beside the backoff of a retry. | Accepted. The fields are `passes`, `every` and `within`. The limit is `repeatPasses`. The name `pass` is reserved. |
+| The GitHub mode refuses a loop late. | Accepted in part. The check gives `github-repeat`. The editor of the builder shows it during an edit: row W48. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: a new optional field of a step and new check errors. `@mark1russell7/workflow-github` gets PATCH: the new error `github-repeat`. `@mark1russell7/workflow-runner` gets MINOR: the type of a record entry gets the kind `pass`, and a reader of records that knows each kind must read it. Before 1.0.0, a change that can break a caller is a MINOR. The loop and the limit `repeatPasses` are also new.

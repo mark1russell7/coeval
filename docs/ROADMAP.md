@@ -425,8 +425,12 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W13 | The builder as an entry that mounts in each page. A host keeps its workflows in its store and runs them with W4 | done (2026-12-05, D226) | W3, W4 |
 | W14 | A general mode of the builder: a step picks a procedure from the live catalog, and its inputs come from its schema. The YAML becomes one view | done (2026-12-05, D226) | W3, W4 |
 | W15 | Vex formulas in steps, conditions and inputs | later | W14 |
-| W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | in progress (D243: the starter "Answer from your documents" calls `text.load`, `text.search` and `llm.complete`. The procedures wait for their first release) | W4, W14 |
-| W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | later | W4 |
+| W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | done (2026-12-07, D243: the starter "Answer from your documents" calls `text.load`, `text.search` and `llm.complete`, and the builder shows it) | W4, W14 |
+| W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | in progress (D254: the field `repeat` of a step, with `until`, `passes`, `every`, `within` and `carry`. A job repeat is W49) | W4 |
+| W48 | The builder edits the field `repeat` of a step and shows the error `github-repeat` during an edit. The run view shows each pass | later | W17 |
+| W49 | A named group of jobs repeats until a condition. The group has no edge to an earlier job, thus the graph keeps no cycle | later | W17 |
+| W50 | A byte limit for the record of each run, with a clear reason when a run meets it | later | W17 |
+| W51 | Bug: the time limit of a job counts from its start in each process, thus a resume gives a new full limit. It counts from the recorded start | done (2026-12-07: the runner reads the start of each job from the record, and a test resumes a job after its limit) | W4 |
 | W18 | A `reconcile` port: the host tells if an in-doubt effect happened, and the run continues | done (2026-12-06, D235: the optional port `reconcile`, the answers `happened`, `not-happened` and `unknown`, and the flag `reconciled` of an `effect-end`) | W4 |
 | W19 | A blob store for large outcomes, and retention rules for the records of runs | done (D249: `blobRecords` moves each large value of an entry to a content-addressed blob store, and `retentionPlan` reads rules as data. The sweep of orphan blobs is W47) | W4 |
 | W47 | The sweep of the blobs that no record names: a blob of an append that stopped before its entry, and a blob that two runners name across processes during a sweep. It reads the keys of a blob store of the runs only | later | W19 |
