@@ -42,10 +42,16 @@ describe("checkWorkflow", () => {
       ["ref-needs-output", "value/jobs/release/value/steps/0/value/do/value/cwd"],
       ["ref-needs-field", "value/jobs/release/value/steps/0/value/do/value/tag"],
     ]);
-    // GitHub reads the keys without case. A job with no map outputs gives each name.
+    // GitHub reads the keys without case. A job with no map outputs gives no output, thus each read of one is a warning.
     expect(checkWorkflow(doc, { caseless: true }).map((issue) => issue.code)).toEqual(["ref-job-field", "ref-needs-output", "ref-needs-field"]);
     delete doc.value.jobs.build.value.outputs;
-    expect(checkWorkflow(doc, { caseless: true }).map((issue) => issue.code)).toEqual(["ref-job-field", "ref-needs-field"]);
+    expect(checkWorkflow(doc, { caseless: true }).map((issue) => [issue.level, issue.code])).toEqual([
+      ["warning", "ref-job-output-none"],
+      ["warning", "ref-job-output-none"],
+      ["error", "ref-job-field"],
+      ["warning", "ref-needs-output-none"],
+      ["error", "ref-needs-field"],
+    ]);
   });
   it("refuses a secret outside the inputs of a call, an undeclared secret and a read of secrets as a name", () => {
     const doc = clone(SAMPLE_WORKFLOW);
@@ -184,6 +190,34 @@ describe("workflowGraph", () => {
     expect(graph.edges).toContainEqual({ from: "job:build", to: "job:release", kind: "needs" });
     expect(graph.edges).toContainEqual({ from: "step:build:0", to: "step:build:1", kind: "data" });
     expect(graph.edges).toContainEqual({ from: "job:build", to: "step:release:0", kind: "data" });
+    expect(graph.nodes.some((node) => node.kind === "output")).toBe(false);
+  });
+
+  it("with the option outputs, each value moves through the node of its output", () => {
+    const doc = clone(SAMPLE_WORKFLOW);
+    const ref = (...path: string[]) => ({ type: "ref", value: ["names", ...path] });
+    doc.value.outputs = { folder: ref("jobs", "build", "outputs", "folder"), result: ref("jobs", "release", "result") };
+    doc.value.jobs.build.value.outputs.fixed = "a text";
+    const graph = workflowGraph(doc, { outputs: true });
+    const outputs = graph.nodes.filter((node) => node.kind === "output").map((node) => [node.id, node.job, node.at.join("/")]);
+    expect(outputs).toEqual([
+      ["output:build:folder", "build", "value/jobs/build/value/outputs/folder"],
+      ["output:build:fixed", "build", "value/jobs/build/value/outputs/fixed"],
+      ["output:folder", undefined, "value/outputs/folder"],
+      ["output:result", undefined, "value/outputs/result"],
+    ]);
+    const data = graph.edges.filter((edge) => edge.kind === "data").map((edge) => `${edge.from} > ${edge.to}`);
+    expect(data).toEqual([
+      "step:build:0 > step:build:1",
+      "step:build:0 > output:build:folder",
+      "job:build > output:build:fixed",
+      "output:build:folder > step:release:0",
+      "output:build:folder > output:folder",
+    ]);
+    // The jobs, their layers and their other edges do not change.
+    const plain = workflowGraph(doc);
+    expect(graph.layers).toEqual(plain.layers);
+    expect(graph.edges.filter((edge) => edge.kind !== "data")).toEqual(plain.edges.filter((edge) => edge.kind !== "data"));
   });
 });
 

@@ -317,3 +317,112 @@ function stepOutputs(doc: unknown, at: readonly Key[], catalog: Catalog): Map<st
   return out;
 }
 
+/** One change of the document that a choice of `outputChoices` needs before its reference is in scope. */
+export type OutputEdit =
+  /** The job `job` gets the need `need`. */
+  | { readonly kind: "need"; readonly job: string; readonly need: string }
+  /** The job `job` gets the output `name` with the expression `value`. */
+  | { readonly kind: "output"; readonly job: string; readonly name: string; readonly value: unknown };
+
+/** A value of another job, for the reverse pick: the reference, the job that gives it and the edits that bring it into scope. */
+export interface OutputChoice extends RefChoice {
+  /** The job that gives the value. */
+  readonly job: string;
+  /** The text of the source of a new output, for example `steps.build.folder`. A declared output has none. */
+  readonly source?: string;
+  /** The edits before the reference, in their order. An empty list tells that the value is in scope. */
+  readonly edits: readonly OutputEdit[];
+  /** This flag is true when the job has a matrix. The runner gives the outputs of the last row, and GitHub of the last row to end. */
+  readonly lastRow?: true;
+}
+
+/** This function gives the job of a JSON path, or undefined. */
+const jobAt = (at: readonly Key[]): string | undefined => (at[0] === "value" && at[1] === "jobs" && typeof at[2] === "string" ? at[2] : undefined);
+
+/** This function gives an output name from a source path: the letters, digits and `_` of its parts, joined with `_`. */
+function outputName(path: readonly string[]): string {
+  const name = path.map((part) => part.replace(/[^A-Za-z0-9_]/gu, "_")).join("_");
+  return /^[A-Za-z_]/u.test(name) ? name : `v_${name}`;
+}
+
+/**
+ * This function gives the values of the other jobs for the reverse pick. A person picks the value first, and the edits
+ * bring it into scope. In a job, each declared output of another job is a choice, with the edit `need` when the job is not a need
+ * yet. Each read of a step of another job is a choice too, with the edit `output` that declares it. In the map
+ * `outputs` of the workflow, each job gives its outputs and the reads of its steps, with no need. A job that runs after the
+ * job of the path is not a choice, because its need makes a cycle. A choice of a job with a matrix has the flag `lastRow`,
+ * because its value comes from one row of the matrix only.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param catalog - The catalog of procedures. It gives the fields of the output of each step.
+ * @returns The choices, by job.
+ */
+export function outputChoices(doc: unknown, at: readonly Key[], catalog?: Catalog): OutputChoice[] {
+  const scope = scopeAt(doc, at);
+  if (scope === undefined) return [];
+  const jobs = jobsOf(doc);
+  const here = jobAt(at);
+  const inJob = here !== undefined && scope.names.has("needs");
+  const inWorkflow = here === undefined && scope.names.has("jobs");
+  if (!inJob && !inWorkflow) return [];
+  const known = knownStepReads(doc);
+  const out: OutputChoice[] = [];
+  for (const [id, job] of Object.entries(jobs)) {
+    if (id === here || (here !== undefined && reaches(jobs, id, here))) continue;
+    const row: { lastRow?: true } = getIn(job, ["value", "matrix"]) === undefined ? {} : { lastRow: true };
+    const need: readonly OutputEdit[] = here === undefined || needsOf(jobs[here]).includes(id) ? [] : [{ kind: "need", job: here, need: id }];
+    const refOf = (name: string): string[] => (here === undefined ? ["jobs", id, "outputs", name] : ["needs", id, "outputs", name]);
+    const group = here === undefined ? "jobs" : "needs";
+    const declared = recordOr(getIn(job, ["value", "outputs"]));
+    for (const name of Object.keys(declared)) out.push({ ...choice(group, ...refOf(name)), job: id, edits: need, ...row });
+    const taken = new Set(Object.keys(declared));
+    const sources = new Set(Object.values(declared).map((source) => JSON.stringify(source)));
+    const outputs = catalog === undefined ? new Map<string, ValueType>() : stepOutputs(doc, ["value", "jobs", id], catalog);
+    for (const step of listOr(getIn(job, ["value", "steps"]))) {
+      const stepId = getIn(step, ["value", "id"]);
+      if (typeof stepId !== "string") continue;
+      const output = outputs.get(stepId);
+      const reads = new Map<string, ValueType | undefined>();
+      if (output !== undefined) for (const read of readsOfType(output)) reads.set(read.path.join("."), read.type);
+      for (const read of known.get(stepId) ?? []) if (!reads.has(read)) reads.set(read, output === undefined ? undefined : typeAtPath(output, read.split(".")));
+      for (const [read, type] of reads) {
+        const path = read.split(".");
+        const value = nameRef("steps", stepId, ...path);
+        // An output that the job declares for this value already is a choice above.
+        if (sources.has(JSON.stringify(value))) continue;
+        const name = freeId(taken, outputName(path));
+        taken.add(name);
+        out.push({ ...typed(type, group, ...refOf(name)), job: id, source: ["steps", stepId, ...path].join("."), edits: [{ kind: "output", job: id, name, value }, ...need], ...row });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * This function applies a choice of `outputChoices`: it makes each edit of the choice, then it writes the reference at the
+ * path. A need that makes a cycle is refused, and the document does not change.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param picked - The choice.
+ * @returns The new document, or the reason of a refusal.
+ */
+export function takeOutput(doc: unknown, at: readonly Key[], picked: OutputChoice): EditResult {
+  let next = doc;
+  for (const edit of picked.edits) {
+    if (edit.kind === "need") {
+      const result = setNeed(next, edit.job, edit.need, true);
+      if (!result.ok) return result;
+      next = result.doc;
+    } else {
+      if (!(edit.job in jobsOf(next))) return { ok: false, why: `The workflow has no job ${edit.job}.` };
+      const outputs = recordOr(getIn(next, ["value", "jobs", edit.job, "value", "outputs"]));
+      if (edit.name in outputs) return { ok: false, why: `The job ${edit.job} already has an output ${edit.name}.` };
+      next = setIn(next, ["value", "jobs", edit.job, "value", "outputs"], { ...outputs, [edit.name]: edit.value });
+    }
+  }
+  return { ok: true, doc: setIn(next, at, picked.doc) };
+}
+

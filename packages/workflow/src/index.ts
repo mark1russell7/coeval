@@ -7,6 +7,7 @@ export {
   type WorkflowCheckOptions,
   type WorkflowEdge,
   type WorkflowGraph,
+  type WorkflowGraphOptions,
   type WorkflowIssue,
   type WorkflowNode,
   type WorkflowScope,
@@ -52,6 +53,6 @@ export {
 export { type InputCheck, type InputProblem, inputProblems, knownInputs } from "./input-schema.ts";
 export { BASE_STARTS, STARTS_FORMAT, STARTS_LIMIT, type StartEntry, type StartKind, type Starts, startKey, startKeyOf, startsOf } from "./starts.ts";
 export { CATALOG_NAMES, type CatalogChange, type CatalogHashes, catalogDiff, catalogHash, catalogsOf, procedureKeysOf, startsHash, withCatalogs } from "./stamp.ts";
-export { addJob, addStep, freeId, getIn, moveStep, refChoices, removeJob, renameJob, setIn, setNeed } from "./edit.ts";
-export type { EditResult, RefChoice } from "./edit.ts";
+export { addJob, addStep, freeId, getIn, moveStep, outputChoices, refChoices, removeJob, renameJob, setIn, setNeed, takeOutput } from "./edit.ts";
+export type { EditResult, OutputChoice, OutputEdit, RefChoice } from "./edit.ts";
 export { type ObjectSchema, type WorkflowProcedure, type WorkflowProcedureOptions, type WorkflowProcedureResult, procedureOfWorkflow } from "./procedure.ts";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addJob, addStep, checkWorkflow, freeId, getIn, moveStep, refChoices, removeJob, renameJob, SAMPLE_WORKFLOW, scopeAt, setIn, setNeed, MANIFEST_FORMAT, catalogOfManifest, proceduresOfCatalog, typeFits, typeOfInput } from "./index.ts";
+import { addJob, addStep, checkWorkflow, freeId, getIn, moveStep, outputChoices, refChoices, removeJob, renameJob, SAMPLE_WORKFLOW, scopeAt, setIn, setNeed, takeOutput, MANIFEST_FORMAT, catalogOfManifest, proceduresOfCatalog, typeFits, typeOfInput } from "./index.ts";
 
 const step = (id: string): unknown => ({ type: "step", value: { id, do: { type: ["procedure", "shell", "run"], value: {} } } });
 
@@ -137,5 +137,77 @@ describe("the typed values in scope", () => {
     expect(typeFits({ kind: "choice", choices: ["a", 1] }, "text")).toBe(false);
     expect(typeFits({ kind: "text" }, "choice")).toBe(true);
     expect(typeFits({ kind: "list", items: { kind: "text" } }, "record")).toBe(false);
+  });
+});
+
+describe("the reverse pick of a value of another job", () => {
+  const catalog = catalogOfManifest({
+    format: MANIFEST_FORMAT,
+    procedures: [{ path: ["git", "clone"], output: { type: "object", properties: { folder: { type: "string" }, head: { type: "object", properties: { sha: { type: "string" } } } }, additionalProperties: false } }],
+  });
+  const clone = (doc: unknown): unknown => JSON.parse(JSON.stringify(doc));
+  // A third job with no needs and no map outputs: its step clones a second source.
+  const doc = setIn(clone(SAMPLE_WORKFLOW), ["value", "jobs", "docs"], { type: "job", value: { steps: [{ type: "step", value: { id: "fetch", do: { type: ["procedure", "git", "clone"], value: {} } } }] } });
+  const inRelease = ["value", "jobs", "release", "value", "steps", 0, "value", "do", "value", "probe"];
+  const refIssues = (next: unknown) => checkWorkflow(next).filter((issue) => issue.code.startsWith("ref"));
+
+  it("offers the outputs and the step reads of the other jobs, each with the edits that bring it into scope", () => {
+    const choices = outputChoices(doc, inRelease, catalog);
+    const rows = choices.map((choice) => [choice.label, choice.edits.map((edit) => (edit.kind === "need" ? `need ${edit.need}` : `output ${edit.job}.${edit.name}`)).join(", "), choice.lastRow ?? false]);
+    expect(rows).toEqual([
+      // The declared output of build is in scope. Build has a matrix, thus its value comes from its last row.
+      ["needs.build.outputs.folder", "", true],
+      // The output folder of build reads steps.source.folder already, thus the pick does not offer it again.
+      ["needs.build.outputs.head", "output build.head", true],
+      ["needs.build.outputs.head_sha", "output build.head_sha", true],
+      ["needs.docs.outputs.folder", "output docs.folder, need docs", false],
+      ["needs.docs.outputs.head", "output docs.head, need docs", false],
+      ["needs.docs.outputs.head_sha", "output docs.head_sha, need docs", false],
+    ]);
+    expect(choices.find((choice) => choice.label === "needs.docs.outputs.folder")?.source).toBe("steps.fetch.folder");
+    for (const choice of choices) {
+      const taken = takeOutput(doc, inRelease, choice);
+      expect(taken.ok, choice.label).toBe(true);
+      if (taken.ok) expect(refIssues(taken.doc), choice.label).toEqual([]);
+    }
+  });
+
+  it("applies the edits: the new output, the need, then the reference", () => {
+    const choice = outputChoices(doc, inRelease, catalog).find((one) => one.label === "needs.docs.outputs.folder");
+    if (choice === undefined) throw new Error("no choice");
+    const taken = takeOutput(doc, inRelease, choice);
+    if (!taken.ok) throw new Error(taken.why);
+    expect(getIn(taken.doc, ["value", "jobs", "docs", "value", "outputs"])).toEqual({ folder: { type: "ref", value: ["names", "steps", "fetch", "folder"] } });
+    expect(getIn(taken.doc, ["value", "jobs", "release", "value", "needs"])).toEqual(["build", "docs"]);
+    expect(getIn(taken.doc, inRelease)).toEqual({ type: "ref", value: ["names", "needs", "docs", "outputs", "folder"] });
+    // The new output is a declared output, thus the next pick offers it with no edit.
+    expect(outputChoices(taken.doc, inRelease, catalog).find((one) => one.label === "needs.docs.outputs.folder")?.edits).toEqual([]);
+  });
+
+  it("leaves out a job that runs after the job of the path, and refuses a need that makes a cycle", () => {
+    const inBuild = ["value", "jobs", "build", "value", "steps", 1, "value", "do", "value", "probe"];
+    expect(new Set(outputChoices(doc, inBuild, catalog).map((choice) => choice.job))).toEqual(new Set(["docs"]));
+    const cycle = { group: "needs", label: "needs.release.outputs.x", doc: null, job: "release", edits: [{ kind: "need" as const, job: "build", need: "release" }] };
+    expect(takeOutput(doc, inBuild, cycle)).toMatchObject({ ok: false });
+    const twice = { ...cycle, edits: [{ kind: "output" as const, job: "build", name: "folder", value: 1 }] };
+    expect(takeOutput(doc, inBuild, twice)).toMatchObject({ ok: false });
+  });
+
+  it("in the map outputs of the workflow, offers the outputs of each job with no need", () => {
+    const at = ["value", "outputs", "probe"];
+    const choices = outputChoices(doc, at, catalog);
+    expect(choices.map((choice) => choice.label)).toContain("jobs.build.outputs.folder");
+    expect(choices.every((choice) => choice.edits.every((edit) => edit.kind === "output"))).toBe(true);
+    for (const choice of choices) {
+      const taken = takeOutput(doc, at, choice);
+      expect(taken.ok && refIssues(taken.doc), choice.label).toEqual([]);
+    }
+  });
+
+  it("gives no choice outside a job and the map outputs, and a new name does not take a declared one", () => {
+    expect(outputChoices(doc, ["value", "env", "probe"], catalog)).toEqual([]);
+    const named = setIn(doc, ["value", "jobs", "docs", "value", "outputs"], { folder: "other" });
+    const labels = outputChoices(named, inRelease, catalog).filter((choice) => choice.job === "docs").map((choice) => choice.label);
+    expect(labels).toEqual(["needs.docs.outputs.folder", "needs.docs.outputs.folder-2", "needs.docs.outputs.head", "needs.docs.outputs.head_sha"]);
   });
 });
