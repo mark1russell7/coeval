@@ -128,6 +128,7 @@ const workflow: Kind = {
       jobs: { shape: "map", item: node },
       outputs: terms,
       layers: data,
+      catalogs: data,
     },
     required: ["name", "workspace", "triggers", "jobs"],
     closed: true,
