@@ -218,6 +218,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D248 | A workflow keeps the hashes of its catalogs. The builder shows the changes of a new catalog for the open workflow (W26). |
 | D249 | A run store adapter moves each large value of a record to a content-addressed blob store. Retention rules as data decide which ended runs go (W19). |
 | D250 | A workspace input tells its default workspace for the value `null`. The grant check then asks the grant of that default (W45). |
+| D251 | The check and the runner examine each step value against the input schema of its procedure. A bad field gives `input-schema` or `#INPUT!` (W46). |
 
 ## Open
 

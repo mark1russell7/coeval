@@ -4,7 +4,7 @@ import { readRecord } from "@mark1russell7/optional/read";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
-import { type ProcedureInfo, checkWorkflow, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
+import { type ProcedureInfo, checkWorkflow, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { type Outcome, type RunEntry, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 
@@ -446,7 +446,10 @@ function readAnswer(given: unknown, redact: (value: unknown) => unknown, outcome
 }
 
 /** The codes that only the runner gives. An answer of the reconcile port with one of them has a wrong shape. */
-const RUNNER_CODES: ReadonlySet<string> = new Set(["#GRANT!", "#LOST!", "#SIZE!", "#CAP!"]);
+const RUNNER_CODES: ReadonlySet<string> = new Set(["#GRANT!", "#LOST!", "#SIZE!", "#CAP!", "#INPUT!"]);
+
+/** The count of the bad fields that the reason of an error `#INPUT!` names. */
+const INPUT_PROBLEMS_SHOWN = 5;
 
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
@@ -1199,6 +1202,17 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
             const place = target.defaulted === true ? `the default of the input ${target.at.join(".")}` : `the input ${target.at.join(".")}`;
             if (!answer.ok) return refuse(`The workspace ${this.first.owner} cannot ${access} ${JSON.stringify(target.value ?? null)} (${place} of ${name}): ${answer.why}`);
           }
+        }
+      }
+      // The resolved inputs against the input schema of the procedure (D251). A recorded start keeps its old answer.
+      if (!this.prior.starts.has(at)) {
+        const checked = inputProblems(info, payload);
+        if (checked.problems.length > 0) {
+          const shown = checked.problems.slice(0, INPUT_PROBLEMS_SHOWN).map((problem) => problem.message);
+          const more = checked.problems.length - shown.length;
+          const why = `The inputs of ${name} do not fit its input schema. ${shown.join(" ")}${more > 0 ? ` The inputs have ${String(more)} more bad fields.` : ""}`;
+          await this.write({ type: "effect-end", at, outcome: { ok: false, code: "#INPUT!", why }, time: wall() });
+          throw new Failure({ code: "#INPUT!", reason: why });
         }
       }
       const before = this.prior.starts.get(at);

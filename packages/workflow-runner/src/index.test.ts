@@ -336,6 +336,51 @@ describe("a nested workspace input", () => {
   });
 });
 
+describe("the input schema of a procedure (D251)", () => {
+  const input = { type: "object", properties: { count: { type: "integer", minimum: 1 }, label: { type: "string" } }, required: ["count"] };
+  const procedures: Record<string, RunnerProcedure> = { "item.count": { idempotent: true, input } };
+  const script = { "item.count": () => ({ counted: true }) };
+  function counting(value: unknown): unknown {
+    const doc = oneStep({ do: { type: ["procedure", "item", "count"], value } }) as { value: Record<string, unknown> };
+    doc.value["inputs"] = { size: { type: "integer", default: 1 } };
+    return doc;
+  }
+  const size = { type: "ref", value: ["names", "inputs", "size"] };
+
+  test("a computed value that fits the schema runs the call", async () => {
+    const { runner, calls } = host({ procedures }, script);
+    const result = await runner.start({ ...manual(counting({ count: size })), inputs: { size: 3 } });
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a computed value that does not fit the schema stops the step with #INPUT! and makes no call", async () => {
+    const { runner, calls } = host({ procedures }, script);
+    const result = await runner.start({ ...manual(counting({ count: size, label: "x" })), inputs: { size: 0 } });
+    expect(result.status).toBe("failed");
+    expect(calls).toEqual([]);
+    const end = result.entries.find((entry) => entry.type === "effect-end");
+    expect(end).toMatchObject({ outcome: { ok: false, code: "#INPUT!" } });
+    expect(JSON.stringify(end)).toContain("count");
+    expect(JSON.stringify(end)).toContain("minimum");
+  });
+
+  test("a literal value that does not fit the schema makes the run invalid before a call", async () => {
+    const { runner, calls } = host({ procedures }, script);
+    const result = await runner.start(manual(counting({ count: "three" })));
+    expect(result.status).toBe("invalid");
+    expect(result.why).toContain("count");
+    expect(calls).toEqual([]);
+  });
+
+  test("a procedure with no input schema gets no check of its values", async () => {
+    const { runner, calls } = host({ procedures: { "item.count": { idempotent: true } } }, script);
+    const result = await runner.start({ ...manual(counting({ count: size })), inputs: { size: 0 } });
+    expect(result.status, result.why).toBe("succeeded");
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("the limits", () => {
   test("a step with no id makes the run invalid", async () => {
     const { runner, calls } = host();

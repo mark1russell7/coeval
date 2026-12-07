@@ -116,8 +116,11 @@ describe("a catalog from a manifest", () => {
   });
 
   test("the facts of the check and the runner come from the schema and the effects", () => {
-    const facts = Object.fromEntries(Object.entries(proceduresOfCatalog(catalog)).map(([key, { inputKinds, ...rest }]) => [key, rest]));
+    const facts = Object.fromEntries(Object.entries(proceduresOfCatalog(catalog)).map(([key, { inputKinds, input, ...rest }]) => [key, rest]));
     expect(proceduresOfCatalog(catalog)["git.clone"]?.inputKinds).toMatchObject({ url: "text" });
+    // The facts keep the input schema of each entry as it is, for the check of the values (D251).
+    expect(proceduresOfCatalog(catalog)["git.clone"]?.input).toMatchObject({ properties: { url: { type: "string" } } });
+    expect(proceduresOfCatalog(catalog)["fs.read"]?.input).toMatchObject({ type: "object" });
     expect(facts).toEqual({
       "git.clone": { required: ["url"], idempotent: true },
       "record.copy": { required: ["from", "to"], workspaces: { read: ["from"], write: ["to"] } },

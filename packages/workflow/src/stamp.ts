@@ -15,7 +15,29 @@ export type CatalogHashes = Partial<Record<(typeof CATALOG_NAMES)[number], strin
  * The reader computes the hash, thus a claimed hash of a manifest has no effect. A change of a description keeps the hash.
  */
 export function catalogHash(catalog: Catalog): string {
-  return canonicalHash({ format: "workflow.catalog-facts/1", procedures: proceduresOfCatalog(catalog) });
+  const procedures = Object.entries(proceduresOfCatalog(catalog)).map(([key, info]) => [key, info.input === undefined ? info : { ...info, input: schemaFacts(info.input) }] as const);
+  return canonicalHash({ format: "workflow.catalog-facts/1", procedures: Object.fromEntries(procedures) });
+}
+
+/** The keywords of a schema that only tell a person about the schema, when their value is a text. */
+const SCHEMA_NOTES: ReadonlySet<string> = new Set(["description", "title", "$comment"]);
+
+/** The keywords of a schema whose value is a JSON value, not a schema. Their value stays as it is. */
+const SCHEMA_VALUES: ReadonlySet<string> = new Set(["const", "enum", "default"]);
+
+/**
+ * This function gives the facts of a schema that a check reads. It removes a text of `description`, `title` or `$comment`,
+ * and a list of `examples`. A property with one of these names keeps its schema, because a schema is a record.
+ */
+function schemaFacts(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(schemaFacts);
+  if (!isRecord(schema)) return schema;
+  const kept: [string, unknown][] = [];
+  for (const [key, child] of Object.entries(schema)) {
+    if ((SCHEMA_NOTES.has(key) && typeof child === "string") || (key === "examples" && Array.isArray(child))) continue;
+    kept.push([key, SCHEMA_VALUES.has(key) ? child : schemaFacts(child)]);
+  }
+  return Object.fromEntries(kept);
 }
 
 /** This function gives the hash of the facts of a catalog of starts: the key, the types and the fields of each start. */
@@ -104,6 +126,8 @@ export function catalogDiff(before: Catalog, after: Catalog, keys?: Iterable<str
     if (added.length > 0) what.push(`The procedure has the new inputs ${names(added)}.`);
     for (const name of retyped) what.push(`The input “${name}” changed from ${kindsBefore[name] ?? "any"} to ${kinds[name] ?? "any"}.`);
     if (!same(a.workspaces, b.workspaces)) what.push("The workspace inputs changed, thus the grants of the call changed.");
+    // The generic line comes only when no line above names the change of the inputs.
+    if (what.length === 0 && !same(schemaFacts(a.input), schemaFacts(b.input))) what.push("The input schema changed. Look at the values of each step that calls the procedure.");
     if (!same(a.output, b.output)) what.push("The type of the output changed. Look at each read of the output.");
     if (a.host !== b.host) what.push(`The host changed from ${a.host ?? "none"} to ${b.host ?? "none"}.`);
     if ((a.idempotent === true) !== (b.idempotent === true)) what.push(b.idempotent === true ? "The procedure is idempotent." : "The procedure is not idempotent. A retry can repeat its effect.");

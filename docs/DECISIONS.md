@@ -7082,3 +7082,32 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 | A `null` list with a default asks the grant of the default, but the call can name no workspace. | Accepted. The grant check asks one more grant. This is stricter, thus it is safe. |
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: the keyword, the field `defaults` and the new export `workspaceDefaultOf` (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the grant of the default.
+
+## D251 (2026-12-07): the check and the runner examine each step value against the input schema of its procedure
+
+**The decision.**
+
+- The facts of a catalog entry keep the input schema of the manifest in the field `input` of `ProcedureInfo`.
+- `inputProblems` examines the inputs against that schema with the checker of `@mark1russell7/optional/schema`. Each problem has its path, its keyword and a message with no value.
+- `checkWorkflow` examines the literal values of each step. Each bad field is an error `input-schema` at the path of the field.
+- A value that only the run knows (an expression or a secret) is a computed place. The check drops each problem on the path of a computed place.
+- A missing input of the list `required` already gives the error `input-missing`. The check does not give a second error for it.
+- A schema that the checker cannot read gives the warning `input-schema-unread`. Then the check and the runner do not examine the values.
+- Before the start of a new effect, the runner examines the inputs. A bad field stops the step with the code `#INPUT!`, and the runner makes no call.
+- The runner does not examine the inputs of a start that the record holds. A replay thus gives the same answer as the first run.
+- The catalog hash reads the schema with no `description`, `title`, `$comment` or `examples`. A change of the words of a schema thus keeps the hash.
+- `catalogDiff` gives the line "The input schema changed" only when no other line names the change of the inputs.
+
+**The probe.** Before this change, a step with the value `"three"` for an integer input passed the check. The procedure then got the bad value. The tests hold a literal of a wrong type, a missing field and a computed place. They also hold a bad schema, a computed value that the runner refuses and a change of the words of a schema.
+
+**The case against.** No critic agent read the facts. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| The hash reads the schema. Each document that has a stamp from before this change gets one warning `catalog-changed`. | Accepted. The warning comes one time, and a new stamp ends it. A stamp that ignores the schema does not see a change of a type. |
+| A computed place drops each problem on its path. A computed record thus hides the problems of its fields. | Accepted. The runner examines the same fields with the real values before the call. |
+| Workflows that ran before can stop with `#INPUT!`, when a host sends a schema that the old values do not fit. | Accepted. The procedure refuses such a value, or does a wrong thing with it. The runner stops before the effect, with the path of each bad field. |
+| A schema that the checker cannot read turns the check off for that procedure. | Accepted. The check gives a warning with the problem of the schema. A refusal of each call stops the procedure for a fault of its manifest. |
+| A message can show the type of a secret value. | Accepted. A message tells only the type that the checker found, not the value. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the field `input` of the facts, the error `input-schema` and the new exports `inputProblems` and `knownInputs` (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the code `#INPUT!`.

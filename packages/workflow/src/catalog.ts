@@ -299,6 +299,8 @@ export function catalogOfManifest(manifest: unknown): Catalog {
       info: {
         ...(host === undefined ? {} : { host }),
         ...(required.length > 0 ? { required } : {}),
+        // The input schema: the check and the runner check each value against it (D251).
+        ...(isRecord(value["input"]) ? { input: value["input"] } : {}),
         ...(read.length + write.length > 0 ? { workspaces: { ...(read.length > 0 ? { read } : {}), ...(write.length > 0 ? { write } : {}), ...(defaults === undefined ? {} : { defaults }) } } : {}),
         // A destructive procedure is not idempotent, whatever its manifest says.
         ...(effects["idempotent"] === true && effects["destructive"] !== true ? { idempotent: true } : {}),
