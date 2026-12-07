@@ -421,7 +421,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W8 | The syntax kit gets index steps, `-` in names, function names without case and the filter `.*`. Then the GitHub grammar becomes a profile, and the parser of the add-on goes | done (2026-12-06, D239): the profile `GITHUB_SYNTAX` replaces the parser of the add-on | W2 |
 | W10 | The guard of script injection reads more places that run text: the `with:` inputs of actions that run code, writes to `$GITHUB_ENV` and `$GITHUB_OUTPUT`, and `pull_request_target` with a checkout of the head | done (2026-12-05, D233): in `@mark1russell7/workflow-github` 0.1.5 | W3 |
 | W11 | The check knows the outputs of a step, and the scope of each key follows the table of contexts of GitHub | done (2026-12-07, D244: the check, in `workflow` 0.2.6 and `workflow-github` 0.1.15. W44 is the offer of the builder) | W3 |
-| W12 | The builder: board ids from the job ids, a source position for a new null, and `highways` loaded only when the diagram shows | later | W3 |
+| W12 | The builder: board ids from the job ids, a source position for a new null, and `highways` loaded only when the diagram shows | done (2026-12-07, D253) | W3 |
 | W13 | The builder as an entry that mounts in each page. A host keeps its workflows in its store and runs them with W4 | done (2026-12-05, D226) | W3, W4 |
 | W14 | A general mode of the builder: a step picks a procedure from the live catalog, and its inputs come from its schema. The YAML becomes one view | done (2026-12-05, D226) | W3, W4 |
 | W15 | Vex formulas in steps, conditions and inputs | later | W14 |

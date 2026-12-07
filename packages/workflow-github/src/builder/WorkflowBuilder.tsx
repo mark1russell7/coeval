@@ -52,8 +52,6 @@ import {
   expressionText,
   githubJob,
   issuesUnder,
-  jobDiagram,
-  jobsBoard,
   newGeneralWorkflow,
   newWorkflow,
   pathKey,
@@ -72,6 +70,7 @@ import {
   type BuilderMode,
 } from "./model.ts";
 import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
+import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type WorkflowStarter } from "./starters.ts";
 import { type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, nameOf, savedId as newSavedId, secretValuesIn } from "./store.ts";
@@ -1256,15 +1255,18 @@ function Views({ doc }: { readonly doc: unknown }) {
 /** The diagram of the jobs. A click on a job goes to its card. */
 function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: readonly WorkflowIssue[] }) {
   const [side, setSide] = useState<"right" | "bottom">("right");
-  const diagram = useMemo(() => jobDiagram(doc, issues, side), [doc, issues, side]);
+  const shown = useJobDiagram(doc, issues, side);
+  const diagram = shown.state === "ready" ? shown.diagram : NO_JOBS;
+  const board = shown.state === "ready" ? shown.module?.jobsBoard : undefined;
   const go = (id: string) => {
     const card = document.getElementById(`wfb-job-${id}`);
     card?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
     card?.querySelector<HTMLInputElement>(".wfb-job-id")?.focus({ preventScroll: true });
   };
   const download = () => {
-    const board = jobsBoard(String(getIn(doc, ["value", "name"]) ?? "Workflow"), diagram);
-    const url = URL.createObjectURL(new Blob([JSON.stringify(board, null, 2)], { type: "application/json" }));
+    if (board === undefined) return;
+    const text = JSON.stringify(board(String(getIn(doc, ["value", "name"]) ?? "Workflow"), diagram), null, 2);
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = "jobs.board.json";
@@ -1284,7 +1286,16 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
           </button>
         </div>
       </div>
-      {diagram.boxes.length === 0 ? (
+      {shown.state === "loading" ? (
+        <p className="wfb-hint" role="status">The diagram loads.</p>
+      ) : shown.state === "failed" ? (
+        <p className="wfb-hint" role="alert">
+          The diagram did not load.{" "}
+          <button type="button" className="wfb-btn" onClick={shown.retry}>
+            Try again
+          </button>
+        </p>
+      ) : diagram.boxes.length === 0 ? (
         <p className="wfb-hint">The workflow has no job.</p>
       ) : (
         <div className="wfb-diagram">
@@ -1323,7 +1334,7 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
         </div>
       )}
       <div className="wfb-row">
-        <button type="button" className="wfb-btn" disabled={diagram.boxes.length === 0} onClick={download}>
+        <button type="button" className="wfb-btn" disabled={diagram.boxes.length === 0 || board === undefined} onClick={download}>
           Download as a board
         </button>
       </div>

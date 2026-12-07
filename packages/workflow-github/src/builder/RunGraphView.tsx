@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState, type JSX } from "react";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
 import { type RunFold, type RunGraph, type RunGraphNode, type RunState, type StepRun, foldRunRecord, runFold, runGraph, runGraphOf } from "@mark1russell7/workflow-runner/graph";
-import { jobDiagram } from "./model.ts";
+import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
+
+const NO_ISSUES: readonly never[] = [];
 
 /** The props of the run graph. */
 export interface RunGraphProps {
@@ -156,7 +158,8 @@ export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
   const shown = at === undefined || at >= entries.length ? undefined : at;
   const graph = useMemo(() => (shown === undefined ? runGraphOf(fold) : runGraph(entries.slice(0, shown))), [fold, entries, shown]);
   const doc = fold.start?.doc;
-  const diagram = useMemo(() => jobDiagram(doc, [], "right"), [doc]);
+  const drawn = useJobDiagram(doc, NO_ISSUES, "right");
+  const diagram = drawn.state === "ready" ? drawn.diagram : NO_JOBS;
   const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
   const openJob = job === undefined ? undefined : byId.get(`job:${job}`);
   const open = (id: string) => {
@@ -199,7 +202,16 @@ export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
           </button>
         </div>
       </section>
-      {diagram.boxes.length === 0 ? (
+      {drawn.state === "loading" ? (
+        <p className="wfb-hint" role="status">The diagram loads.</p>
+      ) : drawn.state === "failed" ? (
+        <p className="wfb-hint" role="alert">
+          The diagram did not load.{" "}
+          <button type="button" className="wfb-btn" onClick={drawn.retry}>
+            Try again
+          </button>
+        </p>
+      ) : diagram.boxes.length === 0 ? (
         <p className="wfb-hint">The record has no job yet.</p>
       ) : (
         <div className="wfb-diagram">

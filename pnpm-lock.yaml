@@ -363,6 +363,9 @@ importers:
       '@mark1russell7/highways':
         specifier: ^0.20.0
         version: 0.20.0(zod@4.6.7)
+      '@mark1russell7/rigor-generators':
+        specifier: ^0.2.10
+        version: 0.2.10
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.11
