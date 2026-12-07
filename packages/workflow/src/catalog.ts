@@ -494,3 +494,20 @@ export function procedureStep(entry: CatalogEntry, id?: string): unknown {
   const inputs = Object.fromEntries(entry.fields.filter((f) => f.required).map((f) => [f.name, emptyValueOf(f)]));
   return { type: "step", value: { ...(id === undefined ? {} : { id }), do: { type: ["procedure", ...entry.path], value: inputs } } };
 }
+
+/**
+ * This function gives a new general workflow: a manual start and one job with one call of the first procedure of
+ * the catalog. A general workflow names no GitHub fact.
+ */
+export function newGeneralWorkflow(catalog: Catalog): unknown {
+  const first = catalog.entries[0];
+  return {
+    type: "workflow",
+    value: {
+      name: "My workflow",
+      workspace: "default",
+      triggers: [{ type: ["trigger", "manual"], value: {} }],
+      jobs: { main: { type: "job", value: { steps: first === undefined ? [] : [procedureStep(first, first.path[first.path.length - 1])] } } },
+    },
+  };
+}

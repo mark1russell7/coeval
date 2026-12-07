@@ -1,5 +1,5 @@
 import { isRecord } from "@mark1russell7/coeval";
-import { type Catalog, getIn, procedureStep, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
 import { githubChoicesAt } from "../contexts.ts";
 import { GITHUB_CONTEXT_CHOICES } from "../language.ts";
@@ -366,22 +366,8 @@ export function retryText(retry: unknown): string {
   return parts.join(" ");
 }
 
-/**
- * This function gives a new general workflow: a manual start and one job with one call of the first procedure of
- * the catalog. A general workflow names no GitHub fact.
- */
-export function newGeneralWorkflow(catalog: Catalog): unknown {
-  const first = catalog.entries[0];
-  return {
-    type: "workflow",
-    value: {
-      name: "My workflow",
-      workspace: "default",
-      triggers: [{ type: ["trigger", "manual"], value: {} }],
-      jobs: { main: { type: "job", value: { steps: first === undefined ? [] : [procedureStep(first, first.path[first.path.length - 1])] } } },
-    },
-  };
-}
+/** The core gives a new general workflow. The builder exports it again, for the callers of this package. */
+export { newGeneralWorkflow } from "@mark1russell7/workflow";
 
 /** The two modes of the builder: a general workflow calls procedures, and a GitHub workflow uses actions and scripts. */
 export type BuilderMode = "general" | "github";

@@ -39,6 +39,7 @@ export {
   emptyValueOf,
   fieldsOfSchema,
   procedureStep,
+  newGeneralWorkflow,
   proceduresOfCatalog,
   typeAtPath,
   typeFits,
@@ -55,4 +56,6 @@ export { BASE_STARTS, STARTS_FORMAT, STARTS_LIMIT, type StartEntry, type StartKi
 export { CATALOG_NAMES, type CatalogChange, type CatalogHashes, catalogDiff, catalogHash, catalogsOf, procedureKeysOf, startsHash, withCatalogs } from "./stamp.ts";
 export { addJob, addStep, freeId, getIn, moveStep, outputChoices, refChoices, removeJob, renameJob, setIn, setNeed, takeOutput } from "./edit.ts";
 export type { EditResult, OutputChoice, OutputEdit, RefChoice } from "./edit.ts";
+export { OPERATIONS, applyOperation, applyOperations } from "./operations.ts";
+export type { Operation, OperationContext, OperationId, OperationResult, OperationSpec, OperationTable, OperationsResult } from "./operations.ts";
 export { type ObjectSchema, type WorkflowProcedure, type WorkflowProcedureOptions, type WorkflowProcedureResult, procedureOfWorkflow } from "./procedure.ts";

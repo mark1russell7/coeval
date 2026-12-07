@@ -10,21 +10,15 @@ import {
   type CatalogEntry,
   type StartEntry,
   type Starts,
-  addJob,
-  addStep,
+  applyOperation,
   checkWorkflow,
   emptyValueOf,
-  freeId,
   getIn,
   grantsUnknown,
-  moveStep,
-  procedureStep,
+  type Operation,
+  type OperationResult,
   procedureKeysOf,
   proceduresOfCatalog,
-  removeJob,
-  renameJob,
-  setIn,
-  setNeed,
   withCatalogs,
   startsHash,
   startsOf,
@@ -33,7 +27,7 @@ import {
   type ValueType,
   type WorkflowIssue,
 } from "@mark1russell7/workflow";
-import { checkGitHub, fromGitHub, moveToEnv, readText, toGitHub } from "../index.ts";
+import { GITHUB_OPERATIONS, checkGitHub, fromGitHub, readText, toGitHub } from "../index.ts";
 import {
   GITHUB_STARTS,
   NEW_RETRY,
@@ -97,8 +91,10 @@ interface Builder {
   readonly issues: readonly WorkflowIssue[];
   readonly selected: Selection | undefined;
   readonly select: (selection: Selection | undefined) => void;
+  /** This function writes a value at a path, with the operation `set`. */
   readonly put: (at: Path, value: unknown) => void;
-  readonly change: (next: unknown) => void;
+  /** This function applies one operation of `GITHUB_OPERATIONS`. It tells the reason of a refusal. */
+  readonly apply: (operation: Operation) => OperationResult;
   readonly say: (text: string, tone?: MessageTone) => void;
   readonly mode: Mode;
   readonly catalog: Catalog;
@@ -140,7 +136,7 @@ function dragOf(doc: unknown) {
 
 /** The problems of a place, as a short list. */
 function Problems({ at, exact = false }: { readonly at: Path; readonly exact?: boolean }) {
-  const { doc, issues, change, say } = useBuilder();
+  const { issues, apply, say } = useBuilder();
   const found = issuesUnder(issues, at).filter((issue) => !exact || issue.at.length === at.length);
   if (found.length === 0) return null;
   return (
@@ -155,11 +151,7 @@ function Problems({ at, exact = false }: { readonly at: Path; readonly exact?: b
               className="wfb-btn"
               data-variant="primary"
               onClick={() => {
-                const moved = moveToEnv(doc, issue.at);
-                if (moved.ok) {
-                  change(moved.doc);
-                  say("The values are in env now. The script reads the variables.", "done");
-                } else say(moved.why);
+                if (apply({ op: "moveToEnv", at: issue.at }).ok) say("The values are in env now. The script reads the variables.", "done");
               }}
             >
               Move the values to env
@@ -811,7 +803,7 @@ function JobRules({ id, job, mode }: { readonly id: string; readonly job: unknow
 
 /** One step of a job. */
 function StepCard({ job, index, count, open }: { readonly job: string; readonly index: number; readonly count: number; readonly open: boolean }) {
-  const { doc, issues, put, change, say, catalog, mode } = useBuilder();
+  const { doc, issues, put, apply, say, catalog, mode } = useBuilder();
   const at: Path = ["value", "jobs", job, "value", "steps", index];
   const step = getIn(doc, at);
   const procedure = stepProcedure(step);
@@ -830,13 +822,13 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
         </summary>
         <div className="wfb-step-body">
           <div className="wfb-row">
-            <button type="button" className="wfb-btn" disabled={index === 0} aria-label={`Move the step ${title} up`} onClick={() => change(moveStep(doc, job, index, index - 1))}>
+            <button type="button" className="wfb-btn" disabled={index === 0} aria-label={`Move the step ${title} up`} onClick={() => apply({ op: "moveStep", job, from: index, to: index - 1 })}>
               ↑ Up
             </button>
-            <button type="button" className="wfb-btn" disabled={index === count - 1} aria-label={`Move the step ${title} down`} onClick={() => change(moveStep(doc, job, index, index + 1))}>
+            <button type="button" className="wfb-btn" disabled={index === count - 1} aria-label={`Move the step ${title} down`} onClick={() => apply({ op: "moveStep", job, from: index, to: index + 1 })}>
               ↓ Down
             </button>
-            <button type="button" className="wfb-btn" aria-label={`Remove the step ${title}`} onClick={() => change(setIn(doc, at, undefined))}>
+            <button type="button" className="wfb-btn" aria-label={`Remove the step ${title}`} onClick={() => apply({ op: "removeStep", job, index })}>
               Remove
             </button>
           </div>
@@ -886,7 +878,7 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
 
 /** One job: its id, its needs, its condition and its steps. */
 function JobCard({ id, opened }: { readonly id: string; readonly opened: string | undefined }) {
-  const { doc, issues, change, say, mode } = useBuilder();
+  const { doc, issues, apply, mode } = useBuilder();
   const at: Path = ["value", "jobs", id];
   const job = getIn(doc, at);
   const [draft, setDraft] = useState(id);
@@ -897,12 +889,7 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
   const errors = issuesUnder(issues, at).filter((issue) => issue.level === "error").length;
   const rename = () => {
     if (draft === id) return;
-    const result = renameJob(doc, id, draft.trim());
-    if (result.ok) change(result.doc);
-    else {
-      say(result.why);
-      setDraft(id);
-    }
+    if (!apply({ op: "renameJob", from: id, to: draft.trim() }).ok) setDraft(id);
   };
   return (
     <article className="wfb-job" id={`wfb-job-${id}`} data-path={pathKey(at)}>
@@ -922,7 +909,7 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
           {list.length} {list.length === 1 ? "step" : "steps"}
           {errors > 0 ? <span className="wfb-count">{errors} {errors === 1 ? "problem" : "problems"}</span> : null}
         </span>
-        <button type="button" className="wfb-btn" aria-label={`Remove the job ${id}`} onClick={() => change(removeJob(doc, id))}>
+        <button type="button" className="wfb-btn" aria-label={`Remove the job ${id}`} onClick={() => apply({ op: "removeJob", job: id })}>
           Remove
         </button>
       </header>
@@ -937,11 +924,7 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
                 type="button"
                 className="wfb-need"
                 aria-pressed={on}
-                onClick={() => {
-                  const result = setNeed(doc, id, other, !on);
-                  if (result.ok) change(result.doc);
-                  else say(result.why);
-                }}
+                onClick={() => apply({ op: "setNeed", job: id, need: other, on: !on })}
               >
                 {other}
               </button>
@@ -960,17 +943,14 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
       {mode === "general" ? (
         <ProcedurePicker
           job={id}
-          onPick={(entry) => {
-            const taken = list.map((step) => String(getIn(step, ["value", "id"]) ?? ""));
-            change(addStep(doc, id, procedureStep(entry, freeId(taken, entry.path[entry.path.length - 1] ?? "step"))));
-          }}
+          onPick={(entry) => apply({ op: "addProcedureStep", job: id, procedure: entry.key })}
         />
       ) : (
         <div className="wfb-row">
-          <button type="button" className="wfb-add" onClick={() => change(addStep(doc, id, actionStep("actions/checkout@v4")))}>
+          <button type="button" className="wfb-add" onClick={() => apply({ op: "addStep", job: id, step: actionStep("actions/checkout@v4") })}>
             + Use an action
           </button>
-          <button type="button" className="wfb-add" onClick={() => change(addStep(doc, id, runStep("echo done")))}>
+          <button type="button" className="wfb-add" onClick={() => apply({ op: "addStep", job: id, step: runStep("echo done") })}>
             + Run a script
           </button>
         </div>
@@ -1600,8 +1580,8 @@ function StartRow({ index, entry, zones }: { readonly index: number; readonly en
 const PICKER_LIMIT = 200;
 
 /** The picker of a start of the catalog, in groups. A catalog with many starts gets a search. */
-function StartPicker({ starts, count }: { readonly starts: Starts; readonly count: number }) {
-  const { put } = useBuilder();
+function StartPicker({ starts }: { readonly starts: Starts }) {
+  const { apply } = useBuilder();
   const [search, setSearch] = useState("");
   const words = search.toLowerCase().split(/\s+/).filter((word) => word !== "");
   const found = words.length === 0 ? starts.entries : starts.entries.filter((entry) => words.every((word) => `${entry.label} ${entry.key} ${entry.description}`.toLowerCase().includes(word)));
@@ -1617,7 +1597,7 @@ function StartPicker({ starts, count }: { readonly starts: Starts; readonly coun
         aria-label="Add a start"
         onChange={(event) => {
           const entry = starts.entries.find((item) => item.key === event.target.value);
-          if (entry !== undefined) put(["value", "triggers", count], newTrigger(entry));
+          if (entry !== undefined) apply({ op: "addTrigger", trigger: newTrigger(entry) });
         }}
       >
         <option value="">{found.length === 0 ? "No start matches" : "+ Start on…"}</option>
@@ -1676,7 +1656,7 @@ function SavedBar(props: {
     }
     const name = nameOf(doc);
     const id = savedId ?? newSavedId(name, new Date());
-    const body = mode === "general" ? withCatalogs(setIn(doc, ["value", "workspace"], workspace), hashes) : doc;
+    const body = mode === "general" ? withCatalogs(inWorkspace(doc, workspace), hashes) : doc;
     setBusy(true);
     store
       .save({ id, name, mode, workspace, updated: new Date().toISOString(), doc: body })
@@ -1744,6 +1724,12 @@ function newStepCatalog(catalog: Catalog): Catalog {
   return catalog === SAMPLE_CATALOG ? catalog : EMPTY_CATALOG;
 }
 
+/** This function moves a document to a workspace, with the operation `setWorkspace`. */
+function inWorkspace(doc: unknown, workspace: string): unknown {
+  const result = applyOperation(doc, { op: "setWorkspace", workspace });
+  return result.ok ? result.doc : doc;
+}
+
 /** This function reads a sample, or gives a new workflow: a general one for `new`, a GitHub one for `new-github`. */
 function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc: unknown; readonly problems: readonly string[] } {
   if (id === "new") return { doc: newGeneralWorkflow(catalog), problems: [] };
@@ -1763,7 +1749,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const hostCatalog = manifest !== undefined || manifestUrl !== undefined;
   const [doc, setDoc] = useState<unknown>(() => {
     const first = startDoc("new", newStepCatalog(firstCatalog(manifest, manifestUrl).catalog)).doc;
-    return workspace === undefined ? first : setIn(first, ["value", "workspace"], workspace);
+    return workspace === undefined ? first : inWorkspace(first, workspace);
   });
   // The catalog of procedures: the manifest of the host, the manifest at its address, or the sample. New props replace a loaded catalog.
   const [catalog, setCatalog] = useState<Catalog>(() => firstCatalog(manifest, manifestUrl).catalog);
@@ -1801,7 +1787,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   if (workspace !== placed) {
     setPlaced(workspace);
     setSavedId(undefined);
-    if (workspace !== undefined && mode === "general") setDoc(setIn(doc, ["value", "workspace"], workspace));
+    if (workspace !== undefined && mode === "general") setDoc(inWorkspace(doc, workspace));
   }
   // The catalog of starts: the one of the host, or the sample. A new catalog of the host replaces a loaded one.
   const [starts, setStarts] = useState<Starts>(() => (hostStarts === undefined ? SAMPLE_STARTS : startsOf(hostStarts)));
@@ -1852,13 +1838,31 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     setStarter(undefined);
     setVersion((n) => n + 1);
   };
+  /**
+   * This function applies one operation to the open document. A refusal leaves the document as it is and tells the
+   * reason. The document changes only through this function and a load.
+   */
+  const apply = (operation: Operation): OperationResult => {
+    const result = applyOperation(doc, operation, { catalog }, GITHUB_OPERATIONS);
+    if (!result.ok) {
+      say(result.why);
+      return result;
+    }
+    // Two operations of one event both start from the document of the last render, thus the second one is applied again to the newer document.
+    setDoc((current: unknown) => {
+      if (current === doc) return result.doc;
+      const again = applyOperation(current, operation, { catalog }, GITHUB_OPERATIONS);
+      return again.ok ? again.doc : current;
+    });
+    return result;
+  };
   const openStarter = (chosen: WorkflowStarter) => {
     const next = starterDoc(chosen);
     const general = starterMode(chosen) === "general";
     setStart(`starter:${chosen.id}`);
     setMode(starterMode(chosen));
     setSavedId(undefined);
-    load(general && workspace !== undefined ? setIn(next.doc, ["value", "workspace"], workspace) : next.doc, next.problems);
+    load(general && workspace !== undefined ? inWorkspace(next.doc, workspace) : next.doc, next.problems);
     setStarter(chosen);
     setGallery(false);
     say(`The starter ${chosen.title} is open. Fill each blank.`, "done");
@@ -1868,8 +1872,8 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     issues,
     selected,
     select: setSelected,
-    put: (at, value) => setDoc((current: unknown) => setIn(current, at, value)),
-    change: (next) => setDoc(next),
+    put: (at, value) => apply({ op: "set", at, value }),
+    apply,
     say,
     mode,
     catalog,
@@ -1893,7 +1897,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
                 setMode(event.target.value === "new" ? "general" : "github");
                 setSavedId(undefined);
                 const next = startDoc(event.target.value, newStepCatalog(catalog));
-                const placed = event.target.value === "new" && workspace !== undefined ? setIn(next.doc, ["value", "workspace"], workspace) : next.doc;
+                const placed = event.target.value === "new" && workspace !== undefined ? inWorkspace(next.doc, workspace) : next.doc;
                 load(placed, next.problems);
               }}
             >
@@ -2011,7 +2015,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             <section className="wfb-section" aria-label="The workflow">
               <label className="wfb-field">
                 <span>Name</span>
-                <input className="wfb-lit" value={String(getIn(doc, ["value", "name"]) ?? "")} onChange={(event) => builder.put(["value", "name"], event.target.value === "" ? undefined : event.target.value)} />
+                <input className="wfb-lit" value={String(getIn(doc, ["value", "name"]) ?? "")} onChange={(event) => apply({ op: "setName", name: event.target.value })} />
               </label>
               <div className="wfb-triggers" role="group" aria-label="What starts the workflow">
                 <span className="wfb-place-label">Starts</span>
@@ -2020,7 +2024,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
                     <StartRow key={index} index={index} entry={startEntryOf(startCatalog, trigger)} zones={zones} />
                   ))}
                 </ol>
-                <StartPicker starts={startCatalog} count={triggerList.length} />
+                <StartPicker starts={startCatalog} />
                 {mode === "general" && triggerList.some((trigger) => getIn(trigger, ["type", 1]) === "schedule") ? (
                   <datalist id={zones}>
                     {zoneList.map((zone) => (
@@ -2046,14 +2050,11 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
               className="wfb-add wfb-add-job"
               onClick={() => {
                 if (mode === "general") {
-                  const added = addJob(doc, "job", []);
-                  setDoc(added.doc);
+                  apply({ op: "addJob" });
                   return;
                 }
-                const added = addJob(doc, "job", [actionStep("actions/checkout@v4")]);
-                const job = githubJob([actionStep("actions/checkout@v4")]);
-                setDoc(setIn(added.doc, ["value", "jobs", added.id], job));
-                setOpened(pathKey(["value", "jobs", added.id, "value", "steps", 0]));
+                const added = apply({ op: "addJob", job: githubJob([actionStep("actions/checkout@v4")]) });
+                if (added.ok && added.created !== undefined) setOpened(pathKey(["value", "jobs", added.created, "value", "steps", 0]));
               }}
             >
               + Add a job

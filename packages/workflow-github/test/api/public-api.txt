@@ -16,6 +16,7 @@ GITHUB_FUNCTIONS: build/index.d.ts#GITHUB_FUNCTIONS
 GITHUB_LANGUAGE: build/index.d.ts#GITHUB_LANGUAGE
 GITHUB_LAYER: build/index.d.ts#GITHUB_LAYER
 GITHUB_NAMES: build/index.d.ts#GITHUB_NAMES
+GITHUB_OPERATIONS: build/index.d.ts#GITHUB_OPERATIONS
 GITHUB_OPS: build/index.d.ts#GITHUB_OPS
 GITHUB_SYNTAX: build/index.d.ts#GITHUB_SYNTAX
 GITHUB_VERSION: build/index.d.ts#GITHUB_VERSION
@@ -174,6 +175,9 @@ export declare const GITHUB_LAYER = "github/1";
 
 ### build/index.d.ts#GITHUB_NAMES
 export declare const GITHUB_NAMES: readonly string[];
+
+### build/index.d.ts#GITHUB_OPERATIONS
+export declare const GITHUB_OPERATIONS: Readonly<Record<OperationId | "moveToEnv", OperationSpec>>;
 
 ### build/index.d.ts#GITHUB_OPS
 export declare const GITHUB_OPS: FormulaProfile;
