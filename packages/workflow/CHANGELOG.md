@@ -1,5 +1,12 @@
 # @mark1russell7/workflow
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [9ba5d92]
+  - @mark1russell7/coeval@0.39.4
+
 ## 0.3.0
 
 ### Minor Changes
