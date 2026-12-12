@@ -1,4 +1,4 @@
-import { Fragment, createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent, type JSX, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent, type JSX, type KeyboardEvent, type ReactNode } from "react";
 import {
   BASE_STARTS,
   type Catalog,
@@ -27,6 +27,7 @@ import {
   type ValueType,
   type WorkflowIssue,
 } from "@mark1russell7/workflow";
+import { canRedo, canUndo, type EditHistory, historyOf, isDirty, markSaved, recordEdit, redo, undo } from "@mark1russell7/coeval/versions";
 import { GITHUB_OPERATIONS, checkGitHub, fromGitHub, readText, toGitHub } from "../index.ts";
 import {
   GITHUB_STARTS,
@@ -114,6 +115,8 @@ interface Builder {
   readonly catalog: Catalog;
   /** The hosts of the workspace, from the props. Undefined: the builder does not compare hosts. */
   readonly hosts: readonly string[] | undefined;
+  /** The keys of the procedures that change data in workspaces that the catalog does not name. The check cannot check their grants. */
+  readonly unchecked: ReadonlySet<string>;
 }
 
 const BuilderContext = createContext<Builder | undefined>(undefined);
@@ -311,78 +314,65 @@ function Place({ at, label, onRemove }: { readonly at: Path; readonly label: str
 /** The tray of blocks and values. It puts a block in the selected place, or a person drags a block to a place. */
 function Tray() {
   const { doc, selected, select, put, mode, catalog } = useBuilder();
-  const [open, setOpen] = useState(false);
-  const shown = open || selected !== undefined;
+  // The tray shows only while a value is selected. Thus it covers no field of an empty workflow, and the button Close ends it.
+  if (selected === undefined) return null;
   // In the general mode, the catalog gives the output of each earlier step and the type of each value.
-  const choices: readonly RefChoice[] = selected === undefined ? [] : choicesAt(doc, selected.at, mode, mode === "general" ? catalog : undefined);
+  const choices: readonly RefChoice[] = choicesAt(doc, selected.at, mode, mode === "general" ? catalog : undefined);
   const groups = [...new Set(PALETTE.map((item) => item.group))];
   const valueGroups = [...new Set(choices.map((choice) => choice.group))];
-  const pick = (value: unknown) => {
-    if (selected !== undefined) put(selected.at, value);
-  };
+  const pick = (value: unknown) => put(selected.at, value);
   return (
-    <section className="wfb-tray" data-open={shown ? "" : undefined} aria-label="Blocks and values">
+    <section className="wfb-tray" data-open="" aria-label="Blocks and values">
       <div className="wfb-tray-head">
         <p className="wfb-tray-title" aria-live="polite">
-          {selected === undefined ? "Select the handle of a value, or drag a block onto a value." : <>Put a block in <strong>{selected.label}</strong></>}
+          Put a block in <strong>{selected.label}</strong>
         </p>
-        {selected === undefined ? (
-          <button type="button" className="wfb-btn" aria-expanded={shown} onClick={() => setOpen(!open)}>
-            {shown ? "Hide the blocks" : "Show the blocks"}
-          </button>
-        ) : (
-          <button type="button" className="wfb-btn" onClick={() => select(undefined)}>
-            Done
-          </button>
-        )}
+        <button type="button" className="wfb-btn" aria-label="Close the blocks" onClick={() => select(undefined)}>
+          ✕ Close
+        </button>
       </div>
-      {shown ? (
-        <div className="wfb-tray-body">
-          {selected === undefined ? null : (
-            <div className="wfb-tray-group">
-              <span className="wfb-bar-label">This value</span>
-              <button type="button" className="wfb-chip" onClick={() => pick({ type: ["ops", "not"], value: [getIn(doc, selected.at) ?? true] })}>
-                put it in not
-              </button>
-              <button type="button" className="wfb-chip" onClick={() => pick("")}>
-                empty it
-              </button>
-            </div>
-          )}
-          {valueGroups.map((group) => (
-            <div key={`v-${group}`} className="wfb-tray-group">
-              <span className="wfb-bar-label">{group}</span>
-              {choices
-                .filter((choice) => choice.group === group)
-                .map((choice) => (
-                  <button key={choice.label} type="button" className="wfb-chip" data-kind="ref" draggable onDragStart={dragOf(choice.doc)} onClick={() => pick(choice.doc)}>
-                    {choice.label}
-                    {choice.type === undefined ? null : <span className="wfb-chip-type">{typeLabel(choice.type)}</span>}
-                  </button>
-                ))}
-            </div>
-          ))}
-          {groups.map((group) => (
-            <div key={group} className="wfb-tray-group">
-              <span className="wfb-bar-label">{group}</span>
-              {PALETTE.filter((item) => item.group === group).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="wfb-chip"
-                  data-kind={item.id === "secret" ? "secret" : item.group === "Status" ? "status" : "block"}
-                  draggable
-                  onDragStart={dragOf(item.make())}
-                  disabled={selected === undefined && typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches}
-                  onClick={() => pick(item.make())}
-                >
-                  {item.label}
+      <div className="wfb-tray-body">
+        <div className="wfb-tray-group">
+          <span className="wfb-bar-label">This value</span>
+          <button type="button" className="wfb-chip" onClick={() => pick({ type: ["ops", "not"], value: [getIn(doc, selected.at) ?? true] })}>
+            put it in not
+          </button>
+          <button type="button" className="wfb-chip" onClick={() => pick("")}>
+            empty it
+          </button>
+        </div>
+        {valueGroups.map((group) => (
+          <div key={`v-${group}`} className="wfb-tray-group">
+            <span className="wfb-bar-label">{group}</span>
+            {choices
+              .filter((choice) => choice.group === group)
+              .map((choice) => (
+                <button key={choice.label} type="button" className="wfb-chip" data-kind="ref" draggable onDragStart={dragOf(choice.doc)} onClick={() => pick(choice.doc)}>
+                  {choice.label}
+                  {choice.type === undefined ? null : <span className="wfb-chip-type">{typeLabel(choice.type)}</span>}
                 </button>
               ))}
-            </div>
-          ))}
-        </div>
-      ) : null}
+          </div>
+        ))}
+        {groups.map((group) => (
+          <div key={group} className="wfb-tray-group">
+            <span className="wfb-bar-label">{group}</span>
+            {PALETTE.filter((item) => item.group === group).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="wfb-chip"
+                data-kind={item.id === "secret" ? "secret" : item.group === "Status" ? "status" : "block"}
+                draggable
+                onDragStart={dragOf(item.make())}
+                onClick={() => pick(item.make())}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
@@ -548,6 +538,13 @@ function TimeLimit({ at, label, units = TIME_UNITS }: { readonly at: Path; reado
   const unit = units.find((one) => one.id === unitId) ?? first;
   const shown = seconds === undefined || unit === undefined ? "" : String(seconds / unit.seconds);
   const [draft, setDraft] = useState(shown);
+  // An undo or a redo changes the value under the field. The field then shows the new value, unless the text already gives it.
+  const [seen, setSeen] = useState(seconds);
+  if (!Object.is(seen, seconds)) {
+    setSeen(seconds);
+    const typed = draft.trim() === "" ? undefined : Number(draft) * (unit?.seconds ?? 1);
+    if (typed === undefined ? seconds !== undefined : seconds === undefined || Math.abs(typed - seconds) > 0.001) setDraft(shown);
+  }
   const read = (text: string, per: number) => {
     setDraft(text);
     if (text.trim() === "") return put(at, undefined);
@@ -817,7 +814,7 @@ function JobRules({ id, job, mode }: { readonly id: string; readonly job: unknow
 
 /** One step of a job. */
 function StepCard({ job, index, count, open }: { readonly job: string; readonly index: number; readonly count: number; readonly open: boolean }) {
-  const { doc, issues, put, apply, say, catalog, mode } = useBuilder();
+  const { doc, issues, put, apply, say, catalog, mode, unchecked } = useBuilder();
   const at: Path = ["value", "jobs", job, "value", "steps", index];
   const step = getIn(doc, at);
   const procedure = stepProcedure(step);
@@ -832,6 +829,7 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
         <summary>
           <span className="wfb-step-kind" data-kind={kind === "action" || kind === "procedure" ? kind : "script"}>{kind === "run" ? "script" : String(kind)}</span>
           <span className="wfb-step-title">{title}</span>
+          {procedure !== undefined && unchecked.has(procedure) ? <GrantsMark /> : null}
           {errors > 0 ? <span className="wfb-count">{errors} {errors === 1 ? "problem" : "problems"}</span> : null}
         </summary>
         <div className="wfb-step-body">
@@ -890,7 +888,36 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
   );
 }
 
-/** One job: its id, its needs, its condition and its steps. */
+/**
+ * A folded part of the form, with its title. The part opens at the start when it holds a value or a problem. Thus an
+ * empty workflow shows its steps first, and no empty field.
+ */
+function Fold({ title, count, start, children }: { readonly title: string; readonly count?: number; readonly start: boolean; readonly children: ReactNode }) {
+  const [open, setOpen] = useState(start);
+  return (
+    <details className="wfb-fold" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="wfb-fold-head">{count === undefined ? title : `${title} (${String(count)})`}</summary>
+      <div className="wfb-fold-body">{children}</div>
+    </details>
+  );
+}
+
+/** This function gives the number of named values in a record of the document: inputs, env values or outputs. */
+function countAt(doc: unknown, at: Path): number {
+  const value = getIn(doc, at);
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? Object.keys(value).length : 0;
+}
+
+/** The mark of a step that calls a procedure with no workspaces in the catalog. The check cannot check its grants. */
+function GrantsMark() {
+  return (
+    <span className="wfb-grants" title="The catalog does not tell the workspaces that this procedure changes. Thus the check cannot check its grants.">
+      grants not checked
+    </span>
+  );
+}
+
+/** One job: its steps first, with one button that adds a step. Its needs, its condition and its rules are in a fold. */
 function JobCard({ id, opened }: { readonly id: string; readonly opened: string | undefined }) {
   const { doc, issues, apply, mode } = useBuilder();
   const at: Path = ["value", "jobs", id];
@@ -901,6 +928,10 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
   const steps = getIn(job, ["value", "steps"]);
   const list = Array.isArray(steps) ? steps : [];
   const errors = issuesUnder(issues, at).filter((issue) => issue.level === "error").length;
+  // The fold of the settings opens at the start when the job has a field other than its steps, or a problem outside its steps.
+  const value = getIn(job, ["value"]);
+  const fields = value !== null && typeof value === "object" ? Object.keys(value).filter((key) => key !== "steps" && key !== "name" && getIn(value, [key]) !== undefined).length : 0;
+  const settings = fields + issuesUnder(issues, at).filter((issue) => issue.at[4] !== "steps").length;
   const rename = () => {
     if (draft === id) return;
     if (!apply({ op: "renameJob", from: id, to: draft.trim() }).ok) setDraft(id);
@@ -927,38 +958,13 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
           Remove
         </button>
       </header>
-      {others.length > 0 ? (
-        <div className="wfb-needs" role="group" aria-label={`The jobs that run before ${id}`}>
-          <span className="wfb-place-label">Waits for</span>
-          {others.map((other) => {
-            const on = Array.isArray(needs) && needs.includes(other);
-            return (
-              <button
-                key={other}
-                type="button"
-                className="wfb-need"
-                aria-pressed={on}
-                onClick={() => apply({ op: "setNeed", job: id, need: other, on: !on })}
-              >
-                {other}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-      <Condition at={[...at, "value", "if"]} label={`Run the job ${id} only when`} />
-      <JobRules id={id} job={job} mode={mode} />
-      <Problems at={[...at, "value", "needs"]} />
       <ol className="wfb-steps">
         {list.map((_, index) => (
           <StepCard key={index} job={id} index={index} count={list.length} open={opened === pathKey([...at, "value", "steps", index])} />
         ))}
       </ol>
       {mode === "general" ? (
-        <ProcedurePicker
-          job={id}
-          onPick={(entry) => apply({ op: "addProcedureStep", job: id, procedure: entry.key })}
-        />
+        <ProcedurePicker job={id} large onPick={(entry) => apply({ op: "addProcedureStep", job: id, procedure: entry.key })} />
       ) : (
         <div className="wfb-row">
           <button type="button" className="wfb-add" onClick={() => apply({ op: "addStep", job: id, step: actionStep("actions/checkout@v4") })}>
@@ -969,12 +975,36 @@ function JobCard({ id, opened }: { readonly id: string; readonly opened: string 
           </button>
         </div>
       )}
-      {mode === "general" ? (
-        <>
-          <NamedValues at={[...at, "value", "env"]} what="env value" title={`Env of the job ${id}`} />
-          <NamedValues at={[...at, "value", "outputs"]} what="output" title={`Outputs of the job ${id}`} />
-        </>
-      ) : null}
+      <Fold title="Job settings" start={settings > 0}>
+        {others.length > 0 ? (
+          <div className="wfb-needs" role="group" aria-label={`The jobs that run before ${id}`}>
+            <span className="wfb-place-label">Waits for</span>
+            {others.map((other) => {
+              const on = Array.isArray(needs) && needs.includes(other);
+              return (
+                <button
+                  key={other}
+                  type="button"
+                  className="wfb-need"
+                  aria-pressed={on}
+                  onClick={() => apply({ op: "setNeed", job: id, need: other, on: !on })}
+                >
+                  {other}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        <Condition at={[...at, "value", "if"]} label={`Run the job ${id} only when`} />
+        <JobRules id={id} job={job} mode={mode} />
+        <Problems at={[...at, "value", "needs"]} />
+        {mode === "general" ? (
+          <>
+            <NamedValues at={[...at, "value", "env"]} what="env value" title={`Env of the job ${id}`} />
+            <NamedValues at={[...at, "value", "outputs"]} what="output" title={`Outputs of the job ${id}`} />
+          </>
+        ) : null}
+      </Fold>
     </article>
   );
 }
@@ -1011,13 +1041,14 @@ const PICKER_MATCHES = 8;
 
 /** One procedure of the picker: its key, its marks and its description. A click picks it. */
 function PickerItem({ entry, withPackage, onPick }: { readonly entry: CatalogEntry; readonly withPackage: boolean; readonly onPick: (entry: CatalogEntry) => void }) {
-  const { hosts } = useBuilder();
+  const { hosts, unchecked } = useBuilder();
   const away = hosts !== undefined && entry.host !== undefined && !hosts.includes(entry.host);
   return (
     <button type="button" className="wfb-picker-item" onClick={() => onPick(entry)}>
       <code>{entry.key}</code>
       {withPackage ? <span className="wfb-tag">{groupOf(entry)}</span> : null}
       {entry.readOnly ? <span className="wfb-tag">reads only</span> : null}
+      {unchecked.has(entry.key) ? <GrantsMark /> : null}
       {entry.destructive ? <span className="wfb-tag">removes data</span> : null}
       {away ? (
         <span className="wfb-tag" data-level="warning">
@@ -1057,7 +1088,7 @@ function PickerGroup({ group, onPick }: { readonly group: CatalogGroup; readonly
  * The picker of a procedure of the catalog. With no search, it shows the packages, and each package opens its
  * procedures. A search reads all the entries and shows the first matches. A click adds a step that calls the procedure.
  */
-function ProcedurePicker({ job, onPick, startOpen = false }: { readonly job: string; readonly onPick: (entry: CatalogEntry) => void; readonly startOpen?: boolean }) {
+function ProcedurePicker({ job, onPick, startOpen = false, large = false }: { readonly job: string; readonly onPick: (entry: CatalogEntry) => void; readonly startOpen?: boolean; readonly large?: boolean }) {
   const { catalog } = useBuilder();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(startOpen);
@@ -1073,8 +1104,8 @@ function ProcedurePicker({ job, onPick, startOpen = false }: { readonly job: str
   const count = (n: number, one: string, many: string): string => `${String(n)} ${n === 1 ? one : many}`;
   return (
     <div className="wfb-picker">
-      <button type="button" className="wfb-add" aria-expanded={open} onClick={() => setOpen(!open)}>
-        + Call a procedure
+      <button type="button" className={large ? "wfb-add wfb-add-step" : "wfb-add"} aria-expanded={open} onClick={() => setOpen(!open)}>
+        + Add a step
       </button>
       {open ? (
         <div className="wfb-picker-body" role="group" aria-label={`Pick a procedure for the job ${job}`}>
@@ -1126,8 +1157,7 @@ function CatalogPanel(props: {
   readonly resetLabel: string;
 }) {
   const { source, starts, startsSource, onLoad, onStarts, onSample, resetLabel } = props;
-  const { catalog } = useBuilder();
-  const unknown = useMemo(() => grantsUnknown(catalog), [catalog]);
+  const { catalog, unchecked } = useBuilder();
   const [address, setAddress] = useState("");
   const [state, setState] = useState("");
   const added = starts.entries.length - BASE_STARTS.length;
@@ -1142,51 +1172,52 @@ function CatalogPanel(props: {
           {added} {added === 1 ? "event or feed" : "events and feeds"}
         </span>
       </div>
-      <p className="wfb-note">{source}</p>
-      <p className="wfb-note">{startsSource}</p>
       {starts.problems.length === 0 ? null : (
         <p className="wfb-note" data-level="warning">
           The catalog of starts has {starts.problems.length} {starts.problems.length === 1 ? "problem" : "problems"}: {starts.problems.slice(0, 2).join(" ")}
           {starts.problems.length > 2 ? " And more." : ""}
         </p>
       )}
-      {unknown.length === 0 ? null : (
-        <p className="wfb-note" data-level="warning">
-          The check knows no workspace of {unknown.length} {unknown.length === 1 ? "procedure that changes" : "procedures that change"} data ({unknown.slice(0, 3).map((entry) => entry.key).join(", ")}
-          {unknown.length > 3 ? ", and more" : ""}). The check cannot see the workspaces that they touch until the client marks them (row W24). Thus &quot;No problem&quot; does not cover their grants.
+      {unchecked.size === 0 ? null : (
+        <p className="wfb-note">
+          <GrantsMark /> {unchecked.size} {unchecked.size === 1 ? "procedure changes" : "procedures change"} data in workspaces that the catalog does not tell. A step that calls one has the mark.
         </p>
       )}
-      <form
-        className="wfb-row"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setState("Loading…");
-          loadHostCatalog(address)
-            .then((loaded) => {
-              if (loaded.kind === "problem") return setState(loaded.problem);
-              if (loaded.kind === "starts") {
-                onStarts(loaded.starts, `The live starts of ${address}.`);
-                return setState(`Loaded ${String(loaded.starts.entries.length - BASE_STARTS.length)} events and feeds.`);
-              }
-              onLoad(loaded.catalog, `The live catalog of ${address}.`);
-              setState(loaded.catalog.problems.length === 0 ? "" : loaded.catalog.problems.join(" "));
-            })
-            .catch((error: unknown) => setState(`The load failed: ${error instanceof Error ? error.message : String(error)}`));
-        }}
-      >
-        <input className="wfb-lit" type="url" required placeholder="The address of a catalog" aria-label="The address of a catalog of a host: procedures or starts" value={address} onChange={(event) => setAddress(event.target.value)} />
-        <button type="submit" className="wfb-btn">
-          Load
-        </button>
-        <button type="button" className="wfb-btn" onClick={onSample}>
-          {resetLabel}
-        </button>
-      </form>
-      {state === "" ? null : (
-        <p className="wfb-note" role="status">
-          {state}
-        </p>
-      )}
+      <Fold title="Settings" start={false}>
+        <p className="wfb-note">{source}</p>
+        <p className="wfb-note">{startsSource}</p>
+        <form
+          className="wfb-row"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setState("Loading…");
+            loadHostCatalog(address)
+              .then((loaded) => {
+                if (loaded.kind === "problem") return setState(loaded.problem);
+                if (loaded.kind === "starts") {
+                  onStarts(loaded.starts, `The live starts of ${address}.`);
+                  return setState(`Loaded ${String(loaded.starts.entries.length - BASE_STARTS.length)} events and feeds.`);
+                }
+                onLoad(loaded.catalog, `The live catalog of ${address}.`);
+                setState(loaded.catalog.problems.length === 0 ? "" : loaded.catalog.problems.join(" "));
+              })
+              .catch((error: unknown) => setState(`The load failed: ${error instanceof Error ? error.message : String(error)}`));
+          }}
+        >
+          <input className="wfb-lit" type="url" required placeholder="The address of a catalog" aria-label="The address of a catalog of a host: procedures or starts" value={address} onChange={(event) => setAddress(event.target.value)} />
+          <button type="submit" className="wfb-btn">
+            Load
+          </button>
+          <button type="button" className="wfb-btn" onClick={onSample}>
+            {resetLabel}
+          </button>
+        </form>
+        {state === "" ? null : (
+          <p className="wfb-note" role="status">
+            {state}
+          </p>
+        )}
+      </Fold>
     </section>
   );
 }
@@ -1456,15 +1487,13 @@ function StarterBlanks({ starter, doc }: { readonly starter: WorkflowStarter; re
 }
 
 /** The list of all problems. A click goes to the place of the problem. */
-function AllProblems({ issues }: { readonly issues: readonly WorkflowIssue[] }) {
+function AllProblems({ issues, calm = false }: { readonly issues: readonly WorkflowIssue[]; readonly calm?: boolean }) {
   const go = (issue: WorkflowIssue) => goToPath(issue.at);
   return (
     <section className="wfb-card" aria-label="The problems of the workflow">
       <div className="wfb-card-head">
         <h3 className="wfb-panel-title">The check</h3>
-        <span className="wfb-verdict" data-ok={issues.length === 0 ? "" : undefined}>
-          {issues.length === 0 ? "✓ No problem" : `${String(issues.length)} ${issues.length === 1 ? "problem" : "problems"}`}
-        </span>
+        <Verdict issues={issues} calm={calm} />
       </div>
       {issues.length === 0 ? null : (
         <ul className="wfb-all-problems">
@@ -1479,6 +1508,24 @@ function AllProblems({ issues }: { readonly issues: readonly WorkflowIssue[] }) 
         </ul>
       )}
     </section>
+  );
+}
+
+/** The text of the check: the first task of a new workflow before its first edit, else the number of problems. */
+function verdictText(issues: readonly WorkflowIssue[], calm: boolean): string {
+  if (calm) return FIRST_TASK;
+  return issues.length === 0 ? "✓ No problem" : `${String(issues.length)} ${issues.length === 1 ? "problem" : "problems"}`;
+}
+
+/** The words of the check of a new workflow before its first edit. */
+const FIRST_TASK = "Add the first step";
+
+/** The verdict of the check. A new workflow before its first edit shows its first task, not a problem. */
+function Verdict({ issues, calm, live = false }: { readonly issues: readonly WorkflowIssue[]; readonly calm: boolean; readonly live?: boolean }) {
+  return (
+    <span className="wfb-verdict" data-ok={!calm && issues.length === 0 ? "" : undefined} data-calm={calm ? "" : undefined} aria-live={live ? "polite" : undefined}>
+      {verdictText(issues, calm)}
+    </span>
   );
 }
 
@@ -1634,101 +1681,24 @@ function StartPicker({ starts }: { readonly starts: Starts }) {
   );
 }
 
-/**
- * The bar of the saved workflows: open one, save the workflow on the page, or remove it. A save refuses a document
- * that holds a value that looks like a secret, because a workflow holds the names of its secrets only.
- */
-function SavedBar(props: {
-  readonly store: WorkflowStore;
-  readonly workspace: string;
-  readonly doc: unknown;
-  readonly mode: Mode;
-  /** The hashes of the open catalogs. A save of a general workflow stamps them in the document. */
-  readonly hashes: CatalogHashes;
-  readonly savedId: string | undefined;
-  readonly say: (text: string, tone?: MessageTone) => void;
-  /** The id of the saved workflow, and the saved document: the open document then has the hashes of the save. */
-  readonly onSaved: (id: string | undefined, body?: unknown) => void;
-  readonly onOpen: (item: SavedWorkflow) => void;
-}) {
-  const { store, workspace, doc, mode, hashes, savedId, say, onSaved, onOpen } = props;
+/** This function reads the saved workflows of the store, the newest first. `refresh` reads them again after a save or a remove. */
+function useSaved(store: WorkflowStore | undefined, workspace: string | undefined): { readonly items: readonly SavedWorkflow[] | undefined; readonly refresh: () => Promise<void> } {
   const [items, setItems] = useState<readonly SavedWorkflow[] | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  const refresh = () =>
-    store
-      .list()
-      .then((list) => setItems([...list].sort((a, b) => b.updated.localeCompare(a.updated))))
-      .catch(() => setItems([]));
+  const refresh = (): Promise<void> =>
+    store === undefined
+      ? Promise.resolve()
+      : store
+          .list()
+          .then((list) => setItems([...list].sort((a, b) => b.updated.localeCompare(a.updated))))
+          .catch(() => setItems([]));
   useEffect(() => {
     void refresh();
   }, [store, workspace]);
-  const save = () => {
-    const secrets = secretValuesIn(doc);
-    if (secrets.length > 0) {
-      say(`Not saved: ${secrets[0]?.at ?? "/"} holds ${secrets[0]?.kind ?? "a secret"}. Put the name of a secret there, not its value.`);
-      return;
-    }
-    const name = nameOf(doc);
-    const id = savedId ?? newSavedId(name, new Date());
-    const body = mode === "general" ? withCatalogs(inWorkspace(doc, workspace), hashes) : doc;
-    setBusy(true);
-    store
-      .save({ id, name, mode, workspace, updated: new Date().toISOString(), doc: body })
-      .then(() => {
-        onSaved(id, body);
-        say(`Saved “${name}” in the workspace ${workspace}.`, "done");
-        return refresh();
-      })
-      .catch((error: unknown) => say(`Not saved: ${error instanceof Error ? error.message : String(error)}`))
-      .finally(() => setBusy(false));
-  };
-  const remove = () => {
-    if (savedId === undefined) return;
-    setBusy(true);
-    store
-      .remove(savedId)
-      .then(() => {
-        onSaved(undefined);
-        say("Removed. The workflow stays on the page until you start another one.", "done");
-        return refresh();
-      })
-      .catch((error: unknown) => say(`Not removed: ${error instanceof Error ? error.message : String(error)}`))
-      .finally(() => setBusy(false));
-  };
-  const current = savedId;
-  return (
-    <div className="wfb-bar wfb-saved" role="group" aria-label={`The saved workflows of the workspace ${workspace}`}>
-      <label className="wfb-bar-group">
-        <span className="wfb-bar-label">Saved</span>
-        <select
-          className="wfb-select"
-          value={current ?? ""}
-          disabled={items === undefined || items.length === 0}
-          onChange={(event) => {
-            const item = items?.find((entry) => entry.id === event.target.value);
-            if (item !== undefined) onOpen(item);
-          }}
-        >
-          <option value="">{items === undefined ? "Reading…" : items.length === 0 ? "No saved workflow" : "Open a saved workflow…"}</option>
-          {(items ?? []).map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name} ({item.mode === "general" ? "procedures" : "GitHub"})
-            </option>
-          ))}
-        </select>
-      </label>
-      <button type="button" className="wfb-btn" data-variant="primary" disabled={busy} onClick={save}>
-        {current === undefined ? "Save" : "Save changes"}
-      </button>
-      {current === undefined ? null : (
-        <button type="button" className="wfb-btn" disabled={busy} onClick={remove}>
-          Remove
-        </button>
-      )}
-      <span className="wfb-tag">workspace: {workspace}</span>
-    </div>
-  );
+  return { items, refresh };
 }
+
+/** The value of a saved workflow in the menu Open. The prefix keeps it apart from the new workflows and the samples. */
+const SAVED = "saved:";
 
 /** The state of a run from the builder: its entries so far, and its end. */
 interface RunView {
@@ -1997,7 +1967,19 @@ function runSpan(tracer: BuilderTracer | undefined, attributes: Readonly<Record<
  * and one main field. A + between two blocks adds a block there. The run panel runs the workflow through the port of
  * the host, and the output of each block shows under it. The full view shows the same document with each field.
  */
-function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly workspace: string | undefined; readonly tracer: BuilderTracer | undefined; readonly leaving: { current: RunEnd }; readonly onFull: () => void }) {
+function SimpleView(props: {
+  readonly run: WorkflowBuilderProps["run"];
+  readonly workspace: string | undefined;
+  readonly tracer: BuilderTracer | undefined;
+  readonly leaving: { current: RunEnd };
+  readonly onFull: () => void;
+  /** The ask of the button Run of the bar. The view starts the run, and it sets the ask back to false. */
+  readonly runAsk: { current: boolean };
+  /** The number of presses of the button Run of the bar. A new press starts a run also in an open simple view. */
+  readonly runs: number;
+  /** A new workflow before its first edit: the check card tells its first task. */
+  readonly calm: boolean;
+}) {
   const { doc, issues, apply, catalog, mode } = useBuilder();
   const jobs = jobIds(doc);
   const [chosen, setChosen] = useState<string | undefined>(undefined);
@@ -2023,6 +2005,12 @@ function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly
   const hidden = job === undefined ? undefined : hiddenParts(doc, job, catalog);
   const errors = issues.filter((issue) => issue.level === "error").length;
   const can = props.run === undefined ? "This page gives no runner yet, so Run is off. Save the workflow, and its runs show in the runs of the workspace." : errors > 0 ? `Correct ${String(errors)} ${errors === 1 ? "problem" : "problems"} first.` : blocks.length === 0 ? "Add a block first." : undefined;
+  // A press of Run in the bar: the view starts the run when it can, or the panel tells why it cannot.
+  useEffect(() => {
+    if (!props.runAsk.current) return;
+    props.runAsk.current = false;
+    if (can === undefined) void run();
+  }, [props.runs]);
   const run = async (): Promise<void> => {
     const port = props.run;
     if (port === undefined || state.running) return;
@@ -2119,7 +2107,7 @@ function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly
             </button>
           </section>
         ) : null}
-        <AllProblems issues={issues} />
+        <AllProblems issues={issues} calm={props.calm} />
       </div>
     </div>
   );
@@ -2131,6 +2119,27 @@ function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly
  */
 function newStepCatalog(catalog: Catalog): Catalog {
   return catalog === SAMPLE_CATALOG ? catalog : EMPTY_CATALOG;
+}
+
+/** The issues of a calm workflow: none. */
+const NO_ISSUES: readonly WorkflowIssue[] = [];
+
+/** This function gives the number of steps in all jobs of a workflow document. */
+function stepCount(doc: unknown): number {
+  return keysOf(getIn(doc, ["value", "jobs"])).reduce((sum, id) => {
+    const steps = getIn(doc, ["value", "jobs", id, "value", "steps"]);
+    return sum + (Array.isArray(steps) ? steps.length : 0);
+  }, 0);
+}
+
+/**
+ * This function gives the undo group of an operation. The edits of one value (`set` at one path) or of the name join
+ * in one step of undo while a person types. Each other operation is a step of its own.
+ */
+function editGroup(operation: Operation): string | undefined {
+  if (operation.op === "set" && Array.isArray(operation["at"])) return `set ${pathKey(operation["at"] as Path)}`;
+  if (operation.op === "setName") return "setName";
+  return undefined;
 }
 
 /** This function moves a document to a workspace, with the operation `setWorkspace`. */
@@ -2153,17 +2162,19 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, view: firstView = "full", run, tracer }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, view: firstView = "full", run, tracer, workspaces, onWorkspace }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
   // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
   const [view, setView] = useState<BuilderView>(firstView);
   // The reason of the next unmount of the simple view. It ends the span of a live run with this reason.
   const leaving = useRef<RunEnd>("unmount");
   const hostCatalog = manifest !== undefined || manifestUrl !== undefined;
-  const [doc, setDoc] = useState<unknown>(() => {
+  // The edit history of the open document (the entry /versions of coeval): undo, redo, and the changes after the last save or load.
+  const [history, setHistory] = useState<EditHistory<unknown>>(() => {
     const first = startDoc("new", newStepCatalog(firstCatalog(manifest, manifestUrl).catalog)).doc;
-    return workspace === undefined ? first : inWorkspace(first, workspace);
+    return historyOf(workspace === undefined ? first : inWorkspace(first, workspace));
   });
+  const doc = history.present;
   // The catalog of procedures: the manifest of the host, the manifest at its address, or the sample. New props replace a loaded catalog.
   const [catalog, setCatalog] = useState<Catalog>(() => firstCatalog(manifest, manifestUrl).catalog);
   const [catalogSource, setCatalogSource] = useState(() => firstCatalog(manifest, manifestUrl).source);
@@ -2200,7 +2211,8 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   if (workspace !== placed) {
     setPlaced(workspace);
     setSavedId(undefined);
-    if (workspace !== undefined && mode === "general") setDoc(inWorkspace(doc, workspace));
+    // The move is an edit: the workflow is not saved in the new workspace yet, and an undo moves it back.
+    if (workspace !== undefined && mode === "general") setHistory(recordEdit(history, inWorkspace(doc, workspace)));
   }
   // The catalog of starts: the one of the host, or the sample. A new catalog of the host replaces a loaded one.
   const [starts, setStarts] = useState<Starts>(() => (hostStarts === undefined ? SAMPLE_STARTS : startsOf(hostStarts)));
@@ -2233,7 +2245,11 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
   const live = useDeferredValue(doc);
-  const issues = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures, starts: starts.entries, catalogs: hashes, ...(hosts === undefined ? {} : { hosts }) }) : checkGitHub(live)), [live, mode, procedures, starts, hosts, hashes]);
+  const checked = useMemo(() => (mode === "general" ? checkWorkflow(live, { procedures, starts: starts.entries, catalogs: hashes, ...(hosts === undefined ? {} : { hosts }) }) : checkGitHub(live)), [live, mode, procedures, starts, hosts, hashes]);
+  // A new workflow with no step and no edit is calm: the bar tells the first task, and the check counts problems after the first edit.
+  const calm = (start === "new" || start === "new-github") && savedId === undefined && !canUndo(history) && stepCount(doc) === 0;
+  const issues = calm ? NO_ISSUES : checked;
+  const unchecked = useMemo(() => new Set(grantsUnknown(catalog).map((entry) => entry.key)), [catalog]);
   const startCatalog = mode === "general" ? starts : GITHUB_STARTS;
   const messageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -2245,7 +2261,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const load = (next: unknown, problems: readonly string[]) => {
     // A load mounts a new simple view, thus it stops a live run.
     leaving.current = "load";
-    setDoc(next);
+    setHistory(historyOf(next));
     setImportProblems(problems);
     setCatalogChanges([]);
     setSelected(undefined);
@@ -2271,14 +2287,80 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
       say(result.why);
       return result;
     }
+    // The keys of one field join: the edits of one value in one second are one step of undo.
+    const group = editGroup(operation);
+    const at = Date.now();
     // Two operations of one event both start from the document of the last render, thus the second one is applied again to the newer document.
-    setDoc((current: unknown) => {
-      if (current === doc) return result.doc;
-      const again = applyOperation(current, operation, { catalog }, GITHUB_OPERATIONS);
-      return again.ok ? again.doc : current;
+    setHistory((current) => {
+      if (current.present === doc) return recordEdit(current, result.doc, { group, at });
+      const again = applyOperation(current.present, operation, { catalog }, GITHUB_OPERATIONS);
+      return again.ok ? recordEdit(current, again.doc, { group, at }) : current;
     });
     return result;
   };
+  /** This function gives back the document before the last edit (undo), or after the last undo (redo). Each one gets a span. */
+  const travel = (kind: "undo" | "redo"): void => {
+    const can = kind === "undo" ? canUndo(history) : canRedo(history);
+    const span = startSpan(tracer, BUILDER_SPANS.edit, { "workflow.operation": kind, "workflow.builder.view": view });
+    endSpan(span, can ? undefined : `There is no edit to ${kind}.`);
+    if (!can) return;
+    setHistory((current) => (kind === "undo" ? undo(current) : redo(current)));
+    setSelected(undefined);
+  };
+  // The saved workflows of the workspace, for the menu Open, and the save and the remove of the open workflow.
+  const saved = useSaved(store, workspace);
+  const [busy, setBusy] = useState(false);
+  const save = (): void => {
+    if (store === undefined) return;
+    const secrets = secretValuesIn(doc);
+    if (secrets.length > 0) {
+      say(`Not saved: ${secrets[0]?.at ?? "/"} holds ${secrets[0]?.kind ?? "a secret"}. Put the name of a secret there, not its value.`);
+      return;
+    }
+    const into = workspace ?? "default";
+    const name = nameOf(doc);
+    const id = savedId ?? newSavedId(name, new Date());
+    // A save of a general workflow stamps the hashes of the open catalogs in the document.
+    const body = mode === "general" ? withCatalogs(inWorkspace(doc, into), hashes) : doc;
+    setBusy(true);
+    store
+      .save({ id, name, mode, workspace: into, updated: new Date().toISOString(), doc: body })
+      .then(() => {
+        setSavedId(id);
+        setHistory((current) => markSaved(current, body));
+        say(`Saved “${name}” in the workspace ${into}.`, "done");
+        return saved.refresh();
+      })
+      .catch((error: unknown) => say(`Not saved: ${error instanceof Error ? error.message : String(error)}`))
+      .finally(() => setBusy(false));
+  };
+  const remove = (): void => {
+    if (store === undefined || savedId === undefined) return;
+    setBusy(true);
+    store
+      .remove(savedId)
+      .then(() => {
+        setSavedId(undefined);
+        say("Removed. The workflow stays on the page until you start another one.", "done");
+        return saved.refresh();
+      })
+      .catch((error: unknown) => say(`Not removed: ${error instanceof Error ? error.message : String(error)}`))
+      .finally(() => setBusy(false));
+  };
+  // A workflow with a store has a save. Its changes after the last save or load get a mark, and a warning before the page goes.
+  const dirty = store !== undefined && isDirty(history);
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (event: BeforeUnloadEvent): void => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  // The run of the bar: it opens the simple view, and the simple view starts the run when it has no problem.
+  const runAsk = useRef(false);
+  const [runs, setRuns] = useState(0);
   const openStarter = (chosen: WorkflowStarter) => {
     const next = starterDoc(chosen);
     const general = starterMode(chosen) === "general";
@@ -2301,66 +2383,158 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     mode,
     catalog,
     hosts,
+    unchecked,
   };
+  /** Ctrl+Z gives undo, and Ctrl+Shift+Z or Ctrl+Y gives redo. Escape closes the blocks. The pasted YAML and the search keep the undo of the browser. */
+  const onKey = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.key === "Escape" && selected !== undefined) {
+      setSelected(undefined);
+      return;
+    }
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement && target.closest(".wfb-paste, .wfb-picker-body") !== null) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    event.preventDefault();
+    travel(key === "y" || event.shiftKey ? "redo" : "undo");
+  };
+  const ioCount = countAt(doc, ["value", "inputs"]) + countAt(doc, ["value", "env"]) + countAt(doc, ["value", "outputs"]);
+  const ioProblems = issues.filter((issue) => issue.at[1] === "inputs" || issue.at[1] === "env" || issue.at[1] === "outputs").length;
   const jobs = keysOf(getIn(doc, ["value", "jobs"]));
   const triggers = getIn(doc, ["value", "triggers"]);
   const triggerList = Array.isArray(triggers) ? triggers : [];
 
   return (
     <BuilderContext.Provider value={builder}>
-      <figure className="wfb">
-        <div className="wfb-bar">
-          <label className="wfb-bar-group">
-            <span className="wfb-bar-label">Start from</span>
-            <select
-              className="wfb-select"
-              value={start}
-              onChange={(event) => {
-                setStart(event.target.value);
-                setMode(event.target.value === "new" ? "general" : "github");
-                setSavedId(undefined);
-                const next = startDoc(event.target.value, newStepCatalog(catalog));
-                const placed = event.target.value === "new" && workspace !== undefined ? inWorkspace(next.doc, workspace) : next.doc;
-                load(placed, next.problems);
-              }}
-            >
-              {starter !== undefined && start === `starter:${starter.id}` ? (
-                <option value={start} disabled>
-                  {`The starter: ${starter.title}`}
-                </option>
-              ) : null}
-              {start === "saved" ? (
-                <option value="saved" disabled>
-                  A saved workflow
-                </option>
-              ) : null}
+      <figure className="wfb" onKeyDown={onKey}>
+        <div className="wfb-bar wfb-head" role="group" aria-label="The open workflow">
+          <input className="wfb-lit wfb-name" aria-label="Name" value={String(getIn(doc, ["value", "name"]) ?? "")} onChange={(event) => apply({ op: "setName", name: event.target.value })} />
+          <select
+            className="wfb-select wfb-open"
+            aria-label="Open a workflow"
+            value={savedId !== undefined && (saved.items ?? []).some((item) => item.id === savedId) ? `${SAVED}${savedId}` : start}
+            onChange={(event) => {
+              const value = event.target.value;
+              if (value.startsWith(SAVED)) {
+                const item = saved.items?.find((entry) => entry.id === value.slice(SAVED.length));
+                if (item === undefined) return;
+                setStart("saved");
+                setMode(item.mode);
+                setSavedId(item.id);
+                load(item.doc, []);
+                return;
+              }
+              setStart(value);
+              setMode(value === "new" ? "general" : "github");
+              setSavedId(undefined);
+              const next = startDoc(value, newStepCatalog(catalog));
+              load(value === "new" && workspace !== undefined ? inWorkspace(next.doc, workspace) : next.doc, next.problems);
+            }}
+          >
+            {starter !== undefined && start === `starter:${starter.id}` ? (
+              <option value={start} disabled>
+                {`The starter: ${starter.title}`}
+              </option>
+            ) : null}
+            {start === "saved" && savedId === undefined ? (
+              <option value="saved" disabled>
+                A removed workflow
+              </option>
+            ) : null}
+            {start === "pasted" ? (
+              <option value="pasted" disabled>
+                The pasted YAML
+              </option>
+            ) : null}
+            <optgroup label="New">
               <option value="new">A new workflow: any procedure</option>
               <option value="new-github">A new GitHub workflow</option>
+            </optgroup>
+            {store === undefined ? null : (
+              <optgroup label={saved.items === undefined ? "Saved: reading…" : saved.items.length === 0 ? "Saved: none yet" : `Saved in ${workspace ?? "default"}`}>
+                {(saved.items ?? []).map((item) => (
+                  <option key={item.id} value={`${SAVED}${item.id}`}>
+                    {item.name} ({item.mode === "general" ? "procedures" : "GitHub"})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label="Samples">
               {WORKFLOW_SAMPLES.map((sample) => (
                 <option key={sample.id} value={sample.id}>
                   {sample.label}
                 </option>
               ))}
-            </select>
-          </label>
-          <button type="button" className="wfb-btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
-            Paste YAML
-          </button>
+            </optgroup>
+          </select>
           <button type="button" className="wfb-btn" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
             {`Starters (${String(WORKFLOW_STARTERS.length)})`}
           </button>
+          <button type="button" className="wfb-btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
+            Paste YAML
+          </button>
+          {workspaces !== undefined && workspaces.length > 1 && onWorkspace !== undefined ? (
+            <select className="wfb-select" aria-label="The workspace to save into" value={workspace ?? ""} onChange={(event) => onWorkspace(event.target.value)}>
+              {workspace === undefined || workspaces.includes(workspace) ? null : <option value={workspace}>{workspace}</option>}
+              {workspaces.map((one) => (
+                <option key={one} value={one}>
+                  {`workspace: ${one}`}
+                </option>
+              ))}
+            </select>
+          ) : workspace === undefined ? null : (
+            <span className="wfb-tag">workspace: {workspace}</span>
+          )}
+          <span className="wfb-tag" data-mode={mode} title="The steps of the document give the mode.">
+            {mode === "general" ? "A general workflow" : "A GitHub workflow"}
+          </span>
+          <Verdict issues={issues} calm={calm} live />
+          <span className="wfb-undo" role="group" aria-label="Undo and redo">
+            <button type="button" className="wfb-btn" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo(history)} onClick={() => travel("undo")}>
+              ↶ Undo
+            </button>
+            <button type="button" className="wfb-btn" aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo(history)} onClick={() => travel("redo")}>
+              ↷ Redo
+            </button>
+          </span>
+          {store === undefined ? null : (
+            <span className="wfb-saved" role="group" aria-label={`The saved workflows of the workspace ${workspace ?? "default"}`}>
+              <span className="wfb-dirty" role="status" data-dirty={dirty ? "" : undefined}>
+                {dirty ? "Unsaved changes" : savedId === undefined ? "" : "✓ Saved"}
+              </span>
+              <button type="button" className="wfb-btn" data-variant="primary" disabled={busy} onClick={save}>
+                {savedId === undefined ? "Save" : "Save changes"}
+              </button>
+              {savedId === undefined ? null : (
+                <button type="button" className="wfb-btn" disabled={busy} onClick={remove}>
+                  Remove
+                </button>
+              )}
+            </span>
+          )}
+          {run === undefined ? null : (
+            <button
+              type="button"
+              className="wfb-btn"
+              data-variant="primary"
+              disabled={calm || checked.some((issue) => issue.level === "error")}
+              title="Run the workflow. The simple view shows the output of each block."
+              onClick={() => {
+                runAsk.current = true;
+                setRuns((n) => n + 1);
+                if (view !== "simple") setView("simple");
+              }}
+            >
+              ▶ Run
+            </button>
+          )}
           <span className="wfb-views" role="group" aria-label="The view">
             {(["simple", "full"] as const).map((one) => (
               <button key={one} type="button" className="wfb-btn" aria-pressed={view === one} onClick={() => (one === "full" ? showFull() : setView(one))}>
                 {one === "simple" ? "Simple" : "Full"}
               </button>
             ))}
-          </span>
-          <span className="wfb-tag" data-mode={mode} title="The steps of the document give the mode.">
-            {mode === "general" ? "A general workflow" : "A GitHub workflow"}
-          </span>
-          <span className="wfb-verdict" data-ok={issues.length === 0 ? "" : undefined} aria-live="polite">
-            {issues.length === 0 ? "✓ No problem" : `${String(issues.length)} ${issues.length === 1 ? "problem" : "problems"}`}
           </span>
         </div>
         {gallery ? <StarterGallery onUse={openStarter} /> : null}
@@ -2416,39 +2590,14 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             ))}
           </ul>
         ) : null}
-        {store === undefined ? null : (
-          <SavedBar
-            store={store}
-            workspace={workspace ?? "default"}
-            doc={doc}
-            mode={mode}
-            hashes={hashes}
-            savedId={savedId}
-            say={say}
-            onSaved={(id, body) => {
-              setSavedId(id);
-              if (body !== undefined) setDoc(body);
-            }}
-            onOpen={(item) => {
-              setStart("saved");
-              setMode(item.mode);
-              setSavedId(item.id);
-              load(item.doc, []);
-            }}
-          />
-        )}
         <p className="wfb-message" role="status" data-tone={message.tone}>
           {message.text}
         </p>
-        {view === "simple" ? <SimpleView key={`simple-${String(version)}`} run={run} workspace={workspace} tracer={tracer} leaving={leaving} onFull={showFull} /> : null}
+        {view === "simple" ? <SimpleView key={`simple-${String(version)}`} run={run} workspace={workspace} tracer={tracer} leaving={leaving} onFull={showFull} runAsk={runAsk} runs={runs} calm={calm} /> : null}
         {view === "full" ? (
         <div className="wfb-grid" key={version}>
           <div className="wfb-form">
             <section className="wfb-section" aria-label="The workflow">
-              <label className="wfb-field">
-                <span>Name</span>
-                <input className="wfb-lit" value={String(getIn(doc, ["value", "name"]) ?? "")} onChange={(event) => apply({ op: "setName", name: event.target.value })} />
-              </label>
               <div className="wfb-triggers" role="group" aria-label="What starts the workflow">
                 <span className="wfb-place-label">Starts</span>
                 <ol className="wfb-starts">
@@ -2466,13 +2615,6 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
                 ) : null}
               </div>
               <Problems at={["value", "triggers"]} exact />
-              {mode === "general" ? (
-                <>
-                  <WorkflowInputs />
-                  <NamedValues at={["value", "env"]} what="env value" title="Env of the workflow" />
-                  <NamedValues at={["value", "outputs"]} what="output" title="Outputs of the workflow" />
-                </>
-              ) : null}
             </section>
             {jobs.map((id) => (
               <JobCard key={id} id={id} opened={opened} />
@@ -2491,12 +2633,19 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             >
               + Add a job
             </button>
+            {mode === "general" ? (
+              <Fold title="Inputs and outputs" count={ioCount} start={ioCount + ioProblems > 0}>
+                <WorkflowInputs />
+                <NamedValues at={["value", "env"]} what="env value" title="Env of the workflow" />
+                <NamedValues at={["value", "outputs"]} what="output" title="Outputs of the workflow" />
+              </Fold>
+            ) : null}
             <Tray />
           </div>
           <div className="wfb-side">
             <Diagram doc={live} issues={issues} />
             {starter === undefined ? null : <StarterBlanks starter={starter} doc={live} />}
-            <AllProblems issues={issues} />
+            <AllProblems issues={issues} calm={calm} />
             {mode === "general" ? (
               <CatalogPanel
                 source={catalogSource}

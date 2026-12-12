@@ -10,6 +10,6 @@
   "packages": "@mark1russell7/coeval",
   "site-name": "coeval",
   "site-check": true,
-  "site-check-pages": "/playground/,/,/start/model/,/releases/,/status/,/learn/replay/,/learn/conformance/,/learn/syntax/",
+  "site-check-pages": "/playground/,/,/start/model/,/releases/,/status/,/learn/replay/,/learn/conformance/,/learn/syntax/,/workflows/",
   "site-check-probe": "packages/site/src/check-probe.ts"
 }

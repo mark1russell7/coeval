@@ -74,13 +74,13 @@ describe("the mode in the builder", () => {
     });
     const tag = (): string | null | undefined => host.querySelector(".wfb-bar .wfb-tag[data-mode]")?.getAttribute("data-mode");
     expect(tag()).toBe("general");
-    const select = host.querySelector<HTMLSelectElement>(".wfb-saved select");
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Open a workflow"]');
     if (select === null) throw new Error("No select of the saved workflows.");
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, "s1");
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, "saved:s1");
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(host.querySelector<HTMLInputElement>(".wfb-form input.wfb-lit")?.value).toBe("w");
+    expect(host.querySelector<HTMLInputElement>("input.wfb-name")?.value).toBe("w");
     expect(tag()).toBe("general");
     expect(host.querySelector(".wfb-bar .wfb-tag[data-mode]")?.textContent).toBe("A general workflow");
   });

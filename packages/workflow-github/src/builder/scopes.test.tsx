@@ -54,7 +54,7 @@ afterEach(() => {
 describe("the values in scope in the builder", () => {
   it("a step of a procedure with an output schema tells the fields that a later step reads", async () => {
     const host = await mount();
-    await click(host, "+ Call a procedure");
+    await click(host, "+ Add a step");
     const search = host.querySelector<HTMLInputElement>('input[aria-label="Search the catalog"]');
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(search, "git clone");

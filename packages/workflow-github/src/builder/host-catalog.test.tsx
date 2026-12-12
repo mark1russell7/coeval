@@ -54,7 +54,7 @@ async function search(host: HTMLElement, text: string): Promise<void> {
   });
 }
 
-/** This function picks a value in the "Start from" select, as React reads a change event. */
+/** This function picks a value in the menu that opens a workflow, as React reads a change event. */
 async function pick(host: HTMLElement, value: string): Promise<void> {
   const select = [...host.querySelectorAll<HTMLSelectElement>("select")].find((item) => [...item.options].some((option) => option.value === "new"));
   if (select === undefined) throw new Error("No select of the start.");
@@ -98,7 +98,7 @@ describe("the catalog of a host in the builder", () => {
     const { host } = await mount({ manifest: MANIFEST });
     expect(host.textContent).toContain("The catalog of the host");
     expect(texts(host, ".wfb-card-head .wfb-tag")).toContain("30 procedures");
-    await click(host, "+ Call a procedure");
+    await click(host, "+ Add a step");
     expect(texts(host, ".wfb-picker-group code")).toEqual(["@procedures/fs", "@procedures/git", "@procedures/json"]);
     expect(host.textContent).toContain("30 procedures in 3 packages.");
     await click(host, "@procedures/json");
@@ -112,7 +112,7 @@ describe("the catalog of a host in the builder", () => {
 
   it("a step of a procedure of another host gets a warning with the name of the host", async () => {
     const { host, mounted } = await mount({ manifest: MANIFEST, hosts: [] });
-    await click(host, "+ Call a procedure");
+    await click(host, "+ Add a step");
     expect(texts(host, '.wfb-tag[data-level="warning"]')).toEqual([]);
     await search(host, "git op1");
     expect(texts(host, '.wfb-tag[data-level="warning"]')).toEqual(["runs on mark"]);
@@ -132,12 +132,12 @@ describe("the catalog of a host in the builder", () => {
     expect([...host.querySelectorAll("button")].some((button) => button.textContent === "Use the catalog of the host")).toBe(true);
   });
 
-  it("a pick of a new workflow in the select gives no step with a catalog of the host", async () => {
+  it("a pick of a new workflow in the select gives no step with a catalog of the host, and a calm start", async () => {
     const { host } = await mount({ manifest: MANIFEST });
-    expect(host.textContent).toContain("The job main has no step.");
+    expect(texts(host, ".wfb-bar .wfb-verdict")).toEqual(["Add the first step"]);
     await pick(host, "new-github");
     await pick(host, "new");
-    expect(host.textContent).toContain("The job main has no step.");
+    expect(texts(host, ".wfb-bar .wfb-verdict")).toEqual(["Add the first step"]);
     expect(host.querySelectorAll(".wfb-step")).toHaveLength(0);
   });
 

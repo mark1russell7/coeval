@@ -105,8 +105,15 @@ export interface WorkflowBuilderProps {
    * document with the grants of the workspace, and gives each entry of the record to `onEntry`.
    */
   readonly run?: (request: BuilderRunRequest) => Promise<BuilderRunResult>;
-  /** The tracer port of the host. The builder makes a span for each edit and each run. */
+  /** The tracer port of the host. The builder makes a span for each edit, each undo, each redo and each run. */
   readonly tracer?: BuilderTracer;
+  /**
+   * The workspaces that a person can save into. With two or more and `onWorkspace`, the bar of the builder shows a
+   * menu of the workspaces in place of the name of the workspace.
+   */
+  readonly workspaces?: readonly string[];
+  /** This function gets the workspace that a person selects in the bar. The host then gives its store and its workspace. */
+  readonly onWorkspace?: (workspace: string) => void;
 }
 
 /** The forms of known secret values: tokens of GitHub, npm, Slack, OpenAI and Anthropic, and keys of AWS and of private key files. */

@@ -32,6 +32,10 @@ unmount(); // removes the builder
 ```
 
 - The host gives the store of its workspace: `list`, `save` and `remove`. Without a store, the builder has no saved workflows.
+- One bar holds the open workflow: its name and the menu of new, sample and saved workflows. The bar also has the workspace, the check, the saved state, Save, Undo, Redo and Run.
+- The props `workspaces` and `onWorkspace` put a menu of the workspaces in the bar. The host gets the choice and gives the new `workspace` with `update`.
+- With a store, a change after the last save shows "Unsaved changes" by Save, and the page warns before it goes.
+- Undo and Redo go back and forward through the edits of the document. The keys of one field in one second are one step.
 - The host gives its catalog of procedures: a manifest of the format `procedures.manifest/1` in `manifest`, or its address in `manifestUrl`. Without the two, the builder shows a sample catalog.
 - The prop `hosts` gives the hosts of the workspace. A step of a procedure of another host (the field `host` of its entry) gets a warning.
 - The picker groups the procedures by package (the field `package` of an entry, or the first part of its path). Its search reads all the entries.

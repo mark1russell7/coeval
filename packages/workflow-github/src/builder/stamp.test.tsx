@@ -39,10 +39,10 @@ describe("the catalogs of the open workflow", () => {
     await act(async () => {
       mounted = mountBuilder(host, { store, workspace: "team", manifest: BEFORE }, { styles: false });
     });
-    const select = host.querySelector<HTMLSelectElement>(".wfb-saved select");
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Open a workflow"]');
     if (select === null || mounted === undefined) throw new Error("No select of the saved workflows.");
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, "s1");
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, "saved:s1");
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     const problems = (): string => [...host.querySelectorAll(".wfb-all-problems li")].map((item) => item.textContent ?? "").join(" | ");
