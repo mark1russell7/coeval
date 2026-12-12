@@ -475,6 +475,9 @@ DecideProblem: build/versions.d.ts#DecideProblem
 DecideProposal: build/versions.d.ts#DecideProposal
 Decision: build/versions.d.ts#Decision
 DocCheckOptions: build/versions.d.ts#DocCheckOptions
+EDIT_HISTORY_LIMIT: build/versions.d.ts#EDIT_HISTORY_LIMIT
+EditHistory: build/versions.d.ts#EditHistory
+EditOptions: build/versions.d.ts#EditOptions
 FieldProblem: build/versions.d.ts#FieldProblem
 PROPOSAL_DECISIONS: build/versions.d.ts#PROPOSAL_DECISIONS
 ProposalDecision: build/versions.d.ts#ProposalDecision
@@ -486,17 +489,25 @@ VersionConflict: build/versions.d.ts#VersionConflict
 VersionDoc: build/versions.d.ts#VersionDoc
 VersionFields: build/versions.d.ts#VersionFields
 VersionStep: build/versions.d.ts#VersionStep
+canRedo: build/versions.d.ts#canRedo
+canUndo: build/versions.d.ts#canUndo
 changeWords: build/versions.d.ts#changeWords
 conflictOf: build/versions.d.ts#conflictOf
 decide: build/versions.d.ts#decide
 decideProblemText: build/versions.d.ts#decideProblemText
 firstChanges: build/versions.d.ts#firstChanges
+historyOf: build/versions.d.ts#historyOf
+isDirty: build/versions.d.ts#isDirty
+markSaved: build/versions.d.ts#markSaved
 proposalId: build/versions.d.ts#proposalId
 proposalProblems: build/versions.d.ts#proposalProblems
 readProposal: build/versions.d.ts#readProposal
 readVersion: build/versions.d.ts#readVersion
+recordEdit: build/versions.d.ts#recordEdit
+redo: build/versions.d.ts#redo
 replayAt: build/versions.d.ts#replayAt
 replayProblemText: build/versions.d.ts#replayProblemText
+undo: build/versions.d.ts#undo
 versionId: build/versions.d.ts#versionId
 versionProblems: build/versions.d.ts#versionProblems
 
@@ -3246,6 +3257,27 @@ export interface DocCheckOptions<K extends string = "subject"> {
   readonly isChange?: ((value: unknown) => boolean) | undefined;
 }
 
+### build/versions.d.ts#EDIT_HISTORY_LIMIT
+export declare const EDIT_HISTORY_LIMIT = 100;
+
+### build/versions.d.ts#EditHistory
+export interface EditHistory<D> {
+  readonly past: readonly D[];
+  readonly present: D;
+  readonly future: readonly D[];
+  readonly clean: D;
+  readonly limit: number;
+  readonly group?: string | undefined;
+  readonly at?: number | undefined;
+}
+
+### build/versions.d.ts#EditOptions
+export interface EditOptions {
+  readonly group?: string | undefined;
+  readonly at?: number | undefined;
+  readonly window?: number | undefined;
+}
+
 ### build/versions.d.ts#FieldProblem
 export interface FieldProblem {
   readonly path: string;
@@ -3323,6 +3355,12 @@ export interface VersionStep<C> {
   readonly changes: readonly C[];
 }
 
+### build/versions.d.ts#canRedo
+export declare function canRedo<D>(history: EditHistory<D>): boolean;
+
+### build/versions.d.ts#canUndo
+export declare function canUndo<D>(history: EditHistory<D>): boolean;
+
 ### build/versions.d.ts#changeWords
 export declare function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, before: D, changes: readonly C[]): readonly string[];
 
@@ -3338,6 +3376,15 @@ export declare function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, 
 ### build/versions.d.ts#firstChanges
 export declare function firstChanges<D, C, P>(algebra: ChangeAlgebra<D, C, P>, doc: D): readonly C[];
 
+### build/versions.d.ts#historyOf
+export declare function historyOf<D>(doc: D, limit?: number): EditHistory<D>;
+
+### build/versions.d.ts#isDirty
+export declare function isDirty<D>(history: EditHistory<D>): boolean;
+
+### build/versions.d.ts#markSaved
+export declare function markSaved<D>(history: EditHistory<D>, saved?: D): EditHistory<D>;
+
 ### build/versions.d.ts#proposalId
 export declare function proposalId(subject: string, number: number): string;
 
@@ -3350,11 +3397,20 @@ export declare function readProposal<C, K extends string = "subject">(data: unkn
 ### build/versions.d.ts#readVersion
 export declare function readVersion<C, K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): Result<VersionDoc<C, K>, readonly FieldProblem[]>;
 
+### build/versions.d.ts#recordEdit
+export declare function recordEdit<D>(history: EditHistory<D>, next: D, options?: EditOptions): EditHistory<D>;
+
+### build/versions.d.ts#redo
+export declare function redo<D>(history: EditHistory<D>): EditHistory<D>;
+
 ### build/versions.d.ts#replayAt
 export declare function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], version: number): Result<D, ReplayProblem<P>>;
 
 ### build/versions.d.ts#replayProblemText
 export declare function replayProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, problem: ReplayProblem<P>): string;
+
+### build/versions.d.ts#undo
+export declare function undo<D>(history: EditHistory<D>): EditHistory<D>;
 
 ### build/versions.d.ts#versionId
 export declare function versionId(subject: string, version: number): string;
