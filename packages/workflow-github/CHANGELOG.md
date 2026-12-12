@@ -1,5 +1,11 @@
 # @mark1russell7/workflow-github
 
+## 0.1.25
+
+### Patch Changes
+
+- 2f195df: The builder has a simple view. It shows a column of blocks, a `+` between two blocks, and the output of each block after a run. The new props `view`, `run` and `tracer` are optional. Each edit command and each run gives a span through the `tracer` port.
+
 ## 0.1.24
 
 ### Patch Changes
