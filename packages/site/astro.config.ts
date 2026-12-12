@@ -44,6 +44,7 @@ export default defineConfig({
             "learn/choices",
             "learn/effects",
             "learn/replay",
+            "learn/versions",
             "learn/conformance",
             "learn/context",
             "learn/paths",

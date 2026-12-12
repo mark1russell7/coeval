@@ -69,7 +69,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | C19 | The colors of the diagrams keep one meaning: the arrows of the direction diagram and the glyphs of collapse, text and bool get their own tokens in `diagrams.css`. The moves tab finds its targets with the kernel, not with a walk of the site. The kernel has no step for the siblings, the ancestors or the descendants, thus the tab has no such move. From the audit of C18. | done (2026-10-26) | C18 |
 | C20 | The replay diagram shows a replay only for its change and its recording. Before, a click on another change showed the old replay under the new text until the new replay came (audit s20). | done (2026-11-08) | |
 | C21 | The site serves `kpi.json` (format `kpi/1`) with seven counts from committed files: the roadmap rows, the rule IDs, the decisions, the Lean theorems and the gaps of the proofs. The build writes it after `astro build`, with the time of the commit. | done (2026-11-15) | |
-| C22 | A page of the site for the entry `/versions`, with a live diagram from real code. The reader edits a small document, saves versions and decides a proposal change by change. The diagram shows the replay and each `CONFLICT`. | next | K305 |
+| C22 | A page of the site for the entry `/versions`, with a live diagram from real code. The reader edits a small document, saves versions and decides a proposal change by change. The diagram shows the replay and each `CONFLICT`. | done | K305 |
 
 ## The kernel
 
@@ -329,7 +329,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K122 | The probe `all` of `conforms` takes its items one after the other (K92). The real `all` of a run interleaves them, thus code that depends on the order of parallel parts is not found. Since D128, the probe `all` keeps the rule ALL, and the check `parallel` compares up to six orders of the waits. Test: CONFORM.PARALLEL. | done (2026-11-03, D128) | K92 |
 | K123 | A page of the site for conformance, with a live diagram (K92). It runs `conforms` on an evaluator that the reader breaks, and it shows each finding with its probe. Each duty is found, kept, permitted or hidden, with its reason (D184). | done, 2026-11-08 | K92 |
 | K130 | In a run, an effect of an evaluator asks `perform`, and only a promise gives `#CALC!` (K110). Today it gives `#CALC!` before the test of its capability, also when the host answers at once. Then RUN.SAME holds for each document whose host answers at once. | later | K110 |
-| K305 | The entry `/versions`: document versions and proposals, generic over the change algebra of a document type (D257). It has the version and proposal documents, the replay at a version, the decide, the conflict rule and the checks with the path of each bad field. It has no I/O and no store. Tests: VER.REPLAY, VER.KEEP-ALL, VER.KEEP-NONE, VER.FIRST. | in progress | |
+| K305 | The entry `/versions`: document versions and proposals, generic over the change algebra of a document type (D257). It has the version and proposal documents, the replay at a version, the decide, the conflict rule and the checks with the path of each bad field. It has no I/O and no store. Tests: VER.REPLAY, VER.KEEP-ALL, VER.KEEP-NONE, VER.FIRST. | done | |
 
 ## The kits
 
