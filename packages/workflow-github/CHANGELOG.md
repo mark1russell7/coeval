@@ -1,5 +1,16 @@
 # @mark1russell7/workflow-github
 
+## 0.1.26
+
+### Patch Changes
+
+- 9ba5d92: The builder starts calm: a new workflow shows "Add the first step", and the check counts problems after the first edit. One bar holds the open workflow, with its name, the menu Open, the workspace, the check, the saved state, Save, Undo, Redo and Run. A job shows its steps first, and its other parts are in the fold "Job settings". The tray of blocks shows only for a selected place. The new optional props `workspaces` and `onWorkspace` put a menu of the workspaces in the bar. PATCH: the props are optional, and before 1.0.0 a new feature is a PATCH.
+- 7b9ad3b: The span `workflow.builder.run` ends when the person stops a run, opens the full view or opens another workflow. It also ends when the builder leaves the page. Each span ends one time only, with the status `cancelled` for a stopped run. The attribute `workflow.builder.run.end` tells why the span ended.
+- Updated dependencies [9ba5d92]
+  - @mark1russell7/coeval@0.39.4
+  - @mark1russell7/workflow@0.3.1
+  - @mark1russell7/workflow-runner@0.5.2
+
 ## 0.1.25
 
 ### Patch Changes
