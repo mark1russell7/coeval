@@ -50,12 +50,19 @@ toGitHubObject: build/index.d.ts#toGitHubObject
 BUILDER_COLORS: build/builder.d.ts#BUILDER_COLORS
 BUILDER_CSS: build/builder.d.ts#BUILDER_CSS
 BUILDER_OPTIONAL: build/builder.d.ts#BUILDER_OPTIONAL
+BUILDER_SPANS: build/builder.d.ts#BUILDER_SPANS
+type BuilderRunRequest: build/builder.d.ts#BuilderRunRequest
+type BuilderRunResult: build/builder.d.ts#BuilderRunResult
+type BuilderSpan: build/builder.d.ts#BuilderSpan
+type BuilderTracer: build/builder.d.ts#BuilderTracer
+type BuilderView: build/builder.d.ts#BuilderView
 MountOptions: build/builder.d.ts#MountOptions
 MountedBuilder: build/builder.d.ts#MountedBuilder
 MountedRunGraph: build/builder.d.ts#MountedRunGraph
 type RunGraphProps: build/builder.d.ts#RunGraphProps
 type SavedMode: build/builder.d.ts#SavedMode
 type SavedWorkflow: build/builder.d.ts#SavedWorkflow
+type SpanValue: build/builder.d.ts#SpanValue
 type WorkflowBuilderProps: build/builder.d.ts#WorkflowBuilderProps
 type WorkflowStore: build/builder.d.ts#WorkflowStore
 mountBuilder: build/builder.d.ts#mountBuilder
@@ -75,6 +82,48 @@ export declare const BUILDER_CSS: string;
 
 ### build/builder.d.ts#BUILDER_OPTIONAL
 export declare const BUILDER_OPTIONAL: readonly string[];
+
+### build/builder.d.ts#BUILDER_SPANS
+export declare const BUILDER_SPANS: {
+  readonly edit: "workflow.builder.edit";
+  readonly run: "workflow.builder.run";
+};
+
+### build/builder.d.ts#BuilderRunRequest
+interface BuilderRunRequest {
+  readonly doc: unknown;
+  readonly workspace: string | undefined;
+  readonly onEntry: (entry: RunEntry) => void;
+  readonly signal: AbortSignal;
+}
+
+### build/builder.d.ts#BuilderRunResult
+interface BuilderRunResult {
+  readonly run: string;
+  readonly status: string;
+  readonly why: string;
+  readonly entries: readonly RunEntry[];
+}
+
+### build/builder.d.ts#BuilderSpan
+interface BuilderSpan {
+  readonly setAttribute: (key: string, value: SpanValue) => unknown;
+  readonly setStatus: (status: {
+    readonly code: number;
+    readonly message?: string;
+  }) => unknown;
+  readonly end: () => void;
+}
+
+### build/builder.d.ts#BuilderTracer
+interface BuilderTracer {
+  readonly startSpan: (name: string, options?: {
+    readonly attributes?: Readonly<Record<string, SpanValue>>;
+  }) => BuilderSpan;
+}
+
+### build/builder.d.ts#BuilderView
+type BuilderView = "simple" | "full";
 
 ### build/builder.d.ts#MountOptions
 export interface MountOptions {
@@ -111,6 +160,9 @@ interface SavedWorkflow {
   readonly doc: unknown;
 }
 
+### build/builder.d.ts#SpanValue
+type SpanValue = string | number | boolean;
+
 ### build/builder.d.ts#WorkflowBuilderProps
 interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
@@ -119,6 +171,9 @@ interface WorkflowBuilderProps {
   readonly manifest?: unknown;
   readonly manifestUrl?: string;
   readonly hosts?: readonly string[];
+  readonly view?: BuilderView;
+  readonly run?: (request: BuilderRunRequest) => Promise<BuilderRunResult>;
+  readonly tracer?: BuilderTracer;
 }
 
 ### build/builder.d.ts#WorkflowStore

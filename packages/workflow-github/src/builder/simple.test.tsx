@@ -11,7 +11,7 @@ import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blockKindOf, blockOutputs, hiddenParts, lostFields, newBlockStep, outputText, promptEntry, simpleBlocks } from "./simple.ts";
 import { starterDoc, WORKFLOW_STARTERS } from "./starters.ts";
 
-// The simple view (WF-88): one job as a column of blocks, a + between two blocks, and Run with the output of each block.
+// The simple view (D258): one job as a column of blocks, a + between two blocks, and Run with the output of each block.
 // The gate: a document goes through the two views and keeps each field. A test shows that the gate finds a lost field.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
