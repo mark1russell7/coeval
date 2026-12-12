@@ -1955,19 +1955,69 @@ function startSpan(tracer: BuilderTracer | undefined, name: string, attributes: 
 }
 
 /**
+ * Why the span of a run ended. The port gave a result (`result`) or threw (`error`). Or the run stopped first: the
+ * person pressed Stop (`stop`), opened the full view (`view`) or opened another workflow (`load`). Or the builder left
+ * the page (`unmount`).
+ */
+type RunEnd = "result" | "error" | "stop" | "view" | "load" | "unmount";
+
+/** The attribute of the run span that tells why the span ended. */
+const RUN_END = "workflow.builder.run.end";
+
+/** The live run of the simple view: the abort control of its port call, and the end of its span. */
+interface LiveRun {
+  readonly control: AbortController;
+  /** This function ends the span of the run. Only the first call ends it. Each later call changes nothing. */
+  readonly end: (reason: RunEnd, status: string | undefined, error: string | undefined, run?: string) => void;
+}
+
+/**
+ * This function starts the span of a run, and gives the function that ends it. The span ends one time only. Thus a
+ * port that settles after Stop, after a switch of the view or after an unmount does not end it again.
+ */
+function runSpan(tracer: BuilderTracer | undefined, attributes: Readonly<Record<string, string | number | boolean>>): LiveRun["end"] {
+  const span = startSpan(tracer, BUILDER_SPANS.run, attributes);
+  let open = true;
+  return (reason, status, error, run) => {
+    if (!open) return;
+    open = false;
+    try {
+      span?.setAttribute(RUN_END, reason);
+      if (run !== undefined) span?.setAttribute("workflow.run.id", run);
+      if (status !== undefined) span?.setAttribute("workflow.run.status", status);
+    } catch {
+      // A broken tracer of the host changes nothing in the builder.
+    }
+    endSpan(span, error);
+  };
+}
+
+/**
  * The simple view: one job as a column of blocks. Each block is a prompt, a tool, a script or an action, with a title
  * and one main field. A + between two blocks adds a block there. The run panel runs the workflow through the port of
  * the host, and the output of each block shows under it. The full view shows the same document with each field.
  */
-function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly workspace: string | undefined; readonly tracer: BuilderTracer | undefined; readonly onFull: () => void }) {
+function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly workspace: string | undefined; readonly tracer: BuilderTracer | undefined; readonly leaving: { current: RunEnd }; readonly onFull: () => void }) {
   const { doc, issues, apply, catalog, mode } = useBuilder();
   const jobs = jobIds(doc);
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const job = chosen !== undefined && jobs.includes(chosen) ? chosen : jobs[0];
   const [adding, setAdding] = useState<number | undefined>(undefined);
   const [state, setState] = useState<RunView>(NO_RUN);
-  const stop = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => stop.current?.abort(), []);
+  const live = useRef<LiveRun | undefined>(undefined);
+  const { leaving } = props;
+  /** This function stops the live run: its span ends with the reason and the status `cancelled`, then its port call gets the abort. */
+  const cancel = (reason: RunEnd): void => {
+    const now = live.current;
+    live.current = undefined;
+    now?.end(reason, "cancelled", "cancelled");
+    now?.control.abort();
+  };
+  // The builder names the reason of the unmount: the full view or a load. Each mount sets the default reason again.
+  useEffect(() => {
+    leaving.current = "unmount";
+    return () => cancel(leaving.current);
+  }, []);
   const blocks = job === undefined ? [] : simpleBlocks(doc, job, catalog);
   const outputs = useMemo(() => (job === undefined ? new Map<string, BlockOutput>() : blockOutputs(state.entries, job)), [state.entries, job]);
   const hidden = job === undefined ? undefined : hiddenParts(doc, job, catalog);
@@ -1976,35 +2026,32 @@ function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly
   const run = async (): Promise<void> => {
     const port = props.run;
     if (port === undefined || state.running) return;
-    const control = new AbortController();
-    stop.current = control;
-    const span = startSpan(props.tracer, BUILDER_SPANS.run, { "workflow.builder.view": "simple", "workflow.steps": blocks.length });
+    const mine: LiveRun = { control: new AbortController(), end: runSpan(props.tracer, { "workflow.builder.view": "simple", "workflow.steps": blocks.length }) };
+    live.current = mine;
     const entries: RunEntry[] = [];
     setState({ entries: [], running: true });
     const request: BuilderRunRequest = {
       doc,
       workspace: props.workspace,
-      signal: control.signal,
+      signal: mine.control.signal,
       onEntry: (entry) => {
         entries.push(entry);
-        if (stop.current === control) setState({ entries: [...entries], running: true });
+        if (live.current === mine) setState({ entries: [...entries], running: true });
       },
     };
     try {
       const result = await port(request);
-      if (stop.current !== control) return;
-      try {
-        span?.setAttribute("workflow.run.id", result.run);
-        span?.setAttribute("workflow.run.status", result.status);
-      } catch {
-        // A broken tracer of the host changes nothing in the builder.
-      }
-      endSpan(span, result.status === "succeeded" ? undefined : result.why || result.status);
+      // Stop, a switch of the view, a load or an unmount ended the span of this run before the port settled.
+      if (live.current !== mine) return;
+      live.current = undefined;
+      mine.end("result", result.status, result.status === "succeeded" ? undefined : result.why || result.status, result.run);
       setState({ entries: result.entries.length >= entries.length ? result.entries : entries, running: false, result });
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      endSpan(span, why);
-      if (stop.current === control) setState({ entries: [...entries], running: false, error: why });
+      if (live.current !== mine) return;
+      live.current = undefined;
+      mine.end("error", undefined, why);
+      setState({ entries: [...entries], running: false, error: why });
     }
   };
   return (
@@ -2050,8 +2097,7 @@ function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly
           state={state}
           onRun={() => void run()}
           onStop={() => {
-            stop.current?.abort();
-            stop.current = undefined;
+            cancel("stop");
             setState((now) => ({ ...now, running: false, error: "You stopped the run." }));
           }}
         />
@@ -2111,6 +2157,8 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const [start, setStart] = useState("new");
   // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
   const [view, setView] = useState<BuilderView>(firstView);
+  // The reason of the next unmount of the simple view. It ends the span of a live run with this reason.
+  const leaving = useRef<RunEnd>("unmount");
   const hostCatalog = manifest !== undefined || manifestUrl !== undefined;
   const [doc, setDoc] = useState<unknown>(() => {
     const first = startDoc("new", newStepCatalog(firstCatalog(manifest, manifestUrl).catalog)).doc;
@@ -2195,6 +2243,8 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     messageTimer.current = setTimeout(() => setMessage({ text: "", tone: "problem" }), 6000);
   };
   const load = (next: unknown, problems: readonly string[]) => {
+    // A load mounts a new simple view, thus it stops a live run.
+    leaving.current = "load";
     setDoc(next);
     setImportProblems(problems);
     setCatalogChanges([]);
@@ -2202,6 +2252,11 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     setOpened(undefined);
     setStarter(undefined);
     setVersion((n) => n + 1);
+  };
+  /** This function opens the full view. The simple view goes, thus it stops a live run with the reason `view`. */
+  const showFull = () => {
+    leaving.current = "view";
+    setView("full");
   };
   /**
    * This function applies one operation to the open document. A refusal leaves the document as it is and tells the
@@ -2296,7 +2351,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
           </button>
           <span className="wfb-views" role="group" aria-label="The view">
             {(["simple", "full"] as const).map((one) => (
-              <button key={one} type="button" className="wfb-btn" aria-pressed={view === one} onClick={() => setView(one)}>
+              <button key={one} type="button" className="wfb-btn" aria-pressed={view === one} onClick={() => (one === "full" ? showFull() : setView(one))}>
                 {one === "simple" ? "Simple" : "Full"}
               </button>
             ))}
@@ -2385,7 +2440,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
         <p className="wfb-message" role="status" data-tone={message.tone}>
           {message.text}
         </p>
-        {view === "simple" ? <SimpleView key={`simple-${String(version)}`} run={run} workspace={workspace} tracer={tracer} onFull={() => setView("full")} /> : null}
+        {view === "simple" ? <SimpleView key={`simple-${String(version)}`} run={run} workspace={workspace} tracer={tracer} leaving={leaving} onFull={showFull} /> : null}
         {view === "full" ? (
         <div className="wfb-grid" key={version}>
           <div className="wfb-form">
