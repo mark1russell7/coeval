@@ -1,4 +1,5 @@
 import { getIn } from "@mark1russell7/workflow";
+import type { RunEntry } from "@mark1russell7/workflow-runner";
 
 /** The mode of a saved workflow: a general workflow calls procedures, a GitHub workflow uses actions and scripts. */
 export type SavedMode = "general" | "github";
@@ -26,6 +27,56 @@ export interface WorkflowStore {
   readonly remove: (id: string) => Promise<void>;
 }
 
+/** The value of an attribute of a span. */
+export type SpanValue = string | number | boolean;
+
+/** A span of the tracer port: the part of an OpenTelemetry `Span` that the builder uses. */
+export interface BuilderSpan {
+  readonly setAttribute: (key: string, value: SpanValue) => unknown;
+  /** The code is the code of OpenTelemetry: 1 is OK and 2 is ERROR. */
+  readonly setStatus: (status: { readonly code: number; readonly message?: string }) => unknown;
+  readonly end: () => void;
+}
+
+/**
+ * The tracer port of the builder: the part of an OpenTelemetry `Tracer` that the builder uses. A host gives its tracer,
+ * for example `trace.getTracer("workflow-builder")`. The builder registers no tracer of its own.
+ */
+export interface BuilderTracer {
+  readonly startSpan: (name: string, options?: { readonly attributes?: Readonly<Record<string, SpanValue>> }) => BuilderSpan;
+}
+
+/** The names of the spans of the builder. */
+export const BUILDER_SPANS = {
+  /** One span for each operation of the builder on the document. */
+  edit: "workflow.builder.edit",
+  /** One span for each run from the builder. */
+  run: "workflow.builder.run",
+} as const;
+
+/** A request of the builder to run the open workflow. The host runs it, with the grants of the workspace. */
+export interface BuilderRunRequest {
+  /** The workflow document, as the builder shows it. */
+  readonly doc: unknown;
+  /** The workspace of the builder, from the props. */
+  readonly workspace: string | undefined;
+  /** The host gives each entry of the run record here, as the run makes it. */
+  readonly onEntry: (entry: RunEntry) => void;
+  /** The signal of the Stop button. */
+  readonly signal: AbortSignal;
+}
+
+/** The end of a run from the builder. A `RunResult` of the runner has this shape. */
+export interface BuilderRunResult {
+  readonly run: string;
+  readonly status: string;
+  readonly why: string;
+  readonly entries: readonly RunEntry[];
+}
+
+/** The views of the builder: the simple column of blocks, or the full form. The two views edit one document. */
+export type BuilderView = "simple" | "full";
+
 /** The props of the builder. A host with a store gets the bar of the saved workflows of its workspace. */
 export interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
@@ -47,6 +98,15 @@ export interface WorkflowBuilderProps {
    * Without it, the check does not compare hosts.
    */
   readonly hosts?: readonly string[];
+  /** The first view. The default is `full`. A person changes the view in the bar. */
+  readonly view?: BuilderView;
+  /**
+   * The run port of the host. Without it, the button Run is off, and the simple view tells why. The host runs the
+   * document with the grants of the workspace, and gives each entry of the record to `onEntry`.
+   */
+  readonly run?: (request: BuilderRunRequest) => Promise<BuilderRunResult>;
+  /** The tracer port of the host. The builder makes a span for each edit and each run. */
+  readonly tracer?: BuilderTracer;
 }
 
 /** The forms of known secret values: tokens of GitHub, npm, Slack, OpenAI and Anthropic, and keys of AWS and of private key files. */
