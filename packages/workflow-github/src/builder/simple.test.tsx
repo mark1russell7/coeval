@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { act } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { SAMPLE_WORKFLOW, getIn } from "@mark1russell7/workflow";
 import { type RunEntry, type RunnerOptions, memoryStore, workflowRunner } from "@mark1russell7/workflow-runner";
 import { fromGitHub } from "../index.ts";
 import { SAMPLE_CATALOG } from "./catalog.ts";
-import { BUILDER_SPANS, type BuilderRunRequest, type BuilderTracer, type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, mountBuilder } from "./index.tsx";
+import { BUILDER_SPANS, type BuilderRunRequest, type BuilderRunResult, type BuilderTracer, type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, mountBuilder } from "./index.tsx";
 import { actionStep, runStep } from "./model.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blockKindOf, blockOutputs, hiddenParts, lostFields, newBlockStep, outputText, promptEntry, simpleBlocks } from "./simple.ts";
@@ -90,11 +91,11 @@ describe("the gate of a lost field", () => {
   });
 });
 
-/** A host page with a store of the given workflows, a fake tracer, and an optional run port. */
-async function mountWith(saved: readonly SavedWorkflow[], extra: { run?: NonNullable<WorkflowBuilderProps["run"]>; workspace?: string } = {}) {
+/** A host page with a store of the given workflows, a tracer (a fake one by default), and an optional run port. */
+async function mountWith(saved: readonly SavedWorkflow[], extra: { run?: NonNullable<WorkflowBuilderProps["run"]>; workspace?: string; tracer?: BuilderTracer } = {}) {
   const writes: SavedWorkflow[] = [];
   const spans: { name: string; attributes: Record<string, unknown>; status?: { code: number; message?: string }; ended: boolean }[] = [];
-  const tracer: BuilderTracer = {
+  const fake: BuilderTracer = {
     startSpan: (name, options) => {
       const span: (typeof spans)[number] = { name, attributes: { ...options?.attributes }, ended: false };
       spans.push(span);
@@ -120,9 +121,15 @@ async function mountWith(saved: readonly SavedWorkflow[], extra: { run?: NonNull
   };
   const host = document.createElement("div");
   document.body.append(host);
+  let remove: () => void = () => undefined;
   await act(async () => {
-    mountBuilder(host, { store, workspace: extra.workspace ?? "technical", manifest: undefined, tracer, ...(extra.run === undefined ? {} : { run: extra.run }) }, { styles: false });
+    remove = mountBuilder(host, { store, workspace: extra.workspace ?? "technical", manifest: undefined, tracer: extra.tracer ?? fake, ...(extra.run === undefined ? {} : { run: extra.run }) }, { styles: false });
   });
+  const unmount = async (): Promise<void> => {
+    await act(async () => {
+      remove();
+    });
+  };
   const click = async (element: Element | null | undefined): Promise<void> => {
     if (!(element instanceof HTMLElement)) throw new Error("No element to click.");
     await act(async () => {
@@ -152,7 +159,7 @@ async function mountWith(saved: readonly SavedWorkflow[], extra: { run?: NonNull
     if (last === undefined) throw new Error("No save.");
     return last;
   };
-  return { host, writes, spans, click, button, open, type, save };
+  return { host, writes, spans, click, button, open, type, save, unmount };
 }
 
 /** The corpus of the round trip: the sample workflow, each GitHub sample and each starter. */
@@ -322,6 +329,136 @@ describe("Run in the simple view", () => {
     await page.click(page.button("▶ Run"));
     expect(page.host.querySelector(".wfb-simple-run [role=status]")?.textContent).toBe("The run did not start: The host is down.");
     expect(page.spans.find((one) => one.name === BUILDER_SPANS.run)).toMatchObject({ status: { code: 2, message: "The host is down." }, ended: true });
+  });
+});
+
+/** A run port that waits for the test, as a slow host does. The test settles it after the run stopped. */
+function heldPort() {
+  const signals: AbortSignal[] = [];
+  let settle: (result: BuilderRunResult) => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  const port = (request: BuilderRunRequest): Promise<BuilderRunResult> => {
+    signals.push(request.signal);
+    return new Promise<BuilderRunResult>((resolve, reject) => {
+      settle = resolve;
+      fail = reject;
+    });
+  };
+  const later = async (step: () => void): Promise<void> => {
+    await act(async () => {
+      step();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  };
+  return {
+    port,
+    signals,
+    resolve: (status: string) => later(() => settle({ run: "late", status, why: "", entries: [] })),
+    reject: () => later(() => fail(new Error("The run was aborted."))),
+  };
+}
+
+/** The page of `mountWith`. */
+type Page = Awaited<ReturnType<typeof mountWith>>;
+
+describe("the end of the run span", () => {
+  // The capture of the OpenTelemetry SDK. The builder registers no tracer: the host page gives the tracer of the capture.
+  const capture = captureTelemetry();
+  const tracer = (): BuilderTracer => capture.tracerProvider.getTracer("workflow-builder");
+  /** The run spans that the capture exported. A span with no end is not exported. */
+  const runSpans = async () => (await capture.spans()).filter((span) => span.name === BUILDER_SPANS.run);
+  beforeEach(async () => {
+    await capture.reset();
+  });
+  afterAll(async () => {
+    await capture.shutdown();
+  });
+
+  /** A page with a live run: the port holds the run until the test settles it. */
+  const running = async (port: ReturnType<typeof heldPort>, builderTracer: BuilderTracer = tracer()): Promise<Page> => {
+    const page = await mountWith([ASK, { ...ASK, id: "ask-2", name: "Ask 2" }], { run: port.port, tracer: builderTracer });
+    await page.open("ask");
+    await page.click(page.button("Simple"));
+    await page.click(page.button("▶ Run"));
+    expect(page.button("Stop"), "The run is live.").toBeDefined();
+    return page;
+  };
+
+  // Each way out of a live run before the port settles. The view, a load and an unmount remove the simple view.
+  const ways: readonly (readonly [reason: string, leave: (page: Page) => Promise<void>])[] = [
+    ["stop", (page) => page.click(page.button("Stop"))],
+    ["view", (page) => page.click(page.button("Full"))],
+    ["load", (page) => page.open("ask-2")],
+    ["unmount", (page) => page.unmount()],
+  ];
+
+  for (const [reason, leave] of ways) {
+    it(`ends the span at once with the reason ${reason} and the status cancelled, and a late port changes nothing`, async () => {
+      const port = heldPort();
+      const page = await running(port);
+      expect(await runSpans()).toEqual([]);
+      await leave(page);
+      expect(port.signals[0]?.aborted).toBe(true);
+      const ended = await runSpans();
+      expect(ended).toHaveLength(1);
+      expect(ended[0]?.attributes).toMatchObject({ "workflow.builder.run.end": reason, "workflow.run.status": "cancelled", "workflow.builder.view": "simple" });
+      expect(ended[0]?.status).toEqual({ code: 2, message: "cancelled" });
+      // The host settles the port after the abort. The span keeps its first end, and no other run span comes.
+      await port.resolve("cancelled");
+      const after = await runSpans();
+      expect(after).toHaveLength(1);
+      expect(after[0]?.attributes["workflow.run.id"]).toBeUndefined();
+    });
+  }
+
+  it("ends the span one time only: a late error of the port, the full view and an unmount after Stop end it no more", async () => {
+    const ends: string[] = [];
+    const inner = tracer();
+    // The tracer of the capture, with a count of each call of end. The SDK itself ignores a second end.
+    const counting: BuilderTracer = {
+      startSpan: (name, options) => {
+        const span = inner.startSpan(name, options);
+        return {
+          setAttribute: (key, value) => span.setAttribute(key, value),
+          setStatus: (status) => span.setStatus(status),
+          end: () => {
+            ends.push(name);
+            span.end();
+          },
+        };
+      },
+    };
+    const port = heldPort();
+    const page = await running(port, counting);
+    await page.click(page.button("Stop"));
+    await port.reject();
+    await page.click(page.button("Full"));
+    await page.unmount();
+    expect(ends.filter((name) => name === BUILDER_SPANS.run)).toEqual([BUILDER_SPANS.run]);
+    expect((await runSpans()).map((span) => span.attributes["workflow.builder.run.end"])).toEqual(["stop"]);
+  });
+
+  it("ends the span with the reason result or error when the port settles first, and a later unmount changes nothing", async () => {
+    const done = await mountWith([ASK], { run: runPort(), tracer: tracer() });
+    await done.open("ask");
+    await done.click(done.button("Simple"));
+    await done.click(done.button("▶ Run"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await done.unmount();
+    const failed = await mountWith([ASK], { run: () => Promise.reject(new Error("The host is down.")), tracer: tracer() });
+    await failed.open("ask");
+    await failed.click(failed.button("Simple"));
+    await failed.click(failed.button("▶ Run"));
+    await failed.unmount();
+    const ended = await runSpans();
+    expect(ended.map((span) => [span.attributes["workflow.builder.run.end"], span.attributes["workflow.run.status"], span.status.code])).toEqual([
+      ["result", "succeeded", 1],
+      ["error", undefined, 2],
+    ]);
+    expect(ended[0]?.attributes["workflow.run.id"]).toEqual(expect.any(String));
+    expect(ended[1]?.status.message).toBe("The host is down.");
   });
 });
 
