@@ -13,12 +13,12 @@ A workflow is a document of coeval. This page edits the document. A step of a ge
 
 ## How to build
 
-1. Start from a new workflow, or select a file of the corpus. You can also paste the YAML of your own workflow.
-2. Add starts, jobs and steps with the buttons. In a general workflow, **Call a procedure** searches the catalog. A click adds a step that calls the procedure. Select a job in **Waits for** to make a job wait for it.
+1. Use the bar at the top. Type the name of the workflow. The menu after the name opens a new workflow, a sample or a saved workflow. You can also paste the YAML of your own workflow.
+2. Select **Add a step** to search the catalog. A click adds a step that calls the procedure. The other parts of a job are in the fold **Job settings**. Select a job in **Waits for** to make a job wait for it.
 3. Select **+** on an input of the step to set it. The schema of the procedure gives the inputs, and the needed inputs have a mark.
-4. Select the handle of a value. The tray at the bottom shows the blocks, and the values that this place can read.
+4. Select the handle of a value. The tray at the bottom shows the blocks, and the values that this place can read. Select **Close** or push Escape to close the tray.
 5. Select a block or a value to put it in the place. With a mouse, you can also drag a block onto a value.
-6. Copy the document or the YAML when the check shows no problem.
+6. Copy the document or the YAML when the check shows no problem. **Undo** and **Redo** in the bar, or Ctrl+Z and Ctrl+Shift+Z, go back and forward through each edit.
 
 ## What the page uses
 
@@ -30,7 +30,7 @@ A workflow is a document of coeval. This page edits the document. A step of a ge
 
 ## The catalog
 
-The page starts with a sample catalog. Its names come from the client packages. A host gives its live catalog with the procedure `procedure.manifest`. Type the address of the manifest and select **Load**. The check then uses the facts of each procedure: its needed inputs, and the workspaces that it reads and writes.
+The page starts with a sample catalog. Its names come from the client packages. A host gives its live catalog with the procedure `procedure.manifest`. Open the fold **Settings** of the catalogs, type the address of the manifest and select **Load**. The check then uses the facts of each procedure: its needed inputs, and the workspaces that it reads and writes. A step whose procedure changes data and names no workspace has the mark "grants not checked".
 
 ## Secrets
 

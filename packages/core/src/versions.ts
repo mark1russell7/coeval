@@ -334,3 +334,95 @@ export function readProposal<C, K extends string = "subject">(data: unknown, opt
   const problems = proposalProblems(data, options);
   return problems.length > 0 ? err(problems) : ok(data as ProposalDoc<C, K>);
 }
+
+/**
+ * The edit history of one open document: the documents that undo and redo give back, and the document of the last save.
+ * The history keeps whole documents, not changes. A document type with no change algebra thus gets undo too. Two documents
+ * are the same document only when they are the same value (`Object.is`). Thus an undo back to the saved document is clean.
+ */
+export interface EditHistory<D> {
+  /** The documents before the present document, the oldest first. */
+  readonly past: readonly D[];
+  /** The open document. */
+  readonly present: D;
+  /** The documents that redo gives back, the next one first. */
+  readonly future: readonly D[];
+  /** The document of the last save or load. The present document is clean when it is this document. */
+  readonly clean: D;
+  /** The maximum number of documents in `past`. An older document goes out. */
+  readonly limit: number;
+  /** The group of the last edit. A next edit of the same group in the time window joins it. */
+  readonly group?: string | undefined;
+  /** The time of the last edit, in milliseconds. */
+  readonly at?: number | undefined;
+}
+
+/** The options of an edit: its group and its time. Edits of one group in the time window are one step of undo. */
+export interface EditOptions {
+  /** The group of the edit, for example one field. An edit with no group is always a new step. */
+  readonly group?: string | undefined;
+  /** The time of the edit, in milliseconds. */
+  readonly at?: number | undefined;
+  /** The time window of a group, in milliseconds. The default is 1000. */
+  readonly window?: number | undefined;
+}
+
+/** The number of documents that an edit history keeps for undo, when the caller gives no limit. */
+export const EDIT_HISTORY_LIMIT = 100;
+
+/** This function gives the edit history of a document that a person opens: no undo, no redo, and the document is clean. */
+export function historyOf<D>(doc: D, limit: number = EDIT_HISTORY_LIMIT): EditHistory<D> {
+  return { past: [], present: doc, future: [], clean: doc, limit: Math.max(1, Math.floor(limit)) };
+}
+
+/**
+ * This function adds an edit to the history. The edit removes each document of redo. An edit that gives the present
+ * document is no edit. An edit of the group of the last edit, in its time window, replaces the present document and adds
+ * no step.
+ */
+export function recordEdit<D>(history: EditHistory<D>, next: D, options: EditOptions = {}): EditHistory<D> {
+  if (Object.is(next, history.present)) return history;
+  const { group, at } = options;
+  const window = options.window ?? 1000;
+  const joins =
+    group !== undefined && group === history.group && at !== undefined && history.at !== undefined && at >= history.at && at - history.at <= window;
+  const past = joins ? history.past : [...history.past, history.present].slice(-history.limit);
+  return { ...history, past, present: next, future: [], group, at };
+}
+
+/** This function tells if the history has a document for undo. */
+export function canUndo<D>(history: EditHistory<D>): boolean {
+  return history.past.length > 0;
+}
+
+/** This function tells if the history has a document for redo. */
+export function canRedo<D>(history: EditHistory<D>): boolean {
+  return history.future.length > 0;
+}
+
+/** This function gives back the document before the present one. With no document for undo, the history stays the same. */
+export function undo<D>(history: EditHistory<D>): EditHistory<D> {
+  if (history.past.length === 0) return history;
+  const before = history.past[history.past.length - 1] as D;
+  return { ...history, past: history.past.slice(0, -1), present: before, future: [history.present, ...history.future], group: undefined, at: undefined };
+}
+
+/** This function gives back the document that the last undo took away. With no document for redo, the history stays the same. */
+export function redo<D>(history: EditHistory<D>): EditHistory<D> {
+  if (history.future.length === 0) return history;
+  const [next, ...rest] = history.future;
+  return { ...history, past: [...history.past, history.present].slice(-history.limit), present: next as D, future: rest, group: undefined, at: undefined };
+}
+
+/**
+ * This function marks a save. The saved document becomes the present document and the clean document. A save can
+ * change the document, for example with the hashes of its catalogs. The next edit is a new step.
+ */
+export function markSaved<D>(history: EditHistory<D>, saved: D = history.present): EditHistory<D> {
+  return { ...history, present: saved, clean: saved, group: undefined, at: undefined };
+}
+
+/** This function tells if the present document has changes after the last save or load. */
+export function isDirty<D>(history: EditHistory<D>): boolean {
+  return !Object.is(history.present, history.clean);
+}

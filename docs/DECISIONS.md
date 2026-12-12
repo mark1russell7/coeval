@@ -7369,3 +7369,30 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - A tracer of the builder. Rejected. The host owns the one context of its traces.
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH. The props are optional and keep the old behavior. Before 1.0.0, a new feature is a PATCH.
+
+## D259 (2026-12-12): the builder starts calm, has one bar for the open workflow, folds its empty parts, and has undo
+
+**Context.** A review of the builder at 1280 and 390 pixels found seven problems in the first use. A new workflow showed `1 problem` before an edit. The tray of blocks covered the form. Three rows showed the state of one document.
+
+Six empty fields and the run rules showed on an empty workflow. The card of the catalogs had a long warning and named an internal row. There was no undo and no mark for unsaved changes.
+
+**The decision.**
+
+- A new workflow with no step and no edit is calm. The bar shows "Add the first step", and the check counts problems after the first edit. An undo of each edit makes it calm again.
+- The tray of blocks shows only while a place is selected. A button Close and the key Escape close it.
+- One bar holds the open workflow: its name, the menu Open (new, samples and saved workflows), the starters and the paste of YAML. The bar also has the workspace, the check, the saved state, Save, Undo, Redo and Run.
+- The props `workspaces` and `onWorkspace` put a menu of the workspaces in the bar. The host owns the workspace and gives the new one with `update`.
+- A job shows its steps first, with one large button "Add a step". The needs, the condition, the run rules, the env and the outputs are in the fold "Job settings".
+- The inputs, the env and the outputs of the workflow are in the fold "Inputs and outputs". A fold opens at the start when it has a value or a problem.
+- The address of a catalog is in the fold "Settings" of the card of the catalogs. A procedure that changes data and names no workspace gets the mark "grants not checked". The mark shows in the picker and on each step that calls the procedure.
+- Undo and Redo use a new edit history in the entry `/versions` of coeval: `historyOf`, `recordEdit`, `undo`, `redo`, `markSaved` and `isDirty`. The history keeps 100 documents. The edits of one field in one second join into one step.
+- Each undo and each redo gives the span `workflow.builder.edit` with the operation `undo` or `redo`. An undo with no edit gets an error status.
+- With a store, a change after the last save or load shows "Unsaved changes", and the page warns before it goes.
+
+**Alternatives.**
+
+- An undo stack inside the builder. Rejected. Boards and page documents need the same history, and the entry `/versions` is the home of document versions.
+- An undo that inverts each operation. Rejected. A document is an immutable value, thus a stack of documents is simpler and exact. A limit of 100 documents keeps the memory small.
+- A check that hides only the problem "no step". Rejected. Before the first edit, no problem is the fault of the person.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new feature in the entry `/versions`. `@mark1russell7/workflow-github` gets PATCH: the new props are optional. Before 1.0.0, a new feature is a PATCH.

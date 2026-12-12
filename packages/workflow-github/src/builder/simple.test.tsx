@@ -138,10 +138,10 @@ async function mountWith(saved: readonly SavedWorkflow[], extra: { run?: NonNull
   };
   const button = (words: string): HTMLButtonElement | undefined => [...host.querySelectorAll("button")].find((one) => one.textContent?.trim() === words || one.getAttribute("aria-label") === words);
   const open = async (id: string): Promise<void> => {
-    const select = host.querySelector<HTMLSelectElement>(".wfb-saved select");
+    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Open a workflow"]');
     if (select === null) throw new Error("No select of the saved workflows.");
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, id);
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(select, `saved:${id}`);
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
   };
