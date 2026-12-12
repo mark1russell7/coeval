@@ -2016,7 +2016,7 @@ function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly
   // The builder names the reason of the unmount: the full view or a load. Each mount sets the default reason again.
   useEffect(() => {
     leaving.current = "unmount";
-    return () => live.current?.control.abort();
+    return () => cancel(leaving.current);
   }, []);
   const blocks = job === undefined ? [] : simpleBlocks(doc, job, catalog);
   const outputs = useMemo(() => (job === undefined ? new Map<string, BlockOutput>() : blockOutputs(state.entries, job)), [state.entries, job]);
