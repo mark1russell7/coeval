@@ -1,4 +1,4 @@
-import { createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent, type JSX, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent, type JSX, type ReactNode } from "react";
 import {
   BASE_STARTS,
   type Catalog,
@@ -67,7 +67,21 @@ import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatal
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type WorkflowStarter } from "./starters.ts";
-import { type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, nameOf, savedId as newSavedId, secretValuesIn } from "./store.ts";
+import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type SimpleBlock, blockOutputs, hiddenParts, jobIds, newBlockStep, outputText, simpleBlocks } from "./simple.ts";
+import {
+  BUILDER_SPANS,
+  type BuilderRunRequest,
+  type BuilderRunResult,
+  type BuilderTracer,
+  type BuilderView,
+  type SavedWorkflow,
+  type WorkflowBuilderProps,
+  type WorkflowStore,
+  nameOf,
+  savedId as newSavedId,
+  secretValuesIn,
+} from "./store.ts";
+import type { RunEntry } from "@mark1russell7/workflow-runner";
 
 export type { WorkflowBuilderProps } from "./store.ts";
 
@@ -1043,10 +1057,10 @@ function PickerGroup({ group, onPick }: { readonly group: CatalogGroup; readonly
  * The picker of a procedure of the catalog. With no search, it shows the packages, and each package opens its
  * procedures. A search reads all the entries and shows the first matches. A click adds a step that calls the procedure.
  */
-function ProcedurePicker({ job, onPick }: { readonly job: string; readonly onPick: (entry: CatalogEntry) => void }) {
+function ProcedurePicker({ job, onPick, startOpen = false }: { readonly job: string; readonly onPick: (entry: CatalogEntry) => void; readonly startOpen?: boolean }) {
   const { catalog } = useBuilder();
   const [search, setSearch] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const groups = useMemo(() => groupCatalog(catalog.entries), [catalog]);
   const searching = search.trim() !== "";
   const matches = searching ? filterCatalog(catalog, search) : catalog.entries;
@@ -1716,6 +1730,355 @@ function SavedBar(props: {
   );
 }
 
+/** The state of a run from the builder: its entries so far, and its end. */
+interface RunView {
+  readonly entries: readonly RunEntry[];
+  readonly running: boolean;
+  readonly result?: BuilderRunResult;
+  readonly error?: string;
+}
+
+const NO_RUN: RunView = { entries: [], running: false };
+
+/** The words of the state of a block in a run. */
+const RUN_WORDS: Readonly<Record<string, string>> = { waiting: "waits", running: "runs", done: "done", failed: "failed", skipped: "skipped" };
+
+/** The output of a block in the last run: its state and its value. */
+function BlockRunOutput({ output }: { readonly output: BlockOutput }) {
+  const has = output.value !== undefined;
+  return (
+    <div className="wfb-simple-output" data-state={output.state} aria-live="polite">
+      <span className="wfb-tag" data-state={output.state}>
+        {RUN_WORDS[output.state] ?? output.state}
+        {output.tries > 1 ? ` · ${String(output.tries)} tries` : ""}
+      </span>
+      {has ? <pre className="wfb-simple-value">{outputText(output.value)}</pre> : null}
+    </div>
+  );
+}
+
+/** The main field of a block: the prompt, the procedure and its inputs, the script or the action. */
+function BlockMain({ block }: { readonly block: SimpleBlock }) {
+  const { doc, put, catalog } = useBuilder();
+  const main = block.main;
+  switch (main.form) {
+    case "expression": {
+      const value = getIn(doc, [...block.at, ...main.at]);
+      // A plain text gets a large box. A template or a reference keeps its blocks.
+      if (typeof value === "string" || value === undefined) {
+        return (
+          <label className="wfb-field">
+            <span>{main.label}</span>
+            <textarea className="wfb-script wfb-simple-text" rows={Math.min(8, Math.max(2, String(value ?? "").split("\n").length + 1))} value={String(value ?? "")} onChange={(event) => put([...block.at, ...main.at], event.target.value)} />
+          </label>
+        );
+      }
+      return <Place at={[...block.at, ...main.at]} label={main.label} />;
+    }
+    case "script": {
+      const value = getIn(doc, [...block.at, ...main.at]);
+      if (typeof value !== "string") return <Place at={[...block.at, ...main.at]} label={main.label} />;
+      return (
+        <label className="wfb-field">
+          <span>{main.label}</span>
+          <textarea className="wfb-script" rows={Math.min(8, value.split("\n").length + 1)} value={value} onChange={(event) => put([...block.at, ...main.at], event.target.value)} />
+        </label>
+      );
+    }
+    case "action":
+      return (
+        <label className="wfb-field">
+          <span>{main.label}</span>
+          <input className="wfb-lit" placeholder="owner/name@version" value={String(getIn(doc, [...block.at, ...main.at]) ?? "")} onChange={(event) => put([...block.at, ...main.at], event.target.value)} />
+        </label>
+      );
+    case "procedure": {
+      const entry = catalog.entries.find((item) => item.key === main.procedure);
+      const step = getIn(doc, block.at);
+      return (
+        <>
+          <p className="wfb-simple-procedure">
+            <code>{main.procedure}</code>
+            {entry?.description === undefined ? null : <span className="wfb-picker-words">{entry.description}</span>}
+          </p>
+          {stepPlaces(step)
+            .filter((place) => place.at[0] === "value" && place.at[1] === "do")
+            .map((place) => (
+              <Place key={pathKey(place.at)} at={[...block.at, ...place.at]} label={place.label} />
+            ))}
+        </>
+      );
+    }
+    case "none":
+      return <p className="wfb-note">{main.label}</p>;
+  }
+}
+
+/** One block of the simple column: its kind, its title, its main field, its problems and its output in the last run. */
+function SimpleBlockCard({ job, block, count, output }: { readonly job: string; readonly block: SimpleBlock; readonly count: number; readonly output: BlockOutput | undefined }) {
+  const { doc, issues, put, apply } = useBuilder();
+  const errors = issuesUnder(issues, block.at).length;
+  const name = getIn(doc, [...block.at, "value", "name"]);
+  const words = BLOCK_WORDS[block.kind].name;
+  return (
+    <li className="wfb-simple-block" data-kind={block.kind} data-path={pathKey(block.at)}>
+      <div className="wfb-simple-head">
+        <span className="wfb-step-kind" data-kind={block.kind}>
+          {words}
+        </span>
+        <input
+          className="wfb-lit wfb-simple-title"
+          aria-label={`The title of the block ${String(block.index + 1)}`}
+          placeholder={block.title}
+          value={typeof name === "string" ? name : ""}
+          onChange={(event) => put([...block.at, "value", "name"], event.target.value === "" ? undefined : event.target.value)}
+        />
+        {errors > 0 ? <span className="wfb-count">{errors} {errors === 1 ? "problem" : "problems"}</span> : null}
+        <span className="wfb-simple-moves">
+          <button type="button" className="wfb-mini" disabled={block.index === 0} aria-label={`Move the block ${block.title} up`} onClick={() => apply({ op: "moveStep", job, from: block.index, to: block.index - 1 })}>
+            ↑
+          </button>
+          <button type="button" className="wfb-mini" disabled={block.index === count - 1} aria-label={`Move the block ${block.title} down`} onClick={() => apply({ op: "moveStep", job, from: block.index, to: block.index + 1 })}>
+            ↓
+          </button>
+          <button type="button" className="wfb-mini" aria-label={`Remove the block ${block.title}`} onClick={() => apply({ op: "removeStep", job, index: block.index })}>
+            ×
+          </button>
+        </span>
+      </div>
+      <BlockMain block={block} />
+      <Problems at={block.at} />
+      {output === undefined ? null : <BlockRunOutput output={output} />}
+    </li>
+  );
+}
+
+/** The + between two blocks: a person picks the kind of the new block, and the block goes at this index. */
+function AddBetween({ job, index, open, onOpen }: { readonly job: string; readonly index: number; readonly open: boolean; readonly onOpen: (index: number | undefined) => void }) {
+  const { doc, apply, catalog, mode, say } = useBuilder();
+  const [tool, setTool] = useState(false);
+  const add = (kind: BlockKind, entry?: CatalogEntry): void => {
+    const step = newBlockStep(doc, job, kind, catalog, entry);
+    if (step === undefined) {
+      say(kind === "prompt" ? "The catalog has no procedure with a prompt. Load the catalog of the host." : "The catalog has no such procedure.");
+      return;
+    }
+    if (apply({ op: "addStep", job, step, index }).ok) {
+      onOpen(undefined);
+      setTool(false);
+    }
+  };
+  const where = index === 0 ? "at the start" : `after the block ${String(index)}`;
+  return (
+    <li className="wfb-simple-gap" data-open={open ? "" : undefined}>
+      <button
+        type="button"
+        className="wfb-simple-plus"
+        aria-expanded={open}
+        aria-label={`Add a block ${where}`}
+        onClick={() => {
+          setTool(false);
+          onOpen(open ? undefined : index);
+        }}
+      >
+        +
+      </button>
+      {open ? (
+        <div className="wfb-simple-menu" role="group" aria-label={`The kinds of a new block ${where}`}>
+          {NEW_BLOCK_KINDS[mode].map((kind) =>
+            kind === "tool" ? (
+              <button key={kind} type="button" className="wfb-btn" aria-pressed={tool} onClick={() => setTool(!tool)}>
+                {BLOCK_WORDS[kind].add}
+              </button>
+            ) : (
+              <button key={kind} type="button" className="wfb-btn" onClick={() => add(kind)}>
+                {BLOCK_WORDS[kind].add}
+              </button>
+            ),
+          )}
+          {tool ? <ProcedurePicker job={job} startOpen onPick={(entry) => add("tool", entry)} /> : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** The run panel of the simple view: the button Run, the state of the run, and why Run is off. */
+function RunPanel(props: { readonly can: string | undefined; readonly state: RunView; readonly onRun: () => void; readonly onStop: () => void }) {
+  const { state } = props;
+  const end = state.result;
+  return (
+    <section className="wfb-card wfb-simple-run" aria-label="Run the workflow">
+      <div className="wfb-row">
+        {state.running ? (
+          <button type="button" className="wfb-btn" onClick={props.onStop}>
+            Stop
+          </button>
+        ) : (
+          <button type="button" className="wfb-btn" data-variant="primary" disabled={props.can !== undefined} onClick={props.onRun}>
+            ▶ Run
+          </button>
+        )}
+        <span className="wfb-simple-status" role="status" data-state={state.running ? "running" : state.error !== undefined ? "failed" : end === undefined ? "idle" : end.status === "succeeded" ? "succeeded" : "failed"}>
+          {state.running
+            ? `Running: ${String(state.entries.length)} ${state.entries.length === 1 ? "entry" : "entries"}`
+            : state.error !== undefined
+              ? `The run did not start: ${state.error}`
+              : end !== undefined
+                ? `${end.status === "succeeded" ? "✓ " : ""}The run ${end.status}${end.why === "" ? "" : `: ${end.why}`}`
+                : "No run yet"}
+        </span>
+      </div>
+      {props.can === undefined ? <p className="wfb-note">The output of each block shows under it.</p> : <p className="wfb-note">{props.can}</p>}
+    </section>
+  );
+}
+
+/** This function ends a span with the status of an answer: an error with a message, or OK. */
+function endSpan(span: ReturnType<BuilderTracer["startSpan"]> | undefined, error: string | undefined): void {
+  if (span === undefined) return;
+  try {
+    span.setStatus(error === undefined ? { code: 1 } : { code: 2, message: error });
+    span.end();
+  } catch {
+    // A broken tracer of the host changes nothing in the builder.
+  }
+}
+
+/** This function starts a span of the tracer port, or gives `undefined` with no tracer or a broken one. */
+function startSpan(tracer: BuilderTracer | undefined, name: string, attributes: Readonly<Record<string, string | number | boolean>>) {
+  try {
+    return tracer?.startSpan(name, { attributes });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The simple view: one job as a column of blocks. Each block is a prompt, a tool, a script or an action, with a title
+ * and one main field. A + between two blocks adds a block there. The run panel runs the workflow through the port of
+ * the host, and the output of each block shows under it. The full view shows the same document with each field.
+ */
+function SimpleView(props: { readonly run: WorkflowBuilderProps["run"]; readonly workspace: string | undefined; readonly tracer: BuilderTracer | undefined; readonly onFull: () => void }) {
+  const { doc, issues, apply, catalog, mode } = useBuilder();
+  const jobs = jobIds(doc);
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const job = chosen !== undefined && jobs.includes(chosen) ? chosen : jobs[0];
+  const [adding, setAdding] = useState<number | undefined>(undefined);
+  const [state, setState] = useState<RunView>(NO_RUN);
+  const stop = useRef<AbortController | undefined>(undefined);
+  useEffect(() => () => stop.current?.abort(), []);
+  const blocks = job === undefined ? [] : simpleBlocks(doc, job, catalog);
+  const outputs = useMemo(() => (job === undefined ? new Map<string, BlockOutput>() : blockOutputs(state.entries, job)), [state.entries, job]);
+  const hidden = job === undefined ? undefined : hiddenParts(doc, job, catalog);
+  const errors = issues.filter((issue) => issue.level === "error").length;
+  const can = props.run === undefined ? "This page gives no runner yet, so Run is off. Save the workflow, and its runs show in the runs of the workspace." : errors > 0 ? `Correct ${String(errors)} ${errors === 1 ? "problem" : "problems"} first.` : blocks.length === 0 ? "Add a block first." : undefined;
+  const run = async (): Promise<void> => {
+    const port = props.run;
+    if (port === undefined || state.running) return;
+    const control = new AbortController();
+    stop.current = control;
+    const span = startSpan(props.tracer, BUILDER_SPANS.run, { "workflow.builder.view": "simple", "workflow.steps": blocks.length });
+    const entries: RunEntry[] = [];
+    setState({ entries: [], running: true });
+    const request: BuilderRunRequest = {
+      doc,
+      workspace: props.workspace,
+      signal: control.signal,
+      onEntry: (entry) => {
+        entries.push(entry);
+        if (stop.current === control) setState({ entries: [...entries], running: true });
+      },
+    };
+    try {
+      const result = await port(request);
+      if (stop.current !== control) return;
+      try {
+        span?.setAttribute("workflow.run.id", result.run);
+        span?.setAttribute("workflow.run.status", result.status);
+      } catch {
+        // A broken tracer of the host changes nothing in the builder.
+      }
+      endSpan(span, result.status === "succeeded" ? undefined : result.why || result.status);
+      setState({ entries: result.entries.length >= entries.length ? result.entries : entries, running: false, result });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      endSpan(span, why);
+      if (stop.current === control) setState({ entries: [...entries], running: false, error: why });
+    }
+  };
+  return (
+    <div className="wfb-grid wfb-simple">
+      <div className="wfb-form">
+        {jobs.length > 1 ? (
+          <label className="wfb-bar-group">
+            <span className="wfb-bar-label">Job</span>
+            <select className="wfb-select" value={job} onChange={(event) => setChosen(event.target.value)}>
+              {jobs.map((id) => (
+                <option key={id} value={id}>
+                  {String(getIn(doc, ["value", "jobs", id, "value", "name"]) ?? id)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {job === undefined ? (
+          <button
+            type="button"
+            className="wfb-add wfb-add-job"
+            onClick={() => {
+              apply(mode === "general" ? { op: "addJob" } : { op: "addJob", job: githubJob([]) });
+            }}
+          >
+            + Start the first column of blocks
+          </button>
+        ) : (
+          <ol className="wfb-simple-column" aria-label={`The blocks of the job ${job}`}>
+            {blocks.map((block) => (
+              <Fragment key={pathKey(block.at)}>
+                <AddBetween job={job} index={block.index} open={adding === block.index} onOpen={setAdding} />
+                <SimpleBlockCard job={job} block={block} count={blocks.length} output={block.id === undefined ? undefined : outputs.get(block.id)} />
+              </Fragment>
+            ))}
+            <AddBetween job={job} index={blocks.length} open={adding === blocks.length} onOpen={setAdding} />
+          </ol>
+        )}
+      </div>
+      <div className="wfb-side">
+        <RunPanel
+          can={can}
+          state={state}
+          onRun={() => void run()}
+          onStop={() => {
+            stop.current?.abort();
+            stop.current = undefined;
+            setState((now) => ({ ...now, running: false, error: "You stopped the run." }));
+          }}
+        />
+        {hidden !== undefined && (hidden.starts > 0 || hidden.inputs > 0 || hidden.jobs > 0 || hidden.steps > 0) ? (
+          <section className="wfb-card" aria-label="The parts in the full view">
+            <p className="wfb-note">
+              {[
+                hidden.starts > 0 ? `${String(hidden.starts)} ${hidden.starts === 1 ? "start" : "starts"}` : "",
+                hidden.inputs > 0 ? `${String(hidden.inputs)} ${hidden.inputs === 1 ? "input" : "inputs"}` : "",
+                hidden.jobs > 0 ? `${String(hidden.jobs)} other ${hidden.jobs === 1 ? "job" : "jobs"}` : "",
+                hidden.steps > 0 ? `${String(hidden.steps)} other ${hidden.steps === 1 ? "step" : "steps"}` : "",
+              ]
+                .filter((part) => part !== "")
+                .join(", ")}
+              {" stay as they are. The full view changes them."}
+            </p>
+            <button type="button" className="wfb-btn" onClick={props.onFull}>
+              Open the full view
+            </button>
+          </section>
+        ) : null}
+        <AllProblems issues={issues} />
+      </div>
+    </div>
+  );
+}
+
 /**
  * This function gives the catalog for the first step of a new workflow. Only the sample gives a first step. The first
  * entry of a host catalog is not a good first step, so a host catalog gives a new workflow with no step.
@@ -1744,8 +2107,10 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, view: firstView = "full", run, tracer }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
+  // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
+  const [view, setView] = useState<BuilderView>(firstView);
   const hostCatalog = manifest !== undefined || manifestUrl !== undefined;
   const [doc, setDoc] = useState<unknown>(() => {
     const first = startDoc("new", newStepCatalog(firstCatalog(manifest, manifestUrl).catalog)).doc;
@@ -1843,7 +2208,10 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
    * reason. The document changes only through this function and a load.
    */
   const apply = (operation: Operation): OperationResult => {
+    // Each edit command gets a span of the tracer of the host: the operation, the view, and the reason of a refusal.
+    const span = startSpan(tracer, BUILDER_SPANS.edit, { "workflow.operation": operation.op, "workflow.builder.view": view });
     const result = applyOperation(doc, operation, { catalog }, GITHUB_OPERATIONS);
+    endSpan(span, result.ok ? undefined : result.why);
     if (!result.ok) {
       say(result.why);
       return result;
@@ -1926,6 +2294,13 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
           <button type="button" className="wfb-btn" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
             {`Starters (${String(WORKFLOW_STARTERS.length)})`}
           </button>
+          <span className="wfb-views" role="group" aria-label="The view">
+            {(["simple", "full"] as const).map((one) => (
+              <button key={one} type="button" className="wfb-btn" aria-pressed={view === one} onClick={() => setView(one)}>
+                {one === "simple" ? "Simple" : "Full"}
+              </button>
+            ))}
+          </span>
           <span className="wfb-tag" data-mode={mode} title="The steps of the document give the mode.">
             {mode === "general" ? "A general workflow" : "A GitHub workflow"}
           </span>
@@ -2010,6 +2385,8 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
         <p className="wfb-message" role="status" data-tone={message.tone}>
           {message.text}
         </p>
+        {view === "simple" ? <SimpleView key={`simple-${String(version)}`} run={run} workspace={workspace} tracer={tracer} onFull={() => setView("full")} /> : null}
+        {view === "full" ? (
         <div className="wfb-grid" key={version}>
           <div className="wfb-form">
             <section className="wfb-section" aria-label="The workflow">
@@ -2105,6 +2482,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             <Views doc={live} />
           </div>
         </div>
+        ) : null}
         <p className="wfb-caption">
           Each change is an edit of one workflow document. The check, the diagram, the document and the YAML come from it, thus they always agree. A general step calls a procedure of the catalog, and its inputs come from the schema of the procedure. An imported file keeps its comments.
         </p>

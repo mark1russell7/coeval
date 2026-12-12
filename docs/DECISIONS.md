@@ -7346,3 +7346,26 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - A core that holds whole documents, not changes. Rejected. A proposal needs the words of each change, and a version of changes is small.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH. Before 1.0.0, a new entry is a feature, and a feature is a PATCH.
+
+## D258 (2026-12-11): the builder has a simple view of the same document, and the host gives the runner and the tracer
+
+**Context.** A person who is new to workflows wants a short form: a list of blocks, not jobs, starts and a diagram. A block is a prompt to a model, a tool or a step. The person also wants to run the workflow and see the output of each block.
+
+**The decision.**
+
+- The builder has two views of one document: Simple and Full. The prop `view` sets the first view. The default is `full`.
+- The simple view shows the steps of one job as a column of blocks. Each block has its kind, a title and one main field.
+- A `+` between two blocks adds a block there. A prompt block is a call of a procedure with the input `prompt`.
+- The simple view changes the document only through the operations of D256. Thus a switch of the view loses no field.
+- The parts that only the full view shows stay as they are. A card counts them and opens the full view.
+- The host gives the port `run`. The builder sends the document, shows each run entry under its block, and can stop the run. With no port, Run is off, and a note tells why.
+- The host gives the port `tracer`, a subset of the OpenTelemetry tracer. Each edit command gives the span `workflow.builder.edit`, and each run gives the span `workflow.builder.run`. A refused edit or a failed run gets an error status.
+- The function `lostFields` compares two documents leaf by leaf. A test opens each sample and each starter in the two views, saves it and checks that no field is lost.
+
+**Alternatives.**
+
+- A second document model for the simple view. Rejected. Two models drift, and a switch of the view then loses fields.
+- A runner inside the builder. Rejected. The host owns the runner, its catalog and its keys.
+- A tracer of the builder. Rejected. The host owns the one context of its traces.
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH. The props are optional and keep the old behavior. Before 1.0.0, a new feature is a PATCH.
