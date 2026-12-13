@@ -98,7 +98,7 @@ export interface SavedVersion extends VersionStep<FieldChange> {
   readonly words: readonly string[];
 }
 
-/** A proposal: changes against a base version, and one choice for each change. */
+/** A proposal holds changes against a base version, and one choice for each change. */
 export interface Proposal {
   readonly number: number;
   readonly base: number;
