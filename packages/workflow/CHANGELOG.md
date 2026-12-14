@@ -1,5 +1,11 @@
 # @mark1russell7/workflow
 
+## 0.3.2
+
+### Patch Changes
+
+- 04a44b8: Two functions read the calls in a set of workflow documents. `workflowDependents` gives the workflows that call one workflow, with the names of the outputs that each caller reads. `workflowCallCycles` gives each group of workflows that call each other, with a shortest cycle of each group. PATCH: a new feature, and before 1.0.0 a new feature is a PATCH.
+
 ## 0.3.1
 
 ### Patch Changes
