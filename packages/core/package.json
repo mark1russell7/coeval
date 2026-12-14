@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./layers": "./src/layers.ts",
+    "./query": "./src/query.ts",
     "./versions": "./src/versions.ts",
     "./package.json": "./package.json"
   },
@@ -42,8 +43,11 @@
   "devDependencies": {
     "@mark1russell7/cue": "^2.1.1",
     "@mark1russell7/rigor-bench": "^0.3.1",
-    "@mark1russell7/rigor-statistics": "^0.2.0",
     "@mark1russell7/rigor-testkit": "^0.2.14",
+    "@mark1russell7/sqlite": "^0.3.12",
+    "@opentelemetry/sdk-logs": "^3.1.2",
+    "@opentelemetry/sdk-metrics": "^3.1.2",
+    "@opentelemetry/sdk-trace": "^3.1.2",
     "@types/node": "^26.6.4",
     "@vitest/coverage-v8": "^5.0.3",
     "esbuild": "^0.28.2",
@@ -64,6 +68,10 @@
         "types": "./build/layers.d.ts",
         "default": "./build/layers.js"
       },
+      "./query": {
+        "types": "./build/query.d.ts",
+        "default": "./build/query.js"
+      },
       "./versions": {
         "types": "./build/versions.d.ts",
         "default": "./build/versions.js"
@@ -74,6 +82,8 @@
   "dependencies": {
     "@mark1russell7/collections": "^0.12.0",
     "@mark1russell7/optional": "^1.7.0",
-    "@mark1russell7/rigor-generators": "^0.2.0"
+    "@mark1russell7/rigor-generators": "^0.2.0",
+    "@mark1russell7/rigor-statistics": "^0.2.0",
+    "@opentelemetry/api": "^1.10.0"
   }
 }

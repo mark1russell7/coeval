@@ -255,6 +255,47 @@ decide(numbers, { a: 1 }, { changes: [{ key: "a", value: 2 }, { key: "b", value:
 | `undo`, `redo`, `canUndo`, `canRedo` | The document before and after the present one |
 | `markSaved`, `isDirty` | The mark of a save, and the changes after the last save or load |
 
+## Queries over tables
+
+The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over tables as JSON (D261). It has no I/O and no store.
+
+- `checkQuery` checks a document against the fields of its tables. Each problem names its place as a JSON Pointer.
+- `evaluateQuery` is the reference evaluator over rows. Another evaluator, for example a compiler to SQL, must give the same result.
+- `parseSql` and `printSql` are the SQL form of a document. `parsePipeline` and `printPipeline` are its form as an aggregation of MongoDB.
+- The filter language is an input. Give the module `@procedures/client/query` as it is.
+
+```ts
+import * as filters from "@procedures/client/query";
+import { evaluateQuery, parseSql } from "@mark1russell7/coeval/query";
+
+const orders = {
+  fields: [{ name: "part", type: "text" }, { name: "count", type: "number" }],
+  rows: [
+    { id: "a", values: { part: "bolt", count: 4 } },
+    { id: "b", values: { part: "nut", count: 10 } },
+    { id: "c", values: { part: "bolt", count: 6 } },
+  ],
+};
+
+const parsed = parseSql("SELECT part, SUM(count) AS total FROM orders GROUP BY part");
+if (parsed.ok) evaluateQuery(parsed.query, new Map([["orders", orders]]), filters);
+// => the rows { part: "bolt", total: 10 } and { part: "nut", total: 10 }
+```
+
+Each evaluation makes one span, `coeval.query.evaluate`, with the tracer of the global provider of OpenTelemetry. `@mark1russell7/otel-ts` starts that provider. The span has an outcome and three counts. It has no name of a table or a column, and no value.
+
+| Name | What it is |
+| --- | --- |
+| `QueryDocument`, `QUERY_FORMAT`, `QUERY_SCHEMA` | The document `query/1` and its JSON Schema |
+| `parseQuery`, `checkQuery`, `QueryProblem` | The check of the form, and the check against the fields of the tables |
+| `tablesOfQuery` | The tables that a document names |
+| `QueryField`, `QUERY_COLUMN_TYPES` | A field of a table, and the types that a query can read. A field of another type is not a column |
+| `FilterLanguage`, `FILTER_OPERATORS`, `FILTER_POLICY` | The filter language as an input, and the operators that a query uses |
+| `evaluateQuery`, `QueryTableData`, `QueryLimits`, `QueryResult` | The evaluator, its rows, its limits on rows and time, and its result |
+| `parseSql`, `printSql`, `parsePipeline`, `printPipeline` | The text forms |
+| `problemsInText`, `QueryTextProblem`, `TextPlace` | The place in a text of each problem of its document |
+| `QUERY_SPAN`, `QUERY_ATTRIBUTES`, `QueryOutcome` | The names of the span and its attributes |
+
 ## License
 
 MIT

@@ -832,6 +832,24 @@ The entry `/versions` keeps the versions of a document and the proposals against
 | VER.KEEP-NONE | A decide that keeps no change gives the head document and an empty list of changes. It makes no version. |
 | VER.FIRST | The first changes of a document, applied to the empty document, give that document again. |
 
+## Queries over tables
+
+The entry `/query` has the document `query/1`, its checks, its reference evaluator and its text forms (D261). The fields of the tables and the filter language are inputs.
+
+| ID | Rule |
+| --- | --- |
+| QUERY.CHECK | Each problem of a document has the JSON Pointer of its part. A document with a problem gives no result. |
+| QUERY.ANSWER | Each JSON value gives a result or one problem or more, and no throw. |
+| QUERY.FILTER | A filter keeps the rows that pass it, in their order, and no other row. |
+| QUERY.JOIN | A join gives the pairs of two nested loops over the two tables. A cell with no value has no match. |
+| QUERY.GROUP | The counts and the sums of the groups add to the totals of the full table. Each group has its own values of the columns of `by`. |
+| QUERY.ORDER | An order gives the same rows in a sorted list. Rows with equal values keep their order, and a limit gives the first rows of that list. |
+| QUERY.TEXT-ROUND | The parse of a printed document gives the same document, when the document is in the normal form of its text form. |
+| QUERY.TEXT-RESULT | A document, its SQL text and its pipeline text give the same result. |
+| QUERY.TEXT-PLACE | Each problem of a text, and each problem of its document, has a place in the text. |
+| QUERY.SQL | SQLite gives the result of the reference evaluator for the SQL text of a document. The text has no limit, and the order of the rows does not count. |
+| QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. The span has no name of a table or a column, and no value. |
+
 ## The package
 
 | ID | Rule |

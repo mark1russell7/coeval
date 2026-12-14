@@ -468,6 +468,67 @@ joinRecords: build/layers.d.ts#joinRecords
 joinSetting: build/layers.d.ts#joinSetting
 readLayer: build/layers.d.ts#readLayer
 
+## ./query (build/query.d.ts): names
+
+COMPUTE_OPERATIONS: build/query.d.ts#COMPUTE_OPERATIONS
+type CheckedQuery: build/query.d.ts#CheckedQuery
+type ComputeOperation: build/query.d.ts#ComputeOperation
+FILTER_OPERATORS: build/query.d.ts#FILTER_OPERATORS
+FILTER_POLICY: build/query.d.ts#FILTER_POLICY
+type FilterLanguage: build/query.d.ts#FilterLanguage
+type FilterOperator: build/query.d.ts#FilterOperator
+type FilterPolicy: build/query.d.ts#FilterPolicy
+JOIN_KINDS: build/query.d.ts#JOIN_KINDS
+type JoinKind: build/query.d.ts#JoinKind
+MAX_QUERY_DEPTH: build/query.d.ts#MAX_QUERY_DEPTH
+MAX_QUERY_ROWS: build/query.d.ts#MAX_QUERY_ROWS
+MAX_QUERY_TEXT: build/query.d.ts#MAX_QUERY_TEXT
+type ParsedQuery: build/query.d.ts#ParsedQuery
+type ParsedQueryText: build/query.d.ts#ParsedQueryText
+QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
+QUERY_COLUMN_TYPES: build/query.d.ts#QUERY_COLUMN_TYPES
+QUERY_FORMAT: build/query.d.ts#QUERY_FORMAT
+QUERY_SCHEMA: build/query.d.ts#QUERY_SCHEMA
+QUERY_SPAN: build/query.d.ts#QUERY_SPAN
+type QueryCell: build/query.d.ts#QueryCell
+type QueryColumn: build/query.d.ts#QueryColumn
+type QueryColumnType: build/query.d.ts#QueryColumnType
+type QueryCompute: build/query.d.ts#QueryCompute
+type QueryDocument: build/query.d.ts#QueryDocument
+type QueryExpression: build/query.d.ts#QueryExpression
+type QueryField: build/query.d.ts#QueryField
+type QueryFilter: build/query.d.ts#QueryFilter
+type QueryGroup: build/query.d.ts#QueryGroup
+type QueryJoin: build/query.d.ts#QueryJoin
+type QueryLimits: build/query.d.ts#QueryLimits
+type QueryOrder: build/query.d.ts#QueryOrder
+type QueryOutcome: build/query.d.ts#QueryOutcome
+type QueryProblem: build/query.d.ts#QueryProblem
+type QueryResult: build/query.d.ts#QueryResult
+type QueryRow: build/query.d.ts#QueryRow
+type QuerySelect: build/query.d.ts#QuerySelect
+type QueryStop: build/query.d.ts#QueryStop
+type QueryTable: build/query.d.ts#QueryTable
+type QueryTableData: build/query.d.ts#QueryTableData
+type QueryTables: build/query.d.ts#QueryTables
+type QueryTextPlaces: build/query.d.ts#QueryTextPlaces
+type QueryTextProblem: build/query.d.ts#QueryTextProblem
+type QueryTextProblemKind: build/query.d.ts#QueryTextProblemKind
+type QueryTotal: build/query.d.ts#QueryTotal
+ROW_ID_COLUMN: build/query.d.ts#ROW_ID_COLUMN
+TOTAL_FUNCTIONS: build/query.d.ts#TOTAL_FUNCTIONS
+type TextPlace: build/query.d.ts#TextPlace
+type TotalFunction: build/query.d.ts#TotalFunction
+checkQuery: build/query.d.ts#checkQuery
+evaluateQuery: build/query.d.ts#evaluateQuery
+parsePipeline: build/query.d.ts#parsePipeline
+parseQuery: build/query.d.ts#parseQuery
+parseSql: build/query.d.ts#parseSql
+printPipeline: build/query.d.ts#printPipeline
+printSql: build/query.d.ts#printSql
+problemsInText: build/query.d.ts#problemsInText
+tablesOfQuery: build/query.d.ts#tablesOfQuery
+
 ## ./versions (build/versions.d.ts): names
 
 ChangeAlgebra: build/versions.d.ts#ChangeAlgebra
@@ -3213,6 +3274,297 @@ export declare function joinSetting<Layer, Value extends string | number | boole
 
 ### build/layers.d.ts#readLayer
 export declare function readLayer<Layer>(doc: Layered, addOn: Pick<AddOn<Layer, never>, "schema" | "parse">): LayerParse<Layer> | undefined;
+
+### build/query.d.ts#COMPUTE_OPERATIONS
+export declare const COMPUTE_OPERATIONS: readonly ["add", "subtract", "multiply", "divide", "concat"];
+
+### build/query.d.ts#CheckedQuery
+type CheckedQuery = {
+  readonly ok: true;
+  readonly query: QueryDocument;
+  readonly columns: readonly QueryColumn[];
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryProblem[];
+};
+
+### build/query.d.ts#ComputeOperation
+type ComputeOperation = (typeof COMPUTE_OPERATIONS)[number];
+
+### build/query.d.ts#FILTER_OPERATORS
+export declare const FILTER_OPERATORS: readonly ["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists", "$not", "$and", "$or", "$nor"];
+
+### build/query.d.ts#FILTER_POLICY
+export declare const FILTER_POLICY: FilterPolicy;
+
+### build/query.d.ts#FilterLanguage
+interface FilterLanguage {
+  readonly selectorProblems: (selector: unknown, policy: FilterPolicy) => readonly string[];
+  readonly compileSelector: (selector: QueryFilter, policy: FilterPolicy) => (item: unknown) => boolean;
+  readonly compareStorageValues: (a: unknown, b: unknown) => number;
+}
+
+### build/query.d.ts#FilterOperator
+type FilterOperator = (typeof FILTER_OPERATORS)[number];
+
+### build/query.d.ts#FilterPolicy
+interface FilterPolicy {
+  readonly operators: readonly FilterOperator[];
+}
+
+### build/query.d.ts#JOIN_KINDS
+export declare const JOIN_KINDS: readonly ["inner", "left"];
+
+### build/query.d.ts#JoinKind
+type JoinKind = (typeof JOIN_KINDS)[number];
+
+### build/query.d.ts#MAX_QUERY_DEPTH
+export declare const MAX_QUERY_DEPTH: number;
+
+### build/query.d.ts#MAX_QUERY_ROWS
+export declare const MAX_QUERY_ROWS: number;
+
+### build/query.d.ts#MAX_QUERY_TEXT
+export declare const MAX_QUERY_TEXT: number;
+
+### build/query.d.ts#ParsedQuery
+type ParsedQuery = {
+  readonly ok: true;
+  readonly query: QueryDocument;
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryProblem[];
+};
+
+### build/query.d.ts#ParsedQueryText
+type ParsedQueryText = {
+  readonly ok: true;
+  readonly query: QueryDocument;
+  readonly places: QueryTextPlaces;
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryTextProblem[];
+};
+
+### build/query.d.ts#QUERY_ATTRIBUTES
+export declare const QUERY_ATTRIBUTES: {
+  readonly outcome: "coeval.query.outcome";
+  readonly tables: "coeval.query.tables";
+  readonly rowsRead: "coeval.query.rows_read";
+  readonly rows: "coeval.query.rows";
+  readonly error: "error.type";
+};
+
+### build/query.d.ts#QUERY_COLUMN_TYPES
+export declare const QUERY_COLUMN_TYPES: readonly ["text", "number", "date", "yes-no", "link", "ref"];
+
+### build/query.d.ts#QUERY_FORMAT
+export declare const QUERY_FORMAT = "query/1";
+
+### build/query.d.ts#QUERY_SCHEMA
+export declare const QUERY_SCHEMA: Readonly<Record<string, unknown>>;
+
+### build/query.d.ts#QUERY_SPAN
+export declare const QUERY_SPAN = "coeval.query.evaluate";
+
+### build/query.d.ts#QueryCell
+type QueryCell = string | number | boolean;
+
+### build/query.d.ts#QueryColumn
+interface QueryColumn {
+  readonly name: string;
+  readonly type: QueryColumnType;
+}
+
+### build/query.d.ts#QueryColumnType
+type QueryColumnType = (typeof QUERY_COLUMN_TYPES)[number];
+
+### build/query.d.ts#QueryCompute
+interface QueryCompute {
+  readonly as: string;
+  readonly value: QueryExpression;
+}
+
+### build/query.d.ts#QueryDocument
+interface QueryDocument {
+  readonly format: typeof QUERY_FORMAT;
+  readonly from: QueryTable;
+  readonly joins?: readonly QueryJoin[] | undefined;
+  readonly compute?: readonly QueryCompute[] | undefined;
+  readonly where?: QueryFilter | undefined;
+  readonly group?: QueryGroup | undefined;
+  readonly order?: readonly QueryOrder[] | undefined;
+  readonly limit?: number | undefined;
+  readonly select?: readonly QuerySelect[] | undefined;
+}
+
+### build/query.d.ts#QueryExpression
+type QueryExpression = {
+  readonly column: string;
+} | {
+  readonly value: QueryCell;
+} | {
+  readonly op: ComputeOperation;
+  readonly args: readonly QueryExpression[];
+};
+
+### build/query.d.ts#QueryField
+interface QueryField {
+  readonly name: string;
+  readonly type: string;
+}
+
+### build/query.d.ts#QueryFilter
+interface QueryFilter {
+  readonly $and?: readonly QueryFilter[] | undefined;
+  readonly $or?: readonly QueryFilter[] | undefined;
+  readonly $nor?: readonly QueryFilter[] | undefined;
+  readonly [column: string]: unknown;
+}
+
+### build/query.d.ts#QueryGroup
+interface QueryGroup {
+  readonly by?: readonly string[] | undefined;
+  readonly totals?: readonly QueryTotal[] | undefined;
+  readonly compute?: readonly QueryCompute[] | undefined;
+  readonly having?: QueryFilter | undefined;
+}
+
+### build/query.d.ts#QueryJoin
+interface QueryJoin extends QueryTable {
+  readonly kind?: JoinKind | undefined;
+  readonly on: readonly {
+    readonly left: string;
+    readonly right: string;
+  }[];
+}
+
+### build/query.d.ts#QueryLimits
+interface QueryLimits {
+  readonly rows?: number | undefined;
+  readonly expired?: (() => boolean) | undefined;
+}
+
+### build/query.d.ts#QueryOrder
+interface QueryOrder {
+  readonly column: string;
+  readonly direction?: "asc" | "desc" | undefined;
+}
+
+### build/query.d.ts#QueryOutcome
+type QueryOutcome = "done" | "problems" | "stopped" | "error";
+
+### build/query.d.ts#QueryProblem
+interface QueryProblem {
+  readonly path: string;
+  readonly problem: string;
+}
+
+### build/query.d.ts#QueryResult
+type QueryResult = {
+  readonly ok: true;
+  readonly columns: readonly QueryColumn[];
+  readonly rows: readonly Readonly<Record<string, QueryCell | null>>[];
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryProblem[];
+  readonly stopped?: QueryStop;
+};
+
+### build/query.d.ts#QueryRow
+interface QueryRow {
+  readonly id: string;
+  readonly values: Readonly<Record<string, unknown>>;
+}
+
+### build/query.d.ts#QuerySelect
+interface QuerySelect {
+  readonly column: string;
+  readonly as?: string | undefined;
+}
+
+### build/query.d.ts#QueryStop
+type QueryStop = "rows" | "time";
+
+### build/query.d.ts#QueryTable
+interface QueryTable {
+  readonly table: string;
+  readonly as?: string | undefined;
+}
+
+### build/query.d.ts#QueryTableData
+interface QueryTableData {
+  readonly fields: readonly QueryField[];
+  readonly rows: readonly QueryRow[];
+}
+
+### build/query.d.ts#QueryTables
+type QueryTables = ReadonlyMap<string, readonly QueryField[]>;
+
+### build/query.d.ts#QueryTextPlaces
+type QueryTextPlaces = ReadonlyMap<string, TextPlace>;
+
+### build/query.d.ts#QueryTextProblem
+interface QueryTextProblem {
+  readonly kind: QueryTextProblemKind;
+  readonly problem: string;
+  readonly place: TextPlace;
+  readonly part?: string;
+}
+
+### build/query.d.ts#QueryTextProblemKind
+type QueryTextProblemKind = "syntax" | "unsupported" | "document";
+
+### build/query.d.ts#QueryTotal
+interface QueryTotal {
+  readonly as: string;
+  readonly fn: TotalFunction;
+  readonly column?: string | undefined;
+}
+
+### build/query.d.ts#ROW_ID_COLUMN
+export declare const ROW_ID_COLUMN = "_id";
+
+### build/query.d.ts#TOTAL_FUNCTIONS
+export declare const TOTAL_FUNCTIONS: readonly ["count", "sum", "min", "max", "mean"];
+
+### build/query.d.ts#TextPlace
+interface TextPlace {
+  readonly start: number;
+  readonly end: number;
+  readonly line: number;
+  readonly column: number;
+}
+
+### build/query.d.ts#TotalFunction
+type TotalFunction = (typeof TOTAL_FUNCTIONS)[number];
+
+### build/query.d.ts#checkQuery
+export declare function checkQuery(value: unknown, tables: QueryTables, filters: FilterLanguage): CheckedQuery;
+
+### build/query.d.ts#evaluateQuery
+export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits?: QueryLimits): QueryResult;
+
+### build/query.d.ts#parsePipeline
+export declare function parsePipeline(text: string): ParsedQueryText;
+
+### build/query.d.ts#parseQuery
+export declare function parseQuery(value: unknown): ParsedQuery;
+
+### build/query.d.ts#parseSql
+export declare function parseSql(text: string): ParsedQueryText;
+
+### build/query.d.ts#printPipeline
+export declare function printPipeline(query: QueryDocument): string;
+
+### build/query.d.ts#printSql
+export declare function printSql(query: QueryDocument): string;
+
+### build/query.d.ts#problemsInText
+export declare function problemsInText(places: QueryTextPlaces, problems: readonly QueryProblem[]): QueryTextProblem[];
+
+### build/query.d.ts#tablesOfQuery
+export declare function tablesOfQuery(query: QueryDocument): string[];
 
 ### build/versions.d.ts#ChangeAlgebra
 export interface ChangeAlgebra<D, C, P = unknown> {
