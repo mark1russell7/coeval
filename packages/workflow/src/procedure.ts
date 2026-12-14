@@ -69,15 +69,23 @@ const fieldsOf = (value: unknown): Rec => {
 };
 
 /**
+ * This function gives the path of the procedure of a workflow: the prefix, the workspace and the id. It does not check the
+ * segments. A document with no workspace gives an empty segment.
+ */
+export function pathOfWorkflow(doc: unknown, options: WorkflowProcedureOptions): readonly string[] {
+  const value: Rec = isRecord(doc) && doc["type"] === "workflow" && isRecord(doc["value"]) ? doc["value"] : {};
+  return [...(options.prefix ?? ["workflow"]), typeof value["workspace"] === "string" ? value["workspace"] : "", options.id];
+}
+
+/**
  * This function gives the procedure of a workflow document: its path, its workspace, and its input and output schemas. Each
  * workflow is a procedure. Its triggers only start it. An input with `required: true` and no default is a necessary field.
  */
 export function procedureOfWorkflow(doc: unknown, options: WorkflowProcedureOptions): WorkflowProcedureResult {
   const value: Rec = isRecord(doc) && doc["type"] === "workflow" && isRecord(doc["value"]) ? doc["value"] : {};
-  const prefix = options.prefix ?? ["workflow"];
   const workspace = typeof value["workspace"] === "string" ? value["workspace"] : "";
   const name = typeof value["name"] === "string" ? value["name"] : "";
-  const path = [...prefix, workspace, options.id];
+  const path = pathOfWorkflow(doc, options);
   const problems = [
     ...(isRecord(doc) && doc["type"] === "workflow" ? [] : ["The document is not a workflow."]),
     ...(name === "" ? ["The workflow has no name."] : []),

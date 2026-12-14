@@ -59,3 +59,4 @@ export type { EditResult, OutputChoice, OutputEdit, RefChoice } from "./edit.ts"
 export { OPERATIONS, applyOperation, applyOperations } from "./operations.ts";
 export type { Operation, OperationContext, OperationId, OperationResult, OperationSpec, OperationTable, OperationsResult } from "./operations.ts";
 export { type ObjectSchema, type WorkflowProcedure, type WorkflowProcedureOptions, type WorkflowProcedureResult, procedureOfWorkflow } from "./procedure.ts";
+export { type WorkflowCallCycle, type WorkflowCallOptions, type WorkflowDependent, type WorkflowOfSet, workflowCallCycles, workflowDependents } from "./calls.ts";
