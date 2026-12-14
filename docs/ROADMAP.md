@@ -70,6 +70,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | C20 | The replay diagram shows a replay only for its change and its recording. Before, a click on another change showed the old replay under the new text until the new replay came (audit s20). | done (2026-11-08) | |
 | C21 | The site serves `kpi.json` (format `kpi/1`) with seven counts from committed files: the roadmap rows, the rule IDs, the decisions, the Lean theorems and the gaps of the proofs. The build writes it after `astro build`, with the time of the commit. | done (2026-11-15) | |
 | C22 | A page of the site for the entry `/versions`, with a live diagram from real code. The reader edits a small document, saves versions and decides a proposal change by change. The diagram shows the replay and each `CONFLICT`. | next | K305 |
+| C23 | A page of the site for the entry `/query`, with a live diagram from real code. The reader edits a query as SQL, as a pipeline or as a document, and sees the rows after each step. | later | K306 |
 
 ## The kernel
 
@@ -330,6 +331,8 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K123 | A page of the site for conformance, with a live diagram (K92). It runs `conforms` on an evaluator that the reader breaks, and it shows each finding with its probe. Each duty is found, kept, permitted or hidden, with its reason (D184). | done, 2026-11-08 | K92 |
 | K130 | In a run, an effect of an evaluator asks `perform`, and only a promise gives `#CALC!` (K110). Today it gives `#CALC!` before the test of its capability, also when the host answers at once. Then RUN.SAME holds for each document whose host answers at once. | later | K110 |
 | K305 | The entry `/versions`: document versions and proposals, generic over the change algebra of a document type (D257). It has the version and proposal documents, the replay at a version, the decide, the conflict rule and the checks with the path of each bad field. It has no I/O and no store. Tests: VER.REPLAY, VER.KEEP-ALL, VER.KEEP-NONE, VER.FIRST. | in progress | |
+| K306 | The entry `/query`: a query over tables as the document `query/1`, with its checks, the reference evaluator over rows, and the SQL and pipeline text forms (D261). The filter language is an input. One span for each evaluation. Tests: the rules QUERY of the specification. | in progress | |
+| K307 | A speed gate for the evaluator and the text forms of `/query` in the bench. The evaluator is the reference, thus speed is not its goal. The gate only finds a large loss. | later | K306 |
 
 ## The kits
 

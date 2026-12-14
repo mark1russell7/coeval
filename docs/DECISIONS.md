@@ -7420,3 +7420,27 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - An error of `checkWorkflow`. Rejected. That check reads one document, and a cycle needs the set.
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: two new functions. Before 1.0.0, a new feature is a PATCH.
+
+## D261 (2026-12-14): a query over tables is the new entry `/query`, and the filter language is an input
+
+**Context.** A host had a query over tables as a JSON document, `query/1`, with its checks, a reference evaluator and two text forms. Other hosts need the same document. coeval is the home of declarative languages.
+
+**The decision.**
+
+- The new entry `/query` holds the document, its JSON Schema, the checks, the evaluator, the SQL form and the pipeline form. It has no I/O and no store.
+- The fields of the tables are an input. A field has a name and a type. A type that the entry does not know gives a field that is not a column.
+- The filter language is an input, the type `FilterLanguage`. The type is structural, thus the module `@procedures/client/query` fits it with no adapter.
+- `checkQuery` and `evaluateQuery` take the filter language. The text forms do not need it.
+- The evaluator is the reference. Another evaluator must give the same result, and the tests compare the printed SQL with SQLite.
+- Each evaluation makes one span with the tracer of the global provider of `@opentelemetry/api`. A span has an outcome and counts, with no name of a table or a column and no value.
+- The entry makes no metrics. A host measures the rate and the duration of its own procedure around the evaluation.
+
+**Alternatives.**
+
+- A dependency on `@procedures/client`. Rejected. That package depends on coeval, thus the two packages make a cycle.
+- A copy of the filter language here. Rejected. Two copies of one language drift.
+- The filter language moves to coeval, and `@procedures/client/query` gives it again from here. Not in this decision. It changes another package, and it is possible later with no change for a host that gives the language.
+- A tracer port, as the builder has (D258). Rejected for this entry. An evaluation with no port then has no span, and a host does not see the loss.
+- A new package. Rejected. The document is a declarative language with a format, checks and an evaluator, as the other languages of coeval.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH. Before 1.0.0, a new entry is a feature, and a feature is a PATCH.
