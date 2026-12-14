@@ -3,6 +3,7 @@
  *
  * - query-document.ts has the document, its JSON Schema and its checks.
  * - query-evaluate.ts has the reference evaluator over rows, and query-telemetry.ts has its span.
+ * - query-sql.ts and query-pipeline.ts have the text forms: SQL, and the aggregation pipeline of MongoDB.
  *
  * The entry has no I/O and no store. The fields of the tables, the rows and the filter language are inputs.
  */
@@ -51,4 +52,7 @@ export type {
   TotalFunction,
 } from "./query-document.ts";
 export { evaluateQuery, type QueryLimits, type QueryRow, type QueryTableData } from "./query-evaluate.ts";
+export { parsePipeline, printPipeline } from "./query-pipeline.ts";
+export { parseSql, printSql } from "./query-sql.ts";
 export { QUERY_ATTRIBUTES, QUERY_SPAN, type QueryOutcome } from "./query-telemetry.ts";
+export { MAX_QUERY_TEXT, problemsInText, type ParsedQueryText, type QueryTextPlaces, type QueryTextProblem, type QueryTextProblemKind, type TextPlace } from "./query-text.ts";

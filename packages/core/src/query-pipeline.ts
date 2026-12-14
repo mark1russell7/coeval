@@ -1,0 +1,708 @@
+/**
+ * The pipeline form of `query/1`, as an aggregation of MongoDB.
+ * `parsePipeline` gives the document of a text, and `printPipeline` gives the text of a document.
+ *
+ * ```js
+ * db.orders.aggregate([
+ *   { $project: { _id: 0, o: "$$ROOT" } },
+ *   { $lookup: { from: "parts", localField: "o.part", foreignField: "name", as: "p" } },
+ *   { $unwind: "$p" },
+ *   { $addFields: { cost: { $multiply: ["$o.count", "$p.price"] } } },
+ *   { $match: { "o.day": { $gte: "2026-12-01" } } },
+ *   { $group: { _id: { part: "$o.part" }, spent: { $sum: "$cost" } } },
+ *   { $match: { spent: { $gte: 100 } } },
+ *   { $sort: { spent: -1 } },
+ *   { $limit: 10 },
+ *   { $project: { _id: 0, part: "$_id.part", spent: 1 } }
+ * ])
+ * ```
+ *
+ * The stages:
+ * - The first `$project` puts each row of the first table below its short name. With no such stage, `count` is a column of the first table.
+ * - `$lookup` and the `$unwind` after it are one join. `preserveNullAndEmptyArrays: true` makes it a left join.
+ * - `$lookup`, `$addFields` (or `$set`) and `$match` come before `$group` in each order. After `$group`, `$addFields` and `$match` read the groups.
+ * - `$sort`, `$limit` and the last `$project` come at the end, in this order.
+ *
+ * The evaluator of `query/1` decides the result of a document. MongoDB gives another result for these cells:
+ * - A `$lookup` of a cell with no value finds the rows of the other table with no value. A join of `query/1` finds nothing.
+ * - `$sum` of no values is 0, and here it is no value. A division by 0 is an error, and here it gives no value.
+ * - `$group` with `_id: null` gives no row for a table with no rows, and here it gives one row.
+ *
+ * The text does not keep each spelling of a document. These parts come back in one normal form, with the same result:
+ * - A short name that is equal to the id of its table goes, and the direction `asc` goes. A column that comes a second time in `order` also goes.
+ * - `(a - b) - c` becomes `a - b - c`, because `$subtract` and `$divide` take two values.
+ */
+
+import { isRecord } from "@mark1russell7/optional/read";
+import {
+  aliasOf,
+  FILTER_OPERATORS,
+  QUERY_FORMAT,
+  ROW_ID_COLUMN,
+  type ComputeOperation,
+  type QueryCompute,
+  type QueryDocument,
+  type QueryExpression,
+  type QueryFilter,
+  type QueryGroup,
+  type QueryJoin,
+  type QueryOrder,
+  type QuerySelect,
+  type QueryTable,
+  type QueryTotal,
+  type TotalFunction,
+} from "./query-document.ts";
+import { readPipeline, type PipelineField, type PipelineNode, type PipelineObject, type PipelineText } from "./query-pipeline-syntax.ts";
+import { columnsOf, FreshNames, MAX_TEXT_PARTS, parseText, sameExpression, TextFault, unsupported, type Marks, type ParsedQueryText, type Span } from "./query-text.ts";
+
+const OPERATIONS: Readonly<Record<ComputeOperation, string>> = { add: "$add", subtract: "$subtract", multiply: "$multiply", divide: "$divide", concat: "$concat" };
+const TOTALS: Readonly<Record<Exclude<TotalFunction, "count">, string>> = { sum: "$sum", min: "$min", max: "$max", mean: "$avg" };
+
+// =============================================================================
+// The parser
+// =============================================================================
+
+const OPERATION_OF: ReadonlyMap<string, ComputeOperation> = /* @__PURE__ */ (() => new Map(Object.entries(OPERATIONS).map(([op, name]) => [name, op as ComputeOperation])))();
+const TOTAL_OF: ReadonlyMap<string, TotalFunction> = /* @__PURE__ */ (() => new Map(Object.entries(TOTALS).map(([fn, name]) => [name, fn as TotalFunction])))();
+
+/**
+ * The steps of a pipeline: 0 is before `$group`, 2 is after it, and the last stages come after the two. `$group` goes from step 0 to step 2.
+ * This map gives the steps where each stage is good, with the step after it.
+ */
+const STEPS: ReadonlyMap<string, readonly [from: readonly number[], to?: number]> = /* @__PURE__ */ new Map([
+  ["$lookup", [[0]]],
+  ["$unwind", [[0]]],
+  ["$addFields", [[0, 2]]],
+  ["$set", [[0, 2]]],
+  ["$match", [[0, 2]]],
+  ["$group", [[0], 2]],
+  ["$sort", [[0, 2], 3]],
+  ["$limit", [[0, 2, 3], 4]],
+  ["$project", [[0, 2, 3, 4], 5]],
+]);
+
+/** What to write in the place of a stage that a query does not have. */
+const OTHER_STAGES: ReadonlyMap<string, string> = /* @__PURE__ */ new Map([
+  ["$count", "Use $group with _id: null and { $sum: 1 }."],
+  ["$sortByCount", "Use $group with { $sum: 1 }, and then $sort."],
+  ["$skip", "Use $limit only."],
+  ["$unset", "Name the fields that you want in $project."],
+]);
+
+/** This function gives the words of a JSON value for a problem. */
+const kindOf = (node: PipelineNode): string => (node.kind === "object" ? "an object" : node.kind === "list" ? "a list" : JSON.stringify(node.value));
+
+/** This function gives an object that a stage needs. */
+function objectOf(node: PipelineNode, what: string): PipelineObject {
+  if (node.kind !== "object") throw new TextFault(node, `${what} needs an object, not ${kindOf(node)}.`);
+  return node;
+}
+
+function stringOf(node: PipelineNode, what: string): string {
+  if (node.kind !== "value" || typeof node.value !== "string") throw new TextFault(node, `${what} needs a text, not ${kindOf(node)}.`);
+  return node.value;
+}
+
+/** This function gives the one field of an object, for example the operator of `{ $sum: 1 }`. */
+function oneField(node: PipelineNode, what: string): PipelineField {
+  const { fields } = objectOf(node, what);
+  if (fields.length !== 1) throw new TextFault(fields[1]?.at ?? node, `${what} needs one field, not ${fields.length}.`);
+  return fields[0]!;
+}
+
+/** This function gives the path of a field text, for example `o.part` of `"$o.part"`. Each other value gives undefined. */
+const pathOf = (node: PipelineNode): string | undefined => (node.kind === "value" && typeof node.value === "string" && /^\$[^$]/.test(node.value) ? node.value.slice(1) : undefined);
+
+/** The meaning of one text: it makes the document of its stages. */
+class PipelineMeaning {
+  private readonly marks: Marks;
+  private readonly fresh = new FreshNames();
+  private readonly stages: readonly PipelineNode[];
+  private readonly from: QueryTable;
+  /** The name of the first table, when the rows are not below it. */
+  private readonly root: string | undefined;
+  /** The short names of the tables that a path can start with. */
+  private readonly aliases = new Set<string>();
+  /** The names of the computed columns and the totals that a stage can read. */
+  private names = new Set<string>();
+  /** Each name of the query in small letters. */
+  private readonly used = new Set<string>();
+  private readonly joins: QueryJoin[] = [];
+  private readonly compute: QueryCompute[] = [];
+  private readonly filters: { readonly filter: QueryFilter; readonly at: Span }[] = [];
+  private readonly having: { readonly filter: QueryFilter; readonly at: Span }[] = [];
+  private readonly totals: QueryTotal[] = [];
+  private readonly groupCompute: QueryCompute[] = [];
+  /** The columns of the groups by their path, for example `_id.part`. With no `$group` it is undefined. */
+  private keys: Map<string, string> | undefined;
+  private by: string[] = [];
+  private order: QueryOrder[] | undefined;
+  private limit: unknown;
+  private select: QuerySelect[] | undefined;
+
+  constructor({ table, tableAt, stages }: PipelineText, marks: Marks) {
+    this.marks = marks;
+    const names = new Set<string>();
+    for (const stage of stages) namesIn(stage, names);
+    this.fresh.keep([table, ...names]);
+    const first = stages[0] === undefined ? undefined : rootOf(stages[0]);
+    this.stages = first === undefined ? stages : stages.slice(1);
+    if (first === undefined) {
+      // A pipeline does not show the name of its table. Thus a field can have the same name, and the table then gets another one.
+      const as = names.has(table.toLowerCase()) ? ["t", ...[...names].map((_, i) => `t${i + 2}`)].find((one) => !names.has(one)) : undefined;
+      this.from = marks.set({ table, ...(as !== undefined && { as }) }, { table: tableAt, as: tableAt });
+      this.root = as ?? table;
+    } else {
+      this.from = marks.set({ table, ...(first.key !== table && { as: first.key }) }, { table: tableAt, as: first.at });
+      this.aliases.add(first.key);
+    }
+    this.used.add(aliasOf(this.from).toLowerCase());
+  }
+
+  /** This function makes the document. */
+  document(): QueryDocument {
+    let step = 0;
+    let before = "";
+    for (let i = 0; i < this.stages.length; i++) {
+      const node = this.stages[i]!;
+      const { key, at, value } = oneField(node, "a stage");
+      const steps = STEPS.get(key);
+      if (steps === undefined) throw key.startsWith("$") ? unsupported(at, key, OTHER_STAGES.get(key)) : new TextFault(at, `"${key}" is not a stage. The name of a stage starts with $, for example $match.`);
+      const [from, to = step] = steps;
+      if (!from.includes(step)) throw unsupported(at, `${key} after ${before}`, "Use this order: $lookup, $addFields and $match, then $group, then $addFields and $match, then $sort, $limit, $project.");
+      try {
+        if (key === "$lookup") this.lookup(value, at, this.stages[++i]);
+        else this.stage(key, value, at);
+      } catch (error) {
+        // Each problem names its stage.
+        throw error instanceof TextFault && !error.message.startsWith(key) ? new TextFault(error.span, `${key}: ${error.message}`, error.part) : error;
+      }
+      step = to;
+      before = key;
+    }
+    const { marks, from, joins, compute, totals, groupCompute, order, limit, select } = this;
+    const where = this.together(this.filters);
+    const having = this.together(this.having);
+    const group: QueryGroup = {
+      ...(this.by.length > 0 && { by: this.by }),
+      ...(totals.length > 0 && { totals }),
+      ...(groupCompute.length > 0 && { compute: groupCompute }),
+      ...(having !== undefined && { having }),
+    };
+    const query: QueryDocument = {
+      format: QUERY_FORMAT,
+      from,
+      ...(joins.length > 0 && { joins }),
+      ...(compute.length > 0 && { compute }),
+      ...(where !== undefined && { where }),
+      ...(this.keys !== undefined && { group }),
+      ...(order !== undefined && { order }),
+      ...(limit !== undefined && { limit: limit as number }),
+      ...(select !== undefined && { select }),
+    };
+    return marks.set(query, this.spans);
+  }
+
+  /** The places of the parts of the document that one stage gives. */
+  private readonly spans: Record<string, Span> = {};
+
+  private stage(stage: string, node: PipelineNode, at: Span): void {
+    switch (stage) {
+      case "$addFields":
+      case "$set":
+        return this.addFields(stage, objectOf(node, stage));
+      case "$match": {
+        const filter = this.filter(objectOf(node, stage));
+        (this.keys === undefined ? this.filters : this.having).push({ filter, at: node });
+        this.spans[this.keys === undefined ? "where" : "group"] ??= node;
+        return undefined;
+      }
+      case "$group":
+        this.spans["group"] = node;
+        return this.group(objectOf(node, stage));
+      case "$sort":
+        this.spans["order"] = node;
+        return this.sort(objectOf(node, stage));
+      case "$limit":
+        if (node.kind !== "value" || typeof node.value !== "number") throw new TextFault(node, `$limit needs a number, not ${kindOf(node)}.`);
+        this.spans["limit"] = node;
+        this.limit = node.value;
+        return undefined;
+      case "$project":
+        this.spans["select"] = node;
+        return this.project(objectOf(node, stage));
+      default:
+        throw unsupported(at, "$unwind with no $lookup before it", "A cell is not a list. Put $unwind after the $lookup of its table.");
+    }
+  }
+
+  // The names
+
+  /** This function keeps a new name of the query. */
+  private claim(name: string, at: Span): void {
+    const key = name.toLowerCase();
+    if (this.used.has(key)) throw unsupported(at, `a second value for the name "${name}"`, "Give the new field another name.");
+    this.used.add(key);
+  }
+
+  /** This function gives the column of a path, for example `o.part`, `cost` or `_id.part`. */
+  private column(path: string, at: Span): string {
+    if (this.names.has(path)) return path;
+    if (this.keys !== undefined) {
+      const column = this.keys.get(path);
+      if (column !== undefined) return column;
+      if (path === "_id" && this.by.length > 0) throw unsupported(at, "the full _id of a group as one value", "Name one of its fields.");
+      throw new TextFault(at, `the groups have no field "${path}". Use one of: ${[...this.keys.keys(), ...this.names].join(", ")}.`);
+    }
+    const dot = path.indexOf(".");
+    const first = dot === -1 ? path : path.slice(0, dot);
+    if (this.aliases.has(first)) {
+      if (dot === -1) throw new TextFault(at, `"${path}" is a table. Name one of its columns, for example ${path}.${ROW_ID_COLUMN}.`);
+      if (path.includes(".", dot + 1)) throw unsupported(at, "a field in a cell", "A cell is one value. Name only the table and the column.");
+      return path;
+    }
+    if (this.root === undefined) throw new TextFault(at, `the pipeline has no field "${path}" here. Start with one of: ${[...this.aliases].map((one) => `${one}.<column>`).concat([...this.names]).join(", ")}.`);
+    if (dot !== -1) throw unsupported(at, "a field in a cell", `A cell is one value, and "${first}" is not a table of a $lookup before this stage.`);
+    return `${this.root}.${path}`;
+  }
+
+  // The stages
+
+  private lookup(node: PipelineNode, at: Span, next: PipelineNode | undefined): void {
+    const fields = new Map(objectOf(node, "$lookup").fields.map((one) => [one.key, one]));
+    for (const { key, at: keyAt } of fields.values()) if (!["from", "localField", "foreignField", "let", "pipeline", "as"].includes(key)) throw new TextFault(keyAt, `$lookup has no field "${key}".`);
+    const need = (key: string): PipelineNode => {
+      const field = fields.get(key);
+      if (field === undefined) throw new TextFault(node, `$lookup needs the field "${key}".`);
+      return field.value;
+    };
+    const from = need("from");
+    const as = need("as");
+    const table = stringOf(from, "from");
+    const alias = stringOf(as, "as");
+    const short = fields.has("pipeline") || fields.has("let");
+    if (short && (fields.has("localField") || fields.has("foreignField"))) throw unsupported(at, "$lookup with localField and a pipeline", "Use localField and foreignField, or let and pipeline.");
+    const pairs = short ? this.pairs(need("pipeline"), fields.get("let")?.value) : [{ left: need("localField"), leftPath: stringOf(need("localField"), "localField"), right: need("foreignField"), rightPath: stringOf(need("foreignField"), "foreignField") }];
+    const on = pairs.map(({ left, leftPath, right, rightPath }) => this.marks.set({ left: this.column(leftPath, left), right: `${alias}.${rightPath}` }, { left, right }));
+    this.claim(alias, as);
+    this.aliases.add(alias);
+    const kind = unwindKind(alias, next, at);
+    const spans = { table: from, as, on: fields.get("localField")?.value ?? fields.get("pipeline")?.value, kind: next };
+    this.joins.push(this.marks.set({ table, ...(alias !== table && { as: alias }), ...(kind !== undefined && { kind }), on: this.marks.set(on, Object.fromEntries(pairs.map((pair, i) => [String(i), pair.left]))) }, spans));
+    this.marks.set(this.joins, { [String(this.joins.length - 1)]: node });
+  }
+
+  /** This function reads the pairs of columns of a `$lookup` with `let` and `pipeline`. */
+  private pairs(pipeline: PipelineNode, variables: PipelineNode | undefined): { readonly left: PipelineNode; readonly leftPath: string; readonly right: PipelineNode; readonly rightPath: string }[] {
+    const other = (node: Span): TextFault => unsupported(node, "a $lookup with another pipeline than equal fields", 'Use one $match with $expr, for example { $match: { $expr: { $eq: ["$name", "$$part"] } } }.');
+    const lets = new Map((variables === undefined ? [] : objectOf(variables, "let").fields).map(({ key, value }) => [key, value]));
+    const only = (node: PipelineNode | undefined, key: string, around: Span): PipelineNode => {
+      const field = node?.kind === "object" && node.fields.length === 1 ? node.fields[0]! : undefined;
+      if (field?.key !== key) throw other(node ?? around);
+      return field.value;
+    };
+    if (pipeline.kind !== "list" || pipeline.items.length !== 1) throw other(pipeline);
+    const condition = only(only(pipeline.items[0], "$match", pipeline), "$expr", pipeline);
+    const first = condition.kind === "object" ? condition.fields[0] : undefined;
+    const all = first?.key === "$and" && first.value.kind === "list" ? first.value.items : [condition];
+    return all.map((one) => {
+      const sides = only(one, "$eq", condition);
+      if (sides.kind !== "list" || sides.items.length !== 2) throw other(sides);
+      const right = sides.items.find((side) => pathOf(side) !== undefined);
+      const variable = sides.items.find((side) => side !== right);
+      const name = variable?.kind === "value" && typeof variable.value === "string" && variable.value.startsWith("$$") ? variable.value.slice(2) : undefined;
+      if (right === undefined || variable === undefined || name === undefined) throw other(sides);
+      const left = lets.get(name);
+      if (left === undefined) throw new TextFault(variable, `let has no field "${name}".`);
+      const leftPath = pathOf(left);
+      if (leftPath === undefined) throw new TextFault(left, `"${name}" of let needs a field, for example "$o.part".`);
+      return { left, leftPath, right, rightPath: pathOf(right)! };
+    });
+  }
+
+  private addFields(stage: string, { fields }: PipelineObject): void {
+    // The fields of one stage do not see one another. Thus the new names come after the last value.
+    const values = fields.map((field) => ({ ...field, expression: this.expression(field.value) }));
+    for (const { key, at, value, expression } of values) {
+      if (key.includes(".")) throw unsupported(at, `${stage} of a field in a table`, "Give the new field a name with no dot.");
+      this.claim(key, at);
+      this.add(key, at, expression, value);
+    }
+  }
+
+  private add(as: string, at: Span, value: QueryExpression, node: Span): string {
+    const list = this.keys === undefined ? this.compute : this.groupCompute;
+    if (list.length >= MAX_TEXT_PARTS) throw new TextFault(at, `the query has more than ${MAX_TEXT_PARTS} computed columns. Make it smaller.`);
+    list.push(this.marks.set({ as, value }, { as: at, value: node }));
+    this.marks.set(list, { [String(list.length - 1)]: node });
+    this.names.add(as);
+    return as;
+  }
+
+  private expression(node: PipelineNode): QueryExpression {
+    const { marks } = this;
+    if (node.kind === "list") throw unsupported(node, "a list as a value", "A cell is one value.");
+    if (node.kind === "value") {
+      const path = pathOf(node);
+      if (path !== undefined) return marks.set({ column: this.column(path, node) }, { column: node });
+      if (node.value === null) throw unsupported(node, "null as a value", "Remove the field.");
+      if (typeof node.value === "string" && node.value.startsWith("$")) throw unsupported(node, node.value, node.value === "$$ROOT" ? 'Use it only in a first stage { $project: { _id: 0, o: "$$ROOT" } }.' : "Use { $literal: … } for a text that starts with $.");
+      return marks.set({ value: node.value }, { value: node });
+    }
+    const other = node.fields.find(({ key }) => !key.startsWith("$"));
+    if (other !== undefined || node.fields.length === 0) throw unsupported(other?.at ?? node, "an object as a value", "Give each field its own name.");
+    const { key, at, value } = oneField(node, "an operation");
+    if (key === "$literal") {
+      if (value.kind !== "value" || value.value === null) throw unsupported(value, `$literal with ${kindOf(value)}`, "Give a text, a number, true or false.");
+      return marks.set({ value: value.value }, { value });
+    }
+    const op = OPERATION_OF.get(key);
+    if (op === undefined) throw unsupported(at, TOTAL_OF.has(key) ? `${key} out of $group` : key, `Use one of: ${[...OPERATION_OF.keys()].join(", ")}.`);
+    if (value.kind !== "list") throw new TextFault(value, `${key} needs a list of values, not ${kindOf(value)}.`);
+    const two = op === "subtract" || op === "divide";
+    if (two && value.items.length !== 2) throw new TextFault(value, `${key} needs two values, not ${value.items.length}.`);
+    const args = marks.set(value.items.map((item) => this.expression(item)), Object.fromEntries(value.items.map((item, i) => [String(i), item])));
+    const first = args[0];
+    // a - b - c is two stages of $subtract, and one operation of the document. An operation takes 10 values.
+    if (two && first !== undefined && "op" in first && first.op === op && first.args.length < 10) {
+      const inner = first.args.map((_, i) => [String(i), marks.get(first.args, String(i))] as const);
+      return marks.set({ op, args: marks.set([...first.args, args[1]!], Object.fromEntries([...inner, [String(first.args.length), value.items[1]!]])) }, { op: at, args: value });
+    }
+    return marks.set({ op, args }, { op: at, args: value });
+  }
+
+  /** This function gives the column of a value: a field, or a computed column with a new name. A value that the query has keeps its name. */
+  private target(node: PipelineNode): string {
+    const value = this.expression(node);
+    if ("column" in value) return value.column;
+    const known = (this.keys === undefined ? this.compute : this.groupCompute).find((one) => sameExpression(one.value, value));
+    if (known !== undefined) return known.as;
+    const name = this.fresh.make("value");
+    this.claim(name, node);
+    return this.add(name, node, value, node);
+  }
+
+  private group({ fields, start, end }: PipelineObject): void {
+    const id = fields.find(({ key }) => key === "_id");
+    if (id === undefined) throw new TextFault({ start, end }, "$group needs the field _id. Use _id: null for one group with all the rows.");
+    const keys = new Map<string, string>();
+    const by: string[] = [];
+    const spans: Record<string, Span> = {};
+    const add = (path: string, node: PipelineNode): void => {
+      const column = this.target(node);
+      keys.set(path, column);
+      if (by.includes(column)) return;
+      spans[String(by.length)] = node;
+      by.push(column);
+    };
+    const { value } = id;
+    if (value.kind === "object" && !value.fields.some(({ key }) => key.startsWith("$"))) for (const one of value.fields) add(`_id.${one.key}`, one.value);
+    else if (value.kind !== "value" || value.value !== null) add("_id", value);
+    const totals = fields.filter((one) => one !== id).map(({ key, at, value: total }) => {
+      if (key.includes(".")) throw new TextFault(at, `the name of the total "${key}" has a dot. Remove it.`);
+      this.claim(key, at);
+      return { key, at, total, ...this.total(key, total) };
+    });
+    for (const { key, at, total, fn, column, columnAt } of totals) this.totals.push(this.marks.set({ as: key, fn, ...(column !== undefined && { column }) }, { as: at, fn: total, column: columnAt }));
+    this.marks.set(this.totals, Object.fromEntries(totals.map(({ at }, i) => [String(i), at])));
+    this.by = this.marks.set(by, spans);
+    this.keys = keys;
+    // A scalar _id is the column, and the full _id of a group by one column is that column.
+    this.names = new Set(totals.map(({ key }) => key));
+    this.spans["group"] = value;
+  }
+
+  private total(name: string, node: PipelineNode): { readonly fn: TotalFunction; readonly column?: string; readonly columnAt?: Span } {
+    const { key, at, value } = oneField(node, `the total "${name}"`);
+    if (key === "$count") {
+      if (objectOf(value, "$count").fields.length > 0) throw new TextFault(value, "$count needs an empty object: { $count: {} }.");
+      return { fn: "count" };
+    }
+    const fn = TOTAL_OF.get(key);
+    if (fn === undefined) throw unsupported(at, key, `Use one of these totals: ${[...TOTAL_OF.keys()].join(", ")}, $count.`);
+    if (fn === "sum") {
+      if (value.kind === "value" && value.value === 1) return { fn: "count" };
+      const counted = countedOf(value);
+      if (counted !== undefined) return { fn: "count", column: this.target(counted), columnAt: counted };
+    }
+    return { fn, column: this.target(value), columnAt: value };
+  }
+
+  private sort({ fields, start, end }: PipelineObject): void {
+    if (fields.length === 0) throw new TextFault({ start, end }, "$sort needs one field or more.");
+    const order: QueryOrder[] = [];
+    const spans: Record<string, Span> = {};
+    for (const { key, at, value } of fields) {
+      if (value.kind === "object") throw unsupported(value, `$sort of "${key}" with an object`, "Use 1 or -1.");
+      if (value.kind !== "value" || (value.value !== 1 && value.value !== -1)) throw new TextFault(value, `"${key}" of $sort needs 1 or -1, not ${kindOf(value)}.`);
+      // The order of a full _id is the order of its fields.
+      for (const column of key === "_id" && this.keys !== undefined && !this.keys.has(key) ? this.by : [this.column(key, at)]) {
+        if (order.some((one) => one.column === column)) continue;
+        spans[String(order.length)] = at;
+        order.push(this.marks.set({ column, ...(value.value === -1 && { direction: "desc" as const }) }, { column: at, direction: value }));
+      }
+    }
+    if (order.length > 0) this.order = this.marks.set(order, spans);
+  }
+
+  private project({ fields, start, end }: PipelineObject): void {
+    const select: QuerySelect[] = [];
+    const spans: Record<string, Span> = {};
+    const add = (at: Span, column: string, as?: string, columnAt = at): void => {
+      spans[String(select.length)] = at;
+      select.push(this.marks.set({ column, ...(as !== undefined && { as }) }, { column: columnAt, as: at }));
+    };
+    /** This function adds the id that MongoDB gives: the id of the row, or each column of the group. */
+    const addId = (at: Span): void => {
+      if (this.keys !== undefined) for (const column of this.by) add(at, column);
+      else if (this.root !== undefined) add(at, `${this.root}.${ROW_ID_COLUMN}`);
+    };
+    const id = fields.find(({ key }) => key === "_id" || key.startsWith("_id."));
+    if (id === undefined) addId({ start, end });
+    for (const { key, at, value } of fields) {
+      const flag = value.kind === "value" && (typeof value.value === "number" || typeof value.value === "boolean") ? Boolean(value.value) : undefined;
+      if (flag === false) {
+        if (key !== "_id") throw unsupported(at, "$project that removes a field", `Name the fields that you want, and not "${key}".`);
+      } else if (flag === true) {
+        if (key === "_id") {
+          addId(at);
+          continue;
+        }
+        const column = this.column(key, at);
+        // The name of the result is the name in the text. A column with its table in front keeps the name of the query.
+        add(at, column, column === key || key.startsWith("_id.") ? undefined : key);
+      } else {
+        const path = pathOf(value);
+        if (path !== undefined) add(at, this.column(path, value), key, value);
+        else {
+          const expression = this.expression(value);
+          const name = this.used.has(key.toLowerCase()) ? this.fresh.make(key) : key;
+          this.claim(name, at);
+          this.add(name, at, expression, value);
+          // The other fields of the stage do not see the new one.
+          this.names.delete(name);
+          add(at, name, name === key ? undefined : key);
+        }
+      }
+    }
+    if (select.length === 0) throw new TextFault({ start, end }, "$project needs one field or more.");
+    this.select = this.marks.set(select, spans);
+  }
+
+  // The filters
+
+  /** This function joins the filters of two `$match` stages or more. */
+  private together(filters: readonly { readonly filter: QueryFilter; readonly at: Span }[]): QueryFilter | undefined {
+    if (filters.length < 2) return filters[0]?.filter;
+    const list = this.marks.set(filters.map((one) => one.filter), Object.fromEntries(filters.map((one, i) => [String(i), one.at])));
+    return this.marks.set({ $and: list }, { $and: filters[0]!.at });
+  }
+
+  private filter({ fields }: PipelineObject): QueryFilter {
+    const spans: [string, Span][] = [];
+    const entries = fields.map(({ key, at, value }) => {
+      if (!key.startsWith("$")) {
+        const column = this.column(key, at);
+        spans.push([column, at]);
+        return [column, this.condition(value, key)] as const;
+      }
+      if (!["$and", "$or", "$nor"].includes(key)) throw this.operator(key, at, "$and, $or, $nor");
+      if (value.kind !== "list") throw new TextFault(value, `${key} needs a list of filters, not ${kindOf(value)}.`);
+      spans.push([key, at]);
+      const list = value.items.map((item) => this.filter(objectOf(item, key)));
+      return [key, this.marks.set(list, Object.fromEntries(value.items.map((item, i) => [String(i), item])))] as const;
+    });
+    return this.marks.set(Object.fromEntries(entries), Object.fromEntries(spans)) as QueryFilter;
+  }
+
+  private operator(key: string, at: Span, good: string): TextFault {
+    return unsupported(at, key, `Use one of: ${good}.`);
+  }
+
+  /** This function gives the condition of one column. `checkQuery` examines its values, because it knows the type of the column. */
+  private condition(node: PipelineNode, name: string): unknown {
+    if (node.kind === "list") throw unsupported(node, "a comparison with a list", `A cell of "${name}" is one value. Use $in with the list.`);
+    if (node.kind === "value") return node.value;
+    const operators = FILTER_OPERATORS.filter((one) => !["$and", "$or", "$nor"].includes(one));
+    if (node.fields.length === 0) throw new TextFault(node, `"${name}" needs a value or an operator.`);
+    const entries = node.fields.map(({ key, at, value }) => {
+      if (!key.startsWith("$")) throw unsupported(at, "a comparison with an object", `A cell of "${name}" is one value.`);
+      if (!operators.some((one) => one === key)) throw this.operator(key, at, operators.join(", "));
+      if (key === "$not") return [key, this.condition(objectOf(value, "$not"), name)] as const;
+      if (key !== "$in" && key !== "$nin") {
+        if (value.kind !== "value") throw new TextFault(value, `${key} of "${name}" needs one value, not ${kindOf(value)}.`);
+        return [key, value.value] as const;
+      }
+      if (value.kind !== "list") throw new TextFault(value, `${key} of "${name}" needs a list of values, not ${kindOf(value)}.`);
+      const items = value.items.map((item) => {
+        if (item.kind !== "value") throw new TextFault(item, `the list of "${name}" needs single values, not ${kindOf(item)}.`);
+        return item.value;
+      });
+      return [key, this.marks.set(items, Object.fromEntries(value.items.map((item, i) => [String(i), item])))] as const;
+    });
+    return this.marks.set(Object.fromEntries(entries), Object.fromEntries(node.fields.map(({ key, value }) => [key, value])));
+  }
+}
+
+/** This function adds each name of a node to a set, in small letters: each key, and the short name of each `$lookup`. */
+function namesIn(node: PipelineNode, names: Set<string>): void {
+  if (node.kind === "list") for (const item of node.items) namesIn(item, names);
+  if (node.kind !== "object") return;
+  for (const { key, value } of node.fields) {
+    names.add(key.toLowerCase());
+    if (key === "as" && value.kind === "value" && typeof value.value === "string") names.add(value.value.toLowerCase());
+    namesIn(value, names);
+  }
+}
+
+/** This function gives the short name of the first table in a stage `{ $project: { _id: 0, o: "$$ROOT" } }`, or undefined for each other stage. */
+function rootOf(stage: PipelineNode): PipelineField | undefined {
+  const field = stage.kind === "object" && stage.fields.length === 1 ? stage.fields[0]! : undefined;
+  if (field?.key !== "$project" || field.value.kind !== "object" || field.value.fields.length !== 2) return undefined;
+  const isFlag = ({ key, value }: PipelineField): boolean => key === "_id" && value.kind === "value" && (value.value === 0 || value.value === false);
+  const root = field.value.fields.find(({ value }) => value.kind === "value" && value.value === "$$ROOT");
+  return field.value.fields.some(isFlag) ? root : undefined;
+}
+
+/** This function reads the `$unwind` after a `$lookup`, and gives the kind of the join. */
+function unwindKind(alias: string, next: PipelineNode | undefined, lookup: Span): QueryJoin["kind"] {
+  const absent = (at: Span): TextFault => unsupported(at, "$lookup with no $unwind after it", `A cell is not a list. Put { $unwind: "$${alias}" } after the $lookup.`);
+  const stage = next?.kind === "object" && next.fields.length === 1 ? next.fields[0]! : undefined;
+  if (stage?.key !== "$unwind") throw absent(lookup);
+  const { value } = stage;
+  const fields = value.kind === "object" ? value.fields : [];
+  for (const { key, at } of fields) if (key !== "path" && key !== "preserveNullAndEmptyArrays") throw unsupported(at, `${key} of $unwind`);
+  const path = value.kind === "object" ? fields.find((one) => one.key === "path")?.value : value;
+  if (path === undefined || pathOf(path) !== alias) throw absent(path ?? value);
+  const keep = fields.find((one) => one.key === "preserveNullAndEmptyArrays")?.value;
+  if (keep === undefined) return undefined;
+  if (keep.kind !== "value" || typeof keep.value !== "boolean") throw new TextFault(keep, `preserveNullAndEmptyArrays needs true or false, not ${kindOf(keep)}.`);
+  return keep.value ? "left" : "inner";
+}
+
+/** This function gives the value that a total counts: `x` of `{ $cond: [{ $gt: [x, null] }, 1, 0] }`. `$ne` is good too. */
+function countedOf(node: PipelineNode): PipelineNode | undefined {
+  const field = (one: PipelineNode | undefined, ...keys: readonly string[]): readonly PipelineNode[] => {
+    const only = one?.kind === "object" && one.fields.length === 1 ? one.fields[0]! : undefined;
+    return only !== undefined && keys.includes(only.key) && only.value.kind === "list" ? only.value.items : [];
+  };
+  const is = (one: PipelineNode | undefined, value: unknown): boolean => one?.kind === "value" && one.value === value;
+  const [test, yes, no, ...more] = field(node, "$cond");
+  const [value, none, ...others] = field(test, "$gt", "$ne");
+  return is(yes, 1) && is(no, 0) && is(none, null) && more.length + others.length === 0 ? value : undefined;
+}
+
+/** This function reads a pipeline text and gives its `query/1` document, or the problems with their places. It starts no query. */
+export function parsePipeline(text: string): ParsedQueryText {
+  return parseText(text, (marks) => new PipelineMeaning(readPipeline(text), marks).document());
+}
+
+// =============================================================================
+// The printer
+// =============================================================================
+
+/** This function gives the text of a value of a pipeline. A key has quotes only when JavaScript needs them. */
+function valueText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(valueText).join(", ")}]`;
+  if (!isRecord(value)) return JSON.stringify(value);
+  const fields = Object.entries(value).map(([key, one]) => `${/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key) ? key : JSON.stringify(key)}: ${valueText(one)}`);
+  return fields.length === 0 ? "{}" : `{ ${fields.join(", ")} }`;
+}
+
+/** The path of each column at one part of the pipeline. After `$group`, the columns of the groups are below `_id`. */
+type Paths = ReadonlyMap<string, string>;
+
+function expressionOf(value: QueryExpression, paths: Paths): unknown {
+  if ("column" in value) return `$${paths.get(value.column) ?? value.column}`;
+  if ("value" in value) return typeof value.value === "string" && value.value.startsWith("$") ? { $literal: value.value } : value.value;
+  const args = value.args.map((arg) => expressionOf(arg, paths));
+  const name = OPERATIONS[value.op];
+  return value.op === "subtract" || value.op === "divide" ? args.reduce((a, b) => ({ [name]: [a, b] })) : { [name]: args };
+}
+
+/** This function gives the `$addFields` stages of computed columns. The fields of one stage do not see one another, so a column that reads a new one starts a stage. */
+function addFieldsOf(columns: readonly QueryCompute[], paths: Paths): unknown[] {
+  const stages: Record<string, unknown>[] = [];
+  for (const { as, value } of columns) {
+    const last = stages.at(-1);
+    const stage = last === undefined || columnsOf(value).some((column) => Object.hasOwn(last, column)) ? {} : last;
+    if (stage !== last) stages.push(stage);
+    stage[as] = expressionOf(value, paths);
+  }
+  return stages.map(($addFields) => ({ $addFields }));
+}
+
+/** This function gives a filter with the path of each column. */
+function matchOf(filter: QueryFilter, paths: Paths): unknown {
+  const entries = Object.entries(filter).map(([key, value]) => (key.startsWith("$") ? [key, (value as readonly QueryFilter[]).map((one) => matchOf(one, paths))] : [paths.get(key) ?? key, value]));
+  return Object.fromEntries(entries);
+}
+
+function joinOf(join: QueryJoin): unknown[] {
+  const as = aliasOf(join);
+  const foreign = (right: string): string => {
+    if (!right.startsWith(`${as}.`)) throw new TypeError(`"${right}" is not a column of the table "${as}". Check the document with checkQuery first.`);
+    return right.slice(as.length + 1);
+  };
+  const [pair] = join.on;
+  const equal = join.on.map(({ right }, i) => ({ $eq: [`$${foreign(right)}`, `$$v${i + 1}`] }));
+  const lookup =
+    join.on.length === 1
+      ? { from: join.table, localField: pair!.left, foreignField: foreign(pair!.right), as }
+      : { from: join.table, let: Object.fromEntries(join.on.map(({ left }, i) => [`v${i + 1}`, `$${left}`])), pipeline: [{ $match: { $expr: { $and: equal } } }], as };
+  return [{ $lookup: lookup }, { $unwind: join.kind === undefined ? `$${as}` : { path: `$${as}`, preserveNullAndEmptyArrays: join.kind === "left" } }];
+}
+
+/** This function gives the paths of the columns of `by` after `$group`: `o.part` is `_id.part`. A second column `part` has its table in front. */
+function groupPaths(by: readonly string[]): Map<string, string> {
+  const names = new FreshNames();
+  return new Map(
+    by.map((column) => {
+      const name = column.split(".").at(-1)!.replace(/^_+/, "");
+      const free = names.make(name);
+      return [column, `_id.${free === name || !column.includes(".") ? free : names.make(column.replaceAll(/[^A-Za-z0-9]+/g, "_"))}`];
+    }),
+  );
+}
+
+function totalOf({ fn, column }: QueryTotal): unknown {
+  if (column === undefined) return { $sum: 1 };
+  return fn === "count" ? { $sum: { $cond: [{ $gt: [`$${column}`, null] }, 1, 0] } } : { [TOTALS[fn]]: `$${column}` };
+}
+
+/** This function gives the pipeline text of a document. The document must be good: `checkQuery` gives such a document. */
+export function printPipeline(query: QueryDocument): string {
+  const { from, joins = [], compute = [], where, group, order = [], limit, select } = query;
+  const none: Paths = new Map();
+  const by = groupPaths(group?.by ?? []);
+  const paths: Paths = group === undefined ? none : by;
+  const match = (filter: QueryFilter | undefined, at: Paths): unknown[] => (filter === undefined ? [] : [{ $match: matchOf(filter, at) }]);
+  const stages: unknown[] = [{ $project: { _id: 0, [aliasOf(from)]: "$$ROOT" } }, ...joins.flatMap(joinOf), ...addFieldsOf(compute, none), ...match(where, none)];
+  if (group !== undefined) {
+    const id = group.by === undefined ? null : Object.fromEntries([...by].map(([column, path]) => [path.slice("_id.".length), `$${column}`]));
+    stages.push({ $group: { _id: id, ...Object.fromEntries((group.totals ?? []).map((total) => [total.as, totalOf(total)])) } }, ...addFieldsOf(group.compute ?? [], paths), ...match(group.having, paths));
+  }
+  if (order.length > 0) {
+    const sort = new Map<string, number>();
+    for (const { column, direction } of order) {
+      const path = paths.get(column) ?? column;
+      // The first of two equal columns decides the order.
+      if (!sort.has(path)) sort.set(path, direction === "desc" ? -1 : 1);
+    }
+    stages.push({ $sort: Object.fromEntries(sort) });
+  }
+  if (limit !== undefined) stages.push({ $limit: limit });
+  if (select !== undefined) {
+    const items = select.map(({ column, as }): [string, unknown] => {
+      const path = paths.get(column) ?? column;
+      return as === undefined ? [path, 1] : [as, `$${path}`];
+    });
+    // A group has the field _id, and the result has it only when the query names a part of it.
+    const id = group !== undefined && !items.some(([key]) => key.startsWith("_id.")) ? { _id: 0 } : {};
+    stages.push({ $project: { ...id, ...Object.fromEntries(items) } });
+  }
+  const table = /^[a-z][a-z0-9]*$/.test(from.table) ? `db.${from.table}` : `db.getCollection(${JSON.stringify(from.table)})`;
+  // Each stage has its own line.
+  const lines = stages.map(valueText).join(",\n  ");
+  return `${table}.aggregate([\n  ${lines}\n])`;
+}
