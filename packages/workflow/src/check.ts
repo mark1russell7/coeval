@@ -234,7 +234,7 @@ export function scopeAt(doc: unknown, at: readonly Key[]): WorkflowScope | undef
 }
 
 /** This function gives the reference paths in a document: each envelope `ref` and its path. */
-function refsIn(value: unknown, at: readonly Key[], out: { path: readonly unknown[]; at: readonly Key[] }[] = []): { path: readonly unknown[]; at: readonly Key[] }[] {
+export function refsIn(value: unknown, at: readonly Key[], out: { path: readonly unknown[]; at: readonly Key[] }[] = []): { path: readonly unknown[]; at: readonly Key[] }[] {
   if (Array.isArray(value)) value.forEach((item, index) => refsIn(item, [...at, index], out));
   else if (isRecord(value)) {
     if (value["type"] === "ref" && Array.isArray(value["value"])) out.push({ path: value["value"], at });

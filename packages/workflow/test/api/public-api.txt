@@ -52,12 +52,16 @@ WORKFLOW_LANGUAGE: build/index.d.ts#WORKFLOW_LANGUAGE
 WORKFLOW_OPS: build/index.d.ts#WORKFLOW_OPS
 WORKFLOW_VERSION: build/index.d.ts#WORKFLOW_VERSION
 WORKFLOW_WORLD: build/index.d.ts#WORKFLOW_WORLD
+type WorkflowCallCycle: build/index.d.ts#WorkflowCallCycle
+type WorkflowCallOptions: build/index.d.ts#WorkflowCallOptions
 type WorkflowCheckOptions: build/index.d.ts#WorkflowCheckOptions
+type WorkflowDependent: build/index.d.ts#WorkflowDependent
 type WorkflowEdge: build/index.d.ts#WorkflowEdge
 type WorkflowGraph: build/index.d.ts#WorkflowGraph
 type WorkflowGraphOptions: build/index.d.ts#WorkflowGraphOptions
 type WorkflowIssue: build/index.d.ts#WorkflowIssue
 type WorkflowNode: build/index.d.ts#WorkflowNode
+type WorkflowOfSet: build/index.d.ts#WorkflowOfSet
 type WorkflowProcedure: build/index.d.ts#WorkflowProcedure
 type WorkflowProcedureOptions: build/index.d.ts#WorkflowProcedureOptions
 type WorkflowProcedureResult: build/index.d.ts#WorkflowProcedureResult
@@ -111,6 +115,8 @@ typeLabel: build/index.d.ts#typeLabel
 typeOfInput: build/index.d.ts#typeOfInput
 typeOfSchema: build/index.d.ts#typeOfSchema
 withCatalogs: build/index.d.ts#withCatalogs
+workflowCallCycles: build/index.d.ts#workflowCallCycles
+workflowDependents: build/index.d.ts#workflowDependents
 workflowGraph: build/index.d.ts#workflowGraph
 workflowMachine: build/index.d.ts#workflowMachine
 workflowMachineWith: build/index.d.ts#workflowMachineWith
@@ -541,6 +547,17 @@ export declare const WORKFLOW_VERSION = "0.1.0";
 ### build/index.d.ts#WORKFLOW_WORLD
 export declare const WORKFLOW_WORLD: WorldPart;
 
+### build/index.d.ts#WorkflowCallCycle
+interface WorkflowCallCycle {
+  readonly workflows: readonly string[];
+  readonly path: readonly string[];
+}
+
+### build/index.d.ts#WorkflowCallOptions
+interface WorkflowCallOptions {
+  readonly prefix?: readonly string[];
+}
+
 ### build/index.d.ts#WorkflowCheckOptions
 interface WorkflowCheckOptions {
   readonly machine?: Machine;
@@ -556,6 +573,13 @@ interface WorkflowCheckOptions {
   readonly maxPasses?: number;
   readonly caseless?: boolean;
   readonly catalogs?: CatalogHashes;
+}
+
+### build/index.d.ts#WorkflowDependent
+interface WorkflowDependent {
+  readonly id: string;
+  readonly outputs: readonly string[];
+  readonly whole: boolean;
 }
 
 ### build/index.d.ts#WorkflowEdge
@@ -592,6 +616,12 @@ interface WorkflowNode {
   readonly job?: string;
   readonly label: string;
   readonly at: readonly Key$1[];
+}
+
+### build/index.d.ts#WorkflowOfSet
+interface WorkflowOfSet {
+  readonly id: string;
+  readonly doc: unknown;
 }
 
 ### build/index.d.ts#WorkflowProcedure
@@ -792,6 +822,12 @@ export declare function typeOfSchema(schema: unknown, depth?: number): ValueType
 
 ### build/index.d.ts#withCatalogs
 export declare function withCatalogs(doc: unknown, hashes: CatalogHashes): unknown;
+
+### build/index.d.ts#workflowCallCycles
+export declare function workflowCallCycles(workflows: Iterable<WorkflowOfSet>, options?: WorkflowCallOptions): readonly WorkflowCallCycle[];
+
+### build/index.d.ts#workflowDependents
+export declare function workflowDependents(workflows: Iterable<WorkflowOfSet>, id: string, options?: WorkflowCallOptions): readonly WorkflowDependent[];
 
 ### build/index.d.ts#workflowGraph
 export declare function workflowGraph(doc: unknown, options?: WorkflowGraphOptions): WorkflowGraph;

@@ -7396,3 +7396,27 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A check that hides only the problem "no step". Rejected. Before the first edit, no problem is the fault of the person.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a new feature in the entry `/versions`. `@mark1russell7/workflow-github` gets PATCH: the new props are optional. Before 1.0.0, a new feature is a PATCH.
+
+## D260 (2026-12-14): the workflow package finds the callers of a workflow and the cycles of calls
+
+**Context.** A workflow calls another workflow as a procedure. A caller breaks when the called workflow changes the name of an output. A cycle of calls starts runs with no end. Row W53 asks a host to check the two cases when a person saves a workflow.
+
+**The decision.**
+
+- `workflowDependents(workflows, id, options)` gives the workflows that call one workflow, with the names of the outputs that each caller reads.
+- `workflowCallCycles(workflows, options)` gives the groups of workflows that call each other. The search is `stronglyConnectedComponents` of `@mark1russell7/collections`. A workflow that calls itself is a group.
+- A group gives one shortest cycle, the one through its first workflow. The path is `shortestPath` of the same package.
+- The two functions find a called workflow by the path of `procedureOfWorkflow`. The option `prefix` is the same in the three functions.
+- Only the field `do` of a step can run a call, thus only a call in that field counts. A call in an input of another call counts too.
+- A reference with no output name reads all the outputs. The caller then has `whole: true`, because no list of names is complete.
+- The first document with an id counts. Thus a host puts the edited document before the saved ones, and the cycle of its group starts at it.
+- The functions are plain, with no store. The host owns the set, the moment of the check and the message.
+
+**Alternatives.**
+
+- The search in each host. Rejected. The rules of the references and of the calls are in this package, and a copy drifts.
+- Each simple cycle of a group. Rejected. The count of the simple cycles can grow exponentially with the count of the workflows.
+- The field `workflow` of a catalog entry as the map from a call to a workflow. Rejected. A catalog holds only the workflows that a caller can call, and the set of documents gives each path with no catalog.
+- An error of `checkWorkflow`. Rejected. That check reads one document, and a cycle needs the set.
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: two new functions. Before 1.0.0, a new feature is a PATCH.

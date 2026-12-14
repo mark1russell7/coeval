@@ -78,6 +78,15 @@ A call is a document of the namespace `procedure`. The keys after `procedure` ar
 
 Each input is an expression. A call is on the run side, and its effect has the kind of its path: `procedure.git.clone`. Thus a capability names procedures, and a run without the capability of a call refuses the call.
 
+### Calls between workflows
+
+Each workflow is a procedure, and `procedureOfWorkflow` gives its path: a prefix, the workspace and the id. Thus a step calls a workflow as it calls each other procedure. Two functions read these calls in a set of documents (D260):
+
+- `workflowDependents(workflows, id, { prefix })` gives each caller of one workflow, with the names of the outputs that it reads. An output that is gone breaks its readers.
+- A caller with `whole: true` reads all the outputs as one value. Each change of an output can then change the caller.
+- `workflowCallCycles(workflows, { prefix })` gives each group of workflows that call each other. Its `path` is a shortest cycle through the first workflow of the group.
+- A host puts the edited document first in the set. The first document with an id counts, and the cycle of its group then starts at it.
+
 ### Expressions
 
 An expression is a document of the formula kit of the kernel: `lit`, `ref`, `if`, `and`, `or`, `let` and the operations. A bare JSON value in the position of an expression is a literal. The workflow language adds the operations `contains`, `startsWith`, `endsWith`, `join`, `toJSON`, `fromJSON` and `format`. A text with values in it is a `template`:
