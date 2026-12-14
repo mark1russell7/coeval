@@ -1,0 +1,550 @@
+/**
+ * A query over tables as a document, `query/1`: its schema as data, and its checks.
+ *
+ * A query is JSON. The text forms, the evaluators and the hosts read this one document. The parts operate in this order:
+ *
+ * | Part | What it does | An example |
+ * | --- | --- | --- |
+ * | `from` | The first table. `as` gives it a short name. | `{ "table": "orders", "as": "o" }` |
+ * | `joins` | Each join adds the columns of one more table, where the columns are equal. | `[{ "table": "parts", "as": "p", "kind": "left", "on": [{ "left": "o.part", "right": "p.name" }] }]` |
+ * | `compute` | New columns of each row. A column can read the columns before it. | `[{ "as": "cost", "value": { "op": "multiply", "args": [{ "column": "o.count" }, { "column": "p.price" }] } }]` |
+ * | `where` | The filter of the rows. | `{ "o.day": { "$gte": "2026-12-01" }, "cost": { "$gt": 10 } }` |
+ * | `group` | One row for each group of equal values of `by`, with its totals. | `{ "by": ["o.part"], "totals": [{ "as": "spent", "fn": "sum", "column": "cost" }, { "as": "orders", "fn": "count" }] }` |
+ * | `group.compute` | New columns of each group. | `[{ "as": "each", "value": { "op": "divide", "args": [{ "column": "spent" }, { "column": "orders" }] } }]` |
+ * | `group.having` | The filter of the groups. | `{ "spent": { "$gte": 100 } }` |
+ * | `order` | The order of the rows. The first column sorts first. | `[{ "column": "spent", "direction": "desc" }]` |
+ * | `limit` | The most rows of the result. | `10` |
+ * | `select` | The columns of the result, in order, with a new name for a column. | `[{ "column": "o.part", "as": "part" }, { "column": "spent" }]` |
+ *
+ * A full document has `format` and `from`, and each other part is optional:
+ *
+ * ```json
+ * {
+ *   "format": "query/1",
+ *   "from": { "table": "orders", "as": "o" },
+ *   "group": { "by": ["o.part"], "totals": [{ "as": "spent", "fn": "sum", "column": "o.cost" }] },
+ *   "order": [{ "column": "spent", "direction": "desc" }],
+ *   "limit": 10
+ * }
+ * ```
+ *
+ * The names of the columns:
+ * - A column of a table is `<table>.<column>`, with the short name of the table when it has one. `<table>._id` is the id of the row.
+ * - A computed column and a total have a name with no dot. Thus the two kinds of names are always different.
+ * - After `group`, only the columns of `by`, the totals and the columns of `group.compute` exist.
+ *
+ * The rules of the values:
+ * - A filter is a selector of a filter language, which the caller gives as a `FilterLanguage`. It uses the operators of `FILTER_OPERATORS`.
+ * - A cell with no value is not equal to a value. In a filter, `null` agrees with a cell that has no value.
+ * - The checks refuse an unknown table, an unknown column and a wrong type. Each problem names its place in the document as a JSON Pointer.
+ *
+ * The evaluator (query-evaluate.ts) tells the result of each part.
+ */
+
+import { isErr } from "@mark1russell7/optional";
+import { isRecord, readNumber, readTime } from "@mark1russell7/optional/read";
+import { pointerText, schemaChecker, type SchemaError } from "@mark1russell7/optional/schema";
+
+/** The value of the field `format` of each document of this language. */
+export const QUERY_FORMAT = "query/1";
+
+/**
+ * The types of the columns that a query can read. A `date` is a day, a `link` is the address of a page, and a `ref` is the id of a row of a table.
+ * A table can have a field of another type, for example a field with a formula. Such a field is not a column of a query.
+ */
+export const QUERY_COLUMN_TYPES = ["text", "number", "date", "yes-no", "link", "ref"] as const;
+
+/** One type of a column. */
+export type QueryColumnType = (typeof QUERY_COLUMN_TYPES)[number];
+
+/** One field of a table: its name and its type. The caller gives the fields, so a table of each store fits. */
+export interface QueryField {
+  readonly name: string;
+  /** One of `QUERY_COLUMN_TYPES`, or the type of a field that a query cannot read. */
+  readonly type: string;
+}
+
+/** The name of the column that has the id of a row. No field of a table can have it, because a field starts with a letter. */
+export const ROW_ID_COLUMN = "_id";
+
+/** The totals of a group. */
+export const TOTAL_FUNCTIONS = ["count", "sum", "min", "max", "mean"] as const;
+
+/** One total of a group. */
+export type TotalFunction = (typeof TOTAL_FUNCTIONS)[number];
+
+/** The operations of a computed column. `concat` joins texts, and the others calculate with numbers from left to right. */
+export const COMPUTE_OPERATIONS = ["add", "subtract", "multiply", "divide", "concat"] as const;
+
+/** One operation of a computed column. */
+export type ComputeOperation = (typeof COMPUTE_OPERATIONS)[number];
+
+/** The kinds of a join. `inner` drops a row with no match, and `left` keeps it with no values in the new columns. */
+export const JOIN_KINDS = ["inner", "left"] as const;
+
+/** One kind of a join. */
+export type JoinKind = (typeof JOIN_KINDS)[number];
+
+/** The operators that a filter of a query can use. A cell is not a list, so the operators of lists are not here. */
+export const FILTER_OPERATORS = ["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists", "$not", "$and", "$or", "$nor"] as const;
+
+/** One operator of a filter. */
+export type FilterOperator = (typeof FILTER_OPERATORS)[number];
+
+/** A filter: a selector as JSON. A key is a column with its condition, or one of `$and`, `$or` and `$nor` with a list of filters. */
+export interface QueryFilter {
+  readonly $and?: readonly QueryFilter[] | undefined;
+  readonly $or?: readonly QueryFilter[] | undefined;
+  readonly $nor?: readonly QueryFilter[] | undefined;
+  readonly [column: string]: unknown;
+}
+
+/** The rules that a query gives to its filter language. */
+export interface FilterPolicy {
+  readonly operators: readonly FilterOperator[];
+}
+
+/** The policy of the filters of a query. The filter language also has its own limits, for example on the number of clauses. */
+export const FILTER_POLICY: FilterPolicy = { operators: FILTER_OPERATORS };
+
+/**
+ * The filter language of a query, as an input. This package has no copy of it: the one copy is the entry `query` of `@procedures/client`, and that package uses this one.
+ * The type is structural, so a caller gives that module as it is:
+ *
+ * ```ts
+ * import * as filters from "@procedures/client/query";
+ * evaluateQuery(query, tables, filters);
+ * ```
+ */
+export interface FilterLanguage {
+  /** This function gives the problems of a selector, each as a sentence with no period. A good selector has none. */
+  readonly selectorProblems: (selector: unknown, policy: FilterPolicy) => readonly string[];
+  /** This function gives the test of a good selector. A key `a.b` reads the field `b` of the field `a`. */
+  readonly compileSelector: (selector: QueryFilter, policy: FilterPolicy) => (item: unknown) => boolean;
+  /** This function gives the order of two values: no value first, then numbers, texts by their UTF-16 code units, and booleans. */
+  readonly compareStorageValues: (a: unknown, b: unknown) => number;
+}
+
+/** The most rows that a query can read or make in one step, and thus the most rows of a limit. */
+export const MAX_QUERY_ROWS: number = 10_000;
+
+/** The deepest nesting of a document. A check of a document with more levels does not start. */
+export const MAX_QUERY_DEPTH: number = 32;
+
+/** The value of one cell. A date and a link are texts. */
+export type QueryCell = string | number | boolean;
+
+/** One table of a query, with its short name. */
+export interface QueryTable {
+  readonly table: string;
+  /** The short name of the table in the query. The default is the id of the table. */
+  readonly as?: string | undefined;
+}
+
+/** One join: a table, and the pairs of columns that must be equal. */
+export interface QueryJoin extends QueryTable {
+  /** The default is `inner`. */
+  readonly kind?: JoinKind | undefined;
+  /** `left` is a column of a table before this one, and `right` is a column of this table. Each pair must agree. */
+  readonly on: readonly { readonly left: string; readonly right: string }[];
+}
+
+/** The value of a computed column: a column, a fixed value, or an operation on two values or more. */
+export type QueryExpression = { readonly column: string } | { readonly value: QueryCell } | { readonly op: ComputeOperation; readonly args: readonly QueryExpression[] };
+
+/** One computed column. */
+export interface QueryCompute {
+  readonly as: string;
+  readonly value: QueryExpression;
+}
+
+/** One total of each group. Only `count` can have no column, and then it counts the rows. */
+export interface QueryTotal {
+  readonly as: string;
+  readonly fn: TotalFunction;
+  readonly column?: string | undefined;
+}
+
+/** The groups of a query. With no `by`, all the rows are one group. */
+export interface QueryGroup {
+  readonly by?: readonly string[] | undefined;
+  readonly totals?: readonly QueryTotal[] | undefined;
+  readonly compute?: readonly QueryCompute[] | undefined;
+  readonly having?: QueryFilter | undefined;
+}
+
+/** One column of the order. The default direction is `asc`. */
+export interface QueryOrder {
+  readonly column: string;
+  readonly direction?: "asc" | "desc" | undefined;
+}
+
+/** One column of the result. The default name is the name of the column in the query. */
+export interface QuerySelect {
+  readonly column: string;
+  readonly as?: string | undefined;
+}
+
+/** A query over tables: the document `query/1`. */
+export interface QueryDocument {
+  readonly format: typeof QUERY_FORMAT;
+  readonly from: QueryTable;
+  readonly joins?: readonly QueryJoin[] | undefined;
+  readonly compute?: readonly QueryCompute[] | undefined;
+  readonly where?: QueryFilter | undefined;
+  readonly group?: QueryGroup | undefined;
+  readonly order?: readonly QueryOrder[] | undefined;
+  readonly limit?: number | undefined;
+  readonly select?: readonly QuerySelect[] | undefined;
+}
+
+/** The form of the id of a table, and of its short name. */
+const TABLE = { type: "string", pattern: "^[a-z][a-z0-9-]{0,39}$" };
+/** The form of the name of a field, a computed column and a total. */
+const NAME = { type: "string", pattern: "^[A-Za-z][A-Za-z0-9_]{0,39}$" };
+const COLUMN = { type: "string", minLength: 1, maxLength: 100 };
+const FILTER = { type: "object" };
+
+/**
+ * The JSON Schema (draft 2020-12) of a document: the form of each part. `checkQuery` adds the rules that need the tables.
+ * A filter is only an object here, because the filter language has its rules.
+ */
+export const QUERY_SCHEMA: Readonly<Record<string, unknown>> = /* @__PURE__ */ (() => {
+  const list = (items: unknown, maxItems: number, minItems = 1): Readonly<Record<string, unknown>> => ({ type: "array", items, minItems, maxItems });
+  const part = (required: readonly string[], properties: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => ({ type: "object", required, properties, additionalProperties: false });
+  return {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    title: "A query over tables",
+    ...part(["format", "from"], {
+      format: { const: QUERY_FORMAT },
+      from: part(["table"], { table: TABLE, as: TABLE }),
+      joins: list(part(["table", "on"], { table: TABLE, as: TABLE, kind: { enum: JOIN_KINDS }, on: list(part(["left", "right"], { left: COLUMN, right: COLUMN }), 4) }), 8),
+      compute: { $ref: "#/$defs/compute" },
+      where: FILTER,
+      group: part([], {
+        by: list(COLUMN, 10),
+        totals: list(part(["as", "fn"], { as: NAME, fn: { enum: TOTAL_FUNCTIONS }, column: COLUMN }), 40),
+        compute: { $ref: "#/$defs/compute" },
+        having: FILTER,
+      }),
+      order: list(part(["column"], { column: COLUMN, direction: { enum: ["asc", "desc"] } }), 10),
+      limit: { type: "integer", minimum: 1, maximum: MAX_QUERY_ROWS },
+      select: list(part(["column"], { column: COLUMN, as: NAME }), 100),
+    }),
+    $defs: {
+      compute: list(part(["as", "value"], { as: NAME, value: { $ref: "#/$defs/expression" } }), 40),
+      // An expression has exactly one of column, value and op. checkQuery examines that, because an error of oneOf names each form and not the fault.
+      expression: part([], { column: COLUMN, value: { type: ["string", "number", "boolean"] }, op: { enum: COMPUTE_OPERATIONS }, args: list({ $ref: "#/$defs/expression" }, 10, 2) }),
+    },
+  };
+})();
+
+/** One problem of a document: its place as a JSON Pointer (an empty text is the full document), and the problem with its fix. */
+export interface QueryProblem {
+  readonly path: string;
+  readonly problem: string;
+}
+
+/** One column of a result: its name and its type. */
+export interface QueryColumn {
+  readonly name: string;
+  readonly type: QueryColumnType;
+}
+
+/** The limit that stopped a query. */
+export type QueryStop = "rows" | "time";
+
+/** The result of a query: its columns and rows, or the problems. `stopped` tells that a limit stopped a good document. */
+export type QueryResult =
+  | { readonly ok: true; readonly columns: readonly QueryColumn[]; readonly rows: readonly Readonly<Record<string, QueryCell | null>>[] }
+  | { readonly ok: false; readonly problems: readonly QueryProblem[]; readonly stopped?: QueryStop };
+
+/** The result of the read of a document: the document, or each problem of its form. */
+export type ParsedQuery = { readonly ok: true; readonly query: QueryDocument } | { readonly ok: false; readonly problems: readonly QueryProblem[] };
+
+/** The result of the checks of a document: the document with the columns of its result, or each problem. */
+export type CheckedQuery = { readonly ok: true; readonly query: QueryDocument; readonly columns: readonly QueryColumn[] } | { readonly ok: false; readonly problems: readonly QueryProblem[] };
+
+/** The fields of each table that a query can name, by the id of the table. */
+export type QueryTables = ReadonlyMap<string, readonly QueryField[]>;
+
+type Path = readonly (string | number)[];
+/** The columns that a part of a query can name, with their types. */
+type Scope = Map<string, QueryColumnType>;
+
+const checker = /* @__PURE__ */ schemaChecker<QueryDocument>(QUERY_SCHEMA);
+
+/** This function tells if a JSON value has more levels than `levels`. It stops at that level, so a deep value is safe. */
+function deeperThan(value: unknown, levels: number): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  return levels === 0 || Object.values(value).some((one) => deeperThan(one, levels - 1));
+}
+
+/** This function gives the words of an error of the JSON Schema. */
+function formProblem(error: SchemaError): QueryProblem {
+  const words: Readonly<Record<string, string>> = { required: "give a value here.", additionalProperties: "a query/1 document has no such field here. Remove it." };
+  return { path: error.pointer, problem: words[error.keyword] ?? `give ${error.expected}, not ${error.found}.` };
+}
+
+/** This function reads a document and checks its form. It needs no table, so a caller learns from it which tables to read. */
+export function parseQuery(value: unknown): ParsedQuery {
+  if (isErr(checker)) throw new TypeError(`the schema of query/1 is not correct: ${checker.error.map((one) => one.problem).join(" ")}`);
+  if (deeperThan(value, MAX_QUERY_DEPTH)) return { ok: false, problems: [{ path: "", problem: `the document has more than ${MAX_QUERY_DEPTH} levels. Make it simpler.` }] };
+  const result = checker.value(value);
+  return isErr(result) ? { ok: false, problems: result.error.map(formProblem) } : { ok: true, query: result.value };
+}
+
+/** This function gives the ids of the tables that a document names, each one time. */
+export function tablesOfQuery(query: QueryDocument): string[] {
+  return [...new Set([query.from, ...(query.joins ?? [])].map((ref) => ref.table))];
+}
+
+/** This function gives the short name of a table in its query. */
+export function aliasOf(ref: QueryTable): string {
+  return ref.as ?? ref.table;
+}
+
+/** The operators that join filters. */
+const LOGICAL: ReadonlySet<string> = /* @__PURE__ */ new Set(["$and", "$or", "$nor"]);
+
+/** The words for the values of each type. */
+const TYPE_WORDS: Readonly<Record<QueryColumnType, string>> = { text: "a text", number: "a number", date: "a day that exists, as YYYY-MM-DD", "yes-no": "true or false", link: "a text", ref: "the id of a row of its table, as a text" };
+
+/** This function gives the fields of a table that a query can read, with their types. */
+export function columnsOfTable(fields: readonly QueryField[]): QueryColumn[] {
+  return fields.flatMap(({ name, type }) => {
+    const known = QUERY_COLUMN_TYPES.find((one) => one === type);
+    return known === undefined ? [] : [{ name, type: known }];
+  });
+}
+
+/** This function tells if a value is a cell of a type. */
+export function isCellOf(type: QueryColumnType, value: unknown): value is QueryCell {
+  if (type === "number") return readNumber(value) !== undefined;
+  if (type === "yes-no") return typeof value === "boolean";
+  return typeof value === "string" && (type !== "date" || (value.length === 10 && readTime(value) !== undefined));
+}
+
+/** The checks of one document. Each check adds its problems to the list `problems`. */
+class QueryCheck {
+  readonly problems: QueryProblem[] = [];
+  /** Each name of the query in small letters: the short names, the computed columns and the totals. SQL does not tell "Cost" from "cost". */
+  private readonly names = new Set<string>();
+  /** The short names of the tables that do not exist. Their columns give no more problems. */
+  private readonly unknown = new Set<string>();
+  private readonly tables: QueryTables;
+  private readonly filters: FilterLanguage;
+
+  constructor(tables: QueryTables, filters: FilterLanguage) {
+    this.tables = tables;
+    this.filters = filters;
+  }
+
+  private report(path: Path, problem: string): void {
+    this.problems.push({ path: pointerText(path), problem });
+  }
+
+  /** This function keeps a new name, or reports a name that the query has. */
+  private claim(name: string, path: Path): void {
+    const key = name.toLowerCase();
+    if (this.names.has(key)) this.report(path, `the query has the name "${name}" two times. Give each table, computed column and total its own name with "as".`);
+    this.names.add(key);
+  }
+
+  /** This function gives the type of a column, or reports that the scope does not have it. */
+  private column(scope: Scope, name: string, path: Path): QueryColumnType | undefined {
+    const type = scope.get(name);
+    if (type === undefined && !this.unknown.has(name.split(".")[0]!)) this.report(path, `"${name}" is not a column at this part of the query. Use one of: ${[...scope.keys()].join(", ")}.`);
+    return type;
+  }
+
+  /** This function adds the columns of a table to the scope. */
+  private bind(scope: Scope, ref: QueryTable, path: Path): void {
+    const alias = aliasOf(ref);
+    this.claim(alias, [...path, ref.as === undefined ? "table" : "as"]);
+    const fields = this.tables.get(ref.table);
+    if (fields === undefined) {
+      this.unknown.add(alias);
+      this.report([...path, "table"], `there is no table "${ref.table}".`);
+      return;
+    }
+    for (const { name, type } of columnsOfTable(fields)) scope.set(`${alias}.${name}`, type);
+    scope.set(`${alias}.${ROW_ID_COLUMN}`, "text");
+  }
+
+  private join(scope: Scope, join: QueryJoin, path: Path): void {
+    const lefts = join.on.map((pair, i) => this.column(scope, pair.left, [...path, "on", i, "left"]));
+    const own: Scope = new Map();
+    this.bind(own, join, path);
+    for (const [i, pair] of join.on.entries()) {
+      const right = this.column(own, pair.right, [...path, "on", i, "right"]);
+      const left = lefts[i];
+      if (left !== undefined && right !== undefined && left !== right) this.report([...path, "on", i], `"${pair.left}" is of the type ${left}, and "${pair.right}" is of the type ${right}. Join two columns of one type.`);
+    }
+    for (const [name, type] of own) scope.set(name, type);
+  }
+
+  /** This function gives the type of an expression, or reports its problem. */
+  private expression(scope: Scope, value: QueryExpression, path: Path): QueryColumnType | undefined {
+    const forms = ["column", "value", "op"].filter((key) => Object.hasOwn(value, key));
+    if (forms.length !== 1 || ("args" in value && !("op" in value))) {
+      this.report(path, 'give one of "column", "value", or "op" with "args".');
+      return undefined;
+    }
+    if ("column" in value) return this.column(scope, value.column, [...path, "column"]);
+    if ("value" in value) return typeof value.value === "string" ? "text" : typeof value.value === "number" ? "number" : "yes-no";
+    if (!Array.isArray(value.args)) {
+      this.report([...path, "args"], "give two values or more.");
+      return undefined;
+    }
+    const numbers = value.op !== "concat";
+    for (const [i, arg] of value.args.entries()) {
+      const type = this.expression(scope, arg, [...path, "args", i]);
+      if (type === undefined) continue;
+      if (numbers && type !== "number") this.report([...path, "args", i], `"${value.op}" needs numbers, and this value is of the type ${type}.`);
+      if (!numbers && (type === "number" || type === "yes-no")) this.report([...path, "args", i], `"concat" needs texts, and this value is of the type ${type}.`);
+    }
+    return numbers ? "number" : "text";
+  }
+
+  private compute(scope: Scope, columns: readonly QueryCompute[], path: Path): void {
+    for (const [i, column] of columns.entries()) {
+      const type = this.expression(scope, column.value, [...path, i, "value"]);
+      this.claim(column.as, [...path, i, "as"]);
+      if (type === undefined) this.unknown.add(column.as);
+      else scope.set(column.as, type);
+    }
+  }
+
+  /** This function checks one value of a filter against the type of its column. */
+  private literal(value: unknown, type: QueryColumnType, path: Path, none: boolean): void {
+    if ((none && value === null) || isCellOf(type, value)) return;
+    this.report(path, `the column is of the type ${type}. Give ${TYPE_WORDS[type]}${none ? ", or null for no value" : ""}.`);
+  }
+
+  /** This function checks the condition of one column: a value, or an object of operators. */
+  private condition(condition: unknown, type: QueryColumnType, path: Path): void {
+    if (!isRecord(condition)) return this.literal(condition, type, path, true);
+    const entries = Object.entries(condition);
+    if (entries.length === 0) this.report(path, "give a value or an operator.");
+    for (const [operator, operand] of entries) {
+      const at = [...path, operator];
+      switch (operator) {
+        case "$eq":
+        case "$ne":
+          this.literal(operand, type, at, true);
+          break;
+        case "$gt":
+        case "$gte":
+        case "$lt":
+        case "$lte":
+          this.literal(operand, type, at, false);
+          break;
+        case "$in":
+        case "$nin":
+          if (Array.isArray(operand)) for (const [i, value] of operand.entries()) this.literal(value, type, [...at, i], true);
+          else this.report(at, "give a list of values.");
+          break;
+        case "$exists":
+          if (typeof operand !== "boolean") this.report(at, "give true or false.");
+          break;
+        case "$not":
+          if (isRecord(operand)) this.condition(operand, type, at);
+          else this.report(at, "give an object of operators.");
+          break;
+        default:
+          this.report(at, `"${operator}" is not an operator of a column. Use one of: ${FILTER_OPERATORS.filter((one) => !LOGICAL.has(one)).join(", ")}.`);
+      }
+    }
+  }
+
+  private clauses(scope: Scope, filter: unknown, path: Path): void {
+    if (!isRecord(filter)) return this.report(path, "give an object of columns with their conditions.");
+    for (const [key, condition] of Object.entries(filter)) {
+      const at = [...path, key];
+      if (LOGICAL.has(key)) {
+        if (Array.isArray(condition) && condition.length > 0) for (const [i, one] of condition.entries()) this.clauses(scope, one, [...at, i]);
+        else this.report(at, "give a list of one filter or more.");
+      } else {
+        const type = this.column(scope, key, at);
+        if (type !== undefined) this.condition(condition, type, at);
+      }
+    }
+  }
+
+  /** This function checks a filter: its columns and types first, then the limits of the filter language. */
+  private filter(scope: Scope, filter: QueryFilter, path: Path): void {
+    const before = this.problems.length;
+    this.clauses(scope, filter, path);
+    if (this.problems.length === before) for (const problem of this.filters.selectorProblems(filter, FILTER_POLICY)) this.report(path, `${problem}.`);
+  }
+
+  /** This function checks the groups, and gives the columns that exist after them. */
+  private group(scope: Scope, group: QueryGroup, path: Path): Scope {
+    const after: Scope = new Map();
+    if (group.by === undefined && group.totals === undefined) this.report(path, 'give "by", "totals" or the two.');
+    for (const [i, name] of (group.by ?? []).entries()) {
+      const type = this.column(scope, name, [...path, "by", i]);
+      if (after.has(name)) this.report([...path, "by", i], `"by" has the column "${name}" two times. Remove one.`);
+      if (type !== undefined) after.set(name, type);
+    }
+    for (const [i, total] of (group.totals ?? []).entries()) {
+      const at = [...path, "totals", i];
+      const type = this.total(scope, total, at);
+      this.claim(total.as, [...at, "as"]);
+      if (type === undefined) this.unknown.add(total.as);
+      else after.set(total.as, type);
+    }
+    this.compute(after, group.compute ?? [], [...path, "compute"]);
+    if (group.having !== undefined) this.filter(after, group.having, [...path, "having"]);
+    return after;
+  }
+
+  /** This function gives the type of a total, or reports its problem. */
+  private total(scope: Scope, total: QueryTotal, path: Path): QueryColumnType | undefined {
+    if (total.column === undefined) {
+      if (total.fn === "count") return "number";
+      this.report([...path, "column"], `"${total.fn}" needs a column. Only "count" can have none.`);
+      return undefined;
+    }
+    const type = this.column(scope, total.column, [...path, "column"]);
+    if (type === undefined || total.fn === "count") return type === undefined ? undefined : "number";
+    const good: readonly QueryColumnType[] = total.fn === "sum" || total.fn === "mean" ? ["number"] : ["number", "date", "text"];
+    if (good.includes(type)) return type;
+    this.report([...path, "column"], `"${total.fn}" needs a column of the type ${good.join(", ")}, and "${total.column}" is of the type ${type}.`);
+    return undefined;
+  }
+
+  /** This function checks each part of a document, and gives the columns of its result. */
+  run(query: QueryDocument): QueryColumn[] {
+    let scope: Scope = new Map();
+    this.bind(scope, query.from, ["from"]);
+    for (const [i, join] of (query.joins ?? []).entries()) this.join(scope, join, ["joins", i]);
+    this.compute(scope, query.compute ?? [], ["compute"]);
+    if (query.where !== undefined) this.filter(scope, query.where, ["where"]);
+    if (query.group !== undefined) scope = this.group(scope, query.group, ["group"]);
+    for (const [i, order] of (query.order ?? []).entries()) this.column(scope, order.column, ["order", i, "column"]);
+    // With no select, the result has each column but the ids of the rows. A group by an id keeps that id.
+    if (query.select === undefined) return [...scope].filter(([name]) => query.group !== undefined || !name.endsWith(`.${ROW_ID_COLUMN}`)).map(([name, type]) => ({ name, type }));
+    const columns: QueryColumn[] = [];
+    for (const [i, one] of query.select.entries()) {
+      const name = one.as ?? one.column;
+      if (columns.some((column) => column.name.toLowerCase() === name.toLowerCase())) this.report(["select", i], `the result has the name "${name}" two times. Give one of them another name with "as".`);
+      const type = this.column(scope, one.column, ["select", i, "column"]);
+      if (type !== undefined) columns.push({ name, type });
+    }
+    return columns;
+  }
+}
+
+/**
+ * This function checks a document against the fields of its tables. It gives the columns of the result, or each problem with its place.
+ * `filters` is the filter language: it has the last check of `where` and `having`.
+ */
+export function checkQuery(value: unknown, tables: QueryTables, filters: FilterLanguage): CheckedQuery {
+  const parsed = parseQuery(value);
+  if (!parsed.ok) return parsed;
+  const check = new QueryCheck(tables, filters);
+  const columns = check.run(parsed.query);
+  return check.problems.length === 0 ? { ok: true, query: parsed.query, columns } : { ok: false, problems: check.problems };
+}

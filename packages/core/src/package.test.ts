@@ -47,6 +47,10 @@ describe("the package", () => {
     expect(await unusedImport("layers.ts")).toBe("");
   });
 
+  it("[PKG.PURE] an import of the entry query that uses nothing leaves nothing in a bundle", async () => {
+    expect(await unusedImport("query.ts")).toBe("");
+  });
+
   it("[PKG.PURE] an import of the entry versions that uses nothing leaves nothing in a bundle", async () => {
     expect(await unusedImport("versions.ts")).toBe("");
   });
