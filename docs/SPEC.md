@@ -848,6 +848,7 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.TEXT-RESULT | A document, its SQL text and its pipeline text give the same result. |
 | QUERY.TEXT-PLACE | Each problem of a text, and each problem of its document, has a place in the text. |
 | QUERY.SQL | SQLite gives the result of the reference evaluator for the SQL text of a document. The text has no limit, and the order of the rows does not count. |
+| QUERY.REF-JOIN | A join of a `ref` column with the `_id` of its table gives the rows of a nested loop over the rows, no more and no less. A ref to a row that does not exist has no match. The checks refuse a ref join to another table, and a ref with no table. |
 | QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. The span has no name of a table or a column, and no value. |
 
 ## The package

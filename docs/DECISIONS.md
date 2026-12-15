@@ -7444,3 +7444,24 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A new package. Rejected. The document is a declarative language with a format, checks and an evaluator, as the other languages of coeval.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH. Before 1.0.0, a new entry is a feature, and a feature is a PATCH.
+
+## D263 (2026-12-15): a query follows a `ref` column with a join on `_id`, and the field of the `ref` column names its table
+
+**Context.** A cell of the type `ref` has the id of a row of another table. A query must read the columns of that linked row. Before, the checks refused each join of a `ref` column with `_id`, because the two columns have different types. A `QueryField` did not tell the table of a `ref` field.
+
+**The decision.**
+
+- `QueryField` gets the optional field `table`: the id of the table whose rows a `ref` field links to.
+- A join through a `ref` column is a usual join with one pair: the `ref` column and the `_id` of the linked table. For example, `{ "left": "o.part", "right": "p._id" }`. The pair can also go from `_id` to the `ref` column. Then a row finds each row that links to it.
+- The checks have the join rule. A `ref` column joins only a `ref` column or an `_id` column, and the two columns name the rows of one table. A `ref` field with no `table` cannot join an `_id` column, and the problem tells the fix.
+- The evaluator needs no new step. A ref cell is a text, and it agrees with the id of the linked row. A ref to a row that does not exist has no match.
+- `linksOfQuery` gives each link of the tables of a query, with the columns of the linked table. `joinOfLink` gives the join that follows a link. A form offers the columns of each linked table with them.
+- A property test compares the evaluator with a nested loop over the rows. It has one link, two links and a link in the other direction, with inner and left joins. It also compares the SQL text in SQLite and the round trip of the two text forms.
+
+**Alternatives.**
+
+- A new form of a join, `{ "via": "o.part", "as": "p" }`. Rejected. The SQL form and the pipeline form then need a new syntax or a lossy round trip, and `printSql` needs the fields of the tables. A join on `_id` is already the usual form of SQL and of a `$lookup`.
+- A `ref` column agrees with each `_id` column. Rejected. A join to the wrong table then gives no row and no problem.
+- The link rules (a join table of a link from many to many, the end names of a link) in this entry. Not in this decision. A catalog of the tables of a store has them, and it gives the joins of this entry.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH. The new field `table` is optional, and the two functions are new. A document that the checks took before has the same result. Before 1.0.0, a feature is a PATCH.

@@ -332,6 +332,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K130 | In a run, an effect of an evaluator asks `perform`, and only a promise gives `#CALC!` (K110). Today it gives `#CALC!` before the test of its capability, also when the host answers at once. Then RUN.SAME holds for each document whose host answers at once. | later | K110 |
 | K305 | The entry `/versions`: document versions and proposals, generic over the change algebra of a document type (D257). It has the version and proposal documents, the replay at a version, the decide, the conflict rule and the checks with the path of each bad field. It has no I/O and no store. Tests: VER.REPLAY, VER.KEEP-ALL, VER.KEEP-NONE, VER.FIRST. | in progress | |
 | K306 | The entry `/query`: a query over tables as the document `query/1`, with its checks, the reference evaluator over rows, and the SQL and pipeline text forms (D261). The filter language is an input. One span for each evaluation. Tests: the rules QUERY of the specification. | in progress | |
+| K310 | A join through a `ref` column in `/query` (D263). A `ref` field names its table, and a join of the field with the `_id` of that table reads the columns of the linked row. `linksOfQuery` gives the links for a form. Test: QUERY.REF-JOIN. | in progress | K306 |
 | K307 | A speed gate for the evaluator and the text forms of `/query` in the bench. The evaluator is the reference, thus speed is not its goal. The gate only finds a large loss. | later | K306 |
 
 ## The kits
