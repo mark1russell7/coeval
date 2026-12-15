@@ -333,6 +333,8 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K305 | The entry `/versions`: document versions and proposals, generic over the change algebra of a document type (D257). It has the version and proposal documents, the replay at a version, the decide, the conflict rule and the checks with the path of each bad field. It has no I/O and no store. Tests: VER.REPLAY, VER.KEEP-ALL, VER.KEEP-NONE, VER.FIRST. | in progress | |
 | K306 | The entry `/query`: a query over tables as the document `query/1`, with its checks, the reference evaluator over rows, and the SQL and pipeline text forms (D261). The filter language is an input. One span for each evaluation. Tests: the rules QUERY of the specification. | in progress | |
 | K307 | A speed gate for the evaluator and the text forms of `/query` in the bench. The evaluator is the reference, thus speed is not its goal. The gate only finds a large loss. | later | K306 |
+| K308 | `compileSqlite` of `/query`: a document to SQL text for SQLite, with parameters and the stored names of a name map (D262). A property test gives the same rows in SQLite and in the evaluator. Tests: the rules QUERY.SQLITE of the specification. | in progress | K306 |
+| K309 | A wrapper of `compileSqlite` as a procedure, and a collation of SQLite that sorts texts by their UTF-16 code units. Then the collation does not differ. | later | K308 |
 
 ## The kits
 
