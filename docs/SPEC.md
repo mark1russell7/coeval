@@ -848,6 +848,15 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.TEXT-RESULT | A document, its SQL text and its pipeline text give the same result. |
 | QUERY.TEXT-PLACE | Each problem of a text, and each problem of its document, has a place in the text. |
 | QUERY.SQL | SQLite gives the result of the reference evaluator for the SQL text of a document. The text has no limit, and the order of the rows does not count. |
+| QUERY.SQLITE-SAME | SQLite gives the rows of the reference evaluator for the text of `compileSqlite`. Only the order of the rows of a tie can differ. |
+| QUERY.SQLITE-PARAMETERS | The text of `compileSqlite` has no value of the document. Each value is a parameter. |
+| QUERY.SQLITE-NAMES | The text of `compileSqlite` has the stored names of the name map, and no name of the document. A table or a field with no stored name is a problem. |
+| QUERY.SQLITE-TIES | The order of the rows of a tie can differ from the evaluator. A limit can then keep other rows of the last tie. |
+| QUERY.SQLITE-COLLATION | SQLite sorts texts by their code points, and the evaluator by their UTF-16 code units. Equality and groups do not differ. |
+| QUERY.SQLITE-SUM | SQLite adds a sum and a mean with compensation. Thus the last bits of a sum with a fraction can differ. |
+| QUERY.SQLITE-EMPTY | A total of no cell is `null`, and `count` of no cell is 0, as in the evaluator. |
+| QUERY.SQLITE-CELLS | SQLite reads a stored cell of a wrong type, and the evaluator drops it. `sqliteCellOf` gives the stored form of each cell. |
+| QUERY.SQLITE-LIMITS | The text has no limit on rows or time. The host sets its limits on the connection. |
 | QUERY.REF-JOIN | A join of a `ref` column with the `_id` of its table gives the rows of a nested loop over the rows, no more and no less. A ref to a row that does not exist has no match. The checks refuse a ref join to another table, and a ref with no table. |
 | QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. The span has no name of a table or a column, and no value. |
 

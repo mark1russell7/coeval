@@ -283,6 +283,22 @@ if (parsed.ok) evaluateQuery(parsed.query, new Map([["orders", orders]]), filter
 // => the rows { part: "bolt", total: 10 } and { part: "nut", total: 10 }
 ```
 
+`compileSqlite` gives SQL text for SQLite (D262). The text has no value: each value is a parameter. The text has no name of the document: the caller gives the stored name of each table and column.
+
+```ts
+import { compileSqlite, readSqliteRows } from "@mark1russell7/coeval/query";
+
+const names = new Map([["orders", { table: "t_7f3a", id: "row_id", fields: { part: "f_01", count: "f_02" } }]]);
+const compiled = compileSqlite(query, new Map([["orders", orders.fields]]), names, filters);
+if (compiled.ok) {
+  const statement = db.prepare(compiled.sql.text);
+  statement.setReturnArrays(true);
+  readSqliteRows(compiled.sql.columns, statement.all(...compiled.sql.parameters));
+}
+```
+
+SQLite gives the rows of the evaluator, except for the parts that differ by design. These parts are the order of ties, the collation of text and the last bits of a sum with a fraction. A stored cell of a wrong type and the limits also differ. The module comment of `query-sqlite.ts` tells each one.
+
 A join through a `ref` column reads the columns of the linked row:
 
 ```ts
@@ -313,7 +329,9 @@ Each evaluation makes one span, `coeval.query.evaluate`, with the tracer of the 
 | `evaluateQuery`, `QueryTableData`, `QueryLimits`, `QueryResult` | The evaluator, its rows, its limits on rows and time, and its result |
 | `parseSql`, `printSql`, `parsePipeline`, `printPipeline` | The text forms |
 | `problemsInText`, `QueryTextProblem`, `TextPlace` | The place in a text of each problem of its document |
-| `QUERY_SPAN`, `QUERY_ATTRIBUTES`, `QueryOutcome` | The names of the span and its attributes |
+| `compileSqlite`, `SqliteNames`, `SqliteQuery` | The SQL text for SQLite, with parameters and the stored names of a name map |
+| `sqliteCellOf`, `readSqliteRows` | The stored form of a cell, and the rows of the evaluator from the rows of SQLite |
+| `QUERY_SPAN`, `QUERY_COMPILE_SPAN`, `QUERY_ATTRIBUTES`, `QueryOutcome` | The names of the spans and their attributes |
 
 ## License
 

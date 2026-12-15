@@ -1,5 +1,5 @@
 /**
- * The telemetry of the evaluator of `query/1`: one span for each evaluation.
+ * The telemetry of the entry `/query`: one span for each evaluation, and one span for each compile to SQL for SQLite.
  *
  * - The tracer comes from the global provider of `@opentelemetry/api`. A host starts the provider, for example with `@mark1russell7/otel-ts`.
  *   With no provider, the span does nothing. This module registers nothing.
@@ -23,9 +23,16 @@ export const QUERY_ATTRIBUTES = {
   rowsRead: "coeval.query.rows_read",
   /** The count of the rows of the result. */
   rows: "coeval.query.rows",
+  /** The count of the parameters of the SQL text of a compile. */
+  parameters: "coeval.query.parameters",
+  /** The database of a compile, as in the semantic conventions of OpenTelemetry. Its value is `sqlite`. */
+  system: "db.system.name",
   /** The class of a thrown error, as in the semantic conventions of OpenTelemetry. */
   error: "error.type",
 } as const;
+
+/** The name of the span of one compile to SQL for SQLite. */
+export const QUERY_COMPILE_SPAN = "coeval.query.compile";
 
 /**
  * The outcome of an evaluation.
@@ -56,6 +63,35 @@ export function evaluationSpan(): EvaluationSpan {
   return {
     end: ({ outcome, tables, rowsRead, rows }) => {
       span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: outcome, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.rowsRead]: rowsRead, [QUERY_ATTRIBUTES.rows]: rows });
+      span.end();
+    },
+    fail: (error) => {
+      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: error instanceof Error ? error.name : "_OTHER" });
+      span.setStatus({ code: SpanStatusCode.ERROR });
+      span.end();
+    },
+  };
+}
+
+/** The facts of a compile that came to its end. A compile with problems has no parameters. */
+interface CompileFacts {
+  readonly outcome: "done" | "problems";
+  readonly tables: number;
+  readonly parameters: number;
+}
+
+/** The open span of one compile. One of the two functions ends it. */
+interface CompileSpan {
+  readonly end: (facts: CompileFacts) => void;
+  readonly fail: (error: unknown) => void;
+}
+
+/** This function starts the span of one compile to SQL for SQLite. The span has counts only, as the span of an evaluation. */
+export function compileSpan(): CompileSpan {
+  const span = trace.getTracer("@mark1russell7/coeval").startSpan(QUERY_COMPILE_SPAN, { attributes: { [QUERY_ATTRIBUTES.system]: "sqlite" } });
+  return {
+    end: ({ outcome, tables, parameters }) => {
+      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: outcome, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.parameters]: parameters });
       span.end();
     },
     fail: (error) => {

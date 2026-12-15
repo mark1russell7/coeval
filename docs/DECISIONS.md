@@ -7445,6 +7445,32 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH. Before 1.0.0, a new entry is a feature, and a feature is a PATCH.
 
+## D262 (2026-12-15): `compileSqlite` gives SQL text for SQLite with parameters and stored names
+
+**Context.** A store keeps the tables of `query/1` in SQLite. The text of `printSql` is for a person: it has the values and the names of the document. A store needs a text with parameters, and the names of its catalog.
+
+**The decision.**
+
+- `compileSqlite` checks a document and gives SQL text, the list of its parameters and the columns of the result.
+- The text has no value of the document. Each value is a parameter `?`. Thus no value can change the text.
+- The text has no name of the document. The caller gives a name map: the stored name of each table, of its column of ids and of each field. Later the catalog of the store gives that map.
+- Short names, computed columns and totals get new names (`t0`, `c0`, `s0`). Thus a name of a person does not go into the text.
+- Each part of the document is one layer of a `WITH` clause, in the order of the evaluator.
+- Each condition of a filter is 0 or 1, and not `NULL`. Thus `$not` and `$nor` keep the rules of the filter language.
+- The arithmetic is on `REAL` values. A result that is not a finite number is `NULL`, as in the evaluator.
+- The parts that differ by design have a list, and each part has a test. They are the order of ties, the collation of text and a sum with a fraction. A stored cell of a wrong type and the limits also differ.
+- A property test gives the same rows in SQLite and in the evaluator for generated documents over generated tables. It accepts each order of a tie.
+- Each compile makes one span, `coeval.query.compile`, with counts only.
+
+**Alternatives.**
+
+- A change of `printSql`. Rejected. Its text is for a person and must give back the document, with its names and values.
+- The names of the document in the text, with quotes. Rejected. A rename of a column then changes each stored query, and a person sees the stored layout.
+- A collation of SQLite that sorts by UTF-16 code units. Not in this decision. `node:sqlite` has no function that adds a collation. The difference stays in the list until a host has one.
+- An order of ties by the ids of the rows. Not in this decision. The evaluator keeps the order of the caller, and no SQL text gives that order for groups.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new functions in the entry `/query`. Before 1.0.0, a new feature is a PATCH.
+
 ## D263 (2026-12-15): a query follows a `ref` column with a join on `_id`, and the field of the `ref` column names its table
 
 **Context.** A cell of the type `ref` has the id of a row of another table. A query must read the columns of that linked row. Before, the checks refused each join of a `ref` column with `_id`, because the two columns have different types. A `QueryField` did not tell the table of a `ref` field.
