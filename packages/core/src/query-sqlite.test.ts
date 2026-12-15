@@ -391,8 +391,8 @@ describe("the span of a compile", () => {
  */
 const EXACT: Values = { ...VALUES, number: fc.constantFrom(-3, -0.5, 0, 0.25, 1, 2, 10, 1024) };
 
-describe.each(SEEDS)("[QUERY.SQLITE-SAME] the rows of SQLite and of the evaluator, seed %i", (seed) => {
-  it("gives the same rows for each generated document over generated tables, with ties in any order", () => {
+describe.each(SEEDS)("the rows of SQLite and of the evaluator, seed %i", (seed) => {
+  it("[QUERY.SQLITE-SAME] gives the same rows for each generated document over generated tables, with ties in any order", () => {
     let compared = 0;
     let rows = 0;
     const covered = { joins: 0, groups: 0, orders: 0, limits: 0, filters: 0 };
