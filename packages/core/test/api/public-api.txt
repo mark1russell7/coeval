@@ -472,6 +472,7 @@ readLayer: build/layers.d.ts#readLayer
 
 COMPUTE_OPERATIONS: build/query.d.ts#COMPUTE_OPERATIONS
 type CheckedQuery: build/query.d.ts#CheckedQuery
+type CompiledSqlite: build/query.d.ts#CompiledSqlite
 type ComputeOperation: build/query.d.ts#ComputeOperation
 FILTER_OPERATORS: build/query.d.ts#FILTER_OPERATORS
 FILTER_POLICY: build/query.d.ts#FILTER_POLICY
@@ -487,6 +488,7 @@ type ParsedQuery: build/query.d.ts#ParsedQuery
 type ParsedQueryText: build/query.d.ts#ParsedQueryText
 QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
 QUERY_COLUMN_TYPES: build/query.d.ts#QUERY_COLUMN_TYPES
+QUERY_COMPILE_SPAN: build/query.d.ts#QUERY_COMPILE_SPAN
 QUERY_FORMAT: build/query.d.ts#QUERY_FORMAT
 QUERY_SCHEMA: build/query.d.ts#QUERY_SCHEMA
 QUERY_SPAN: build/query.d.ts#QUERY_SPAN
@@ -516,10 +518,15 @@ type QueryTextProblem: build/query.d.ts#QueryTextProblem
 type QueryTextProblemKind: build/query.d.ts#QueryTextProblemKind
 type QueryTotal: build/query.d.ts#QueryTotal
 ROW_ID_COLUMN: build/query.d.ts#ROW_ID_COLUMN
+type SqliteNames: build/query.d.ts#SqliteNames
+type SqliteParameter: build/query.d.ts#SqliteParameter
+type SqliteQuery: build/query.d.ts#SqliteQuery
+type SqliteTableNames: build/query.d.ts#SqliteTableNames
 TOTAL_FUNCTIONS: build/query.d.ts#TOTAL_FUNCTIONS
 type TextPlace: build/query.d.ts#TextPlace
 type TotalFunction: build/query.d.ts#TotalFunction
 checkQuery: build/query.d.ts#checkQuery
+compileSqlite: build/query.d.ts#compileSqlite
 evaluateQuery: build/query.d.ts#evaluateQuery
 parsePipeline: build/query.d.ts#parsePipeline
 parseQuery: build/query.d.ts#parseQuery
@@ -527,6 +534,8 @@ parseSql: build/query.d.ts#parseSql
 printPipeline: build/query.d.ts#printPipeline
 printSql: build/query.d.ts#printSql
 problemsInText: build/query.d.ts#problemsInText
+readSqliteRows: build/query.d.ts#readSqliteRows
+sqliteCellOf: build/query.d.ts#sqliteCellOf
 tablesOfQuery: build/query.d.ts#tablesOfQuery
 
 ## ./versions (build/versions.d.ts): names
@@ -3288,6 +3297,15 @@ type CheckedQuery = {
   readonly problems: readonly QueryProblem[];
 };
 
+### build/query.d.ts#CompiledSqlite
+type CompiledSqlite = {
+  readonly ok: true;
+  readonly sql: SqliteQuery;
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryProblem[];
+};
+
 ### build/query.d.ts#ComputeOperation
 type ComputeOperation = (typeof COMPUTE_OPERATIONS)[number];
 
@@ -3352,11 +3370,16 @@ export declare const QUERY_ATTRIBUTES: {
   readonly tables: "coeval.query.tables";
   readonly rowsRead: "coeval.query.rows_read";
   readonly rows: "coeval.query.rows";
+  readonly parameters: "coeval.query.parameters";
+  readonly system: "db.system.name";
   readonly error: "error.type";
 };
 
 ### build/query.d.ts#QUERY_COLUMN_TYPES
 export declare const QUERY_COLUMN_TYPES: readonly ["text", "number", "date", "yes-no", "link", "ref"];
+
+### build/query.d.ts#QUERY_COMPILE_SPAN
+export declare const QUERY_COMPILE_SPAN = "coeval.query.compile";
 
 ### build/query.d.ts#QUERY_FORMAT
 export declare const QUERY_FORMAT = "query/1";
@@ -3525,6 +3548,26 @@ interface QueryTotal {
 ### build/query.d.ts#ROW_ID_COLUMN
 export declare const ROW_ID_COLUMN = "_id";
 
+### build/query.d.ts#SqliteNames
+type SqliteNames = ReadonlyMap<string, SqliteTableNames>;
+
+### build/query.d.ts#SqliteParameter
+type SqliteParameter = string | number;
+
+### build/query.d.ts#SqliteQuery
+interface SqliteQuery {
+  readonly text: string;
+  readonly parameters: readonly SqliteParameter[];
+  readonly columns: readonly QueryColumn[];
+}
+
+### build/query.d.ts#SqliteTableNames
+interface SqliteTableNames {
+  readonly table: string;
+  readonly id: string;
+  readonly fields: Readonly<Record<string, string>>;
+}
+
 ### build/query.d.ts#TOTAL_FUNCTIONS
 export declare const TOTAL_FUNCTIONS: readonly ["count", "sum", "min", "max", "mean"];
 
@@ -3541,6 +3584,9 @@ type TotalFunction = (typeof TOTAL_FUNCTIONS)[number];
 
 ### build/query.d.ts#checkQuery
 export declare function checkQuery(value: unknown, tables: QueryTables, filters: FilterLanguage): CheckedQuery;
+
+### build/query.d.ts#compileSqlite
+export declare function compileSqlite(value: unknown, tables: QueryTables, names: SqliteNames, filters: FilterLanguage): CompiledSqlite;
 
 ### build/query.d.ts#evaluateQuery
 export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits?: QueryLimits): QueryResult;
@@ -3562,6 +3608,12 @@ export declare function printSql(query: QueryDocument): string;
 
 ### build/query.d.ts#problemsInText
 export declare function problemsInText(places: QueryTextPlaces, problems: readonly QueryProblem[]): QueryTextProblem[];
+
+### build/query.d.ts#readSqliteRows
+export declare function readSqliteRows(columns: readonly QueryColumn[], rows: readonly (readonly unknown[])[]): Readonly<Record<string, QueryCell | null>>[];
+
+### build/query.d.ts#sqliteCellOf
+export declare function sqliteCellOf(type: QueryColumnType, value: unknown): SqliteParameter | null;
 
 ### build/query.d.ts#tablesOfQuery
 export declare function tablesOfQuery(query: QueryDocument): string[];
