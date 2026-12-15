@@ -2,6 +2,17 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.39.6
+
+### Patch Changes
+
+- b4078ca: A query of the entry `/query` follows a `ref` column. A `QueryField` of the type `ref` names its table in the new optional field `table`. A join of the `ref` column with the `_id` of that table reads the columns of the linked row. The checks refuse a join to another table.
+  
+  `linksOfQuery` and `joinOfLink` give the links of a query and their joins for a form.
+  
+  PATCH: a new optional field and two new functions. A document that the checks took before has the same result. Before 1.0.0, a feature is a PATCH.
+- 72b6de2: The entry `/query` has `compileSqlite`: it gives SQL text for SQLite with parameters. The text has the stored names of a name map that the caller gives. `sqliteCellOf` gives the stored form of a cell, and `readSqliteRows` gives the rows of the evaluator from the rows of SQLite. Each compile makes one span, `coeval.query.compile`, with counts only. PATCH: new functions, and before 1.0.0 a new feature is a PATCH.
+
 ## 0.39.5
 
 ### Patch Changes
