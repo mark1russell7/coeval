@@ -501,6 +501,7 @@ type QueryFilter: build/query.d.ts#QueryFilter
 type QueryGroup: build/query.d.ts#QueryGroup
 type QueryJoin: build/query.d.ts#QueryJoin
 type QueryLimits: build/query.d.ts#QueryLimits
+type QueryLink: build/query.d.ts#QueryLink
 type QueryOrder: build/query.d.ts#QueryOrder
 type QueryOutcome: build/query.d.ts#QueryOutcome
 type QueryProblem: build/query.d.ts#QueryProblem
@@ -521,6 +522,8 @@ type TextPlace: build/query.d.ts#TextPlace
 type TotalFunction: build/query.d.ts#TotalFunction
 checkQuery: build/query.d.ts#checkQuery
 evaluateQuery: build/query.d.ts#evaluateQuery
+joinOfLink: build/query.d.ts#joinOfLink
+linksOfQuery: build/query.d.ts#linksOfQuery
 parsePipeline: build/query.d.ts#parsePipeline
 parseQuery: build/query.d.ts#parseQuery
 parseSql: build/query.d.ts#parseSql
@@ -3412,6 +3415,7 @@ type QueryExpression = {
 interface QueryField {
   readonly name: string;
   readonly type: string;
+  readonly table?: string | undefined;
 }
 
 ### build/query.d.ts#QueryFilter
@@ -3443,6 +3447,13 @@ interface QueryJoin extends QueryTable {
 interface QueryLimits {
   readonly rows?: number | undefined;
   readonly expired?: (() => boolean) | undefined;
+}
+
+### build/query.d.ts#QueryLink
+interface QueryLink {
+  readonly column: string;
+  readonly table: string;
+  readonly columns: readonly QueryColumn[];
 }
 
 ### build/query.d.ts#QueryOrder
@@ -3544,6 +3555,12 @@ export declare function checkQuery(value: unknown, tables: QueryTables, filters:
 
 ### build/query.d.ts#evaluateQuery
 export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits?: QueryLimits): QueryResult;
+
+### build/query.d.ts#joinOfLink
+export declare function joinOfLink(link: QueryLink, as: string, kind?: JoinKind): QueryJoin;
+
+### build/query.d.ts#linksOfQuery
+export declare function linksOfQuery(query: QueryDocument, tables: QueryTables): QueryLink[];
 
 ### build/query.d.ts#parsePipeline
 export declare function parsePipeline(text: string): ParsedQueryText;
