@@ -15,11 +15,12 @@
  * | --- | --- |
  * | `number` | A `REAL` or an `INTEGER` |
  * | `yes-no` | `1` for true, `0` for false |
- * | `text`, `date`, `link`, `ref` | A `TEXT`, in a column with the affinity `TEXT` or no affinity |
+ * | `text`, `date`, `link`, `ref`, and the ids of the rows (`_id`) | A `TEXT`, in a column with the affinity `TEXT` or no affinity |
  * | A cell with no value | `NULL` |
  *
  * The SQL keeps the rules of the evaluator:
  *
+ * - A join through a `ref` column compares the stored ref with the stored id of the linked row. A column of ids with numbers changes the matches: SQLite then reads the ref `01` as 1.
  * - The arithmetic is on `REAL` values, from left to right. A result that is not a finite number is `NULL`, and -0 becomes 0.
  * - Each condition of a filter is 0 or 1, and not `NULL`. Thus `$not` and `$nor` keep the rules of the filter language: a cell with no value passes `$ne`, and fails `$gt`.
  * - A total with no `by` gives one row, also with no row. `count` of no cell is 0, and each other total of no cell is `NULL`.

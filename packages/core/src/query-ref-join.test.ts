@@ -6,6 +6,7 @@
  * - (c) The checks refuse a ref join to the wrong table, and a ref with no table.
  * - (d) `linksOfQuery` gives the columns of each linked table for a form.
  * - (e) The SQL form and the pipeline form of a ref join give the same document and the same rows, and SQLite gives the same rows.
+ * - (f) `compileSqlite` gives the same rows for a ref join, with the stored names of the caller, and refuses the same joins as the checks.
  */
 
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
@@ -124,7 +125,48 @@ function sqlCell(type: string, value: unknown): string | number | null {
   return typeof value === "string" ? value : null;
 }
 
+/** The stored names of the tables. No one is a name of the query, so that a text with a name of the query cannot run. */
+const STORED: query1.SqliteNames = new Map([
+  ["orders", { table: "t_1", id: "row_id", fields: { part: "f_1", count: "f_2" } }],
+  ["parts", { table: "t_2", id: "row_id", fields: { name: "f_1", maker: "f_2" } }],
+  ["makers", { table: "t_3", id: "row_id", fields: { name: "f_1" } }],
+]);
+
+/** This function runs the text of `compileSqlite` for a document in a new database that has only the stored names. */
+function storedRowsOf(data: Data, document: object): readonly Readonly<Record<string, query1.QueryCell | null>>[] {
+  const compiled = query1.compileSqlite({ format: query1.QUERY_FORMAT, ...document }, new Map(Object.entries(FIELDS)), STORED, filters);
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.problems));
+  const { text, parameters, columns } = compiled.sql;
+  const db = openDatabase(":memory:");
+  try {
+    for (const table of Object.keys(FIELDS) as Table[]) {
+      const own = STORED.get(table)!;
+      db.exec(`CREATE TABLE ${own.table} (${own.id} TEXT, ${FIELDS[table].map((field) => `${own.fields[field.name]!} ${field.type === "number" ? "REAL" : "TEXT"}`).join(", ")})`);
+      const insert = db.prepare(`INSERT INTO ${own.table} VALUES (?${", ?".repeat(FIELDS[table].length)})`);
+      for (const row of data[table]) insert.run(row.id, ...FIELDS[table].map((field) => query1.sqliteCellOf(field.type, row.values[field.name])));
+    }
+    const statement = db.prepare(text);
+    statement.setReturnArrays(true);
+    return query1.readSqliteRows(columns, statement.all(...parameters) as unknown as unknown[][]);
+  } finally {
+    db.close();
+  }
+}
+
 describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
+  it("[QUERY.REF-JOIN] (f) gives the rows of the nested loop in SQLite for the text of compileSqlite", () => {
+    const kind = fc.constantFrom(...query1.JOIN_KINDS);
+    /** This function gives one text for rows with no order: the order of a tie can differ by design. */
+    const bag = (rows: readonly (readonly unknown[])[]): string[] => rows.map((row) => JSON.stringify(row)).toSorted();
+    fc.assert(
+      fc.property(dataArb, fc.constantFrom(...SHAPES), kind, kind, (data, shape, first, second) => {
+        const { document, expected } = caseOf(shape, data, [first, second]);
+        expect(bag(storedRowsOf(data, document).map((row) => Object.values(row)))).toEqual(bag(expected));
+      }),
+      { seed, numRuns: 200 },
+    );
+  });
+
   it("[QUERY.REF-JOIN] (a) gives the rows of a nested loop over the rows, no more and no less", () => {
     const kind = fc.constantFrom(...query1.JOIN_KINDS);
     fc.assert(
@@ -242,6 +284,26 @@ describe("(c) the checks of a join through a ref column", () => {
     expect(problemsOf({ from: { table: "orders", as: "o" }, joins: [{ table: "parts", as: "p", on: [{ left: "o.part", right: "p.name" }] }] }).map((one) => one.problem)).toEqual([
       '"o.part" is of the type ref, and "p.name" is of the type text. Join two columns of one type.',
     ]);
+  });
+});
+
+describe("(f) a join through a ref column in compileSqlite", () => {
+  it("reads the columns of the linked rows in each later part of the query, as the evaluator does", () => {
+    const document = {
+      from: { table: "orders", as: "o" },
+      joins: [PART("left"), { table: "makers", as: "m", kind: "left", on: [{ left: "p.maker", right: "m._id" }] }],
+      compute: [{ as: "label", value: { op: "concat", args: [{ column: "m.name" }, { value: " " }, { column: "p.name" }] } }],
+      where: { "o.count": { $gte: 2 } },
+      group: { by: ["label"], totals: [{ as: "count", fn: "sum", column: "o.count" }] },
+      order: [{ column: "count" }],
+    };
+    expect(storedRowsOf(DATA, document)).toEqual([{ label: "acme bolt", count: 2 }, { label: null, count: 4 }]);
+    expect(storedRowsOf(DATA, document)).toEqual(rowsOf(DATA, document));
+  });
+
+  it("gives the problem of the checks for a ref join to the wrong table, and no SQL text", () => {
+    const document = { format: query1.QUERY_FORMAT, from: { table: "orders", as: "o" }, joins: [{ table: "makers", as: "m", on: [{ left: "o.part", right: "m._id" }] }] };
+    expect(query1.compileSqlite(document, TABLES, STORED, filters)).toEqual({ ok: false, problems: [{ path: "/joins/0/on/0", problem: expect.stringContaining('Join a ref column with the "_id" of the table that it links to.') }] });
   });
 });
 

@@ -7483,6 +7483,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - The evaluator needs no new step. A ref cell is a text, and it agrees with the id of the linked row. A ref to a row that does not exist has no match.
 - `linksOfQuery` gives each link of the tables of a query, with the columns of the linked table. `joinOfLink` gives the join that follows a link. A form offers the columns of each linked table with them.
 - A property test compares the evaluator with a nested loop over the rows. It has one link, two links and a link in the other direction, with inner and left joins. It also compares the SQL text in SQLite and the round trip of the two text forms.
+- `compileSqlite` (D262) needs no new step. Its join compares the stored ref with the stored id of the linked row. A property test gives the rows of the nested loop in SQLite, with stored names that are not names of the query.
 
 **Alternatives.**
 
