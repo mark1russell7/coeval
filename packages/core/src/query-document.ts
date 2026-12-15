@@ -33,6 +33,12 @@
  * - A computed column and a total have a name with no dot. Thus the two kinds of names are always different.
  * - After `group`, only the columns of `by`, the totals and the columns of `group.compute` exist.
  *
+ * A join through a `ref` column reads the columns of the linked row:
+ * - A field of the type `ref` names the table of its rows in `table`. For example, the field `part` of `orders` has `"table": "parts"`.
+ * - The join pairs the `ref` column with the column `_id` of that table: `{ "left": "o.part", "right": "p._id" }`. The pair can also go from `_id` to the `ref` column.
+ * - The checks refuse a `ref` column with the `_id` of another table, and a `ref` column whose field has no `table`.
+ * - `linksOfQuery` gives the links of the tables of a query, and `joinOfLink` gives the join that follows one link. A form offers the columns of the linked tables with them.
+ *
  * The rules of the values:
  * - A filter is a selector of a filter language, which the caller gives as a `FilterLanguage`. It uses the operators of `FILTER_OPERATORS`.
  * - A cell with no value is not equal to a value. In a filter, `null` agrees with a cell that has no value.
@@ -62,6 +68,8 @@ export interface QueryField {
   readonly name: string;
   /** One of `QUERY_COLUMN_TYPES`, or the type of a field that a query cannot read. */
   readonly type: string;
+  /** The id of the table whose rows a field of the type `ref` links to. A join of the field with the `_id` of that table follows the link. */
+  readonly table?: string | undefined;
 }
 
 /** The name of the column that has the id of a row. No field of a table can have it, because a field starts with a letter. */
@@ -332,6 +340,8 @@ class QueryCheck {
   private readonly names = new Set<string>();
   /** The short names of the tables that do not exist. Their columns give no more problems. */
   private readonly unknown = new Set<string>();
+  /** The table of the rows that each `ref` column links to, and the table of each `_id` column. A `ref` field with no `table` has undefined. */
+  private readonly rowsOf = new Map<string, string | undefined>();
   private readonly tables: QueryTables;
   private readonly filters: FilterLanguage;
 
@@ -369,7 +379,33 @@ class QueryCheck {
       return;
     }
     for (const { name, type } of columnsOfTable(fields)) scope.set(`${alias}.${name}`, type);
+    for (const field of fields) if (field.type === "ref") this.rowsOf.set(`${alias}.${field.name}`, field.table);
     scope.set(`${alias}.${ROW_ID_COLUMN}`, "text");
+    this.rowsOf.set(`${alias}.${ROW_ID_COLUMN}`, ref.table);
+  }
+
+  /**
+   * This function checks the types of one pair of a join. Two columns of one type are a good pair.
+   * A pair with a `ref` column has the join rule. The other column is a `ref` or `_id` column, and the two columns name the rows of one table.
+   */
+  private pair(left: { name: string; type: QueryColumnType }, right: { name: string; type: QueryColumnType }, path: Path): void {
+    if (left.type !== "ref" && right.type !== "ref") {
+      if (left.type !== right.type) this.report(path, `"${left.name}" is of the type ${left.type}, and "${right.name}" is of the type ${right.type}. Join two columns of one type.`);
+      return;
+    }
+    const [ref, other] = left.type === "ref" ? [left, right] : [right, left];
+    const isRowId = other.type === "text" && other.name.endsWith(`.${ROW_ID_COLUMN}`) && this.rowsOf.has(other.name);
+    if (other.type !== "ref" && !isRowId) {
+      this.report(path, `"${left.name}" is of the type ${left.type}, and "${right.name}" is of the type ${right.type}. Join two columns of one type.`);
+      return;
+    }
+    const [linked, otherRows] = [this.rowsOf.get(ref.name), this.rowsOf.get(other.name)];
+    if (isRowId) {
+      if (linked === undefined) this.report(path, `"${ref.name}" does not tell the table that it links to. Give its field the id of that table in "table".`);
+      else if (linked !== otherRows) this.report(path, `"${ref.name}" links to the rows of the table "${linked}", and "${other.name}" is the id of a row of "${otherRows}". Join a ref column with the "_id" of the table that it links to.`);
+    } else if (linked !== undefined && otherRows !== undefined && linked !== otherRows) {
+      this.report(path, `"${left.name}" links to the rows of the table "${this.rowsOf.get(left.name)}", and "${right.name}" links to the rows of "${this.rowsOf.get(right.name)}". Join two ref columns of one table.`);
+    }
   }
 
   private join(scope: Scope, join: QueryJoin, path: Path): void {
@@ -379,7 +415,7 @@ class QueryCheck {
     for (const [i, pair] of join.on.entries()) {
       const right = this.column(own, pair.right, [...path, "on", i, "right"]);
       const left = lefts[i];
-      if (left !== undefined && right !== undefined && left !== right) this.report([...path, "on", i], `"${pair.left}" is of the type ${left}, and "${pair.right}" is of the type ${right}. Join two columns of one type.`);
+      if (left !== undefined && right !== undefined) this.pair({ name: pair.left, type: left }, { name: pair.right, type: right }, [...path, "on", i]);
     }
     for (const [name, type] of own) scope.set(name, type);
   }
@@ -535,6 +571,34 @@ class QueryCheck {
     }
     return columns;
   }
+}
+
+/** One link of a query: a `ref` column of a table of the query, its linked table, and the columns of that table. */
+export interface QueryLink {
+  /** The `ref` column, with the short name of its table. For example `o.part`. */
+  readonly column: string;
+  /** The id of the table that the column links to. */
+  readonly table: string;
+  /** The columns of that table that a query can read. A join through the link adds them. */
+  readonly columns: readonly QueryColumn[];
+}
+
+/**
+ * This function gives the links of the tables of a query, in the order of `from` and `joins`. A form offers the columns of each linked table with it.
+ * A `ref` field with no `table`, or with a table that `tables` does not have, gives no link.
+ */
+export function linksOfQuery(query: QueryDocument, tables: QueryTables): QueryLink[] {
+  return [query.from, ...(query.joins ?? [])].flatMap((ref) =>
+    (tables.get(ref.table) ?? []).flatMap((field) => {
+      const linked = field.type === "ref" && field.table !== undefined ? tables.get(field.table) : undefined;
+      return linked === undefined ? [] : [{ column: `${aliasOf(ref)}.${field.name}`, table: field.table!, columns: columnsOfTable(linked) }];
+    }),
+  );
+}
+
+/** This function gives the join that follows a link. The linked table gets the short name `as`. The default kind is `inner`, as in each join. */
+export function joinOfLink(link: QueryLink, as: string, kind?: JoinKind): QueryJoin {
+  return { table: link.table, as, ...(kind !== undefined && { kind }), on: [{ left: link.column, right: `${as}.${ROW_ID_COLUMN}` }] };
 }
 
 /**

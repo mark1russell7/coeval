@@ -9,6 +9,8 @@
  *   `order` is stable: rows with equal values keep their order.
  * - A cell that does not agree with the type of its column has no value. In a result, no value is `null`.
  * - A join on a cell with no value has no match. In `by`, the cells with no value are one group.
+ * - A join of a `ref` column with `_id` follows the link to the linked row. A ref to a row that does not exist has no match.
+ *   Thus an inner join drops the row, and a left join keeps it with no values in the new columns.
  * - An operation on a cell with no value gives no value. A division by 0 and a result that is not a finite number also give no value.
  *   A division of two whole numbers keeps its fraction.
  * - A total reads only the cells that have a value. With none, `count` gives 0 and each other total gives no value.

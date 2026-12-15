@@ -335,6 +335,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K307 | A speed gate for the evaluator and the text forms of `/query` in the bench. The evaluator is the reference, thus speed is not its goal. The gate only finds a large loss. | later | K306 |
 | K308 | `compileSqlite` of `/query`: a document to SQL text for SQLite, with parameters and the stored names of a name map (D262). A property test gives the same rows in SQLite and in the evaluator. Tests: the rules QUERY.SQLITE of the specification. | in progress | K306 |
 | K309 | A wrapper of `compileSqlite` as a procedure, and a collation of SQLite that sorts texts by their UTF-16 code units. Then the collation does not differ. | later | K308 |
+| K310 | A join through a `ref` column in `/query` (D263). A `ref` field names its table, and a join of the field with the `_id` of that table reads the columns of the linked row. `linksOfQuery` gives the links for a form. Test: QUERY.REF-JOIN. | in progress | K306 |
 
 ## The kits
 

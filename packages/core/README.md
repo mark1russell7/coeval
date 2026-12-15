@@ -263,6 +263,7 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - `evaluateQuery` is the reference evaluator over rows. Another evaluator, for example a compiler to SQL, must give the same result.
 - `parseSql` and `printSql` are the SQL form of a document. `parsePipeline` and `printPipeline` are its form as an aggregation of MongoDB.
 - The filter language is an input. Give the module `@procedures/client/query` as it is.
+- A query follows a `ref` column with a join on `_id` (D263). The field of the `ref` column names its table in `table`.
 
 ```ts
 import * as filters from "@procedures/client/query";
@@ -298,6 +299,23 @@ if (compiled.ok) {
 
 SQLite gives the rows of the evaluator, except for the parts that differ by design. These parts are the order of ties, the collation of text and the last bits of a sum with a fraction. A stored cell of a wrong type and the limits also differ. The module comment of `query-sqlite.ts` tells each one.
 
+A join through a `ref` column reads the columns of the linked row:
+
+```ts
+const tables = new Map([
+  ["orders", { fields: [{ name: "part", type: "ref", table: "parts" }], rows: [{ id: "a", values: { part: "p1" } }] }],
+  ["parts", { fields: [{ name: "name", type: "text" }], rows: [{ id: "p1", values: { name: "bolt" } }] }],
+]);
+const query = {
+  format: "query/1",
+  from: { table: "orders", as: "o" },
+  joins: [{ table: "parts", as: "p", on: [{ left: "o.part", right: "p._id" }] }],
+  select: [{ column: "p.name", as: "part" }],
+};
+evaluateQuery(query, tables, filters);
+// => the row { part: "bolt" }
+```
+
 Each evaluation makes one span, `coeval.query.evaluate`, with the tracer of the global provider of OpenTelemetry. `@mark1russell7/otel-ts` starts that provider. The span has an outcome and three counts. It has no name of a table or a column, and no value.
 
 | Name | What it is |
@@ -305,6 +323,7 @@ Each evaluation makes one span, `coeval.query.evaluate`, with the tracer of the 
 | `QueryDocument`, `QUERY_FORMAT`, `QUERY_SCHEMA` | The document `query/1` and its JSON Schema |
 | `parseQuery`, `checkQuery`, `QueryProblem` | The check of the form, and the check against the fields of the tables |
 | `tablesOfQuery` | The tables that a document names |
+| `linksOfQuery`, `joinOfLink`, `QueryLink` | The `ref` columns of the tables of a query with the columns of the linked tables, and the join that follows one |
 | `QueryField`, `QUERY_COLUMN_TYPES` | A field of a table, and the types that a query can read. A field of another type is not a column |
 | `FilterLanguage`, `FILTER_OPERATORS`, `FILTER_POLICY` | The filter language as an input, and the operators that a query uses |
 | `evaluateQuery`, `QueryTableData`, `QueryLimits`, `QueryResult` | The evaluator, its rows, its limits on rows and time, and its result |
