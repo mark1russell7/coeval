@@ -193,7 +193,7 @@ importers:
         version: 0.5.38
       '@mark1russell7/conventions':
         specifier: ^0.68.0
-        version: 0.68.1
+        version: 0.68.2
       '@mark1russell7/cue':
         specifier: ^2.1.1
         version: 2.1.5
@@ -386,7 +386,7 @@ importers:
         version: 0.2.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
       '@mark1russell7/conventions':
         specifier: ^0.68.0
-        version: 0.68.1
+        version: 0.68.2
       '@mark1russell7/cue':
         specifier: ^2.1.1
         version: 2.1.5
@@ -1252,8 +1252,8 @@ packages:
     resolution: {integrity: sha512-d3kGVPyuSeFw632DEguDJ0e8HSQsrdqZLUYho0ZJeCbI37ibbzjHT46sNzkBWrSjvnd0nBPKt8DqsRcMv41f4w==}
     engines: {node: '>=22.12'}
 
-  '@mark1russell7/conventions@0.68.1':
-    resolution: {integrity: sha512-4ddkmdfi/EEmYfi4sMD+uMQkbK/Jz5QLPbfJZlaM2uSkWkDEpsO62+3GJewFTWIjJwI0XfUE/OboQLYtcwWRlA==}
+  '@mark1russell7/conventions@0.68.2':
+    resolution: {integrity: sha512-V4lKTFPOUyJtb6uHTMZzPDLBb2a5nhRfJEJKHNKpXBnlK3N6sxPNFEUxoq5BcMyDf2CuSNVm7wJ60ZOwmc94Ag==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -4010,7 +4010,7 @@ snapshots:
 
   '@mark1russell7/api-report@0.5.38':
     dependencies:
-      '@mark1russell7/conventions': 0.68.1
+      '@mark1russell7/conventions': 0.68.2
 
   '@mark1russell7/backup@0.1.0(@opentelemetry/api@1.10.0)(ws@8.23.1)(zod@4.6.7)':
     dependencies:
@@ -4104,7 +4104,7 @@ snapshots:
       - page-lifecycle-tracker
       - zod
 
-  '@mark1russell7/conventions@0.68.1':
+  '@mark1russell7/conventions@0.68.2':
     dependencies:
       '@mark1russell7/code-shape': 0.0.2
       '@mark1russell7/text': 0.0.38
