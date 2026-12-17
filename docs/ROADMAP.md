@@ -336,6 +336,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K308 | `compileSqlite` of `/query`: a document to SQL text for SQLite, with parameters and the stored names of a name map (D262). A property test gives the same rows in SQLite and in the evaluator. Tests: the rules QUERY.SQLITE of the specification. | in progress | K306 |
 | K309 | A wrapper of `compileSqlite` as a procedure, and a collation of SQLite that sorts texts by their UTF-16 code units. Then the collation does not differ. | later | K308 |
 | K310 | A join through a `ref` column in `/query` (D263). A `ref` field names its table, and a join of the field with the `_id` of that table reads the columns of the linked row. `linksOfQuery` gives the links for a form. Test: QUERY.REF-JOIN. | in progress | K306 |
+| K311 | The stored form of a query in `/query`, with ids in the place of names, and a step along a link by its name (D264). `bindQuery` and `nameQuery` change one form to the other, and `expandQuery` gives the plain joins. Tests: QUERY.IDS-ROUND, QUERY.IDS-RENAME, QUERY.IDS-TEXT, QUERY.STEP. | in progress | K310 |
 
 ## The kits
 

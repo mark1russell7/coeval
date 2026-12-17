@@ -858,6 +858,15 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.SQLITE-CELLS | SQLite reads a stored cell of a wrong type, and the evaluator drops it. `sqliteCellOf` gives the stored form of each cell. |
 | QUERY.SQLITE-LIMITS | The text has no limit on rows or time. The host sets its limits on the connection. |
 | QUERY.REF-JOIN | A join of a `ref` column with the `_id` of its table gives the rows of a nested loop over the rows, no more and no less. A ref to a row that does not exist has no match. SQLite gives the same rows for the text of `compileSqlite`. The checks refuse a ref join to another table, and a ref with no table. |
+| QUERY.IDS-ROUND | A change of a query to ids and back gives the same query. Each reference of the stored form to a table, a column or a link is an id. |
+| QUERY.IDS-RENAME | After a rename of tables, columns and links, a stored query gives the same rows, with its new names and with its ids. Its text of `compileSqlite` does not change. |
+| QUERY.IDS-TEXT | After a rename, each text form of a stored query shows the new names and gives the same rows. |
+| QUERY.IDS-PROBLEMS | Each problem of the change has the JSON Pointer of its part in the document of the caller. A record that the catalog does not have is a problem, and so is a name that a query cannot write. |
+| QUERY.IDS-ANSWER | Each JSON value gives a query or one problem or more, and no throw. |
+| QUERY.STEP | A step along a link gives the rows of a nested loop over the rows of the link, for each cardinality, each side and each kind of join. |
+| QUERY.STEP-HIDDEN | A step with no `pairs` gives no column of the join table in the result. |
+| QUERY.PROGRAM | A change of a formula to ids and back gives the same formula. A literal does not change. |
+| QUERY.IDS-TELEMETRY | Each change makes one span and one point of a histogram, and a log record in the same trace for a thrown error. No signal has a name, an id or a value. |
 | QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. The span has no name of a table or a column, and no value. |
 
 ## The package
