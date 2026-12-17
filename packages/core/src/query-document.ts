@@ -139,6 +139,12 @@ export const MAX_QUERY_ROWS: number = 10_000;
 /** The deepest nesting of a document. A check of a document with more levels does not start. */
 export const MAX_QUERY_DEPTH: number = 32;
 
+/** The most joins of a document. */
+export const MAX_QUERY_JOINS: number = 8;
+
+/** The most columns that `select` can name. */
+export const MAX_QUERY_SELECT: number = 100;
+
 /** The value of one cell. A date and a link are texts. */
 export type QueryCell = string | number | boolean;
 
@@ -207,26 +213,41 @@ export interface QueryDocument {
 }
 
 /** The form of the id of a table, and of its short name. */
-const TABLE = { type: "string", pattern: "^[a-z][a-z0-9-]{0,39}$" };
+export const TABLE = { type: "string", pattern: "^[a-z][a-z0-9-]{0,39}$" };
 /** The form of the name of a field, a computed column and a total. */
 const NAME = { type: "string", pattern: "^[A-Za-z][A-Za-z0-9_]{0,39}$" };
-const COLUMN = { type: "string", minLength: 1, maxLength: 100 };
+/** The form of a reference to a column. */
+export const COLUMN = { type: "string", minLength: 1, maxLength: 100 };
 const FILTER = { type: "object" };
 
-/**
- * The JSON Schema (draft 2020-12) of a document: the form of each part. `checkQuery` adds the rules that need the tables.
- * A filter is only an object here, because the filter language has its rules.
- */
-export const QUERY_SCHEMA: Readonly<Record<string, unknown>> = /* @__PURE__ */ (() => {
-  const list = (items: unknown, maxItems: number, minItems = 1): Readonly<Record<string, unknown>> => ({ type: "array", items, minItems, maxItems });
-  const part = (required: readonly string[], properties: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> => ({ type: "object", required, properties, additionalProperties: false });
+type Schema = Readonly<Record<string, unknown>>;
+
+/** This function gives the JSON Schema of an object with these fields and no other field. */
+export function objectSchema(required: readonly string[], properties: Schema): Schema {
+  return { type: "object", required, properties, additionalProperties: false };
+}
+
+/** The changes of the schema for another form of the document (query-names.ts). */
+interface SchemaChanges {
+  readonly title: string;
+  /** This function gives the schema of one item of `joins` from the schema of a join. */
+  readonly join: (join: Schema) => Schema;
+  /** The fields that each document of the form must have, with their schemas. */
+  readonly fields: Schema;
+}
+
+/** This function gives the JSON Schema of a form of the document. */
+export function documentSchema({ title, join, fields }: SchemaChanges): Schema {
+  const list = (items: unknown, maxItems: number, minItems = 1): Schema => ({ type: "array", items, minItems, maxItems });
+  const part = objectSchema;
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
-    title: "A query over tables",
-    ...part(["format", "from"], {
+    title,
+    ...part(["format", ...Object.keys(fields), "from"], {
       format: { const: QUERY_FORMAT },
+      ...fields,
       from: part(["table"], { table: TABLE, as: TABLE }),
-      joins: list(part(["table", "on"], { table: TABLE, as: TABLE, kind: { enum: JOIN_KINDS }, on: list(part(["left", "right"], { left: COLUMN, right: COLUMN }), 4) }), 8),
+      joins: list(join(part(["table", "on"], { table: TABLE, as: TABLE, kind: { enum: JOIN_KINDS }, on: list(part(["left", "right"], { left: COLUMN, right: COLUMN }), 4) })), MAX_QUERY_JOINS),
       compute: { $ref: "#/$defs/compute" },
       where: FILTER,
       group: part([], {
@@ -237,7 +258,7 @@ export const QUERY_SCHEMA: Readonly<Record<string, unknown>> = /* @__PURE__ */ (
       }),
       order: list(part(["column"], { column: COLUMN, direction: { enum: ["asc", "desc"] } }), 10),
       limit: { type: "integer", minimum: 1, maximum: MAX_QUERY_ROWS },
-      select: list(part(["column"], { column: COLUMN, as: NAME }), 100),
+      select: list(part(["column"], { column: COLUMN, as: NAME }), MAX_QUERY_SELECT),
     }),
     $defs: {
       compute: list(part(["as", "value"], { as: NAME, value: { $ref: "#/$defs/expression" } }), 40),
@@ -245,7 +266,13 @@ export const QUERY_SCHEMA: Readonly<Record<string, unknown>> = /* @__PURE__ */ (
       expression: part([], { column: COLUMN, value: { type: ["string", "number", "boolean"] }, op: { enum: COMPUTE_OPERATIONS }, args: list({ $ref: "#/$defs/expression" }, 10, 2) }),
     },
   };
-})();
+}
+
+/**
+ * The JSON Schema (draft 2020-12) of a document: the form of each part. `checkQuery` adds the rules that need the tables.
+ * A filter is only an object here, because the filter language has its rules.
+ */
+export const QUERY_SCHEMA: Readonly<Record<string, unknown>> = /* @__PURE__ */ documentSchema({ title: "A query over tables", join: (join) => join, fields: {} });
 
 /** One problem of a document: its place as a JSON Pointer (an empty text is the full document), and the problem with its fix. */
 export interface QueryProblem {
@@ -280,10 +307,8 @@ type Path = readonly (string | number)[];
 /** The columns that a part of a query can name, with their types. */
 type Scope = Map<string, QueryColumnType>;
 
-const checker = /* @__PURE__ */ schemaChecker<QueryDocument>(QUERY_SCHEMA);
-
 /** This function tells if a JSON value has more levels than `levels`. It stops at that level, so a deep value is safe. */
-function deeperThan(value: unknown, levels: number): boolean {
+export function deeperThan(value: unknown, levels: number): boolean {
   if (typeof value !== "object" || value === null) return false;
   return levels === 0 || Object.values(value).some((one) => deeperThan(one, levels - 1));
 }
@@ -294,12 +319,25 @@ function formProblem(error: SchemaError): QueryProblem {
   return { path: error.pointer, problem: words[error.keyword] ?? `give ${error.expected}, not ${error.found}.` };
 }
 
+/** The result of the read of one form of the document: the document, or each problem of its form. */
+export type Parsed<T> = { readonly ok: true; readonly query: T } | { readonly ok: false; readonly problems: readonly QueryProblem[] };
+
+/** This function gives the reader of a form of the document from its JSON Schema. The reader checks the form only. */
+export function documentReader<T>(schema: Schema): (value: unknown) => Parsed<T> {
+  const checker = schemaChecker<T>(schema);
+  return (value) => {
+    if (isErr(checker)) throw new TypeError(`the schema of query/1 is not correct: ${checker.error.map((one) => one.problem).join(" ")}`);
+    if (deeperThan(value, MAX_QUERY_DEPTH)) return { ok: false, problems: [{ path: "", problem: `the document has more than ${MAX_QUERY_DEPTH} levels. Make it simpler.` }] };
+    const result = checker.value(value);
+    return isErr(result) ? { ok: false, problems: result.error.map(formProblem) } : { ok: true, query: result.value };
+  };
+}
+
+const readQuery = /* @__PURE__ */ documentReader<QueryDocument>(QUERY_SCHEMA);
+
 /** This function reads a document and checks its form. It needs no table, so a caller learns from it which tables to read. */
 export function parseQuery(value: unknown): ParsedQuery {
-  if (isErr(checker)) throw new TypeError(`the schema of query/1 is not correct: ${checker.error.map((one) => one.problem).join(" ")}`);
-  if (deeperThan(value, MAX_QUERY_DEPTH)) return { ok: false, problems: [{ path: "", problem: `the document has more than ${MAX_QUERY_DEPTH} levels. Make it simpler.` }] };
-  const result = checker.value(value);
-  return isErr(result) ? { ok: false, problems: result.error.map(formProblem) } : { ok: true, query: result.value };
+  return readQuery(value);
 }
 
 /** This function gives the ids of the tables that a document names, each one time. */
@@ -313,7 +351,7 @@ export function aliasOf(ref: QueryTable): string {
 }
 
 /** The operators that join filters. */
-const LOGICAL: ReadonlySet<string> = /* @__PURE__ */ new Set(["$and", "$or", "$nor"]);
+export const LOGICAL: ReadonlySet<string> = /* @__PURE__ */ new Set(["$and", "$or", "$nor"]);
 
 /** The words for the values of each type. */
 const TYPE_WORDS: Readonly<Record<QueryColumnType, string>> = { text: "a text", number: "a number", date: "a day that exists, as YYYY-MM-DD", "yes-no": "true or false", link: "a text", ref: "the id of a row of its table, as a text" };
