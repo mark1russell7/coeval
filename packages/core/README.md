@@ -264,6 +264,7 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - `parseSql` and `printSql` are the SQL form of a document. `parsePipeline` and `printPipeline` are its form as an aggregation of MongoDB.
 - The filter language is an input. Give the module `@procedures/client/query` as it is.
 - A query follows a `ref` column with a join on `_id` (D263). The field of the `ref` column names its table in `table`.
+- `bindQuery` gives the stored form of a query, with ids in the place of names (D264). After a rename, `nameQuery` gives the new names.
 
 ```ts
 import * as filters from "@procedures/client/query";
@@ -316,7 +317,31 @@ evaluateQuery(query, tables, filters);
 // => the row { part: "bolt" }
 ```
 
+A saved query has ids, so a rename does not change it. A step follows a link by its name, and `expandQuery` gives its joins:
+
+```ts
+import { bindQuery, evaluateQuery, expandQuery, nameQuery } from "@mark1russell7/coeval/query";
+
+// The catalog of the store has the records of its tables, columns and links, each with its id and its current name.
+const bound = bindQuery({
+  format: "query/1",
+  from: { table: "people", as: "p" },
+  joins: [{ of: "p", via: "beds", as: "b", pairs: "stay" }],
+  where: { "stay.role": "guest" },
+  select: [{ column: "p.name" }, { column: "b.label", as: "bed" }],
+}, catalog);
+// => save bound.query. It has "bound": true, the id of the link and the side that the step goes to.
+
+const named = nameQuery(bound.query, catalogOfNow);
+const plain = expandQuery(named.query, catalogOfNow);
+evaluateQuery(plain.query, tables, filters);
+```
+
+Each of these functions gives `ok: false` and its problems when the catalog does not have a record. `pairs` names the join table of a link from many to many, so the query reads the data of the link. With no `pairs`, the result does not have the columns of that table.
+
 Each evaluation makes one span, `coeval.query.evaluate`, with the tracer of the global provider of OpenTelemetry. `@mark1russell7/otel-ts` starts that provider. The span has an outcome and three counts. It has no name of a table or a column, and no value.
+
+Each change between names and ids makes one span and one point of the histogram `coeval.query.names.duration`. A thrown error also makes a log record in the same trace. These signals have no name, no id and no value.
 
 | Name | What it is |
 | --- | --- |
@@ -331,6 +356,11 @@ Each evaluation makes one span, `coeval.query.evaluate`, with the tracer of the 
 | `problemsInText`, `QueryTextProblem`, `TextPlace` | The place in a text of each problem of its document |
 | `compileSqlite`, `SqliteNames`, `SqliteQuery` | The SQL text for SQLite, with parameters and the stored names of a name map |
 | `sqliteCellOf`, `readSqliteRows` | The stored form of a cell, and the rows of the evaluator from the rows of SQLite |
+| `bindQuery`, `nameQuery`, `StoredQuery`, `NamedQuery`, `QueryStep` | The stored form of a query with ids, the form with the current names, and a step along a link |
+| `expandQuery`, `tablesOfCatalog` | The plain joins of a query with steps, and the fields of the tables of a catalog, with names or with ids |
+| `bindProgram`, `nameProgram` | The same change for the columns that a formula reads |
+| `QueryCatalog` | The tables, columns and links of a store, with their ids and their current names |
+| `QUERY_NAMES_DURATION`, `QUERY_NAMES_FAILURE_EVENT` | The names of the histogram and of the log record of these changes |
 | `QUERY_SPAN`, `QUERY_COMPILE_SPAN`, `QUERY_ATTRIBUTES`, `QueryOutcome` | The names of the spans and their attributes |
 
 ## License

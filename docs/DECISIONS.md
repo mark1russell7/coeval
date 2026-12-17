@@ -7492,3 +7492,32 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - The link rules (a join table of a link from many to many, the end names of a link) in this entry. Not in this decision. A catalog of the tables of a store has them, and it gives the joins of this entry.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH. The new field `table` is optional, and the two functions are new. A document that the checks took before has the same result. Before 1.0.0, a feature is a PATCH.
+
+## D264 (2026-12-17): a stored query has ids, and a step along a link becomes the joins of `query/1`
+
+**Context.** A store saves the queries of its users. A document of `query/1` has the names of tables and columns, so each rename breaks the saved queries. Also, a person knows a link by its name, and not by its `ref` columns or its join table. D263 left the link rules to a catalog.
+
+**The decision.**
+
+- A query has two forms. The named form has the current names. The stored form has `"bound": true`, and the id of each table, column and link is in the place of its name.
+- `bindQuery` gives the stored form, and `nameQuery` gives the named form. Each one is the inverse of the other. The caller gives the catalog of its store: its tables, its columns and its links. The type of the catalog is structural.
+- The short names, the computed columns, the totals and the values stay as they are. They belong to the document, and not to the catalog.
+- A table with no `as` has its name as its short name. In the stored form, its id is the short name. A new name can be equal to another name of the query. Then `nameQuery` gives the table an `as`, for example `orders-2`.
+- An item of `joins` can be a step: `{ "of", "via", "as" }`. `via` is the name that the table of `of` gives to the link. The stored form has the id of the link, and the side `to` that the step goes to. A link from a table to the same table needs that side.
+- `pairs` gives a short name to the join table of a link from many to many. Then the query reads the data of the link.
+- `expandQuery` changes each step to plain joins. A link with a join table gives two joins, and each other link gives one. The evaluator, the text forms and `compileSqlite` read the result, and they do not change. It takes the two forms, so a stored query also runs on ids.
+- With no `pairs`, the result does not have the columns of the join table. With no `select`, `expandQuery` writes one that names each other column.
+- A left step along a link with a join table keeps each pair. A pair to a row that does not exist gives a row with no values for that table.
+- Each problem has its JSON Pointer in the document of the caller. Problems are a record that the catalog does not have, and a name that a query cannot write. More than 8 joins or 100 columns after the change are also a problem.
+- `bindProgram` and `nameProgram` change the columns that a formula reads. The program is data, and a literal does not change.
+- Each operation makes one span and one point of the histogram `coeval.query.names.duration`. A thrown error also makes a log record. No signal has a name, an id or a value. D261 gave the entry no metrics. These operations are in each read and write of a saved query. The histogram gives their rate and errors with no code of the host.
+
+**Alternatives.**
+
+- The evaluator follows a link. Rejected. Then each evaluator, each text form and the SQL compiler need the link rules.
+- A rename changes each stored query. Rejected. One rename then writes many documents, and a lost write breaks a query.
+- The stored form keeps the names next to the ids. Rejected. The names become old after a rename, and two sources of one fact can differ.
+- A new format name for the stored form. Rejected. The parts and their meaning are those of `query/1`. The field `bound` tells the two forms apart, and the checks of each form refuse the other one.
+- A text form of a step. Not in this decision. The text forms show the plain joins.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.
