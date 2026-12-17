@@ -4,9 +4,10 @@
  * - query-document.ts has the document, its JSON Schema and its checks.
  * - query-evaluate.ts has the reference evaluator over rows, and query-telemetry.ts has its span.
  * - query-sql.ts and query-pipeline.ts have the text forms: SQL, and the aggregation pipeline of MongoDB.
+ * - query-names.ts has the stored form of a document, with ids in the place of names, and the steps along links.
  * - query-sqlite.ts compiles a document to SQL text for SQLite, with parameters and the stored names of the tables.
  *
- * The entry has no I/O and no store. The fields of the tables, the rows and the filter language are inputs.
+ * The entry has no I/O and no store. The fields of the tables, the rows, the catalog of the names and the filter language are inputs.
  */
 export {
   checkQuery,
@@ -56,8 +57,25 @@ export type {
   TotalFunction,
 } from "./query-document.ts";
 export { evaluateQuery, type QueryLimits, type QueryRow, type QueryTableData } from "./query-evaluate.ts";
+export { bindProgram, bindQuery, expandQuery, LINK_SIDES, NAMED_QUERY_SCHEMA, nameProgram, nameQuery, STORED_QUERY_SCHEMA, tablesOfCatalog } from "./query-names.ts";
+export type {
+  LinkSide,
+  NamedQuery,
+  QueryCatalog,
+  QueryCatalogColumn,
+  QueryCatalogLink,
+  QueryCatalogRecord,
+  QueryCatalogSide,
+  QueryCatalogTable,
+  QuerySpelling,
+  QueryStep,
+  RespelledProgram,
+  RespelledQuery,
+  StoredQuery,
+  StoredQueryStep,
+} from "./query-names.ts";
 export { parsePipeline, printPipeline } from "./query-pipeline.ts";
 export { parseSql, printSql } from "./query-sql.ts";
 export { compileSqlite, readSqliteRows, sqliteCellOf, type CompiledSqlite, type SqliteNames, type SqliteParameter, type SqliteQuery, type SqliteTableNames } from "./query-sqlite.ts";
-export { QUERY_ATTRIBUTES, QUERY_COMPILE_SPAN, QUERY_SPAN, type QueryOutcome } from "./query-telemetry.ts";
+export { QUERY_ATTRIBUTES, QUERY_COMPILE_SPAN, QUERY_NAMES_DURATION, QUERY_NAMES_FAILURE_EVENT, QUERY_SPAN, type QueryNameOperation, type QueryOutcome } from "./query-telemetry.ts";
 export { MAX_QUERY_TEXT, problemsInText, type ParsedQueryText, type QueryTextPlaces, type QueryTextProblem, type QueryTextProblemKind, type TextPlace } from "./query-text.ts";
