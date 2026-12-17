@@ -179,7 +179,8 @@ export type QuerySpelling = "names" | "ids";
 /** The deepest nesting of a program. */
 const MAX_PROGRAM_DEPTH = 256;
 
-const TABLE_NAME = /* @__PURE__ */ new RegExp(TABLE.pattern);
+// The read of a property in the argument of a pure call stays in a bundle. Thus the call is in a function.
+const TABLE_NAME = /* @__PURE__ */ (() => new RegExp(TABLE.pattern))();
 const VIA = { type: "string", minLength: 1, maxLength: 100 };
 
 /** This function gives the schema of an item of `joins`: an item with `via` is a step, and each other item is a join. */
