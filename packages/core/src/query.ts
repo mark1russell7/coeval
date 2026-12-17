@@ -21,6 +21,7 @@ export {
   QUERY_COLUMN_TYPES,
   QUERY_FORMAT,
   QUERY_SCHEMA,
+  isCellOf,
   joinOfLink,
   linksOfQuery,
   ROW_ID_COLUMN,

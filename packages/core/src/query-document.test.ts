@@ -1,6 +1,6 @@
 // The checks of a query document: its form, its columns, its types and the place of each problem.
 import { describe, expect, it } from "vitest";
-import { checkQuery, parseQuery, QUERY_FORMAT, tablesOfQuery, type QueryProblem, type QueryField } from "./query.ts";
+import { checkQuery, isCellOf, parseQuery, QUERY_FORMAT, tablesOfQuery, type QueryColumnType, type QueryProblem, type QueryField } from "./query.ts";
 import { filters } from "./query-filters.test-support.ts";
 
 const TABLES = new Map<string, readonly QueryField[]>([
@@ -125,6 +125,15 @@ describe("the types of a query document", () => {
     // The filter of the groups has the same checks.
     const having = pathsOf({ group: { by: ["o.part", "o.count", "o.day", "o.paid"], having: where } });
     expect(having).toEqual([path.replace("/where", "/group/having")]);
+  });
+
+  it.each<[QueryColumnType, unknown, boolean]>([
+    ["text", "a", true], ["text", 1, false], ["link", "x", true], ["ref", "x", true], ["ref", null, false],
+    ["number", 3, true], ["number", "3", false], ["number", Number.NaN, false], ["number", Number.POSITIVE_INFINITY, false],
+    ["yes-no", false, true], ["yes-no", 0, false], ["yes-no", "true", false],
+    ["date", "2026-12-01", true], ["date", "2026-02-30", false], ["date", "2026-12-01T10:00:00Z", false], ["date", 20261201, false],
+  ])("tells if %s accepts %j with isCellOf: %s", (type, value, accepted) => {
+    expect(isCellOf(type, value)).toBe(accepted);
   });
 
   it("keeps the limits of the filter language", () => {

@@ -552,6 +552,7 @@ checkQuery: build/query.d.ts#checkQuery
 compileSqlite: build/query.d.ts#compileSqlite
 evaluateQuery: build/query.d.ts#evaluateQuery
 expandQuery: build/query.d.ts#expandQuery
+isCellOf: build/query.d.ts#isCellOf
 joinOfLink: build/query.d.ts#joinOfLink
 linksOfQuery: build/query.d.ts#linksOfQuery
 nameProgram: build/query.d.ts#nameProgram
@@ -3749,6 +3750,9 @@ export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string
 
 ### build/query.d.ts#expandQuery
 export declare function expandQuery(value: unknown, catalog: QueryCatalog): RespelledQuery<QueryDocument>;
+
+### build/query.d.ts#isCellOf
+export declare function isCellOf(type: QueryColumnType, value: unknown): value is QueryCell;
 
 ### build/query.d.ts#joinOfLink
 export declare function joinOfLink(link: QueryLink, as: string, kind?: JoinKind): QueryJoin;
