@@ -54,5 +54,5 @@ export {
   runFactsOf,
 } from "./blobs.ts";
 export { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
-export { WORKFLOW_CALL_ATTRIBUTES, WORKFLOW_CALL_DURATION, WORKFLOW_CALL_FAILURE_EVENT, WORKFLOW_CALL_SPAN, type WorkflowCallOutcome } from "./telemetry.ts";
+export { WORKFLOW_CALL_ATTRIBUTES, WORKFLOW_CALL_DURATION, WORKFLOW_CALL_FAILURE_EVENT, WORKFLOW_CALL_SPAN, type WorkflowCallOutcome } from "./call-telemetry.ts";
 export { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, memoryStore } from "./record.ts";

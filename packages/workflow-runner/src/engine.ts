@@ -6,7 +6,7 @@ import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type ProcedureInfo, checkWorkflow, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
-import { observeWorkflowCall, type WorkflowCallFacts } from "./telemetry.ts";
+import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts";
 import { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
@@ -198,11 +198,12 @@ export interface RunnerOptions {
    * Then the runner starts the called run in the same store, and it does not call the port `call`.
    *
    * - A step in the mode `call` waits for the end of the run, and its value is the outputs of the run. The wait is in the
-   *   record: the runner releases the lease, and any runner of the store can go on after the end of the called run.
+   *   record, and the runner releases the lease. Any runner of the store can go on after the end of the called run.
    * - A step in the mode `start` does not wait. Its value is `{ run }`, the id of the called run.
    *
-   * No workflow and a throw fail the try. The runner asks the port one time for each call, unless a stop came before the
-   * start of the called run. Without the port, the host starts the workflow in its port `call`, and no step can have the mode `start`.
+   * No workflow and a throw fail the try. The runner asks the port one time for each call. It asks again only after a stop
+   * that came before the start of the called run. Without the port, the host starts the workflow in its port `call`. Then no
+   * step can have the mode `start`.
    */
   readonly workflow?: (call: ProcedureCall) => WorkflowOfCall | undefined | Promise<WorkflowOfCall | undefined>;
   /** The grant check. A throw is a refusal. */

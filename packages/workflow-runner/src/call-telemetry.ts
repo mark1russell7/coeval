@@ -1,6 +1,6 @@
 /**
- * The telemetry of a step that calls a workflow: one span and one point of a histogram for each call that ended, and a
- * log record for a call that gave no value.
+ * The telemetry of a step that calls a workflow. Each call that ended gives one span and one point of a histogram. A call
+ * that gave no value also gives a log record.
  *
  * - The tracer, the meter and the logger come from the global providers of `@opentelemetry/api`. With no provider, each
  *   one does nothing. This module registers nothing.
