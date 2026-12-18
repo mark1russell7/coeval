@@ -15,6 +15,7 @@ import {
   emptyValueOf,
   getIn,
   grantsUnknown,
+  outputOfStep,
   type Operation,
   type OperationResult,
   procedureKeysOf,
@@ -820,6 +821,7 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
   const procedure = stepProcedure(step);
   const kind = procedure === undefined ? getIn(step, ["value", "do", "type", 1]) : "procedure";
   const entry = procedure === undefined ? undefined : catalog.entries.find((item) => item.key === procedure);
+  const output = outputOfStep(step, entry?.output);
   const errors = issuesUnder(issues, at).length;
   const title = workflowStepTitle(step);
   const script = getIn(step, ["value", "do", "value", "script"]);
@@ -879,7 +881,7 @@ function StepCard({ job, index, count, open }: { readonly job: string; readonly 
           ))}
           {kind === "action" ? <AddNamed what="input" onAdd={(name) => put([...at, "value", "do", "value", "with", name], "")} /> : null}
           {procedure !== undefined ? <ProcedureInputs at={[...at, "value", "do", "value"]} procedure={procedure} entry={entry} /> : null}
-          {entry?.output !== undefined && typeof getIn(step, ["value", "id"]) === "string" ? <StepOutput id={String(getIn(step, ["value", "id"]))} output={entry.output} /> : null}
+          {output !== undefined && typeof getIn(step, ["value", "id"]) === "string" ? <StepOutput id={String(getIn(step, ["value", "id"]))} output={output} /> : null}
           <AddNamed what="env value" onAdd={(name) => put([...at, "value", "env", name], "")} />
           <Problems at={at} exact />
         </div>

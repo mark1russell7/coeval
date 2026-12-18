@@ -1,6 +1,6 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { scopeAt } from "./check.ts";
-import { type Catalog, type ValueType, typeAtPath, typeOfInput } from "./catalog.ts";
+import { type Catalog, type ValueType, outputOfStep, typeAtPath, typeOfInput } from "./catalog.ts";
 
 /**
  * The edits of a workflow document. Each edit gives a new document and keeps the original. A builder uses them on
@@ -311,7 +311,7 @@ function stepOutputs(doc: unknown, at: readonly Key[], catalog: Catalog): Map<st
   for (const step of listOr(getIn(doc, ["value", "jobs", at[2], "value", "steps"]))) {
     const id = getIn(step, ["value", "id"]);
     const procedure = procedureOfStep(step);
-    const output = procedure === undefined ? undefined : byKey.get(procedure);
+    const output = procedure === undefined ? undefined : outputOfStep(step, byKey.get(procedure));
     if (typeof id === "string" && output !== undefined) out.set(id, output);
   }
   return out;

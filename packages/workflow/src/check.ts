@@ -3,7 +3,7 @@ import { CATALOG_NAMES, type CatalogHashes } from "./stamp.ts";
 import { workflowMachine } from "./language.ts";
 import { type StartEntry, startKeyOf } from "./starts.ts";
 import { inputProblems, knownInputs } from "./input-schema.ts";
-import { type FieldKind, type ValueType, inputTargets, typeAtPath, typeFits, typeLabel, typeOfInput, workspaceDefaultOf } from "./catalog.ts";
+import { type FieldKind, type ValueType, inputTargets, outputOfStep, typeAtPath, typeFits, typeLabel, typeOfInput, workspaceDefaultOf } from "./catalog.ts";
 
 /** This function gives the value of a literal document, or undefined for an expression that only the run knows. */
 const literalOf = (doc: unknown): { readonly value: unknown } | undefined => (isEnvelope(doc) ? (doc.type === "lit" ? { value: doc.value } : undefined) : { value: doc });
@@ -56,6 +56,8 @@ export interface ProcedureInfo {
    * With it, the check gives the error `input-schema` for each bad literal value, and the runner refuses bad inputs with `#INPUT!`.
    */
   readonly input?: unknown;
+  /** `true` when the procedure is a workflow. Only a step that calls such a procedure can have the field `mode`. */
+  readonly workflow?: boolean;
 }
 
 /** The options of `checkWorkflow`. */
@@ -413,7 +415,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     const call = isEnvelope(step) ? recordOr(step.value)["do"] : undefined;
     if (!isEnvelope(call) || !Array.isArray(call.type) || call.type[0] !== "procedure") return undefined;
     const path = call.type.slice(1).join(".");
-    return options.procedures !== undefined && Object.hasOwn(options.procedures, path) ? options.procedures[path]?.output : undefined;
+    return outputOfStep(step, options.procedures !== undefined && Object.hasOwn(options.procedures, path) ? options.procedures[path]?.output : undefined);
   };
 
   /** This function gives the type of the value of a reference, or undefined when the check does not know it. */
@@ -590,6 +592,12 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       else if (isEnvelope(call) && !(typeof head === "string" && calls.has(head))) {
         const kind = Array.isArray(call.type) ? call.type.join(".") : String(call.type);
         error("step-call", [...sat, "value", "do"], `The step does ${kind}. This host runs calls of ${[...calls].join(", ")} only, for example { type: ["procedure", "git", "clone"], value }.`);
+      }
+      if (s["mode"] !== undefined) {
+        const path = head === "procedure" && isEnvelope(call) && Array.isArray(call.type) ? call.type.slice(1).join(".") : undefined;
+        const info = path !== undefined && options.procedures !== undefined && Object.hasOwn(options.procedures, path) ? options.procedures[path] : undefined;
+        if (path === undefined) error("step-mode", [...sat, "value", "mode"], "Only a step that calls a workflow has a mode. The field do of this step is not a call of a procedure.");
+        else if (info !== undefined && info.workflow !== true) error("step-mode", [...sat, "value", "mode"], `Only a step that calls a workflow has a mode. The procedure ${path} is not a workflow.`);
       }
       if (typeof s["id"] === "string") {
         if (!ID.test(s["id"])) error("step-id", [...sat, "value", "id"], `A step id has letters, digits, _ and -. ${JSON.stringify(s["id"])} does not.`);

@@ -53,6 +53,12 @@ describe("the workflows that call a workflow", () => {
     expect(workflowDependents(set, "build")).toEqual(["step", "steps", "nested"].map((id) => ({ id, outputs: [], whole: true })));
   });
 
+  test("a step in the mode start reads the id of the run, not an output, and it is still a call", () => {
+    const run = job([step({ id: "b", mode: "start", do: call("build") })], { outputs: { id: ref("steps", "b", "run"), all: ref("steps", "b") } });
+    expect(workflowDependents([caller("build"), flow("starter", { main: run })], "build")).toEqual([{ id: "starter", outputs: [], whole: false }]);
+    expect(workflowCallCycles([flow("a", { main: job([step({ id: "s", mode: "start", do: call("a") })]) })])).toEqual([{ workflows: ["a"], path: ["a", "a"] }]);
+  });
+
   test("the repeat rule of a step reads the outputs of its own call through pass.value", () => {
     const repeat = { until: ref("pass", "value", "done"), carry: ref("pass", "value", "cursor"), passes: 5 };
     const set = [caller("poll"), flow("loop", { main: job([step({ id: "p", do: call("poll", { from: ref("pass", "carry") }), repeat })]) })];
