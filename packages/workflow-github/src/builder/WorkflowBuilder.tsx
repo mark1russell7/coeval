@@ -27,7 +27,7 @@ import {
   type ValueType,
   type WorkflowIssue,
 } from "@mark1russell7/workflow";
-import { canRedo, canUndo, type EditHistory, historyOf, isDirty, markSaved, recordEdit, redo, undo } from "@mark1russell7/coeval/versions";
+import { canRedo, canUndo, type EditHistory, historyOf, isDirty, mapHistory, markSaved, recordEdit, redo, undo } from "@mark1russell7/coeval/versions";
 import { GITHUB_OPERATIONS, checkGitHub, fromGitHub, readText, toGitHub } from "../index.ts";
 import {
   GITHUB_STARTS,
@@ -293,8 +293,12 @@ function BlockView({ at, label }: { readonly at: Path; readonly label: string })
   );
 }
 
-/** A place of an expression: its label, its blocks and its problems. */
+/** This function tells if a path is a place or a part in it. */
+const isUnder = (place: Path, at: Path): boolean => at.length >= place.length && same(at.slice(0, place.length), place);
+
+/** A place of an expression: its label, its blocks, the tray while a value of the place is selected, and its problems. */
 function Place({ at, label, onRemove }: { readonly at: Path; readonly label: string; readonly onRemove?: () => void }) {
+  const { selected } = useBuilder();
   return (
     <div className="wfb-place">
       <div className="wfb-place-row">
@@ -306,23 +310,28 @@ function Place({ at, label, onRemove }: { readonly at: Path; readonly label: str
           </button>
         )}
       </div>
+      {selected !== undefined && isUnder(at, selected.at) ? <Tray selected={selected} /> : null}
       <Problems at={at} />
     </div>
   );
 }
 
-/** The tray of blocks and values. It puts a block in the selected place, or a person drags a block to a place. */
-function Tray() {
-  const { doc, selected, select, put, mode, catalog } = useBuilder();
-  // The tray shows only while a value is selected. Thus it covers no field of an empty workflow, and the button Close ends it.
-  if (selected === undefined) return null;
+/**
+ * The tray of blocks and values. It puts a block in the selected value, or a person drags a block to a place. It shows
+ * only while a value is selected, in the place of that value. It has its own space in the form, thus it covers no row.
+ */
+function Tray({ selected }: { readonly selected: Selection }) {
+  const { doc, select, put, mode, catalog } = useBuilder();
+  const tray = useRef<HTMLElement>(null);
+  // A value at the bottom of the screen opens its tray below the edge. The smallest scroll that shows the tray follows.
+  useEffect(() => tray.current?.scrollIntoView({ block: "nearest" }), []);
   // In the general mode, the catalog gives the output of each earlier step and the type of each value.
   const choices: readonly RefChoice[] = choicesAt(doc, selected.at, mode, mode === "general" ? catalog : undefined);
   const groups = [...new Set(PALETTE.map((item) => item.group))];
   const valueGroups = [...new Set(choices.map((choice) => choice.group))];
   const pick = (value: unknown) => put(selected.at, value);
   return (
-    <section className="wfb-tray" data-open="" aria-label="Blocks and values">
+    <section ref={tray} className="wfb-tray" data-open="" aria-label="Blocks and values">
       <div className="wfb-tray-head">
         <p className="wfb-tray-title" aria-live="polite">
           Put a block in <strong>{selected.label}</strong>
@@ -2142,6 +2151,40 @@ function editGroup(operation: Operation): string | undefined {
   return undefined;
 }
 
+/** A workflow that a person opens in place of the open one: from the menu Open, from the gallery, or from pasted YAML. */
+type Replacement = { readonly name: string } & (
+  | { readonly source: "open"; readonly saved: SavedWorkflow }
+  | { readonly source: "open"; readonly saved: undefined; readonly start: string }
+  | { readonly source: "starter"; readonly starter: WorkflowStarter }
+  | { readonly source: "yaml"; readonly doc: unknown; readonly problems: readonly string[] }
+);
+
+/** This function makes the span of one request to open a workflow (`loaded`, `asked`) or of one answer (`replaced`, `kept`). */
+function replaceSpan(tracer: BuilderTracer | undefined, next: Replacement, result: "loaded" | "asked" | "replaced" | "kept"): void {
+  endSpan(startSpan(tracer, BUILDER_SPANS.replace, { "workflow.builder.replace.source": next.source, "workflow.builder.replace.result": result }), undefined);
+}
+
+/** The question before a load replaces unsaved edits. The focus starts on the answer that keeps the edits. */
+function ReplaceQuestion({ next, canSave, onAnswer }: { readonly next: Replacement; readonly canSave: boolean; readonly onAnswer: (answer: "replaced" | "kept") => void }) {
+  const words = useId();
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => keep.current?.focus(), [next]);
+  return (
+    <section className="wfb-replace" role="alertdialog" aria-label="Unsaved edits" aria-describedby={words}>
+      <p id={words} className="wfb-replace-words">
+        <strong>{next.name}</strong> replaces the open workflow and its unsaved edits. Undo does not bring them back.
+        {canSave ? " To have the two, keep the edits and save them first." : null}
+      </p>
+      <button ref={keep} type="button" className="wfb-btn" data-variant="primary" onClick={() => onAnswer("kept")}>
+        Keep the edits
+      </button>
+      <button type="button" className="wfb-btn" onClick={() => onAnswer("replaced")}>
+        Replace the edits
+      </button>
+    </section>
+  );
+}
+
 /** This function moves a document to a workspace, with the operation `setWorkspace`. */
 function inWorkspace(doc: unknown, workspace: string): unknown {
   const result = applyOperation(doc, { op: "setWorkspace", workspace });
@@ -2208,12 +2251,17 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const [savedId, setSavedId] = useState<string | undefined>(undefined);
   // A host can give another workspace with the open workflow (the update of mountBuilder). The workflow moves to it, and the next Save makes a new saved workflow there.
   const [placed, setPlaced] = useState(workspace);
+  // The load that waits for the answer of the person, because it replaces unsaved edits.
+  const [asked, setAsked] = useState<Replacement | undefined>(undefined);
   if (workspace !== placed) {
     setPlaced(workspace);
     setSavedId(undefined);
-    // The move is an edit: the workflow is not saved in the new workspace yet, and an undo moves it back.
-    if (workspace !== undefined && mode === "general") setHistory(recordEdit(history, inWorkspace(doc, workspace)));
+    setAsked(undefined);
+    // The move is not an edit: each document of the history moves, thus the undo, the saved state and the check stay the same.
+    if (workspace !== undefined && mode === "general") setHistory(mapHistory(history, (one) => inWorkspace(one, workspace)));
   }
+  // A save, or an undo of each edit, leaves no unsaved edit. Then the question has no reason.
+  if (asked !== undefined && !isDirty(history)) setAsked(undefined);
   // The catalog of starts: the one of the host, or the sample. A new catalog of the host replaces a loaded one.
   const [starts, setStarts] = useState<Starts>(() => (hostStarts === undefined ? SAMPLE_STARTS : startsOf(hostStarts)));
   const [startsSource, setStartsSource] = useState(hostStarts === undefined ? SAMPLE_STARTS_SOURCE : HOST_STARTS_SOURCE);
@@ -2372,6 +2420,64 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     setGallery(false);
     say(`The starter ${chosen.title} is open. Fill each blank.`, "done");
   };
+  /** This function opens a workflow in place of the open one. Only `replace` and the answer to its question call it. */
+  const open = (next: Replacement): void => {
+    setAsked(undefined);
+    switch (next.source) {
+      case "starter":
+        openStarter(next.starter);
+        return;
+      case "yaml":
+        setStart("pasted");
+        setMode("github");
+        setSavedId(undefined);
+        load(next.doc, next.problems);
+        setPasting(false);
+        return;
+      case "open": {
+        if (next.saved !== undefined) {
+          setStart("saved");
+          setMode(next.saved.mode);
+          setSavedId(next.saved.id);
+          load(next.saved.doc, []);
+          return;
+        }
+        setStart(next.start);
+        setMode(next.start === "new" ? "general" : "github");
+        setSavedId(undefined);
+        const first = startDoc(next.start, newStepCatalog(catalog));
+        load(next.start === "new" && workspace !== undefined ? inWorkspace(first.doc, workspace) : first.doc, first.problems);
+      }
+    }
+  };
+  /** The element with the focus before the question. It gets the focus back when the person keeps the edits. */
+  const askedFrom = useRef<HTMLElement | undefined>(undefined);
+  const figure = useRef<HTMLElement>(null);
+  /** This function opens a workflow in place of the open one. With unsaved edits, it asks the person first. */
+  const replace = (next: Replacement): void => {
+    const ask = isDirty(history);
+    replaceSpan(tracer, next, ask ? "asked" : "loaded");
+    if (!ask) {
+      open(next);
+      return;
+    }
+    const root = figure.current?.getRootNode();
+    const active = root !== undefined && "activeElement" in root ? root.activeElement : null;
+    // A second request during a question replaces the question, and the focus then is on the question.
+    if (active instanceof HTMLElement && active.closest(".wfb-replace") === null) askedFrom.current = active;
+    setAsked(next);
+  };
+  /** This function reads the answer of the person: open the workflow of the question, or keep the edits. */
+  const answer = (kind: "replaced" | "kept"): void => {
+    if (asked === undefined) return;
+    replaceSpan(tracer, asked, kind);
+    if (kind === "replaced") {
+      open(asked);
+      return;
+    }
+    setAsked(undefined);
+    askedFrom.current?.focus();
+  };
   const builder: Builder = {
     doc,
     issues,
@@ -2385,8 +2491,12 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     hosts,
     unchecked,
   };
-  /** Ctrl+Z gives undo, and Ctrl+Shift+Z or Ctrl+Y gives redo. Escape closes the blocks. The pasted YAML and the search keep the undo of the browser. */
+  /** Ctrl+Z gives undo, and Ctrl+Shift+Z or Ctrl+Y gives redo. Escape keeps the edits of an open question, or closes the blocks. The pasted YAML and the search keep the undo of the browser. */
   const onKey = (event: KeyboardEvent<HTMLElement>): void => {
+    if (event.key === "Escape" && asked !== undefined) {
+      answer("kept");
+      return;
+    }
     if (event.key === "Escape" && selected !== undefined) {
       setSelected(undefined);
       return;
@@ -2407,7 +2517,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
 
   return (
     <BuilderContext.Provider value={builder}>
-      <figure className="wfb" onKeyDown={onKey}>
+      <figure ref={figure} className="wfb" onKeyDown={onKey}>
         <div className="wfb-bar wfb-head" role="group" aria-label="The open workflow">
           <input className="wfb-lit wfb-name" aria-label="Name" value={String(getIn(doc, ["value", "name"]) ?? "")} onChange={(event) => apply({ op: "setName", name: event.target.value })} />
           <select
@@ -2418,18 +2528,10 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
               const value = event.target.value;
               if (value.startsWith(SAVED)) {
                 const item = saved.items?.find((entry) => entry.id === value.slice(SAVED.length));
-                if (item === undefined) return;
-                setStart("saved");
-                setMode(item.mode);
-                setSavedId(item.id);
-                load(item.doc, []);
+                if (item !== undefined) replace({ source: "open", name: item.name, saved: item });
                 return;
               }
-              setStart(value);
-              setMode(value === "new" ? "general" : "github");
-              setSavedId(undefined);
-              const next = startDoc(value, newStepCatalog(catalog));
-              load(value === "new" && workspace !== undefined ? inWorkspace(next.doc, workspace) : next.doc, next.problems);
+              replace({ source: "open", name: event.target.selectedOptions[0]?.textContent ?? value, saved: undefined, start: value });
             }}
           >
             {starter !== undefined && start === `starter:${starter.id}` ? (
@@ -2537,20 +2639,16 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             ))}
           </span>
         </div>
-        {gallery ? <StarterGallery onUse={openStarter} /> : null}
+        {asked === undefined ? null : <ReplaceQuestion next={asked} canSave={store !== undefined} onAnswer={answer} />}
+        {gallery ? <StarterGallery onUse={(chosen) => replace({ source: "starter", name: chosen.title, starter: chosen })} /> : null}
         {pasting ? (
           <form
             className="wfb-paste"
             onSubmit={(event) => {
               event.preventDefault();
               const result = fromGitHub(pasted, { file: "pasted.yml" });
-              if (result.ok) {
-                setStart("pasted");
-                setMode("github");
-                setSavedId(undefined);
-                load(result.doc, result.issues.map((issue) => issue.message));
-                setPasting(false);
-              } else setImportProblems(result.issues.map((issue) => issue.message));
+              if (result.ok) replace({ source: "yaml", name: "The pasted YAML", doc: result.doc, problems: result.issues.map((issue) => issue.message) });
+              else setImportProblems(result.issues.map((issue) => issue.message));
             }}
           >
             <label className="wfb-field">
@@ -2640,7 +2738,6 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
                 <NamedValues at={["value", "outputs"]} what="output" title="Outputs of the workflow" />
               </Fold>
             ) : null}
-            <Tray />
           </div>
           <div className="wfb-side">
             <Diagram doc={live} issues={issues} />

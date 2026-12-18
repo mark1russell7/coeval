@@ -7521,3 +7521,24 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A text form of a step. Not in this decision. The text forms show the plain joins.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D267 (2026-12-18): the builder asks before it replaces unsaved edits, a move to a workspace is not an edit, and the tray is in the flow of the form
+
+**Context.** A review of the builder after D259 found three faults. The menu Open, a starter and pasted YAML replaced unsaved edits with no question. A choice in the workspace menu was an edit, thus an empty workflow showed a count of problems. The tray stayed at the bottom of the screen and covered rows of the form during a scroll.
+
+**The decision.**
+
+- Each load goes through one function. With unsaved edits, the bar shows a question: keep the edits, or replace them. The focus starts on "Keep the edits", and Escape keeps them too.
+- The question also shows on a page with no store. The edits go there too, and a load removes the undo.
+- A save, an undo of each edit, or a move to another workspace ends the question.
+- A move to a workspace changes each document of the edit history with `mapHistory`, a new function of the entry `/versions`. It adds no step of undo. A clean document stays clean, and an edited document stays edited.
+- The tray is in the place of the selected value, in the normal flow of the form. A box in the flow covers no other row. The place exists in the two views, thus the simple view also shows the tray.
+- Each request to open a workflow and each answer gives the span `workflow.builder.replace`, with the source and the result.
+
+**Alternatives.**
+
+- The dialog `confirm` of the browser. Rejected. It stops the page, a frame can block it, and its buttons do not tell the result.
+- A load as a step of undo. Rejected. The undo then also changes the saved id, the mode and the starter, and the documents of two workflows mix in one history.
+- A tray in a column at the side. Rejected. A phone has one column, so the tray is then far from its value or over the form.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new function in the entry `/versions`. `@mark1russell7/workflow-github` gets PATCH: fixes, and a new span name. Before 1.0.0, a new feature is a PATCH.
