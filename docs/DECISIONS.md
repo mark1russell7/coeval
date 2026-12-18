@@ -7521,3 +7521,34 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A text form of a step. Not in this decision. The text forms show the plain joins.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D266 (2026-12-18): a step waits for a called workflow or only starts it, and the wait is in the record
+
+**Context.** Each workflow is a procedure (D238), so a step can call a workflow. The host then started the called run in its port `call`, and the caller waited in a promise of one process. The caller held its lease for the full wait. After a restart, the runner called the host again. A changed document of the called workflow then gave a second run. No step could start a workflow and go on.
+
+**The decision.**
+
+- A step has the field `mode`. `call` is the default: the step waits, and its value is the outputs of the called run. `start` does not wait, and the value is `{ run }`.
+- Only a step with one direct call of a workflow in `do` can have a mode. The fact `workflow` of a procedure tells the check which procedure is a workflow.
+- The runner has the optional port `workflow`. The host gives the document and its owner, and the runner makes the trigger and starts the run in the same store.
+- The new entry `child` names the called run, and it comes before the first entry of that run. A stop between the two entries is safe, because the named run did not start.
+- The idempotency key of the call is the id of the trigger. Each try and each resume thus gives the same run.
+- The caller releases its lease when each of its running jobs waits, as in D236. The release names the called runs in `children`. It has `due` only when a time limit ends the wait.
+- The end of a called run wakes a caller with the same `holder` id. A recovery also takes the caller of each run that it ended.
+- A recovery with another `holder` id waits one lease time after the end of the called run. Thus a live runner takes its caller first.
+- The fence of the record (`RecordConflict`) gives one end. Two runners can take one caller, and only one of them can append.
+- A called run that does not succeed fails the step. The time limit of the step ends the wait and does not stop the called run.
+- Each call gives a span, a point of a histogram and, for a failure, a log record. The span starts at the time of the call in the record, so it covers a restart.
+- A stop between the last transition of a run and its entry `end` lost the outputs of the run. A caller then read no outputs. The resume calculates them again from the record.
+
+**The test.** A test stops the runner after each append of three documents, then starts it with the same or another `holder` id. The caller must have one end with the right outputs. The test fails with no wake and no recovery of a caller, and it fails with a store that has no fence.
+
+**Alternatives.**
+
+- The host does the two modes in its port `call`. Rejected. The runner then does not know the called run, so the caller cannot release its lease.
+- A second runner entry that polls each called run. Rejected. The end of the called run is an event of the same store, and a timer for each wait holds a process.
+- The outputs of the called run in the record of the caller at the end of that run. Rejected. Two runs then write one record, and the fence protects one writer.
+- The mode as an input of the call. Rejected. The inputs belong to the called workflow, and an input with the same name can exist.
+- The end of a caller stops its called runs. Not in this decision.
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: a reader that knows each kind of entry must read the kind `child`, as in D254. `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: a new optional field and its checks.
