@@ -54,3 +54,4 @@ export {
 } from "./blobs.ts";
 export { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 export { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, memoryStore } from "./record.ts";
+export { WORKFLOW_ATTRIBUTES, WORKFLOW_SPANS } from "./telemetry.ts";
