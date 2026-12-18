@@ -254,6 +254,7 @@ decide(numbers, { a: 1 }, { changes: [{ key: "a", value: 2 }, { key: "b", value:
 | `EditHistory`, `historyOf`, `recordEdit`, `EditOptions`, `EDIT_HISTORY_LIMIT` | The edit history of an open document. Edits of one group in a time window are one step of undo |
 | `undo`, `redo`, `canUndo`, `canRedo` | The document before and after the present one |
 | `markSaved`, `isDirty` | The mark of a save, and the changes after the last save or load |
+| `mapHistory` | A change of each document of the history that is not an edit, for example a move to another place |
 
 ## Queries over tables
 
