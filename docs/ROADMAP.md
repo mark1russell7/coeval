@@ -71,6 +71,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | C21 | The site serves `kpi.json` (format `kpi/1`) with seven counts from committed files: the roadmap rows, the rule IDs, the decisions, the Lean theorems and the gaps of the proofs. The build writes it after `astro build`, with the time of the commit. | done (2026-11-15) | |
 | C22 | A page of the site for the entry `/versions`, with a live diagram from real code. The reader edits a small document, saves versions and decides a proposal change by change. The diagram shows the replay and each `CONFLICT`. | next | K305 |
 | C23 | A page of the site for the entry `/query`, with a live diagram from real code. The reader edits a query as SQL, as a pipeline or as a document, and sees the rows after each step. | later | K306 |
+| C24 | The site check stops the deploy when the site serves no `kpi.json`, or a file with no measure or no valid time. A probe of the Status page reads the served file and the measures of the page. | done (2026-12-19) | C21 |
 
 ## The kernel
 
