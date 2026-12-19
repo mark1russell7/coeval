@@ -20,7 +20,7 @@ describe("the builder changes a document only through the operations", () => {
     expect(source).not.toContain("setDoc(");
     const calls = source.split("\n").filter((line) => line.includes("setHistory(")).map((line) => line.trim());
     expect(calls).toEqual([
-      `if (workspace !== undefined && mode === "general") setHistory(recordEdit(history, inWorkspace(doc, workspace)));`,
+      `if (workspace !== undefined && mode === "general") setHistory(mapHistory(history, (one) => inWorkspace(one, workspace)));`,
       "setHistory(historyOf(next));",
       "setHistory((current) => {",
       `setHistory((current) => (kind === "undo" ? undo(current) : redo(current)));`,

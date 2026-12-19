@@ -598,6 +598,7 @@ decideProblemText: build/versions.d.ts#decideProblemText
 firstChanges: build/versions.d.ts#firstChanges
 historyOf: build/versions.d.ts#historyOf
 isDirty: build/versions.d.ts#isDirty
+mapHistory: build/versions.d.ts#mapHistory
 markSaved: build/versions.d.ts#markSaved
 proposalId: build/versions.d.ts#proposalId
 proposalProblems: build/versions.d.ts#proposalProblems
@@ -3963,6 +3964,9 @@ export declare function historyOf<D>(doc: D, limit?: number): EditHistory<D>;
 
 ### build/versions.d.ts#isDirty
 export declare function isDirty<D>(history: EditHistory<D>): boolean;
+
+### build/versions.d.ts#mapHistory
+export declare function mapHistory<D>(history: EditHistory<D>, change: (doc: D) => D): EditHistory<D>;
 
 ### build/versions.d.ts#markSaved
 export declare function markSaved<D>(history: EditHistory<D>, saved?: D): EditHistory<D>;
