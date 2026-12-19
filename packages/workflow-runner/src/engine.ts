@@ -7,6 +7,7 @@ import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type ProcedureInfo, checkWorkflow, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
+import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, inSpan, isError, jobSpan, runSpan, stepSpan } from "./telemetry.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
 export interface RunnerProcedure extends ProcedureInfo {
@@ -304,7 +305,16 @@ class Halt extends Error {
 }
 
 /** The error of a document part that the runner cannot evaluate. */
-class PartError extends Error {}
+class PartError extends Error {
+  override readonly name = "PartError";
+}
+
+/** The place of a step in the span tree: its job, and the span above it. The span above a pass is the span of its loop. */
+interface Place {
+  readonly job: string;
+  readonly span: WorkflowSpan;
+  readonly pass?: number;
+}
 
 /** The answer of a recovery to a run with a released lease: the recovery takes it only after `after`. */
 class Parked extends Error {
@@ -613,10 +623,12 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     canonicalHash({ doc: canonicalHash(request.doc), owner: request.owner, trigger: sourceOf(request.trigger) });
 
   async function start(request: StartRequest): Promise<RunResult> {
+    // The caller is the parent of the run, so the read comes before the first wait.
+    const caller = activeContext();
     const id = runIdOf(request);
     const entries = await options.store.read(id);
     if (entries.length > 0) return resume(id);
-    const start: RunEntry = {
+    const facts: RunEntry & { readonly type: "start" } = {
       type: "start",
       run: id,
       docHash: canonicalHash(request.doc),
@@ -628,25 +640,50 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       time: wall(),
       ...(request.document === undefined ? {} : { document: request.document }),
     };
-    await options.store.append(id, 0, start);
+    const span = runSpan(facts, valueOf(request.doc)["name"], caller, false, options.redact);
+    const start: RunEntry & { readonly type: "start" } = { ...facts, ...(span.traceparent === undefined ? {} : { traceparent: span.traceparent }) };
+    try {
+      await options.store.append(id, 0, start);
+    } catch (error) {
+      span.fail(error);
+      throw error;
+    }
     started.set(request.owner, [...(started.get(request.owner) ?? []), { run: id, time: start.time, document: start.document ?? start.docHash }]);
-    return resume(id);
+    return resume(id, false, span);
   }
 
-  function resume(id: string, recovery = false): Promise<RunResult> {
+  /** This function resumes a run one time. `begun` is the span of a new run. */
+  function resume(id: string, recovery = false, begun?: WorkflowSpan): Promise<RunResult> {
     const running = active.get(id);
-    if (running !== undefined) return running;
-    const promise = resumeOnce(id, recovery).finally(() => active.delete(id));
+    // A recovery can take a new run before its start does. Then the span of the start ends with the same result.
+    if (running !== undefined) return begun === undefined ? running : inSpan(begun, () => running, (end) => end);
+    const promise = resumeOnce(id, recovery, begun).finally(() => active.delete(id));
     active.set(id, promise);
     return promise;
   }
 
-  async function resumeOnce(id: string, recovery: boolean): Promise<RunResult> {
+  async function resumeOnce(id: string, recovery: boolean, begun?: WorkflowSpan): Promise<RunResult> {
+    const caller = activeContext();
+    if (begun !== undefined) {
+      return inSpan(begun, async () => {
+        const ready = await readRun(id, recovery);
+        return "end" in ready ? ready.end : new Run(id, ready.first, ready.entries, ready.prior, begun).go();
+      }, (end) => end);
+    }
+    const ready = await readRun(id, recovery);
+    // A run that has its end does no work, so it gets no span.
+    if ("end" in ready) return ready.end;
+    const span = runSpan(ready.first, valueOf(ready.first.doc)["name"], caller, true, options.redact);
+    return inSpan(span, () => new Run(id, ready.first, ready.entries, ready.prior, span).go(), (end) => end);
+  }
+
+  /** This function reads the record of a run before a resume. It gives the recorded end, or the parts of an open run that this runner can take. */
+  async function readRun(id: string, recovery: boolean): Promise<{ readonly end: RunResult } | { readonly first: RunEntry & { readonly type: "start" }; readonly entries: RunEntry[]; readonly prior: Prior }> {
     const entries = [...(await options.store.read(id))];
     const first = entries[0];
     if (first?.type !== "start") throw new Error(`The run ${id} has no record.`);
     const prior = priorOf(entries);
-    if (prior.end !== undefined) return { run: id, status: prior.end.status, why: prior.end.why, entries, ...(prior.end.outputs === undefined ? {} : { outputs: prior.end.outputs }) };
+    if (prior.end !== undefined) return { end: { run: id, status: prior.end.status, why: prior.end.why, entries, ...(prior.end.outputs === undefined ? {} : { outputs: prior.end.outputs }) } };
     const lease = entries.findLast((entry) => entry.type === "lease");
     // A release ends the lease at once, also for a reader with another wall clock. A recovery waits for the end of the wait.
     const released = lease !== undefined && lease.until <= lease.time;
@@ -659,7 +696,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         throw new RunHeld(id, lease.holder, lease.until);
       }
     }
-    return new Run(id, first, entries, prior).go();
+    return { first, entries, prior };
   }
 
   async function recover(recoverOptions: RecoverOptions = {}): Promise<RecoverReport> {
@@ -719,13 +756,16 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private readonly document: string;
     private readonly entries: RunEntry[];
     private readonly prior: Prior;
+    /** The span of the run. The spans of its jobs are below it. */
+    private readonly span: WorkflowSpan;
 
-    constructor(id: string, first: RunEntry & { readonly type: "start" }, entries: RunEntry[], prior: Prior) {
+    constructor(id: string, first: RunEntry & { readonly type: "start" }, entries: RunEntry[], prior: Prior, span: WorkflowSpan) {
       this.id = id;
       this.first = first;
       this.document = first.document ?? first.docHash;
       this.entries = entries;
       this.prior = prior;
+      this.span = span;
       this.doc = first.doc;
       let state = "queued";
       for (const entry of entries) if (entry.type === "transition" && entry.machine === "workflow.run") state = entry.to;
@@ -1041,9 +1081,15 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return out;
     }
 
-    private async job(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<{ status: StepStatus; outputs: unknown }> {
+    /** One job in its span. A job with a recorded end does no work, so it gets no span. */
+    private job(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<{ status: StepStatus; outputs: unknown }> {
       const recorded = this.prior.jobs.get(id);
-      if (recorded !== undefined) return { status: recorded.status, outputs: recorded.outputs ?? {} };
+      if (recorded !== undefined) return Promise.resolve({ status: recorded.status, outputs: recorded.outputs ?? {} });
+      const span = jobSpan(this.span, this.id, id);
+      return inSpan(span, () => this.jobBody(id, job, needs, done, span), ({ status }) => ({ status }));
+    }
+
+    private async jobBody(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>, span: WorkflowSpan): Promise<{ status: StepStatus; outputs: unknown }> {
       const end = async (status: StepStatus, outputs: unknown = {}): Promise<{ status: StepStatus; outputs: unknown }> => {
         await this.write({ type: "job-end", instance: id, status, ...(outputs === undefined ? {} : { outputs }), time: wall() });
         return { status, outputs };
@@ -1083,7 +1129,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         const started = this.prior.jobStarts.get(id) ?? wall();
         const deadline = typeof j["timeout"] === "number" ? options.clock.now() + Math.max(0, started + j["timeout"] * 1000 - wall()) : undefined;
         for (const instance of instances) {
-          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline);
+          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline, { job: id, span });
           if (ended.status !== "succeeded") status = ended.status;
           outputs = ended.outputs;
         }
@@ -1092,12 +1138,13 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       } catch (error) {
         if (!(error instanceof PartError)) throw error;
         this.failed = true;
+        span.error(error.name, error.message);
         return end("failed", { error: error.message });
       }
     }
 
     /** One job instance: its steps in order. */
-    private async instance(key: string, j: Rec, base: Rec, workflowEnv: Rec, deadline: number | undefined): Promise<{ status: StepStatus; outputs: unknown }> {
+    private async instance(key: string, j: Rec, base: Rec, workflowEnv: Rec, deadline: number | undefined, place: Place): Promise<{ status: StepStatus; outputs: unknown }> {
       const jobEnv = { ...workflowEnv, ...(await this.terms(j["env"], { ...base, env: workflowEnv })) };
       const steps: Record<string, unknown> = {};
       let failedBefore = false;
@@ -1108,7 +1155,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         const keep = (value: unknown): void => {
           steps[String(s["id"])] = value;
         };
-        const status = s["repeat"] === undefined ? await this.step(instance, s, names, failedBefore, keep, deadline) : await this.loop(instance, s, names, failedBefore, keep, deadline);
+        const status = s["repeat"] === undefined ? await this.step(instance, s, names, failedBefore, keep, deadline, place) : await this.loop(instance, s, names, failedBefore, keep, deadline, place);
         if (status === "failed" && s["continue"] !== true) failedBefore = true;
         if (status === "timed-out" || status === "cancelled") failedBefore = true;
         if (status === "refused" || status === "in-doubt") return { status, outputs: {} };
@@ -1130,13 +1177,30 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return status;
     }
 
+    /** This function writes the end of a step whose record stops after its last transition. The old process did not export its span, so the error goes to this span. */
+    private lateEnd(instance: string, status: StepStatus, span: WorkflowSpan): Promise<StepStatus> {
+      const why = "The record ended after the last transition of the step.";
+      if (isError(status)) span.error(status, why);
+      return this.stepEnd(instance, status, { why });
+    }
+
     /** One step: its condition, its tries, its time limit, and the grant check at each effect. */
-    private async step(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline?: number): Promise<StepStatus> {
+    private step(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, place: Place): Promise<StepStatus> {
+      return this.inStep(instance, s, keep, place, (span) => this.stepBody(instance, s, names, failedBefore, keep, deadline, span));
+    }
+
+    /** This function runs a step or a loop in its span. A step with a recorded end does no work, so it gets no span. */
+    private inStep(instance: string, s: Rec, keep: (value: unknown) => void, place: Place, body: (span: WorkflowSpan) => Promise<StepStatus>): Promise<StepStatus> {
       const recorded = this.prior.steps.get(instance);
       if (recorded !== undefined) {
         if (recorded.status === "succeeded") keep(recorded.value);
-        return recorded.status;
+        return Promise.resolve(recorded.status);
       }
+      const span = stepSpan(place.span, { run: this.id, job: place.job, step: String(s["id"]), instance, ...(place.pass === undefined ? {} : { pass: place.pass }) });
+      return inSpan(span, () => body(span), (status) => ({ status }));
+    }
+
+    private async stepBody(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, span: WorkflowSpan): Promise<StepStatus> {
       const was = this.prior.states.get(instance);
       const state = { value: was?.state ?? "pending" };
       const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], names)) };
@@ -1147,7 +1211,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
       if (state.value !== "pending" && state.value !== "running" && state.value !== "waiting") {
         // A crash after the last transition of the step and before its end: the end follows the transition.
-        if (state.value !== "succeeded") return this.stepEnd(instance, state.value as StepStatus, { why: "The record ended after the last transition of the step." });
+        if (state.value !== "succeeded") return this.lateEnd(instance, state.value as StepStatus, span);
         const outcome = await this.attempt(instance, s, scope, Math.max(was?.runs ?? 1, 1));
         if (outcome.kind !== "ok") throw new Error(`The step ${instance} succeeded in its record, and its replay gives no value.`);
         const value = options.redact(outcome.value);
@@ -1176,7 +1240,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       // A resume in the state running continues the same try: its effects replay, and an open effect is in doubt.
       if (attempt === 0) attempt = 1;
       for (;;) {
+        span.set({ [WORKFLOW_ATTRIBUTES.tries]: attempt });
         const outcome = await this.attempt(instance, s, scope, attempt, deadline);
+        // Each try that gives an error has its event, also when a later try succeeds.
+        if (outcome.kind !== "ok") span.error(outcome.code, outcome.why, attempt);
         if (outcome.kind === "ok") {
           await this.stepMove(instance, state, "succeed");
           const value = options.redact(outcome.value);
@@ -1206,22 +1273,24 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
      * records the result of `until`, the carry and the due time of the next pass. A resume reads these entries and does
      * not evaluate `until` or `carry` again. One `step-end` with the key of the step ends the loop, with the value of the last pass.
      */
-    private async loop(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline?: number): Promise<StepStatus> {
-      const recorded = this.prior.steps.get(instance);
-      if (recorded !== undefined) {
-        if (recorded.status === "succeeded") keep(recorded.value);
-        return recorded.status;
-      }
+    private loop(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, place: Place): Promise<StepStatus> {
+      return this.inStep(instance, s, keep, place, (span) => this.loopBody(instance, s, names, failedBefore, keep, deadline, { job: place.job, span }));
+    }
+
+    private async loopBody(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, place: Place): Promise<StepStatus> {
       const rule = fieldsOrEmpty(s["repeat"]);
       const passes = typeof rule["passes"] === "number" ? rule["passes"] : Infinity;
       const every = typeof rule["every"] === "number" ? rule["every"] * 1000 : 0;
       const within = typeof rule["within"] === "number" ? rule["within"] * 1000 : undefined;
       const done = this.prior.passes.get(instance) ?? new Map<number, PassEntry>();
-      const fail = (why: string): Promise<StepStatus> => this.stepEnd(instance, "failed", { why });
+      const fail = (why: string): Promise<StepStatus> => {
+        place.span.error("repeat", why);
+        return this.stepEnd(instance, "failed", { why });
+      };
       if (done.size === 0 && !this.prior.states.has(`${instance}#1`)) {
         // The first pass did not start: the condition, the cancel and the skip of the step, as for a step with no repeat.
         const state = { value: this.prior.states.get(instance)?.state ?? "pending" };
-        if (state.value !== "pending") return this.stepEnd(instance, state.value as StepStatus, { why: "The record ended after the last transition of the step." });
+        if (state.value !== "pending") return this.lateEnd(instance, state.value as StepStatus, place.span);
         if (this.halt !== undefined || (deadline !== undefined && options.clock.now() >= deadline)) {
           await this.stepMove(instance, state, "cancel");
           return this.stepEnd(instance, "cancelled");
@@ -1259,7 +1328,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           const limit = end === undefined ? deadline : Math.min(deadline ?? Infinity, options.clock.now() + Math.max(0, end - wall()));
           const status = await this.step(key, each, { ...names, pass: { number: n, carry } }, false, (given) => {
             value = given;
-          }, limit);
+          }, limit, { ...place, pass: n });
           if (status !== "succeeded") {
             if ((status === "timed-out" || status === "cancelled") && end !== undefined && wall() >= end && this.halt === undefined) {
               return fail(`The time limit within of the loop ended during the pass ${String(n)}.`);
@@ -1330,7 +1399,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
 
     /** One try of a step. */
-    private async attempt(instance: string, s: Rec, scope: Rec, attempt: number, deadline?: number): Promise<{ kind: "ok"; value: unknown } | { kind: "fail" | "expired"; why: string } | { kind: "halt"; status: "refused" | "in-doubt"; why: string }> {
+    private async attempt(instance: string, s: Rec, scope: Rec, attempt: number, deadline?: number): Promise<{ kind: "ok"; value: unknown } | { kind: "fail" | "expired"; code: string; why: string } | { kind: "halt"; code: string; status: "refused" | "in-doubt"; why: string }> {
       const controller = new AbortController();
       const stop = (): void => controller.abort(this.lost.signal.reason);
       if (this.lost.signal.aborted) stop();
@@ -1355,13 +1424,13 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       };
       try {
         const ran = await run(machine, s["do"], context({ names: scope, event: this.event, caps: callCaps }), { perform, signal: controller.signal });
-        if (halt !== undefined) return { kind: "halt", status: halt.status, why: halt.message };
+        if (halt !== undefined) return { kind: "halt", code: halt.status, status: halt.status, why: halt.message };
         if (expired) {
           const doubt = [...open].find((at) => !this.idempotent(at));
-          if (doubt !== undefined) return { kind: "halt", status: "in-doubt", why: `The time limit ended while the effect ${doubt} ran. Its procedure does not remove a second call.` };
-          return { kind: "expired", why: "The time limit of the step ended." };
+          if (doubt !== undefined) return { kind: "halt", code: "in-doubt", status: "in-doubt", why: `The time limit ended while the effect ${doubt} ran. Its procedure does not remove a second call.` };
+          return { kind: "expired", code: "timed-out", why: "The time limit of the step ended." };
         }
-        if (!ran.result.ok) return { kind: "fail", why: `${ran.result.error.code} ${String(options.redact(ran.result.error.reason))}` };
+        if (!ran.result.ok) return { kind: "fail", code: ran.result.error.code, why: `${ran.result.error.code} ${String(options.redact(ran.result.error.reason))}` };
         return { kind: "ok", value: ran.result.value };
       } finally {
         cancel?.();
@@ -1488,6 +1557,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       open.add(at);
       let outcome: Outcome;
       try {
+        // `inStep` made the span of the step active, so a workflow that the host starts in this call is in the trace.
         const value = options.redact(await options.call({ procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, depth: this.first.trigger.depth ?? 0, origin: this.callOrigin(), signal }));
         const bytes = JSON.stringify(value ?? null).length;
         outcome = bytes > limits.outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(limits.outcomeBytes)}.` } : { ok: true, value: value ?? null };

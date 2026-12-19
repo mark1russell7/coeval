@@ -52,6 +52,8 @@ type StepRun: build/graph.d.ts#StepRun
 type StepStatus: build/record.chunk.d.ts#StepStatus
 type TriggerEvent: build/record.chunk.d.ts#TriggerEvent
 type TriggerInputs: build/engine.chunk.d.ts#TriggerInputs
+WORKFLOW_ATTRIBUTES: build/index.d.ts#WORKFLOW_ATTRIBUTES
+WORKFLOW_SPANS: build/index.d.ts#WORKFLOW_SPANS
 type WorkflowRunner: build/engine.chunk.d.ts#WorkflowRunner
 blobIdsOf: build/index.d.ts#blobIdsOf
 blobRecords: build/index.d.ts#blobRecords
@@ -448,6 +450,33 @@ interface RunFacts {
 ### build/index.d.ts#STEP_MACHINE
 export declare const STEP_MACHINE: Machine;
 
+### build/index.d.ts#WORKFLOW_ATTRIBUTES
+export declare const WORKFLOW_ATTRIBUTES: {
+  readonly name: "cicd.pipeline.name";
+  readonly run: "cicd.pipeline.run.id";
+  readonly result: "cicd.pipeline.result";
+  readonly job: "cicd.pipeline.task.name";
+  readonly jobResult: "cicd.pipeline.task.run.result";
+  readonly workspace: "workflow.workspace";
+  readonly document: "workflow.document.id";
+  readonly trigger: "workflow.trigger.kind";
+  readonly resumed: "workflow.run.resumed";
+  readonly status: "workflow.status";
+  readonly step: "workflow.step.id";
+  readonly instance: "workflow.step.instance";
+  readonly tries: "workflow.step.tries";
+  readonly pass: "workflow.step.pass";
+  readonly attempt: "workflow.step.try";
+  readonly error: "error.type";
+};
+
+### build/index.d.ts#WORKFLOW_SPANS
+export declare const WORKFLOW_SPANS: {
+  readonly run: "workflow.run";
+  readonly job: "workflow.job";
+  readonly step: "workflow.step";
+};
+
 ### build/index.d.ts#blobIdsOf
 export declare function blobIdsOf(entries: readonly RunEntry[]): string[];
 
@@ -494,6 +523,7 @@ type RunEntry = {
   readonly inputs: unknown;
   readonly time: number;
   readonly document?: string;
+  readonly traceparent?: string;
 } | {
   readonly type: "grant";
   readonly at: string;

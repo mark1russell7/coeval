@@ -59,6 +59,11 @@ export type RunEntry =
       readonly time: number;
       /** The id of the document in the store of the host, from the start request. */
       readonly document?: string;
+      /**
+       * The W3C `traceparent` of the first span of the run. A resume continues that trace. It holds random ids only. A start
+       * with no trace has no field.
+       */
+      readonly traceparent?: string;
     }
   | { readonly type: "grant"; readonly at: string; readonly from: string; readonly access: "read" | "write"; readonly target: string; readonly ok: boolean; readonly why: string; readonly time: number }
   | { readonly type: "transition"; readonly machine: "workflow.run" | "workflow.step"; readonly instance: string; readonly from: string; readonly on: string; readonly to: string; readonly time: number; readonly due?: number }
