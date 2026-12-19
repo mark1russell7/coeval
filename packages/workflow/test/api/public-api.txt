@@ -38,6 +38,7 @@ PASSES_WARNING: build/index.d.ts#PASSES_WARNING
 type ProcedureInfo: build/index.d.ts#ProcedureInfo
 type RefChoice: build/index.d.ts#RefChoice
 SAMPLE_WORKFLOW: build/index.d.ts#SAMPLE_WORKFLOW
+STARTED_RUN: build/index.d.ts#STARTED_RUN
 STARTS_FORMAT: build/index.d.ts#STARTS_FORMAT
 STARTS_LIMIT: build/index.d.ts#STARTS_LIMIT
 type SecretRef: build/index.d.ts#SecretRef
@@ -92,6 +93,7 @@ knownInputs: build/index.d.ts#knownInputs
 moveStep: build/index.d.ts#moveStep
 newGeneralWorkflow: build/index.d.ts#newGeneralWorkflow
 outputChoices: build/index.d.ts#outputChoices
+outputOfStep: build/index.d.ts#outputOfStep
 procedureKeysOf: build/index.d.ts#procedureKeysOf
 procedureOfWorkflow: build/index.d.ts#procedureOfWorkflow
 procedureStep: build/index.d.ts#procedureStep
@@ -322,6 +324,7 @@ interface ProcedureInfo {
   readonly output?: ValueType;
   readonly inputKinds?: Readonly<Record<string, FieldKind>>;
   readonly input?: unknown;
+  readonly workflow?: boolean;
 }
 
 ### build/index.d.ts#RefChoice
@@ -475,6 +478,9 @@ export declare const SAMPLE_WORKFLOW: {
     };
   };
 };
+
+### build/index.d.ts#STARTED_RUN
+export declare const STARTED_RUN: ValueType;
 
 ### build/index.d.ts#STARTS_FORMAT
 export declare const STARTS_FORMAT = "workflow.starts/1";
@@ -751,6 +757,9 @@ export declare function newGeneralWorkflow(catalog: Catalog): unknown;
 
 ### build/index.d.ts#outputChoices
 export declare function outputChoices(doc: unknown, at: readonly Key[], catalog?: Catalog): OutputChoice[];
+
+### build/index.d.ts#outputOfStep
+export declare function outputOfStep(step: unknown, output: ValueType | undefined): ValueType | undefined;
 
 ### build/index.d.ts#procedureKeysOf
 export declare function procedureKeysOf(doc: unknown): readonly string[];

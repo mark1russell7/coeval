@@ -15,6 +15,7 @@ const machine = workflowMachine(); // the kernel machine of the language
 - `workflowMachine` gives the machine for `check`, `prepare` and `run` of the kernel. A call of a procedure is one effect, with the path of the procedure as its kind.
 - `workflowDependents` gives the workflows of a set that call one workflow, with the names of the outputs that each caller reads.
 - `workflowCallCycles` gives each group of workflows of a set that call each other, with a shortest cycle of each group.
+- A step that calls a workflow can have the `mode` `call` (the step waits for the outputs) or `start` (the step gives the run id).
 
 ```ts
 import { workflowCallCycles, workflowDependents } from "@mark1russell7/workflow";

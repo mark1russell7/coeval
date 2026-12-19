@@ -1,4 +1,4 @@
-import { isRecord } from "@mark1russell7/coeval";
+import { isEnvelope, isRecord } from "@mark1russell7/coeval";
 import type { ProcedureInfo, WorkspaceDefault } from "./check.ts";
 import { readText } from "@mark1russell7/optional/read";
 
@@ -120,6 +120,17 @@ export interface ValueField {
   readonly type: ValueType;
   readonly optional: boolean;
   readonly description?: string;
+}
+
+/** The value of a step that starts a workflow and does not wait for it (the mode `start`): the id of the started run. */
+export const STARTED_RUN: ValueType = { kind: "record", fields: { run: { type: { kind: "text" }, optional: false, description: "The id of the started run." } }, open: false };
+
+/**
+ * This function gives the type of the value of a step from the output type of its procedure. A step in the mode `start`
+ * gives the id of the started run, not the outputs of the workflow.
+ */
+export function outputOfStep(step: unknown, output: ValueType | undefined): ValueType | undefined {
+  return isEnvelope(step) && isRecord(step.value) && step.value["mode"] === "start" ? STARTED_RUN : output;
 }
 
 /** The type of a value with no clear schema. */
@@ -456,7 +467,7 @@ export function proceduresOfCatalog(catalog: Catalog): Readonly<Record<string, P
   return Object.fromEntries(
     catalog.entries.map((entry) => [
       entry.key,
-      { ...entry.info, ...(entry.output === undefined ? {} : { output: entry.output }), inputKinds: Object.fromEntries(entry.fields.map((field) => [field.name, field.kind])) },
+      { ...entry.info, ...(entry.workflow === undefined ? {} : { workflow: true }), ...(entry.output === undefined ? {} : { output: entry.output }), inputKinds: Object.fromEntries(entry.fields.map((field) => [field.name, field.kind])) },
     ]),
   );
 }
