@@ -140,11 +140,11 @@ class SqlMeaning {
   /** The parts of ORDER BY that this SELECT reads. Only the first SELECT of a text has them. */
   private readonly orderBy: SqlSelect["orderBy"];
 
-  constructor(sql: SqlCore, marks: Marks, orderBy: SqlSelect["orderBy"] = []) {
+  constructor(sql: SqlCore, marks: Marks, orderBy: SqlSelect["orderBy"] = [], more: readonly string[] = []) {
     this.sql = sql;
     this.marks = marks;
     this.orderBy = orderBy;
-    this.aliases = [sql.from, ...sql.joins].map((ref) => tableName(ref.as ?? ref.table));
+    this.aliases = [...[sql.from, ...sql.joins].map((ref) => tableName(ref.as ?? ref.table)), ...more];
     this.grouped = sql.groupBy.length > 0 || sql.having !== undefined || [...sql.items, ...orderBy].some((one) => nodesOf(one.value).some((node) => node.kind === "total"));
     this.fresh.keep([...this.aliases, ...sql.items.flatMap((one) => one.as?.text ?? [])]);
   }
@@ -557,6 +557,14 @@ function onlyKey(record: Filter): string | undefined {
   return keys.length === 1 ? keys[0] : undefined;
 }
 
+/**
+ * This function gives the parts of a document that one SELECT gives, and its order. Another text form with the meaning of SQL uses it.
+ * `more` has the short names of the tables that the other form adds in its own way, for example with steps along links.
+ */
+export function bodyOfSql(sql: SqlCore, marks: Marks, orderBy: SqlSelect["orderBy"], more: readonly string[]): { readonly body: QueryBody; readonly order: readonly QueryOrder[] } {
+  return new SqlMeaning(sql, marks, orderBy, more).body();
+}
+
 /** This function makes the document of the clauses of a text. */
 function documentOf(sql: SqlSelect, marks: Marks): QueryDocument {
   const first = new SqlMeaning(sql, marks, sql.orderBy);
@@ -653,6 +661,38 @@ function valueText(value: QueryExpression, names: ValueTexts): ValueText {
 
 const totalText = ({ fn, column, percent }: QueryTotal, names: ValueTexts): ValueText => ({ text: `${TOTAL_WORDS[fn]}(${column === undefined ? "*" : namedText(column, names).text}${percent === undefined ? "" : `, ${cellText(percent)}`})`, total: true });
 
+/**
+ * The words of the conditions of one text form. SQL has its words. Another form can write a condition in other words with the same meaning,
+ * and its parser then gives the same filter.
+ */
+export interface ConditionWords {
+  /** This function gives the text of a fixed value. */
+  readonly cell: (value: unknown) => string;
+  /** The condition that is always true. */
+  readonly yes: string;
+  /** The condition that is not true for a row. */
+  readonly no: string;
+  /** This function gives the text of a list of values for IN, from the text of each value. */
+  readonly list: (cells: readonly string[]) => string;
+  /** This function gives the condition that a column is not equal to a value. A cell with no value passes it. */
+  readonly distinct: (column: string, cell: string) => string;
+  /** This function gives the condition that another condition is not true. A condition with no answer is not true. */
+  readonly notTrue: (condition: string) => string;
+  /** This function gives the condition that the cell of a column is not in a list. A cell with no value does not pass it. */
+  readonly notIn: (column: string, list: string) => string;
+}
+
+/** The words of the conditions of SQL. */
+const SQL_WORDS: ConditionWords = {
+  cell: cellText,
+  yes: "TRUE",
+  no: "FALSE",
+  list: (cells) => `(${cells.join(", ")})`,
+  distinct: (column, cell) => `${column} IS DISTINCT FROM ${cell}`,
+  notTrue: (condition) => `(${condition}) IS NOT TRUE`,
+  notIn: (column, list) => `${column} NOT IN ${list}`,
+};
+
 /** A condition as text. `loose` tells that the text has an AND or an OR with no parentheses around it. */
 interface ConditionText {
   readonly text: string;
@@ -663,25 +703,25 @@ const tight = (text: string): ConditionText => ({ text, loose: false });
 const closed = ({ text, loose }: ConditionText): string => (loose ? `(${text})` : text);
 
 /** This function joins conditions with AND or OR. An empty list is true for AND, and it is not true for OR. A condition is one time in an AND. */
-function joined(conditions: readonly ConditionText[], word: "AND" | "OR"): ConditionText {
+function joined(conditions: readonly ConditionText[], word: "AND" | "OR", words: ConditionWords): ConditionText {
   const texts = new Set<string>();
   const list = conditions.filter(({ text }) => word === "OR" || (!texts.has(text) && texts.add(text)));
   if (list.length === 1) return list[0]!;
-  return list.length === 0 ? tight(word === "AND" ? "TRUE" : "FALSE") : { text: list.map(closed).join(` ${word} `), loose: true };
+  return list.length === 0 ? tight(word === "AND" ? words.yes : words.no) : { text: list.map(closed).join(` ${word} `), loose: true };
 }
 
 /** This function gives the conditions of one operator of a column. `exists` tells that the filter also refuses a cell with no value. */
-function operatorText(column: string, operator: string, operand: unknown, exists: boolean): ConditionText {
+function operatorText(column: string, operator: string, operand: unknown, exists: boolean, words: ConditionWords): ConditionText {
   switch (operator) {
     case "$eq":
-      return tight(operand === null ? `${column} IS NULL` : `${column} = ${cellText(operand)}`);
+      return tight(operand === null ? `${column} IS NULL` : `${column} = ${words.cell(operand)}`);
     case "$ne":
-      return tight(operand === null ? `${column} IS NOT NULL` : exists ? `${column} <> ${cellText(operand)}` : `${column} IS DISTINCT FROM ${cellText(operand)}`);
+      return tight(operand === null ? `${column} IS NOT NULL` : exists ? `${column} <> ${words.cell(operand)}` : words.distinct(column, words.cell(operand)));
     case "$gt":
     case "$gte":
     case "$lt":
     case "$lte":
-      return tight(`${column} ${SIGNS[operator]!} ${cellText(operand)}`);
+      return tight(`${column} ${SIGNS[operator]!} ${words.cell(operand)}`);
     case "$exists":
       return tight(operand === true ? `${column} IS NOT NULL` : `${column} IS NULL`);
     case "$in":
@@ -689,44 +729,52 @@ function operatorText(column: string, operator: string, operand: unknown, exists
       const values = operand as readonly unknown[];
       const cells = values.filter((one) => one !== null);
       const none = cells.length < values.length;
-      const list = `(${cells.map(cellText).join(", ")})`;
+      const list = words.list(cells.map(words.cell));
       // Standard SQL has no empty list. No cell is in it, so the condition has one answer for each cell.
-      if (values.length === 0) return tight(operator === "$in" ? "FALSE" : exists ? `${column} IS NOT NULL` : "TRUE");
-      if (operator === "$in") return none ? joined([...(cells.length > 0 ? [tight(`${column} IN ${list}`)] : []), tight(`${column} IS NULL`)], "OR") : tight(`${column} IN ${list}`);
+      if (values.length === 0) return tight(operator === "$in" ? words.no : exists ? `${column} IS NOT NULL` : words.yes);
+      if (operator === "$in") return none ? joined([...(cells.length > 0 ? [tight(`${column} IN ${list}`)] : []), tight(`${column} IS NULL`)], "OR", words) : tight(`${column} IN ${list}`);
       if (cells.length === 0) return tight(`${column} IS NOT NULL`);
-      return tight(none || exists ? `${column} NOT IN ${list}` : `(${column} IN ${list}) IS NOT TRUE`);
+      return tight(none || exists ? words.notIn(column, list) : words.notTrue(`${column} IN ${list}`));
     }
     case "$not":
-      return tight(`(${conditionText(column, operand).text}) IS NOT TRUE`);
+      return tight(words.notTrue(conditionText(column, operand, words).text));
     default:
       throw new TypeError(`the filter has the operator "${operator}", which a query does not have. Check the document with checkQuery first.`);
   }
 }
 
-function conditionText(column: string, condition: unknown): ConditionText {
-  if (!isRecord(condition)) return operatorText(column, "$eq", condition, false);
+function conditionText(column: string, condition: unknown, words: ConditionWords): ConditionText {
+  if (!isRecord(condition)) return operatorText(column, "$eq", condition, false, words);
   const exists = condition["$exists"] === true;
   const entries = Object.entries(condition);
   // "x <> 1" and "x NOT IN (1)" refuse a cell with no value, so IS NOT NULL is not necessary with them.
   const refuses = exists && entries.some(([operator, operand]) => (operator === "$ne" && operand !== null) || (operator === "$nin" && (operand as readonly unknown[]).length > 0));
-  return joined(entries.filter(([operator]) => !refuses || operator !== "$exists").map(([operator, operand]) => operatorText(column, operator, operand, exists)), "AND");
+  return joined(entries.filter(([operator]) => !refuses || operator !== "$exists").map(([operator, operand]) => operatorText(column, operator, operand, exists, words)), "AND", words);
 }
 
-function filterText(filter: unknown, names: ValueTexts): ConditionText {
+function filterText(filter: unknown, column: (name: string) => string, words: ConditionWords): ConditionText {
   const conditions = Object.entries(filter as Filter).map(([key, condition]): ConditionText => {
-    if (!key.startsWith("$")) return conditionText(namedText(key, names).text, condition);
-    const list = (condition as readonly unknown[]).map((one) => filterText(one, names));
-    if (key === "$nor") return tight(`(${joined(list, "OR").text}) IS NOT TRUE`);
-    return joined(list, key === "$and" ? "AND" : "OR");
+    if (!key.startsWith("$")) return conditionText(column(key), condition, words);
+    const list = (condition as readonly unknown[]).map((one) => filterText(one, column, words));
+    if (key === "$nor") return tight(words.notTrue(joined(list, "OR", words).text));
+    return joined(list, key === "$and" ? "AND" : "OR", words);
   });
-  return joined(conditions, "AND");
+  return joined(conditions, "AND", words);
+}
+
+/**
+ * This function gives the text of a filter as a condition of another text form with the meaning of SQL.
+ * `column` gives the text of each column, and `words` the words of the form.
+ */
+export function conditionOfFilter(filter: QueryFilter, column: (name: string) => string, words: ConditionWords): string {
+  return filterText(filter, column, words).text;
 }
 
 /** This function gives the names of the columns in the text of a filter. A condition with an empty list is TRUE or FALSE, and its text has no column. */
 function filterColumns(filter: unknown): string[] {
   return Object.entries((filter ?? {}) as Filter).flatMap(([key, condition]) => {
     if (key.startsWith("$")) return (condition as readonly unknown[]).flatMap(filterColumns);
-    return conditionText("a", condition).text === conditionText("b", condition).text ? [] : [key];
+    return conditionText("a", condition, SQL_WORDS).text === conditionText("b", condition, SQL_WORDS).text ? [] : [key];
   });
 }
 
@@ -767,7 +815,8 @@ function selectText(query: QueryBody, order: readonly QueryOrder[], compound: bo
   if (group?.by !== undefined && keys.length === 0) keys.push("1 + 0");
 
   const isFilter = (filter: unknown): boolean => filter !== undefined && Object.keys(filter as Filter).length > 0;
-  const having = isFilter(group?.having) ? [filterText(group?.having, names)] : [];
+  const columnOf = (column: string): string => namedText(column, names).text;
+  const having = isFilter(group?.having) ? [filterText(group?.having, columnOf, SQL_WORDS)] : [];
   // A query with no GROUP BY has one group only when its text has a total.
   const read = [...select, ...order].map((one) => one.column).concat(filterColumns(group?.having));
   if (group !== undefined && keys.length === 0 && !read.some((column) => names.get(column)?.total === true)) having.push(tight("COUNT(*) >= 0"));
@@ -777,9 +826,9 @@ function selectText(query: QueryBody, order: readonly QueryOrder[], compound: bo
       `SELECT ${query.distinct === true ? "DISTINCT " : ""}${[...(star ? ["*"] : []), ...items].join(", ")}`,
       `FROM ${tableText(from)}`,
       ...joins.map((join) => `${join.kind === undefined ? "" : `${join.kind.toUpperCase()} `}JOIN ${tableText(join)} ON ${join.on.map((pair) => `${columnText(pair.left)} = ${columnText(pair.right)}`).join(" AND ")}`),
-      ...(isFilter(where) ? [`WHERE ${filterText(where, names).text}`] : []),
+      ...(isFilter(where) ? [`WHERE ${filterText(where, columnOf, SQL_WORDS).text}`] : []),
       ...(keys.length > 0 ? [`GROUP BY ${keys.join(", ")}`] : []),
-      ...(having.length > 0 ? [`HAVING ${joined(having, "AND").text}`] : []),
+      ...(having.length > 0 ? [`HAVING ${joined(having, "AND", SQL_WORDS).text}`] : []),
     ],
   };
 }
