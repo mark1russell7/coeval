@@ -7521,3 +7521,29 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A text form of a step. Not in this decision. The text forms show the plain joins.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D268 (2026-12-20): `query/1` gets distinct, set operations, right and full joins, and two quantile totals
+
+**Context.** `query/1` had inner and left joins, and the totals count, sum, min, max and mean. A query could not give each row one time, join two results as sets, or give a median.
+
+**The decision.**
+
+- A query has `distinct`, and `join.kind` also takes `right` and `full`.
+- A query has a list `sets`. Each item has an `op` and a `query`. The operations are `union`, `union-all`, `intersect` and `except`.
+- The operations apply from left to right, as in SQLite. `intersect` does not bind first.
+- A query of the list has no `sets`, `order` or `limit`. It gives the count and the types of columns of the first query.
+- With `distinct` or `sets`, `order` reads only a column of the result.
+- A total has the functions `median` and `percentile`. `percentile` has a `percent` from 0 to 100. The evaluator uses `quantile` of `@mark1russell7/rigor-statistics`.
+- `compileSqlite` calculates a quantile with window functions. The text then needs no percentile function of SQLite.
+- `printSql` writes `MEDIAN` and `PERCENTILE`. That text needs a SQLite with these functions.
+- The pipeline form has `$median`, `$percentile` and `$unionWith`. `$unionWith` is `union-all` only.
+- The pipeline form does not have `distinct`, right and full joins, and the other set operations. `printPipeline` then throws a `RangeError`.
+
+**Alternatives.**
+
+- A flag `all` next to the operation. Rejected. SQLite has no `INTERSECT ALL` and no `EXCEPT ALL`, so the flag has a meaning for one operation only.
+- A tree of set operations. Rejected. A list has the order of SQL text, and a nested query is a subquery.
+- The percentile functions of SQLite in `compileSqlite`. Rejected. Not each SQLite has them.
+- Stages with `$group` for `distinct` and for the set operations. Rejected. The parser then must read a long pattern of stages back.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new fields, values and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.

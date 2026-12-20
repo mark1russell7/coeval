@@ -265,6 +265,10 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - The filter language is an input. Give the module `@procedures/client/query` as it is.
 - A query follows a `ref` column with a join on `_id` (D263). The field of the `ref` column names its table in `table`.
 - `bindQuery` gives the stored form of a query, with ids in the place of names (D264). After a rename, `nameQuery` gives the new names.
+- A query has inner, left, right and full joins, and `distinct` (D268).
+- `sets` joins the result with other queries: `union`, `union-all`, `intersect` and `except`, from left to right.
+- A total is `count`, `sum`, `min`, `max`, `mean`, `median` or `percentile`. `percentile` has a `percent` from 0 to 100.
+- The pipeline form does not have each part. The SQL form has each part.
 
 ```ts
 import * as filters from "@procedures/client/query";
@@ -348,6 +352,7 @@ Each change between names and ids makes one span and one point of the histogram 
 | `QueryDocument`, `QUERY_FORMAT`, `QUERY_SCHEMA` | The document `query/1` and its JSON Schema |
 | `parseQuery`, `checkQuery`, `QueryProblem` | The check of the form, and the check against the fields of the tables |
 | `tablesOfQuery` | The tables that a document names |
+| `QueryBody`, `QuerySet`, `SET_OPERATIONS`, `MAX_QUERY_SETS` | The parts of one query, one set operation, its names and the limit of the list |
 | `linksOfQuery`, `joinOfLink`, `QueryLink` | The `ref` columns of the tables of a query with the columns of the linked tables, and the join that follows one |
 | `QueryField`, `QUERY_COLUMN_TYPES` | A field of a table, and the types that a query can read. A field of another type is not a column |
 | `FilterLanguage`, `FILTER_OPERATORS`, `FILTER_POLICY` | The filter language as an input, and the operators that a query uses |
