@@ -15,6 +15,8 @@
  * | `order` | The order of the rows. The first column sorts first. | `[{ "column": "spent", "direction": "desc" }]` |
  * | `limit` | The most rows of the result. | `10` |
  * | `select` | The columns of the result, in order, with a new name for a column. | `[{ "column": "o.part", "as": "part" }, { "column": "spent" }]` |
+ * | `distinct` | One row for each group of equal rows of the result. | `true` |
+ * | `sets` | More queries, whose rows join the result or leave it. | `[{ "op": "union", "query": { "from": { "table": "archive" } } }]` |
  *
  * A full document has `format` and `from`, and each other part is optional:
  *
@@ -27,6 +29,17 @@
  *   "limit": 10
  * }
  * ```
+ *
+ * The sets of rows:
+ * - Each item of `sets` has an operation `op` of `SET_OPERATIONS`, and a `query`. That query has its own `from` and its own parts up to `distinct` and `select`.
+ * - `union-all` keeps each row of the two sides. `union` also keeps each row of the two sides, but one row only for equal rows.
+ * - `intersect` keeps the rows that the two sides have, and `except` the rows that only the left side has. The two also give one row for equal rows.
+ * - The operations go from left to right. Two rows are equal when each cell is equal, and two cells with no value are equal.
+ * - Each query of `sets` gives the columns of the first query: the same number, with the same types. The names are those of the first query.
+ * - `order` and `limit` are for the full result. With `sets` or `distinct`, `order` reads only a column that the result has.
+ *
+ * The kinds of a join: `inner` drops each row with no match. `left` keeps those of the tables before the join, and `right` those of the new table.
+ * `full` keeps those of the two sides. A row with no match has no values in the columns of the other side.
  *
  * The names of the columns:
  * - A column of a table is `<table>.<column>`, with the short name of the table when it has one. `<table>._id` is the id of the row.
@@ -75,8 +88,8 @@ export interface QueryField {
 /** The name of the column that has the id of a row. No field of a table can have it, because a field starts with a letter. */
 export const ROW_ID_COLUMN = "_id";
 
-/** The totals of a group. */
-export const TOTAL_FUNCTIONS = ["count", "sum", "min", "max", "mean"] as const;
+/** The totals of a group. `median` and `percentile` are the quantiles of the linear method. */
+export const TOTAL_FUNCTIONS = ["count", "sum", "min", "max", "mean", "median", "percentile"] as const;
 
 /** One total of a group. */
 export type TotalFunction = (typeof TOTAL_FUNCTIONS)[number];
@@ -87,11 +100,17 @@ export const COMPUTE_OPERATIONS = ["add", "subtract", "multiply", "divide", "con
 /** One operation of a computed column. */
 export type ComputeOperation = (typeof COMPUTE_OPERATIONS)[number];
 
-/** The kinds of a join. `inner` drops a row with no match, and `left` keeps it with no values in the new columns. */
-export const JOIN_KINDS = ["inner", "left"] as const;
+/** The kinds of a join. `inner` drops a row with no match. `left`, `right` and `full` keep such rows of one side or of the two, as in SQL. */
+export const JOIN_KINDS = ["inner", "left", "right", "full"] as const;
 
 /** One kind of a join. */
 export type JoinKind = (typeof JOIN_KINDS)[number];
+
+/** The operations of `sets` on the rows of two queries. */
+export const SET_OPERATIONS = ["union", "union-all", "intersect", "except"] as const;
+
+/** One operation on the rows of two queries. */
+export type SetOperation = (typeof SET_OPERATIONS)[number];
 
 /** The operators that a filter of a query can use. A cell is not a list, so the operators of lists are not here. */
 export const FILTER_OPERATORS = ["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists", "$not", "$and", "$or", "$nor"] as const;
@@ -145,6 +164,9 @@ export const MAX_QUERY_JOINS: number = 8;
 /** The most columns that `select` can name. */
 export const MAX_QUERY_SELECT: number = 100;
 
+/** The most queries of `sets`. */
+export const MAX_QUERY_SETS: number = 8;
+
 /** The value of one cell. A date and a link are texts. */
 export type QueryCell = string | number | boolean;
 
@@ -177,6 +199,8 @@ export interface QueryTotal {
   readonly as: string;
   readonly fn: TotalFunction;
   readonly column?: string | undefined;
+  /** The place of a `percentile`, from 0 to 100. Only `percentile` has it, and it must have it. */
+  readonly percent?: number | undefined;
 }
 
 /** The groups of a query. With no `by`, all the rows are one group. */
@@ -199,17 +223,31 @@ export interface QuerySelect {
   readonly as?: string | undefined;
 }
 
-/** A query over tables: the document `query/1`. */
-export interface QueryDocument {
-  readonly format: typeof QUERY_FORMAT;
+/** The parts that give the rows of one query. The document has them, and so does each query of `sets`. */
+export interface QueryBody {
   readonly from: QueryTable;
   readonly joins?: readonly QueryJoin[] | undefined;
   readonly compute?: readonly QueryCompute[] | undefined;
   readonly where?: QueryFilter | undefined;
   readonly group?: QueryGroup | undefined;
+  readonly select?: readonly QuerySelect[] | undefined;
+  /** With true, the query gives one row for equal rows of its result. */
+  readonly distinct?: boolean | undefined;
+}
+
+/** One query of `sets`: the operation on the rows before it and its rows, and the query that gives its rows. */
+export interface QuerySet {
+  readonly op: SetOperation;
+  readonly query: QueryBody;
+}
+
+/** A query over tables: the document `query/1`. */
+export interface QueryDocument extends QueryBody {
+  readonly format: typeof QUERY_FORMAT;
+  /** The queries whose rows join the rows of this one, or leave them, from left to right. */
+  readonly sets?: readonly QuerySet[] | undefined;
   readonly order?: readonly QueryOrder[] | undefined;
   readonly limit?: number | undefined;
-  readonly select?: readonly QuerySelect[] | undefined;
 }
 
 /** The form of the id of a table, and of its short name. */
@@ -240,25 +278,31 @@ interface SchemaChanges {
 export function documentSchema({ title, join, fields }: SchemaChanges): Schema {
   const list = (items: unknown, maxItems: number, minItems = 1): Schema => ({ type: "array", items, minItems, maxItems });
   const part = objectSchema;
+  /** The parts of the document and of each query of `sets`. */
+  const body: Schema = {
+    from: part(["table"], { table: TABLE, as: TABLE }),
+    joins: list(join(part(["table", "on"], { table: TABLE, as: TABLE, kind: { enum: JOIN_KINDS }, on: list(part(["left", "right"], { left: COLUMN, right: COLUMN }), 4) })), MAX_QUERY_JOINS),
+    compute: { $ref: "#/$defs/compute" },
+    where: FILTER,
+    group: part([], {
+      by: list(COLUMN, 10),
+      totals: list(part(["as", "fn"], { as: NAME, fn: { enum: TOTAL_FUNCTIONS }, column: COLUMN, percent: { type: "number", minimum: 0, maximum: 100 } }), 40),
+      compute: { $ref: "#/$defs/compute" },
+      having: FILTER,
+    }),
+    select: list(part(["column"], { column: COLUMN, as: NAME }), MAX_QUERY_SELECT),
+    distinct: { type: "boolean" },
+  };
   return {
     $schema: "https://json-schema.org/draft/2020-12/schema",
     title,
     ...part(["format", ...Object.keys(fields), "from"], {
       format: { const: QUERY_FORMAT },
       ...fields,
-      from: part(["table"], { table: TABLE, as: TABLE }),
-      joins: list(join(part(["table", "on"], { table: TABLE, as: TABLE, kind: { enum: JOIN_KINDS }, on: list(part(["left", "right"], { left: COLUMN, right: COLUMN }), 4) })), MAX_QUERY_JOINS),
-      compute: { $ref: "#/$defs/compute" },
-      where: FILTER,
-      group: part([], {
-        by: list(COLUMN, 10),
-        totals: list(part(["as", "fn"], { as: NAME, fn: { enum: TOTAL_FUNCTIONS }, column: COLUMN }), 40),
-        compute: { $ref: "#/$defs/compute" },
-        having: FILTER,
-      }),
+      ...body,
+      sets: list(part(["op", "query"], { op: { enum: SET_OPERATIONS }, query: part(["from"], body) }), MAX_QUERY_SETS),
       order: list(part(["column"], { column: COLUMN, direction: { enum: ["asc", "desc"] } }), 10),
       limit: { type: "integer", minimum: 1, maximum: MAX_QUERY_ROWS },
-      select: list(part(["column"], { column: COLUMN, as: NAME }), MAX_QUERY_SELECT),
     }),
     $defs: {
       compute: list(part(["as", "value"], { as: NAME, value: { $ref: "#/$defs/expression" } }), 40),
@@ -342,7 +386,7 @@ export function parseQuery(value: unknown): ParsedQuery {
 
 /** This function gives the ids of the tables that a document names, each one time. */
 export function tablesOfQuery(query: QueryDocument): string[] {
-  return [...new Set([query.from, ...(query.joins ?? [])].map((ref) => ref.table))];
+  return [...new Set([query, ...(query.sets ?? []).map((set) => set.query)].flatMap((body) => [body.from, ...(body.joins ?? [])]).map((ref) => ref.table))];
 }
 
 /** This function gives the short name of a table in its query. */
@@ -382,14 +426,17 @@ class QueryCheck {
   private readonly rowsOf = new Map<string, string | undefined>();
   private readonly tables: QueryTables;
   private readonly filters: FilterLanguage;
+  /** The place of this query in the document. */
+  private readonly base: Path;
 
-  constructor(tables: QueryTables, filters: FilterLanguage) {
+  constructor(tables: QueryTables, filters: FilterLanguage, base: Path = []) {
     this.tables = tables;
     this.filters = filters;
+    this.base = base;
   }
 
   private report(path: Path, problem: string): void {
-    this.problems.push({ path: pointerText(path), problem });
+    this.problems.push({ path: pointerText([...this.base, ...path]), problem });
   }
 
   /** This function keeps a new name, or reports a name that the query has. */
@@ -576,6 +623,8 @@ class QueryCheck {
 
   /** This function gives the type of a total, or reports its problem. */
   private total(scope: Scope, total: QueryTotal, path: Path): QueryColumnType | undefined {
+    if (total.fn === "percentile" && total.percent === undefined) this.report([...path, "percent"], '"percentile" needs "percent", a number from 0 to 100.');
+    if (total.fn !== "percentile" && total.percent !== undefined) this.report([...path, "percent"], 'only "percentile" has "percent". Remove it.');
     if (total.column === undefined) {
       if (total.fn === "count") return "number";
       this.report([...path, "column"], `"${total.fn}" needs a column. Only "count" can have none.`);
@@ -583,23 +632,28 @@ class QueryCheck {
     }
     const type = this.column(scope, total.column, [...path, "column"]);
     if (type === undefined || total.fn === "count") return type === undefined ? undefined : "number";
-    const good: readonly QueryColumnType[] = total.fn === "sum" || total.fn === "mean" ? ["number"] : ["number", "date", "text"];
+    const good: readonly QueryColumnType[] = total.fn === "min" || total.fn === "max" ? ["number", "date", "text"] : ["number"];
     if (good.includes(type)) return type;
     this.report([...path, "column"], `"${total.fn}" needs a column of the type ${good.join(", ")}, and "${total.column}" is of the type ${type}.`);
     return undefined;
   }
 
-  /** This function checks each part of a document, and gives the columns of its result. */
-  run(query: QueryDocument): QueryColumn[] {
+  /**
+   * This function checks the parts that give the rows of one query. It gives the columns that `order` can name and the columns of the result.
+   * For each column of the result, it gives the column of the query with its cells.
+   */
+  body(query: QueryBody): { readonly scope: Scope; readonly columns: QueryColumn[]; readonly sources: string[] } {
     let scope: Scope = new Map();
     this.bind(scope, query.from, ["from"]);
     for (const [i, join] of (query.joins ?? []).entries()) this.join(scope, join, ["joins", i]);
     this.compute(scope, query.compute ?? [], ["compute"]);
     if (query.where !== undefined) this.filter(scope, query.where, ["where"]);
     if (query.group !== undefined) scope = this.group(scope, query.group, ["group"]);
-    for (const [i, order] of (query.order ?? []).entries()) this.column(scope, order.column, ["order", i, "column"]);
     // With no select, the result has each column but the ids of the rows. A group by an id keeps that id.
-    if (query.select === undefined) return [...scope].filter(([name]) => query.group !== undefined || !name.endsWith(`.${ROW_ID_COLUMN}`)).map(([name, type]) => ({ name, type }));
+    if (query.select === undefined) {
+      const columns = [...scope].filter(([name]) => query.group !== undefined || !name.endsWith(`.${ROW_ID_COLUMN}`)).map(([name, type]) => ({ name, type }));
+      return { scope, columns, sources: columns.map((column) => column.name) };
+    }
     const columns: QueryColumn[] = [];
     for (const [i, one] of query.select.entries()) {
       const name = one.as ?? one.column;
@@ -607,7 +661,39 @@ class QueryCheck {
       const type = this.column(scope, one.column, ["select", i, "column"]);
       if (type !== undefined) columns.push({ name, type });
     }
-    return columns;
+    return { scope, columns, sources: query.select.map((one) => one.column) };
+  }
+
+  /** This function reports a query of `sets` whose columns are not those of the first query. */
+  private sameColumns(first: readonly QueryColumn[], own: readonly QueryColumn[], set: number): void {
+    const path = ["sets", set, "query"];
+    if (own.length !== first.length) return this.report(path, `this query gives ${own.length} columns, and the first query gives ${first.length}. Name the same number of columns in "select".`);
+    for (const [i, column] of own.entries()) {
+      if (column.type !== first[i]!.type) this.report(path, `column ${i + 1} of this query is of the type ${column.type}, and "${first[i]!.name}" of the first query is of the type ${first[i]!.type}. Give each column the type of the first query.`);
+    }
+  }
+
+  /** This function checks each part of a document. It gives the columns of its result, and the sources of the columns of each query. */
+  run(query: QueryDocument): { readonly columns: QueryColumn[]; readonly sources: string[][] } {
+    const first = this.body(query);
+    const sources = [first.sources];
+    for (const [i, set] of (query.sets ?? []).entries()) {
+      const member = new QueryCheck(this.tables, this.filters, ["sets", i, "query"]);
+      const own = member.body(set.query);
+      sources.push(own.sources);
+      // The columns of a query with a problem are not complete, so they give no more problems.
+      const bad = this.problems.length > 0 || member.problems.length > 0;
+      this.problems.push(...member.problems);
+      if (!bad) this.sameColumns(first.columns, own.columns, i);
+    }
+    const onlyResult = query.distinct === true || query.sets !== undefined;
+    for (const [i, order] of (query.order ?? []).entries()) {
+      const type = this.column(first.scope, order.column, ["order", i, "column"]);
+      if (onlyResult && type !== undefined && !first.sources.includes(order.column)) {
+        this.report(["order", i, "column"], `with "distinct" or "sets", "order" reads only a column of the result. Add "${order.column}" to "select", or remove this order.`);
+      }
+    }
+    return { columns: first.columns, sources };
   }
 }
 
@@ -639,14 +725,25 @@ export function joinOfLink(link: QueryLink, as: string, kind?: JoinKind): QueryJ
   return { table: link.table, as, ...(kind !== undefined && { kind }), on: [{ left: link.column, right: `${as}.${ROW_ID_COLUMN}` }] };
 }
 
+/** A good document with the columns of its result. `sources` has, for each query of the document, the column of each column of the result. */
+export type CheckedSources =
+  | { readonly ok: true; readonly query: QueryDocument; readonly columns: readonly QueryColumn[]; readonly sources: readonly (readonly string[])[] }
+  | { readonly ok: false; readonly problems: readonly QueryProblem[] };
+
+/** This function does the checks of `checkQuery` for the evaluator and the compiler, which also need the sources of the columns. */
+export function checkSources(value: unknown, tables: QueryTables, filters: FilterLanguage): CheckedSources {
+  const parsed = parseQuery(value);
+  if (!parsed.ok) return parsed;
+  const check = new QueryCheck(tables, filters);
+  const { columns, sources } = check.run(parsed.query);
+  return check.problems.length === 0 ? { ok: true, query: parsed.query, columns, sources } : { ok: false, problems: check.problems };
+}
+
 /**
  * This function checks a document against the fields of its tables. It gives the columns of the result, or each problem with its place.
  * `filters` is the filter language: it has the last check of `where` and `having`.
  */
 export function checkQuery(value: unknown, tables: QueryTables, filters: FilterLanguage): CheckedQuery {
-  const parsed = parseQuery(value);
-  if (!parsed.ok) return parsed;
-  const check = new QueryCheck(tables, filters);
-  const columns = check.run(parsed.query);
-  return check.problems.length === 0 ? { ok: true, query: parsed.query, columns } : { ok: false, problems: check.problems };
+  const checked = checkSources(value, tables, filters);
+  return checked.ok ? { ok: true, query: checked.query, columns: checked.columns } : checked;
 }

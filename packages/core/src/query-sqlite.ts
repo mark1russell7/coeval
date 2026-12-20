@@ -7,6 +7,8 @@
  * - The text has no name of the document. Each table and each column has its stored name from the name map of the caller (`SqliteNames`).
  *   The short names, the computed columns and the totals get new names: `t0`, `c0` and `s0`.
  * - Each part of the document is one layer of a `WITH` clause, in the order of the evaluator. Thus a computed column can read the columns before it.
+ * - Each query of `sets` has its own layers, and the set operations join the last layers from left to right, as SQLite does.
+ * - SQLite can be without `median` and `percentile`. Thus a layer gives each cell its rank in its group, and the total interpolates between two ranks.
  * - The result has the columns in the order of `columns`. `readSqliteRows` gives the rows of the evaluator from the rows of SQLite.
  *
  * The store keeps the cells in this form (`sqliteCellOf` gives the stored cell of a value):
@@ -24,6 +26,7 @@
  * - The arithmetic is on `REAL` values, from left to right. A result that is not a finite number is `NULL`, and -0 becomes 0.
  * - Each condition of a filter is 0 or 1, and not `NULL`. Thus `$not` and `$nor` keep the rules of the filter language: a cell with no value passes `$ne`, and fails `$gt`.
  * - A total with no `by` gives one row, also with no row. `count` of no cell is 0, and each other total of no cell is `NULL`.
+ * - A `right` or `full` join needs SQLite 3.39 or newer.
  *
  * These parts differ by design. A test shows each one:
  *
@@ -46,13 +49,15 @@
 import { pointerText } from "@mark1russell7/optional/schema";
 import {
   aliasOf,
-  checkQuery,
+  checkSources,
   columnsOfTable,
   isCellOf,
   ROW_ID_COLUMN,
   tablesOfQuery,
   type ComputeOperation,
   type FilterLanguage,
+  type JoinKind,
+  type QueryBody,
   type QueryCell,
   type QueryColumn,
   type QueryColumnType,
@@ -64,6 +69,7 @@ import {
   type QueryTable,
   type QueryTables,
   type QueryTotal,
+  type SetOperation,
 } from "./query-document.ts";
 import { compileSpan } from "./query-telemetry.ts";
 
@@ -125,6 +131,12 @@ const SIGNS: Readonly<Record<Exclude<ComputeOperation, "concat">, string>> = { a
 /** The signs of the order operators of a filter. */
 const ORDER_SIGNS: Readonly<Record<string, string>> = { $gt: ">", $gte: ">=", $lt: "<", $lte: "<=" };
 
+/** The words of SQL of each kind of a join. */
+const JOIN_WORDS: Readonly<Record<JoinKind, string>> = { inner: "JOIN", left: "LEFT JOIN", right: "RIGHT JOIN", full: "FULL JOIN" };
+
+/** The words of SQL of each set operation. */
+const SET_WORDS: Readonly<Record<SetOperation, string>> = { union: "UNION", "union-all": "UNION ALL", intersect: "INTERSECT", except: "EXCEPT" };
+
 /** This function gives the SQL of a finite number or `NULL`. `9e999` is an infinity in SQLite, and NaN is `NULL`. The `+ 0` makes -0 into 0. */
 const finite = (sql: string): string => `(NULLIF(NULLIF(${sql}, 9e999), -9e999) + 0)`;
 
@@ -152,7 +164,7 @@ class SqliteCompile {
   }
 
   /** The first layer: the tables with their joins. Each column of each table gets a new name. */
-  private tables(query: QueryDocument, tables: QueryTables, names: SqliteNames, scope: Map<string, string>): string {
+  private tables(query: QueryBody, tables: QueryTables, names: SqliteNames, scope: Map<string, string>): string {
     const refs: readonly QueryTable[] = [query.from, ...(query.joins ?? [])];
     const stored = new Map<string, string>();
     const items: string[] = [];
@@ -171,7 +183,7 @@ class SqliteCompile {
     let from = `${quoted(names.get(query.from.table)!.table)} AS t0`;
     for (const [i, join] of (query.joins ?? []).entries()) {
       const on = join.on.map((pair) => `${stored.get(pair.left)!} = ${stored.get(pair.right)!}`);
-      from += ` ${join.kind === "left" ? "LEFT JOIN" : "JOIN"} ${quoted(names.get(join.table)!.table)} AS t${i + 1} ON ${on.join(" AND ")}`;
+      from += ` ${JOIN_WORDS[join.kind ?? "inner"]} ${quoted(names.get(join.table)!.table)} AS t${i + 1} ON ${on.join(" AND ")}`;
     }
     return this.layer(`SELECT ${items.join(", ")} FROM ${from}`);
   }
@@ -255,8 +267,24 @@ class SqliteCompile {
     }
   }
 
-  /** This function gives the SQL text of a good document whose tables each have their stored names. */
-  run(query: QueryDocument, columns: readonly QueryColumn[], tables: QueryTables, names: SqliteNames): string {
+  /**
+   * This function adds the layer of one quantile: the rank of each cell in its group, and the place of the quantile between two ranks.
+   * It gives that layer, and the total of a group over it. The formula is that of the linear method of the evaluator.
+   */
+  private quantile(from: string, cell: string, by: readonly string[], share: number): { readonly layer: string; readonly total: string } {
+    const [rank, at] = [this.fresh(), this.fresh()];
+    // The cells with no value are their own partition, so they have no rank among the cells with a value.
+    const window = `PARTITION BY ${[...by, `${cell} IS NULL`].join(", ")}`;
+    const layer = this.layer(`SELECT *, ROW_NUMBER() OVER (${window} ORDER BY ${cell}) AS ${rank}, (COUNT(${cell}) OVER (${window}) - 1) * ${this.value(share)} AS ${at} FROM ${from}`);
+    const low = `CAST(${at} AS INTEGER)`;
+    const pick = (place: string): string => `MAX(CASE WHEN ${cell} IS NOT NULL AND ${rank} = ${place} THEN CAST(${cell} AS REAL) END)`;
+    const part = `MAX(CASE WHEN ${cell} IS NOT NULL THEN ${at} - ${low} END)`;
+    const [a, b] = [pick(`${low} + 1`), pick(`${low} + 1 + (${at} > ${low})`)];
+    return { layer, total: finite(`${a} + ${part} * (${b} - ${a})`) };
+  }
+
+  /** This function adds the layers of one query, and gives its last layer and the name of each column of the query in it. */
+  private body(query: QueryBody, tables: QueryTables, names: SqliteNames): { readonly last: string; readonly scope: ReadonlyMap<string, string> } {
     let scope = new Map<string, string>();
     let last = this.tables(query, tables, names, scope);
     last = this.compute(last, query.compute ?? [], scope);
@@ -268,8 +296,15 @@ class SqliteCompile {
         after.set(name, scope.get(name)!);
         return scope.get(name)!;
       });
+      const quantiles = new Map<QueryTotal, string>();
+      for (const total of group.totals ?? []) {
+        if (total.fn !== "median" && total.fn !== "percentile") continue;
+        const { layer, total: sql } = this.quantile(last, scope.get(total.column!)!, by, total.fn === "median" ? 0.5 : total.percent! / 100);
+        last = layer;
+        quantiles.set(total, sql);
+      }
       const totals = (group.totals ?? []).map((total) => {
-        const sql = this.total(total, scope);
+        const sql = quantiles.get(total) ?? this.total(total, scope);
         const fresh = this.fresh();
         after.set(total.as, fresh);
         return `${sql} AS ${fresh}`;
@@ -279,9 +314,23 @@ class SqliteCompile {
       last = this.compute(last, group.compute ?? [], scope);
       if (group.having !== undefined) last = this.layer(`SELECT * FROM ${last} WHERE ${this.filter(group.having, scope)}`);
     }
-    const sources = query.select?.map((one) => one.column) ?? columns.map((column) => column.name);
-    let text = `WITH ${this.layers.join(", ")} SELECT ${sources.map((name) => scope.get(name)!).join(", ")} FROM ${last}`;
-    if (query.order !== undefined) text += ` ORDER BY ${query.order.map(({ column, direction }) => `${scope.get(column)!} ${direction === "desc" ? "DESC" : "ASC"}`).join(", ")}`;
+    return { last, scope };
+  }
+
+  /** This function gives the SQL text of a good document whose tables each have their stored names. */
+  run(query: QueryDocument, sources: readonly (readonly string[])[], tables: QueryTables, names: SqliteNames): string {
+    const first = this.body(query, tables, names);
+    const bodies = [first, ...(query.sets ?? []).map((set) => this.body(set.query, tables, names))];
+    const selects = [query, ...(query.sets ?? []).map((set) => set.query)].map((one, i) => {
+      const { last, scope } = bodies[i]!;
+      return `SELECT ${one.distinct === true ? "DISTINCT " : ""}${sources[i]!.map((name) => scope.get(name)!).join(", ")} FROM ${last}`;
+    });
+    const joined = selects.map((select, i) => (i === 0 ? select : `${SET_WORDS[query.sets![i - 1]!.op]} ${select}`)).join(" ");
+    let text = `WITH ${this.layers.join(", ")} ${joined}`;
+    // With distinct or sets, the order reads the columns of the result. SQL names them by their places. Else the order can read each column.
+    const onlyResult = query.distinct === true || query.sets !== undefined;
+    const place = (column: string): string => (onlyResult ? String(sources[0]!.indexOf(column) + 1) : first.scope.get(column)!);
+    if (query.order !== undefined) text += ` ORDER BY ${query.order.map(({ column, direction }) => `${place(column)} ${direction === "desc" ? "DESC" : "ASC"}`).join(", ")}`;
     if (query.limit !== undefined) text += ` LIMIT ${this.value(query.limit)}`;
     return text;
   }
@@ -291,7 +340,8 @@ class SqliteCompile {
 function nameProblems(query: QueryDocument, tables: QueryTables, names: SqliteNames): QueryProblem[] {
   const problems: QueryProblem[] = [];
   const bad = (name: unknown): boolean => typeof name !== "string" || name === "" || name.includes("\0");
-  const refs: readonly (readonly [readonly (string | number)[], QueryTable])[] = [[["from"], query.from], ...(query.joins ?? []).map((join, i) => [["joins", i], join] as const)];
+  const refsOf = (body: QueryBody, base: readonly (string | number)[]): readonly (readonly [readonly (string | number)[], QueryTable])[] => [[[...base, "from"], body.from], ...(body.joins ?? []).map((join, i) => [[...base, "joins", i], join] as const)];
+  const refs = [...refsOf(query, []), ...(query.sets ?? []).flatMap((set, i) => refsOf(set.query, ["sets", i, "query"]))];
   for (const [at, ref] of refs) {
     const path = pointerText([...at, "table"]);
     const own = names.get(ref.table);
@@ -315,14 +365,14 @@ function nameProblems(query: QueryDocument, tables: QueryTables, names: SqliteNa
 export function compileSqlite(value: unknown, tables: QueryTables, names: SqliteNames, filters: FilterLanguage): CompiledSqlite {
   const span = compileSpan();
   try {
-    const checked = checkQuery(value, tables, filters);
+    const checked = checkSources(value, tables, filters);
     const problems = checked.ok ? nameProblems(checked.query, tables, names) : checked.problems;
     if (!checked.ok || problems.length > 0) {
       span.end({ outcome: "problems", tables: 0, parameters: 0 });
       return { ok: false, problems };
     }
     const compile = new SqliteCompile();
-    const text = compile.run(checked.query, checked.columns, tables, names);
+    const text = compile.run(checked.query, checked.sources, tables, names);
     span.end({ outcome: "done", tables: tablesOfQuery(checked.query).length, parameters: compile.parameters.length });
     return { ok: true, sql: { text, parameters: compile.parameters, columns: checked.columns } };
   } catch (error) {

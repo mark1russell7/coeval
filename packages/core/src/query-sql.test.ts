@@ -322,13 +322,14 @@ describe("a fault of the text", () => {
 
 describe("a part that query/1 does not have", () => {
   it.each([
-    ["SELECT DISTINCT part FROM orders", "DISTINCT", "DISTINCT"],
-    ["SELECT * FROM orders UNION SELECT * FROM parts", "UNION", "UNION"],
+    ["SELECT * FROM orders INTERSECT ALL SELECT * FROM parts", "INTERSECT ALL", "INTERSECT ALL"],
+    ["SELECT * FROM orders UNION SELECT * FROM parts EXCEPT ALL SELECT * FROM parts", "EXCEPT ALL", "EXCEPT ALL"],
     ["SELECT * FROM orders LIMIT 5 OFFSET 5", "OFFSET", "OFFSET"],
     ["SELECT * FROM (SELECT * FROM orders)", "a subquery", "("],
     ["SELECT * FROM orders WHERE part IN (SELECT name FROM parts)", "a subquery", "SELECT"],
     ["WITH big AS (SELECT * FROM orders) SELECT * FROM big", "WITH", "WITH"],
-    ["SELECT * FROM orders RIGHT JOIN parts ON a = b", "RIGHT", "RIGHT"],
+    ["SELECT * FROM orders CROSS JOIN parts", "CROSS", "CROSS"],
+    ["SELECT PERCENTILE_CONT(a) WITHIN GROUP (ORDER BY a) AS p FROM orders", "the function PERCENTILE_CONT", "PERCENTILE_CONT"],
     ["SELECT * FROM orders, parts", "a comma between tables", ","],
     ["SELECT * FROM orders WHERE part LIKE 'b%'", "LIKE", "LIKE"],
     ["SELECT *, UPPER(part) AS big FROM orders", "the function UPPER", "UPPER"],

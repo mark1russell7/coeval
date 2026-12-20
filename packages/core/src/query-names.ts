@@ -27,6 +27,8 @@
  * - In the stored form, `via` is the id of the link, and `to` is the side that the step goes to. A link of a table to itself needs `to`.
  * - A step along a link with pairs gives one row for each pair. With the kind `left`, a pair to a row that does not exist also gives a row.
  *
+ * Each query of `sets` has its own tables and short names. Each function changes it as it changes the first query, and it can have steps.
+ *
  * The rules of the names:
  *
  * - The catalog is an input (`QueryCatalog`). Only its live records have names. The functions change nothing and have no store.
@@ -56,6 +58,7 @@ import {
   ROW_ID_COLUMN,
   TABLE,
   type JoinKind,
+  type QueryBody,
   type QueryCompute,
   type QueryDocument,
   type QueryExpression,
@@ -65,6 +68,7 @@ import {
   type QueryJoin,
   type QueryProblem,
   type QuerySelect,
+  type QuerySet,
   type QueryTable,
   type QueryTables,
 } from "./query-document.ts";
@@ -155,16 +159,26 @@ export interface StoredQueryStep extends QueryStep {
   readonly to: LinkSide;
 }
 
-/** A query with the current names. An item of `joins` is a plain join or a step along a link. Each `QueryDocument` is a good `NamedQuery`. */
-export interface NamedQuery extends Omit<QueryDocument, "joins"> {
+/** One query of `sets` with the current names. */
+export interface NamedQueryBody extends Omit<QueryBody, "joins"> {
   readonly joins?: readonly (QueryJoin | QueryStep)[] | undefined;
+}
+
+/** One query of `sets` in the stored form. */
+export interface StoredQueryBody extends Omit<QueryBody, "joins"> {
+  readonly joins?: readonly (QueryJoin | StoredQueryStep)[] | undefined;
+}
+
+/** A query with the current names. An item of `joins` is a plain join or a step along a link. Each `QueryDocument` is a good `NamedQuery`. */
+export interface NamedQuery extends Omit<QueryDocument, "joins" | "sets">, NamedQueryBody {
+  readonly sets?: readonly { readonly op: QuerySet["op"]; readonly query: NamedQueryBody }[] | undefined;
   readonly bound?: undefined;
 }
 
 /** The stored form of a query: the id of each table, column and link is in the place of its name. */
-export interface StoredQuery extends Omit<QueryDocument, "joins"> {
+export interface StoredQuery extends Omit<QueryDocument, "joins" | "sets">, StoredQueryBody {
+  readonly sets?: readonly { readonly op: QuerySet["op"]; readonly query: StoredQueryBody }[] | undefined;
   readonly bound: true;
-  readonly joins?: readonly (QueryJoin | StoredQueryStep)[] | undefined;
 }
 
 /** The result of an operation on a query: the query in its new form, or each problem with its place. */
@@ -309,15 +323,20 @@ class Respelling {
   private readonly catalog: LiveCatalog;
   private readonly from: QuerySpelling;
   private readonly to: QuerySpelling;
+  /** The place of this query in the document. */
+  private readonly base: Path;
+  /** The changes of the queries of `sets`, in their order. Each one has its own short names. */
+  readonly members: Respelling[] = [];
 
-  constructor(catalog: LiveCatalog, from: QuerySpelling, to: QuerySpelling) {
+  constructor(catalog: LiveCatalog, from: QuerySpelling, to: QuerySpelling, base: Path = []) {
     this.catalog = catalog;
     this.from = from;
     this.to = to;
+    this.base = base;
   }
 
   private report(path: Path, problem: string): void {
-    this.problems.push({ path: pointerText(path), problem });
+    this.problems.push({ path: pointerText([...this.base, ...path]), problem });
   }
 
   /** This function keeps the short name of a table, or reports a short name that the query has. */
@@ -449,6 +468,13 @@ class Respelling {
       const as = aliases.get(ref);
       return { ...ref, ...(table && { table: spell(this.to, table) }), ...(as !== undefined && { as }) };
     };
+    const sets = query.sets?.map((set, i) => {
+      const member = new Respelling(this.catalog, this.from, this.to, ["sets", i, "query"]);
+      const { format: _format, bound: _bound, ...body } = member.run<T>({ ...set.query, format: query.format } as AnyQuery);
+      this.members.push(member);
+      this.problems.push(...member.problems);
+      return { ...set, query: body };
+    });
     const { format, bound: _, ...parts } = query;
     return {
       format,
@@ -466,6 +492,7 @@ class Respelling {
       ...(query.group && { group: this.group(query.group) }),
       ...(query.order && { order: this.named(query.order, ["order"]) }),
       ...(query.select && { select: this.named(query.select, ["select"]) }),
+      ...(sets && { sets }),
     } as unknown as T;
   }
 
@@ -515,7 +542,7 @@ function plainJoins(query: AnyQuery, spelling: QuerySpelling, catalog: LiveCatal
     ];
   });
   if (joins.length > MAX_QUERY_JOINS) return { ok: false, problems: [{ path: "/joins", problem: `the steps of the query make ${joins.length} joins, and a query has ${MAX_QUERY_JOINS} at most. A step along a link with a join table makes two.` }] };
-  const { bound: _, joins: _joins, ...parts } = query;
+  const { bound: _, joins: _joins, sets: _sets, ...parts } = query;
   const plain: QueryDocument = { ...parts, ...(joins.length > 0 && { joins }) };
   if (hidden.size === 0 || query.select !== undefined || query.group !== undefined) return { ok: true, query: plain };
   // With no select, the result has each column of each table. Thus the select here keeps the hidden join tables out of it.
@@ -527,10 +554,27 @@ function plainJoins(query: AnyQuery, spelling: QuerySpelling, catalog: LiveCatal
   return { ok: true, query: { ...plain, select } };
 }
 
+/** This function gives a query with its steps and those of its `sets` as plain joins. */
+function plainQuery(query: AnyQuery, spelling: QuerySpelling, catalog: LiveCatalog, work: Respelling): RespelledQuery<QueryDocument> {
+  const first = plainJoins(query, spelling, catalog, work);
+  if (!first.ok || query.sets === undefined) return first;
+  const sets: QuerySet[] = [];
+  for (const [i, set] of query.sets.entries()) {
+    const plain = plainJoins({ ...set.query, format: query.format } as AnyQuery, spelling, catalog, work.members[i]!);
+    if (!plain.ok) return { ok: false, problems: plain.problems.map(({ path, problem }) => ({ path: `/sets/${i}/query${path}`, problem })) };
+    const { format: _, ...body } = plain.query;
+    sets.push({ op: set.op, query: body });
+  }
+  return { ok: true, query: { ...first.query, sets } };
+}
+
 /** This function observes one operation on a query, and counts its tables and steps. */
 function observeQuery<T extends AnyQuery | QueryDocument>(operation: QueryNameOperation, run: (count: (work: Respelling) => void) => RespelledQuery<T>): RespelledQuery<T> {
   let counts = { tables: 0, steps: 0 };
-  const count = ({ bound, steps }: Respelling): void => void (counts = { tables: new Set([...bound.values()].map((one) => one?.table.id)).size, steps: steps.size });
+  const count = (work: Respelling): void => {
+    const all = [work, ...work.members];
+    counts = { tables: new Set(all.flatMap(({ bound }) => [...bound.values()].map((one) => one?.table.id))).size, steps: all.reduce((sum, { steps }) => sum + steps.size, 0) };
+  };
   return observeNames(operation, () => run(count), (result) => (result.ok ? { outcome: "done", ...counts } : { outcome: "problems", tables: 0, steps: 0 }));
 }
 
@@ -586,7 +630,7 @@ export function expandQuery(value: unknown, catalog: QueryCatalog): RespelledQue
     const work = new Respelling(live, spelling, spelling);
     work.run(read.query);
     count(work);
-    return work.problems.length === 0 ? plainJoins(read.query, spelling, live, work) : { ok: false, problems: work.problems };
+    return work.problems.length === 0 ? plainQuery(read.query, spelling, live, work) : { ok: false, problems: work.problems };
   });
 }
 

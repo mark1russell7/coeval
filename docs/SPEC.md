@@ -842,12 +842,17 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.ANSWER | Each JSON value gives a result or one problem or more, and no throw. |
 | QUERY.FILTER | A filter keeps the rows that pass it, in their order, and no other row. |
 | QUERY.JOIN | A join gives the pairs of two nested loops over the two tables. A cell with no value has no match. |
+| QUERY.OUTER-JOIN | A right join also gives the rows of the new table with no match, and a full join those of the two sides. These rows of the new table come at the end. SQLite gives the same rows. |
+| QUERY.DISTINCT | `distinct` gives one row for equal rows of the result of its query, in the order of the first ones. SQLite gives the same rows. |
+| QUERY.SETS | The operations of `sets` go from left to right, and give the rows of SQLite. Each query gives columns of the types of the first one. `order` reads a column of the result. |
+| QUERY.QUANTILE | `median` and `percentile` give the quantile of the linear method over the cells with a value, and SQLite gives the same value. With no such cell, they give no value. |
+| QUERY.PIPELINE-PARTS | The pipeline form has `union-all`, `median` and `percentile`. `printPipeline` refuses a document with another new part. |
 | QUERY.GROUP | The counts and the sums of the groups add to the totals of the full table. Each group has its own values of the columns of `by`. |
 | QUERY.ORDER | An order gives the same rows in a sorted list. Rows with equal values keep their order, and a limit gives the first rows of that list. |
 | QUERY.TEXT-ROUND | The parse of a printed document gives the same document, when the document is in the normal form of its text form. |
 | QUERY.TEXT-RESULT | A document, its SQL text and its pipeline text give the same result. |
 | QUERY.TEXT-PLACE | Each problem of a text, and each problem of its document, has a place in the text. |
-| QUERY.SQL | SQLite gives the result of the reference evaluator for the SQL text of a document. The text has no limit, and the order of the rows does not count. |
+| QUERY.SQL | SQLite gives the result of the reference evaluator for the SQL text of a document. The text has no limit, and the order of the rows does not count. With `SELECT *`, SQL also compares the ids of the rows, so `distinct` and `sets` need the names of the columns. |
 | QUERY.SQLITE-SAME | SQLite gives the rows of the reference evaluator for the text of `compileSqlite`. Only the order of the rows of a tie can differ. |
 | QUERY.SQLITE-PARAMETERS | The text of `compileSqlite` has no value of the document. Each value is a parameter. |
 | QUERY.SQLITE-NAMES | The text of `compileSqlite` has the stored names of the name map, and no name of the document. A table or a field with no stored name is a problem. |

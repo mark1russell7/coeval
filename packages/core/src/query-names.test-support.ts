@@ -117,7 +117,7 @@ interface Choice {
   readonly pairs: boolean;
 }
 /** This function gives the choices of the steps of one query. */
-export const choicesArb = (minLength: number): fc.Arbitrary<readonly Choice[]> => fc.array(fc.record({ of: fc.nat(), via: fc.nat(), kind: fc.constantFrom(undefined, ...query1.JOIN_KINDS), pairs: fc.boolean() }), { minLength, maxLength: 2 });
+export const choicesArb = (minLength: number, kinds: readonly query1.JoinKind[] = query1.JOIN_KINDS): fc.Arbitrary<readonly Choice[]> => fc.array(fc.record({ of: fc.nat(), via: fc.nat(), kind: fc.constantFrom(undefined, ...kinds), pairs: fc.boolean() }), { minLength, maxLength: 2 });
 
 /** This function gives steps after some tables. `tables` has the short name and the id of each table before the steps. */
 export function stepsAfter(tables: readonly (readonly [alias: string, table: string])[], choices: readonly Choice[]): StepCase[] {
@@ -132,9 +132,20 @@ export function stepsAfter(tables: readonly (readonly [alias: string, table: str
   });
 }
 
-/** This function adds steps to a document, and parts that read the columns of the steps. */
+/**
+ * This function adds steps to a document, and parts that read the columns of the steps.
+ * With `sets`, each query gets steps of its own tables, and no new column of the result, so the sides keep the same columns.
+ */
 export function withSteps(document: query1.QueryDocument, choices: readonly Choice[]): query1.NamedQuery {
   if (choices.length === 0) return document;
+  if (document.sets === undefined) return bodyWithSteps(document, choices, true);
+  // A step adds columns to a result with no select and no group.
+  if ([document, ...document.sets.map((set) => set.query)].some((body) => body.select === undefined && body.group === undefined)) return document;
+  return { ...bodyWithSteps(document, choices, false), sets: document.sets.map((set) => ({ op: set.op, query: bodyWithSteps(set.query, choices, false) })) };
+}
+
+/** This function adds steps to one query. With `shown`, its `select` gets the columns of the steps. */
+function bodyWithSteps<T extends query1.QueryBody>(document: T, choices: readonly Choice[], shown: boolean): T & query1.NamedQueryBody {
   const tables = [document.from, ...(document.joins ?? [])].map((ref) => [ref.as ?? ref.table, idOf("tbl", ref.table)] as const);
   const cases = stepsAfter(tables, choices);
   const steps = cases.map((one) => one.step);
@@ -145,6 +156,6 @@ export function withSteps(document: query1.QueryDocument, choices: readonly Choi
     ...document,
     joins: [...(document.joins ?? []), ...steps],
     where: document.where ?? filter,
-    ...(document.select !== undefined && document.group === undefined && { select: [...document.select, ...reads.map((column) => ({ column }))] }),
+    ...(shown && document.select !== undefined && document.group === undefined && { select: [...document.select, ...reads.map((column) => ({ column }))] }),
   };
 }

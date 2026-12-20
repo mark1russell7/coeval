@@ -48,7 +48,7 @@ describe("the form of a query document", () => {
   });
 
   it("[QUERY.CHECK] names the place of each problem of the form", () => {
-    const result = parseQuery({ format: "query/2", from: {}, limit: 0, extra: 1, order: [{ column: "o.part", direction: "up" }], group: { totals: [{ as: "x", fn: "median" }] } });
+    const result = parseQuery({ format: "query/2", from: {}, limit: 0, extra: 1, order: [{ column: "o.part", direction: "up" }], group: { totals: [{ as: "x", fn: "mode" }] } });
     expect(result.ok ? [] : result.problems.map((one) => one.path).toSorted()).toEqual(["/extra", "/format", "/from/table", "/group/totals/0/fn", "/limit", "/order/0/direction"]);
   });
 

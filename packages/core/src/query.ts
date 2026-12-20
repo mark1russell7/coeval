@@ -17,10 +17,12 @@ export {
   JOIN_KINDS,
   MAX_QUERY_DEPTH,
   MAX_QUERY_ROWS,
+  MAX_QUERY_SETS,
   parseQuery,
   QUERY_COLUMN_TYPES,
   QUERY_FORMAT,
   QUERY_SCHEMA,
+  SET_OPERATIONS,
   isCellOf,
   joinOfLink,
   linksOfQuery,
@@ -36,6 +38,7 @@ export type {
   FilterPolicy,
   JoinKind,
   ParsedQuery,
+  QueryBody,
   QueryCell,
   QueryColumn,
   QueryColumnType,
@@ -51,10 +54,12 @@ export type {
   QueryProblem,
   QueryResult,
   QuerySelect,
+  QuerySet,
   QueryStop,
   QueryTable,
   QueryTables,
   QueryTotal,
+  SetOperation,
   TotalFunction,
 } from "./query-document.ts";
 export { evaluateQuery, type QueryLimits, type QueryRow, type QueryTableData } from "./query-evaluate.ts";
@@ -62,6 +67,7 @@ export { bindProgram, bindQuery, expandQuery, LINK_SIDES, NAMED_QUERY_SCHEMA, na
 export type {
   LinkSide,
   NamedQuery,
+  NamedQueryBody,
   QueryCatalog,
   QueryCatalogColumn,
   QueryCatalogLink,
@@ -74,6 +80,7 @@ export type {
   RespelledQuery,
   StoredQuery,
   StoredQueryStep,
+  StoredQueryBody,
 } from "./query-names.ts";
 export { parsePipeline, printPipeline } from "./query-pipeline.ts";
 export { parseSql, printSql } from "./query-sql.ts";

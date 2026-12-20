@@ -1,11 +1,12 @@
 /**
  * The grammar of the SQL form of `query/1`: a text becomes a tree of its clauses. query-sql.ts gives the tree its meaning.
  *
- * The grammar has one SELECT, with the clauses FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY and LIMIT. Each node has its place in the text.
- * A part of SQL that `query/1` does not have gives a fault that names the part, for example `DISTINCT` or a subquery.
+ * The grammar has one SELECT or more, with the clauses FROM, JOIN, WHERE, GROUP BY and HAVING. `UNION`, `UNION ALL`, `INTERSECT` and `EXCEPT`
+ * join two of them. ORDER BY and LIMIT come after the last one. Each node has its place in the text.
+ * A part of SQL that `query/1` does not have gives a fault that names the part, for example `OFFSET` or a subquery.
  */
 
-import type { QueryCell, TotalFunction } from "./query-document.ts";
+import type { JoinKind, QueryCell, SetOperation, TotalFunction } from "./query-document.ts";
 import { MAX_TEXT_DEPTH, MAX_TEXT_PARTS, TextFault, unsupported, type Span } from "./query-text.ts";
 
 /** The words that cannot be a name with no quotes. The printer puts quotes around them. */
@@ -15,7 +16,7 @@ export const RESERVED_WORDS: ReadonlySet<string> = /* @__PURE__ */ (() =>
   ))();
 
 /** The total of each function name of SQL. */
-const TOTALS: ReadonlyMap<string, TotalFunction> = /* @__PURE__ */ new Map([["COUNT", "count"], ["SUM", "sum"], ["MIN", "min"], ["MAX", "max"], ["AVG", "mean"]]);
+const TOTALS: ReadonlyMap<string, TotalFunction> = /* @__PURE__ */ new Map([["COUNT", "count"], ["SUM", "sum"], ["MIN", "min"], ["MAX", "max"], ["AVG", "mean"], ["MEDIAN", "median"], ["PERCENTILE", "percentile"]]);
 
 /** One name of a text. A name in quotes keeps its case. */
 export interface SqlName extends Span {
@@ -38,6 +39,8 @@ export interface SqlTotal extends Span {
   readonly kind: "total";
   readonly fn: TotalFunction;
   readonly value?: SqlNode | undefined;
+  /** The second value of `PERCENTILE`, from 0 to 100. */
+  readonly percent?: number | undefined;
 }
 
 /** A node of an expression or a condition. The meaning of the node tells which one it is. */
@@ -70,16 +73,22 @@ export interface SqlTable {
   readonly as?: SqlName | undefined;
 }
 
-/** The clauses of a text. */
-export interface SqlSelect {
+/** The clauses of one SELECT. */
+export interface SqlCore extends Span {
+  readonly distinct?: boolean | undefined;
   /** True when the list of SELECT starts with `*`. */
   readonly star?: Span | undefined;
   readonly items: readonly SqlItem[];
   readonly from: SqlTable;
-  readonly joins: readonly (SqlTable & Span & { readonly kind?: "inner" | "left" | undefined; readonly on: SqlNode })[];
+  readonly joins: readonly (SqlTable & Span & { readonly kind?: JoinKind | undefined; readonly on: SqlNode })[];
   readonly where?: SqlNode | undefined;
   readonly groupBy: readonly SqlNode[];
   readonly having?: SqlNode | undefined;
+}
+
+/** The clauses of a text: its first SELECT, the SELECT after each set operation, and the order and the limit of the full result. */
+export interface SqlSelect extends SqlCore {
+  readonly sets: readonly (Span & { readonly op: SetOperation; readonly select: SqlCore })[];
   readonly orderBy: readonly { readonly value: SqlNode; readonly direction?: "asc" | "desc" | undefined }[];
   readonly limit?: (Span & { readonly value: number }) | undefined;
 }
@@ -163,9 +172,6 @@ const spanOf = (first: Span, last: Span): Span => ({ start: first.start, end: la
 
 /** The parts of SQL after LIMIT or between the clauses that a query does not have, with what to write in their place. */
 const OTHER_CLAUSES: ReadonlyMap<string, string> = /* @__PURE__ */ new Map([
-  ["UNION", "Make one query for each part."],
-  ["INTERSECT", "Make one query for each part."],
-  ["EXCEPT", "Make one query for each part."],
   ["OFFSET", "Use LIMIT only."],
   ["FETCH", "Use LIMIT with a number."],
   ["WINDOW", "Remove it."],
@@ -261,9 +267,37 @@ class SqlReader {
   select(): SqlSelect {
     this.refuse(["WITH"], "Write the value at each place that reads it, for example SUM(o.count * p.price).");
     if (this.next.kind === "word" && !this.is("SELECT")) this.refuse(["INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "ALTER", "VALUES", "REPLACE", "MERGE"], "A query only reads. Start it with SELECT.");
-    this.need("SELECT", "SELECT");
-    this.refuse(["DISTINCT"], "Use GROUP BY with the same columns.");
-    this.take("ALL");
+    const first = this.core();
+    const sets: SqlSelect["sets"][number][] = [];
+    for (;;) {
+      const start = this.next;
+      const op = this.setOperation();
+      if (op === undefined) break;
+      if (sets.length >= MAX_TEXT_PARTS) throw this.tooMany();
+      const word = spanOf(start, this.last);
+      const select = this.core();
+      sets.push({ op, select, ...word });
+    }
+    const orderBy = this.take("ORDER", "BY") ? this.list(() => this.order()) : [];
+    const limit = this.take("LIMIT") ? this.limit() : undefined;
+    this.end();
+    return { ...first, sets, orderBy, limit };
+  }
+
+  /** This function reads the words of a set operation, when they are the next tokens. */
+  private setOperation(): SetOperation | undefined {
+    this.refuse(["INTERSECT ALL", "EXCEPT ALL"], "Only UNION has ALL. Remove ALL.");
+    if (this.take("UNION", "ALL")) return "union-all";
+    if (this.take("UNION")) return "union";
+    if (this.take("INTERSECT")) return "intersect";
+    return this.take("EXCEPT") ? "except" : undefined;
+  }
+
+  /** This function reads one SELECT, up to HAVING. */
+  private core(): SqlCore {
+    const start = this.need("SELECT", "SELECT");
+    const distinct = this.take("DISTINCT");
+    if (!distinct) this.take("ALL");
     const star = this.take("*") ? this.last : undefined;
     const items = star === undefined || this.take(",") ? this.list(() => this.item()) : [];
     this.need("FROM", "a comma or FROM");
@@ -272,10 +306,7 @@ class SqlReader {
     const where = this.take("WHERE") ? this.condition() : undefined;
     const groupBy = this.take("GROUP", "BY") ? this.groups() : [];
     const having = this.take("HAVING") ? this.condition() : undefined;
-    const orderBy = this.take("ORDER", "BY") ? this.list(() => this.order()) : [];
-    const limit = this.take("LIMIT") ? this.limit() : undefined;
-    this.end();
-    return { star, items, from, joins, where, groupBy, having, orderBy, limit };
+    return { ...(distinct && { distinct }), star, items, from, joins, where, groupBy, having, ...spanOf(start, this.last) };
   }
 
   private item(): SqlItem {
@@ -295,16 +326,16 @@ class SqlReader {
   private joins(): SqlSelect["joins"][number][] {
     const joins: SqlSelect["joins"][number][] = [];
     for (;;) {
-      this.refuse(["RIGHT", "FULL", "CROSS", "NATURAL"], "Use JOIN or LEFT JOIN with ON.");
+      this.refuse(["CROSS", "NATURAL"], "Use JOIN, LEFT JOIN, RIGHT JOIN or FULL JOIN with ON.");
       if (this.is(",")) throw unsupported(this.next, "a comma between tables", "Use JOIN with ON.");
       if (joins.length >= MAX_TEXT_PARTS) throw this.tooMany();
       const start = this.next;
-      let kind: "inner" | "left" | undefined;
+      let kind: JoinKind | undefined;
       if (this.take("INNER")) kind = "inner";
-      else if (this.take("LEFT")) {
-        this.take("OUTER");
-        kind = "left";
-      }
+      else if (this.take("LEFT")) kind = "left";
+      else if (this.take("RIGHT")) kind = "right";
+      else if (this.take("FULL")) kind = "full";
+      if (kind !== undefined && kind !== "inner") this.take("OUTER");
       if (kind !== undefined) this.need("JOIN");
       else if (!this.take("JOIN")) return joins;
       const ref = this.table();
@@ -340,6 +371,7 @@ class SqlReader {
     this.take(";");
     if (this.next.kind === "end") return;
     for (const [word, fix] of OTHER_CLAUSES) this.refuse([word], fix);
+    if (["UNION", "INTERSECT", "EXCEPT"].some((word) => this.is(word))) throw new TextFault(this.next, `${this.next.text.toUpperCase()} is not at its place. Write ORDER BY and LIMIT after the last SELECT.`);
     const clause = ["SELECT", "FROM", "JOIN", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT"].find((word) => this.is(word));
     if (clause !== undefined) throw new TextFault(this.next, `${clause} is not at its place. Write each clause one time, in this order: SELECT, FROM, JOIN, WHERE, GROUP BY, HAVING, ORDER BY, LIMIT.`);
     throw new TextFault(this.next, `the text must end before ${wordsOf(this.next)}. Is a comma, an operator or a quote absent?`);
@@ -525,15 +557,24 @@ class SqlReader {
     this.need("(");
     this.refuse(["DISTINCT"]);
     const value = this.take("*") ? undefined : this.deeper(() => this.value());
+    const percent = fn === "percentile" && value !== undefined ? this.percent() : undefined;
     const end = this.need(")");
-    this.refuse(["FILTER (", "OVER"]);
+    this.refuse(["FILTER (", "OVER", "WITHIN GROUP"]);
     const span = spanOf(name, end);
     // COUNT(1) counts the rows, as COUNT(*).
     if (value === undefined || (fn === "count" && value.kind === "value")) {
       if (fn !== "count") throw new TextFault(span, `${name.text.toUpperCase()} needs a column. Only COUNT takes *.`);
       return { kind: "total", fn, ...span };
     }
-    return this.made({ kind: "total", fn, value, ...span });
+    return this.made({ kind: "total", fn, value, ...(percent !== undefined && { percent }), ...span });
+  }
+
+  /** This function reads the second value of PERCENTILE. `checkQuery` examines its range. */
+  private percent(): number {
+    this.need(",", ", and a number from 0 to 100");
+    if (this.next.kind !== "number") throw this.fault("a number from 0 to 100");
+    this.index++;
+    return Number(this.last.text);
   }
 }
 

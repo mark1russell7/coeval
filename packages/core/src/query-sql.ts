@@ -43,6 +43,14 @@
  * - A computed column that is only another column goes, and each part reads that column. With `SELECT *` it stays.
  * - A `select` with each column of the groups, in their order and with no new name, goes. The result has these columns with no `select` too.
  * - A fixed value has no effect in an order, or in `by` next to another column. Thus it goes from the two.
+ *
+ * The parts of more than one row set:
+ * - `distinct` is `SELECT DISTINCT`, and `sets` is `UNION`, `UNION ALL`, `INTERSECT` and `EXCEPT`. ORDER BY and LIMIT come after the last SELECT.
+ * - The set operations go from left to right, as SQLite reads them. Some other databases do `INTERSECT` before `UNION` and `EXCEPT`.
+ * - With a set operation, ORDER BY reads the names of the columns of the first SELECT.
+ * - With `SELECT *`, SQL also compares the ids of the rows, and `query/1` does not. Thus `distinct` or `sets` with `*` can give other rows.
+ *   Name the columns for the same rows.
+ * - `median` is `MEDIAN(x)`, and `percentile` is `PERCENTILE(x, 90)`. These two need a SQLite with its percentile functions.
  */
 
 import { isRecord } from "@mark1russell7/optional/read";
@@ -50,6 +58,7 @@ import {
   QUERY_FORMAT,
   type ComputeOperation,
   type QueryCell,
+  type QueryBody,
   type QueryCompute,
   type QueryDocument,
   type QueryExpression,
@@ -58,11 +67,13 @@ import {
   type QueryJoin,
   type QueryOrder,
   type QuerySelect,
+  type QuerySet,
   type QueryTable,
   type QueryTotal,
+  type SetOperation,
   type TotalFunction,
 } from "./query-document.ts";
-import { partsOf, readSql, RESERVED_WORDS, type SqlColumn, type SqlCompare, type SqlItem, type SqlName, type SqlNode, type SqlSelect, type SqlTable, type SqlTotal } from "./query-sql-syntax.ts";
+import { partsOf, readSql, RESERVED_WORDS, type SqlColumn, type SqlCompare, type SqlCore, type SqlItem, type SqlName, type SqlNode, type SqlSelect, type SqlTable, type SqlTotal } from "./query-sql-syntax.ts";
 import { FreshNames, MAX_QUERY_TEXT, MAX_TEXT_PARTS, parseText, TextFault, unsupported, type Marks, type ParsedQueryText, type Span } from "./query-text.ts";
 
 // =============================================================================
@@ -101,7 +112,7 @@ const OPERATORS: Readonly<Record<"<" | "<=" | ">" | ">=", string>> = { "<": "$lt
 
 /** The meaning of one text: it makes the document of its clauses. */
 class SqlMeaning {
-  private readonly sql: SqlSelect;
+  private readonly sql: SqlCore;
   private readonly marks: Marks;
   private readonly fresh = new FreshNames();
   private readonly named: Named[] = [];
@@ -126,16 +137,20 @@ class SqlMeaning {
   private readonly known = { rows: new Map<number, string>(), groups: new Map<number, string>() };
   private parts = 0;
 
-  constructor(sql: SqlSelect, marks: Marks) {
+  /** The parts of ORDER BY that this SELECT reads. Only the first SELECT of a text has them. */
+  private readonly orderBy: SqlSelect["orderBy"];
+
+  constructor(sql: SqlCore, marks: Marks, orderBy: SqlSelect["orderBy"] = []) {
     this.sql = sql;
     this.marks = marks;
+    this.orderBy = orderBy;
     this.aliases = [sql.from, ...sql.joins].map((ref) => tableName(ref.as ?? ref.table));
-    this.grouped = sql.groupBy.length > 0 || sql.having !== undefined || [...sql.items, ...sql.orderBy].some((one) => nodesOf(one.value).some((node) => node.kind === "total"));
+    this.grouped = sql.groupBy.length > 0 || sql.having !== undefined || [...sql.items, ...orderBy].some((one) => nodesOf(one.value).some((node) => node.kind === "total"));
     this.fresh.keep([...this.aliases, ...sql.items.flatMap((one) => one.as?.text ?? [])]);
   }
 
-  /** This function makes the document. */
-  document(): QueryDocument {
+  /** This function makes the parts of the document that one SELECT gives, and its order. */
+  body(): { readonly body: QueryBody; readonly order: readonly QueryOrder[] } {
     const { sql, marks } = this;
     const from = this.table(sql.from);
     const joins = sql.joins.map((join, i) => this.join(join, i + 1));
@@ -148,7 +163,7 @@ class SqlMeaning {
     for (const one of this.named) if (one.step === "group") this.add(this.groupCompute, one.name, one.at, this.argument(one.value, "groups", one), one.value);
     const where = sql.where === undefined ? undefined : this.filter(sql.where, "rows");
     const having = sql.having === undefined ? undefined : this.filter(sql.having, "groups");
-    const order = sql.orderBy.map(({ value, direction }): QueryOrder => marks.set({ column: this.target(value, "order"), ...(direction !== undefined && { direction }) }, { column: value }));
+    const order = this.orderBy.map(({ value, direction }): QueryOrder => marks.set({ column: this.target(value, "order"), ...(direction !== undefined && { direction }) }, { column: value }));
     // "HAVING 1 = 1" makes one group with no total. A document needs a total for it.
     if (this.grouped && this.by.length === 0 && this.totals.length === 0) this.totals.push(marks.set({ as: this.fresh.total("count", undefined), fn: "count" }, { as: sql.having, fn: sql.having }));
     const select = this.select(items);
@@ -158,18 +173,21 @@ class SqlMeaning {
       ...(this.groupCompute.length > 0 && { compute: this.groupCompute }),
       ...(having !== undefined && { having }),
     };
-    const query: QueryDocument = {
-      format: QUERY_FORMAT,
+    const body: QueryBody = {
       from,
       ...(joins.length > 0 && { joins }),
       ...(this.compute.length > 0 && { compute: this.compute }),
       ...(where !== undefined && { where }),
       ...(this.grouped && { group }),
-      ...(order.length > 0 && { order }),
-      ...(sql.limit !== undefined && { limit: sql.limit.value }),
       ...(select !== undefined && { select }),
+      ...(sql.distinct === true && { distinct: true }),
     };
-    return marks.set(query, { limit: sql.limit, ...(having !== undefined && { group: sql.having }) });
+    return { body: marks.set(body, this.groupSpan()), order };
+  }
+
+  /** This function gives the place of the group of a SELECT with HAVING. */
+  groupSpan(): { readonly group?: Span | undefined } {
+    return this.sql.having === undefined ? {} : { group: this.sql.having };
   }
 
   // The tables
@@ -178,7 +196,7 @@ class SqlMeaning {
     return this.marks.set({ table: tableName(table), ...(as !== undefined && { as: tableName(as) }) }, { table, as });
   }
 
-  private join(join: SqlSelect["joins"][number], index: number): QueryJoin {
+  private join(join: SqlCore["joins"][number], index: number): QueryJoin {
     const alias = this.aliases[index]!;
     const pairs = join.on.kind === "and" ? join.on.args : [join.on];
     this.count(join.on, pairs.length);
@@ -299,7 +317,7 @@ class SqlMeaning {
   private addTotal(as: string, at: Span, node: SqlTotal, self?: Named): string {
     this.count(at);
     const column = this.totalColumn(node, self);
-    this.totals.push(this.marks.set({ as, fn: node.fn, ...(column !== undefined && { column }) }, { as: at, fn: node, column: node.value }));
+    this.totals.push(this.marks.set({ as, fn: node.fn, ...(column !== undefined && { column }), ...(node.percent !== undefined && { percent: node.percent }) }, { as: at, fn: node, column: node.value, percent: node }));
     return as;
   }
 
@@ -314,7 +332,7 @@ class SqlMeaning {
   private total(node: SqlTotal, reader: Reader): string {
     if (reader === "rows" || !this.grouped) throw new TextFault(node, "a total cannot be in WHERE, GROUP BY or ON. Put the condition in HAVING.");
     const column = this.totalColumn(node);
-    const known = this.totals.find((one) => one.fn === node.fn && one.column === column);
+    const known = this.totals.find((one) => one.fn === node.fn && one.column === column && one.percent === node.percent);
     return known?.as ?? this.addTotal(this.fresh.total(node.fn, column), node, node);
   }
 
@@ -539,16 +557,35 @@ function onlyKey(record: Filter): string | undefined {
   return keys.length === 1 ? keys[0] : undefined;
 }
 
+/** This function makes the document of the clauses of a text. */
+function documentOf(sql: SqlSelect, marks: Marks): QueryDocument {
+  const first = new SqlMeaning(sql, marks, sql.orderBy);
+  const { body, order } = first.body();
+  const sets = sql.sets.map(({ op, select, start, end }): QuerySet => {
+    const query = new SqlMeaning(select, marks).body().body;
+    return marks.set({ op, query }, { op: { start, end }, query: select });
+  });
+  const query: QueryDocument = {
+    format: QUERY_FORMAT,
+    ...body,
+    ...(sets.length > 0 && { sets: marks.set(sets, Object.fromEntries(sql.sets.map((one, i) => [String(i), one]))) }),
+    ...(order.length > 0 && { order }),
+    ...(sql.limit !== undefined && { limit: sql.limit.value }),
+  };
+  return marks.set(query, { limit: sql.limit, ...first.groupSpan() });
+}
+
 /** This function reads a SQL text and gives its `query/1` document, or the problems with their places. It starts no query. */
 export function parseSql(text: string): ParsedQueryText {
-  return parseText(text, (marks) => new SqlMeaning(readSql(text), marks).document());
+  return parseText(text, (marks) => documentOf(readSql(text), marks));
 }
 
 // =============================================================================
 // The printer
 // =============================================================================
 
-const TOTAL_WORDS: Readonly<Record<TotalFunction, string>> = { count: "COUNT", sum: "SUM", min: "MIN", max: "MAX", mean: "AVG" };
+const TOTAL_WORDS: Readonly<Record<TotalFunction, string>> = { count: "COUNT", sum: "SUM", min: "MIN", max: "MAX", mean: "AVG", median: "MEDIAN", percentile: "PERCENTILE" };
+const SET_WORDS: Readonly<Record<SetOperation, string>> = { union: "UNION", "union-all": "UNION ALL", intersect: "INTERSECT", except: "EXCEPT" };
 const MATH: Readonly<Record<ComputeOperation, { readonly mark: string; readonly level: number }>> = {
   concat: { mark: "||", level: 0 },
   add: { mark: "+", level: 1 },
@@ -614,7 +651,7 @@ function valueText(value: QueryExpression, names: ValueTexts): ValueText {
   return { text: short(texts.join(` ${mark} `)), op, total: args.some((arg) => arg.total === true) };
 }
 
-const totalText = ({ fn, column }: QueryTotal, names: ValueTexts): ValueText => ({ text: `${TOTAL_WORDS[fn]}(${column === undefined ? "*" : namedText(column, names).text})`, total: true });
+const totalText = ({ fn, column, percent }: QueryTotal, names: ValueTexts): ValueText => ({ text: `${TOTAL_WORDS[fn]}(${column === undefined ? "*" : namedText(column, names).text}${percent === undefined ? "" : `, ${cellText(percent)}`})`, total: true });
 
 /** A condition as text. `loose` tells that the text has an AND or an OR with no parentheses around it. */
 interface ConditionText {
@@ -693,13 +730,18 @@ function filterColumns(filter: unknown): string[] {
   });
 }
 
+/** The lines of one SELECT, and those of its ORDER BY. */
+interface SelectText {
+  readonly lines: readonly string[];
+  readonly orders: readonly string[];
+}
+
 /**
- * This function gives the SQL text of a document. The document must be good: `checkQuery` or `parseQuery` gives such a document.
- *
- * @throws RangeError when the text is longer than `MAX_QUERY_TEXT`, which no parser reads.
+ * This function gives the text of one SELECT, up to HAVING, and the parts of the ORDER BY that reads its columns.
+ * With `compound`, the SELECT is one side of a set operation, and ORDER BY reads the names of its result.
  */
-export function printSql(query: QueryDocument): string {
-  const { from, joins = [], compute = [], where, group, order = [], limit } = query;
+function selectText(query: QueryBody, order: readonly QueryOrder[], compound: boolean): SelectText {
+  const { from, joins = [], compute = [], where, group } = query;
   const names = new Map<string, ValueText>();
   for (const { as, value } of compute) names.set(as, valueText(value, names));
   for (const total of group?.totals ?? []) names.set(total.as, totalText(total, names));
@@ -715,7 +757,8 @@ export function printSql(query: QueryDocument): string {
 
   // ORDER BY reads a name of SELECT. But in "SELECT o.part, o.count + 1 AS part" the name "part" has two meanings, so that name is not good there.
   const plain = new Set(select.filter((one) => one.as === undefined && !names.has(one.column)).map((one) => one.column.slice(one.column.indexOf(".") + 1).toLowerCase()));
-  const shown = new Map(star ? [] : select.filter((one) => names.has(one.column) && !plain.has((one.as ?? one.column).toLowerCase())).map((one) => [one.column, nameText(one.as ?? one.column)]));
+  const named = star && !compound ? [] : select.filter((one) => (names.has(one.column) && !plain.has((one.as ?? one.column).toLowerCase())) || (compound && one.as !== undefined));
+  const shown = new Map(named.map((one) => [one.column, nameText(one.as ?? one.column)]));
   // A fixed value does not change the order or the groups, and SQL reads a number there as the place of a column in SELECT.
   const isFixed = (column: string): boolean => namedText(column, names).fixed !== undefined;
   const orders = order.filter((one) => !isFixed(one.column)).map(({ column, direction }) => `${shown.get(column) ?? namedText(column, names).text}${direction === undefined ? "" : ` ${direction.toUpperCase()}`}`);
@@ -728,15 +771,32 @@ export function printSql(query: QueryDocument): string {
   // A query with no GROUP BY has one group only when its text has a total.
   const read = [...select, ...order].map((one) => one.column).concat(filterColumns(group?.having));
   if (group !== undefined && keys.length === 0 && !read.some((column) => names.get(column)?.total === true)) having.push(tight("COUNT(*) >= 0"));
-  return short(
-    [
-      `SELECT ${[...(star ? ["*"] : []), ...items].join(", ")}`,
+  return {
+    orders,
+    lines: [
+      `SELECT ${query.distinct === true ? "DISTINCT " : ""}${[...(star ? ["*"] : []), ...items].join(", ")}`,
       `FROM ${tableText(from)}`,
       ...joins.map((join) => `${join.kind === undefined ? "" : `${join.kind.toUpperCase()} `}JOIN ${tableText(join)} ON ${join.on.map((pair) => `${columnText(pair.left)} = ${columnText(pair.right)}`).join(" AND ")}`),
       ...(isFilter(where) ? [`WHERE ${filterText(where, names).text}`] : []),
       ...(keys.length > 0 ? [`GROUP BY ${keys.join(", ")}`] : []),
       ...(having.length > 0 ? [`HAVING ${joined(having, "AND").text}`] : []),
-      ...(orders.length > 0 ? [`ORDER BY ${orders.join(", ")}`] : []),
+    ],
+  };
+}
+
+/**
+ * This function gives the SQL text of a document. The document must be good: `checkQuery` or `parseQuery` gives such a document.
+ *
+ * @throws RangeError when the text is longer than `MAX_QUERY_TEXT`, which no parser reads.
+ */
+export function printSql(query: QueryDocument): string {
+  const { sets = [], order = [], limit } = query;
+  const first = selectText(query, order, sets.length > 0);
+  return short(
+    [
+      ...first.lines,
+      ...sets.flatMap(({ op, query: body }) => [SET_WORDS[op], ...selectText(body, [], true).lines]),
+      ...(first.orders.length > 0 ? [`ORDER BY ${first.orders.join(", ")}`] : []),
       ...(limit === undefined ? [] : [`LIMIT ${limit}`]),
     ].join("\n"),
   );
