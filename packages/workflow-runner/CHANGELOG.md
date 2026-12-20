@@ -1,5 +1,12 @@
 # @mark1russell7/workflow-runner
 
+## 0.5.7
+
+### Patch Changes
+
+- Updated dependencies [321fc58]
+  - @mark1russell7/workflow@0.4.0
+
 ## 0.5.6
 
 ### Patch Changes

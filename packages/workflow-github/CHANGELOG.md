@@ -1,5 +1,13 @@
 # @mark1russell7/workflow-github
 
+## 0.1.31
+
+### Patch Changes
+
+- Updated dependencies [321fc58]
+  - @mark1russell7/workflow@0.4.0
+  - @mark1russell7/workflow-runner@0.5.7
+
 ## 0.1.30
 
 ### Patch Changes
