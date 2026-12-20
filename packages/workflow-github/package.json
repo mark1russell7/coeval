@@ -28,7 +28,7 @@
   },
   "devDependencies": {
     "@mark1russell7/board": "^0.2.0",
-    "@mark1russell7/conventions": "^0.68.0",
+    "@mark1russell7/conventions": "^0.69.0",
     "@mark1russell7/cue": "^2.1.1",
     "@mark1russell7/highways": "^0.20.0",
     "@mark1russell7/rigor-generators": "^0.2.10",
