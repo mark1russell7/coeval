@@ -4,6 +4,7 @@ import { workflowMachine } from "./language.ts";
 import { type StartEntry, startKeyOf } from "./starts.ts";
 import { inputProblems, knownInputs } from "./input-schema.ts";
 import { type FieldKind, type ValueType, inputTargets, typeAtPath, typeFits, typeLabel, typeOfInput, workspaceDefaultOf } from "./catalog.ts";
+import { outputTypeTable } from "./values.ts";
 
 /** This function gives the value of a literal document, or undefined for an expression that only the run knows. */
 const literalOf = (doc: unknown): { readonly value: unknown } | undefined => (isEnvelope(doc) ? (doc.type === "lit" ? { value: doc.value } : undefined) : { value: doc });
@@ -416,18 +417,34 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     return options.procedures !== undefined && Object.hasOwn(options.procedures, path) ? options.procedures[path]?.output : undefined;
   };
 
+  /** The type of each declared output of a job, from its expression and the output types of the procedures. */
+  const outputType = outputTypeTable(doc, (path) => (options.procedures !== undefined && Object.hasOwn(options.procedures, path) ? options.procedures[path]?.output : undefined));
+  const same = (a: string, b: string): boolean => (options.caseless === true ? a.toLowerCase() === b.toLowerCase() : a === b);
+  /** This function gives the job and the name of a declared output that a reference names, with the case rule of the options. */
+  const declaredOutput = (key: string, output: unknown): { readonly job: string; readonly name: string } | undefined => {
+    const job = [...jobIds].find((own) => same(own, key));
+    if (job === undefined || typeof output !== "string") return undefined;
+    const name = Object.keys(recordOr(recordOr(recordOr(jobs[job])["value"])["outputs"])).find((own) => same(own, output));
+    return name === undefined ? undefined : { job, name };
+  };
+
   /** This function gives the type of the value of a reference, or undefined when the check does not know it. */
   const typeOfRef = (path: readonly unknown[]): ValueType | undefined => {
     const [first, name, key, ...rest] = path;
     if (first !== "names" || typeof key !== "string") return undefined;
     if (name === "inputs") return Object.hasOwn(recordOr(value["inputs"]), key) ? typeOfInput(recordOr(value["inputs"])[key]) : undefined;
     if (name === "env") return { kind: "text" };
+    if (name === "needs" || name === "jobs") {
+      const found = typeof rest[0] === "string" && same(rest[0], "outputs") ? declaredOutput(key, rest[1]) : undefined;
+      const type = found === undefined ? undefined : outputType(found.job, found.name);
+      const tail = rest.slice(2);
+      return type === undefined || !tail.every((part): part is string => typeof part === "string") ? undefined : typeAtPath(type, tail);
+    }
     const output = name === "steps" ? stepTypes.get(key) : undefined;
     if (output === undefined || !rest.every((part): part is string => typeof part === "string")) return undefined;
     return typeAtPath(output, rest);
   };
 
-  const same = (a: string, b: string): boolean => (options.caseless === true ? a.toLowerCase() === b.toLowerCase() : a === b);
   const has = (names: ReadonlySet<string>, key: string): boolean => names.has(key) || (options.caseless === true && [...names].some((own) => same(own, key)));
 
   /**
@@ -453,7 +470,14 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     const names = Object.keys(declared);
     if (!names.some((own) => same(own, output))) {
       error(`${code}-output`, at, `The job ${id} declares no output ${output}. Its outputs are ${names.join(", ") || "none"}.`);
+      return;
     }
+    // A read into the value of an output: the type of the output, when the check knows it, has each part of the read.
+    const tail = rest.slice(2);
+    const found = declaredOutput(id, output);
+    const type = found === undefined ? undefined : outputType(found.job, found.name);
+    if (type === undefined || tail.length === 0 || !tail.every((part): part is string => typeof part === "string")) return;
+    if (typeAtPath(type, tail) === undefined) error(`${code}-output-field`, at, `The output ${output} of the job ${id} has the type ${typeLabel(type)}. It has no field ${tail.join(".")}.`);
   };
 
   const checkRefs = (expr: unknown, at: readonly Key[], scope: Scope, inTrigger = false): void => {
