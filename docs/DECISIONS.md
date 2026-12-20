@@ -7568,3 +7568,29 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - Stages with `$group` for `distinct` and for the set operations. Rejected. The parser then must read a long pattern of stages back.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new fields, values and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D269 (2026-12-20): a query with steps along links has a Cypher text form
+
+**Context.** D264 gave a query steps along links, and no text form of a step. A person who knows graph databases writes such a query as a pattern.
+
+**The decision.**
+
+- The Cypher form is a small part of openCypher. `parseCypher` gives a `NamedQuery`, and `printCypher` gives its text. The parser knows no table.
+- `MATCH (p:plants)` is the first table. A node with its table as its name has no `as`. Only the first node needs a label.
+- `(p)-[:beds]->(b)` is a step, and `-[g:grows]->` gives the step `pairs`. `OPTIONAL MATCH` with one step is a left step.
+- The conditions have the meaning of SQL. The reader makes the nodes of the SQL grammar, and the meaning of the SQL form makes the filter.
+- openCypher has no `IS DISTINCT FROM` and no `IS NOT TRUE`. The printer writes `coalesce(<condition>, true)` and `NOT coalesce(<condition>, false)`, and the parser reads them back.
+- A `WHERE` after an `OPTIONAL MATCH` is a part of the optional pattern in openCypher. The form refuses it, and `WITH * WHERE` filters the rows.
+- The form refuses each other part with its place. Examples are a link from right to left, a count of steps, a map of properties and `SKIP`.
+- The form also refuses `UNION`, a write, arithmetic and functions. A pattern has 8 steps at most.
+- `checkCypher` checks the names against a catalog through `expandQuery`, and it checks the label of each step. A link or a column that does not exist gets the near names: one edit, or two for a name of more than four characters.
+- `checkCypher` makes one span `coeval.query.check_cypher` and one point of the histogram of the names, with counts only.
+
+**Alternatives.**
+
+- A parser of the full openCypher grammar. Rejected. `query/1` does not have most of its parts, and a refusal with a place is better than a silent change.
+- A new reader of conditions with its own filter rules. Rejected. The rules of a condition with no value then have two copies.
+- Labels on each node, checked by the parser. Rejected. The link gives the table of a step, and the parser knows no table. `checkCypher` checks a label.
+- `-[:name]-` with no direction as a step. Rejected. A link has one name for each side, and the arrow tells which side names it.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`, and a new value of `QueryNameOperation`. The problems of a link or a column that does not exist get more words. Before 1.0.0, a feature is a PATCH.

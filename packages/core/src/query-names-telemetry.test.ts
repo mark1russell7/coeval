@@ -2,7 +2,7 @@
 import { context, ROOT_CONTEXT, SeverityNumber, SpanStatusCode, trace, type Context, type ContextManager } from "@opentelemetry/api";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { bindProgram, bindQuery, expandQuery, nameProgram, nameQuery, QUERY_ATTRIBUTES, QUERY_NAMES_DURATION, QUERY_NAMES_FAILURE_EVENT, type QueryCatalog } from "./query.ts";
+import { bindProgram, bindQuery, checkCypher, expandQuery, nameProgram, nameQuery, QUERY_ATTRIBUTES, QUERY_NAMES_DURATION, QUERY_NAMES_FAILURE_EVENT, type QueryCatalog } from "./query.ts";
 
 const PEOPLE = "tbl-secret0001";
 const BEDS = "tbl-secret0002";
@@ -95,6 +95,24 @@ describe("the telemetry of the names and the ids of a query", () => {
     const points = (await capture.metricPoints()).filter((one) => one.name === QUERY_NAMES_DURATION);
     expect(points.map((one) => one.attributes)).toEqual([attributes]);
     expect(JSON.stringify([span.attributes, span.status, record!.body, record!.attributes, points])).not.toContain("secret");
+  });
+
+  it("[QUERY.CYPHER-TELEMETRY] has one span for a check of a Cypher text, with the span of its expand as a child, and no name or value", async () => {
+    const text = "MATCH (p:`secret-people`)-[:`secret beds`]->(b) WHERE p.secretName = 'secret value' RETURN p.secretName";
+    expect(checkCypher(text, CATALOG).ok).toBe(true);
+    expect(checkCypher(text.replace("secret beds", "secret bedz"), CATALOG).ok).toBe(false);
+    const spans = await capture.spans();
+    const checks = spans.filter((span) => span.name === "coeval.query.check_cypher");
+    expect(checks.map((span) => span.attributes)).toEqual([
+      { [QUERY_ATTRIBUTES.operation]: "check_cypher", [QUERY_ATTRIBUTES.outcome]: "done", [QUERY_ATTRIBUTES.tables]: 2, [QUERY_ATTRIBUTES.steps]: 1 },
+      { [QUERY_ATTRIBUTES.operation]: "check_cypher", [QUERY_ATTRIBUTES.outcome]: "problems", [QUERY_ATTRIBUTES.tables]: 0, [QUERY_ATTRIBUTES.steps]: 0 },
+    ]);
+    const expands = spans.filter((span) => span.name === "coeval.query.expand");
+    expect(expands.map((span) => span.parentSpanContext?.spanId)).toEqual(checks.map((span) => span.spanContext().spanId));
+    const points = (await capture.metricPoints()).filter((one) => one.name === QUERY_NAMES_DURATION && one.attributes[QUERY_ATTRIBUTES.operation] === "check_cypher");
+    expect(points.map((one) => one.attributes[QUERY_ATTRIBUTES.outcome])).toEqual(["done", "problems"]);
+    expect(await capture.logRecords()).toEqual([]);
+    expect(JSON.stringify([spans.map((span) => [span.name, span.attributes, span.events]), points])).not.toContain("secret");
   });
 
   it("[QUERY.IDS-TELEMETRY] gives the same result with no provider", () => {

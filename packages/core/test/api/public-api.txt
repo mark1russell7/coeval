@@ -471,9 +471,11 @@ readLayer: build/layers.d.ts#readLayer
 ## ./query (build/query.d.ts): names
 
 COMPUTE_OPERATIONS: build/query.d.ts#COMPUTE_OPERATIONS
+type CheckedCypher: build/query.d.ts#CheckedCypher
 type CheckedQuery: build/query.d.ts#CheckedQuery
 type CompiledSqlite: build/query.d.ts#CompiledSqlite
 type ComputeOperation: build/query.d.ts#ComputeOperation
+type CypherLabel: build/query.d.ts#CypherLabel
 FILTER_OPERATORS: build/query.d.ts#FILTER_OPERATORS
 FILTER_POLICY: build/query.d.ts#FILTER_POLICY
 type FilterLanguage: build/query.d.ts#FilterLanguage
@@ -490,8 +492,10 @@ MAX_QUERY_TEXT: build/query.d.ts#MAX_QUERY_TEXT
 NAMED_QUERY_SCHEMA: build/query.d.ts#NAMED_QUERY_SCHEMA
 type NamedQuery: build/query.d.ts#NamedQuery
 type NamedQueryBody: build/query.d.ts#NamedQueryBody
+type ParsedCypher: build/query.d.ts#ParsedCypher
 type ParsedQuery: build/query.d.ts#ParsedQuery
 type ParsedQueryText: build/query.d.ts#ParsedQueryText
+type ParsedText: build/query.d.ts#ParsedText
 QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
 QUERY_COLUMN_TYPES: build/query.d.ts#QUERY_COLUMN_TYPES
 QUERY_COMPILE_SPAN: build/query.d.ts#QUERY_COMPILE_SPAN
@@ -555,6 +559,7 @@ type TextPlace: build/query.d.ts#TextPlace
 type TotalFunction: build/query.d.ts#TotalFunction
 bindProgram: build/query.d.ts#bindProgram
 bindQuery: build/query.d.ts#bindQuery
+checkCypher: build/query.d.ts#checkCypher
 checkQuery: build/query.d.ts#checkQuery
 compileSqlite: build/query.d.ts#compileSqlite
 evaluateQuery: build/query.d.ts#evaluateQuery
@@ -564,9 +569,13 @@ joinOfLink: build/query.d.ts#joinOfLink
 linksOfQuery: build/query.d.ts#linksOfQuery
 nameProgram: build/query.d.ts#nameProgram
 nameQuery: build/query.d.ts#nameQuery
+nearNames: build/query.d.ts#nearNames
+parseCypher: build/query.d.ts#parseCypher
+parseNamedQuery: build/query.d.ts#parseNamedQuery
 parsePipeline: build/query.d.ts#parsePipeline
 parseQuery: build/query.d.ts#parseQuery
 parseSql: build/query.d.ts#parseSql
+printCypher: build/query.d.ts#printCypher
 printPipeline: build/query.d.ts#printPipeline
 printSql: build/query.d.ts#printSql
 problemsInText: build/query.d.ts#problemsInText
@@ -3324,6 +3333,17 @@ export declare function readLayer<Layer>(doc: Layered, addOn: Pick<AddOn<Layer, 
 ### build/query.d.ts#COMPUTE_OPERATIONS
 export declare const COMPUTE_OPERATIONS: readonly ["add", "subtract", "multiply", "divide", "concat"];
 
+### build/query.d.ts#CheckedCypher
+type CheckedCypher = {
+  readonly ok: true;
+  readonly query: NamedQuery;
+  readonly expanded: QueryDocument;
+  readonly places: QueryTextPlaces;
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryTextProblem[];
+};
+
 ### build/query.d.ts#CheckedQuery
 type CheckedQuery = {
   readonly ok: true;
@@ -3345,6 +3365,13 @@ type CompiledSqlite = {
 
 ### build/query.d.ts#ComputeOperation
 type ComputeOperation = (typeof COMPUTE_OPERATIONS)[number];
+
+### build/query.d.ts#CypherLabel
+interface CypherLabel {
+  readonly node: string;
+  readonly table: string;
+  readonly place: TextPlace;
+}
 
 ### build/query.d.ts#FILTER_OPERATORS
 export declare const FILTER_OPERATORS: readonly ["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists", "$not", "$and", "$or", "$nor"];
@@ -3408,6 +3435,17 @@ interface NamedQueryBody extends Omit<QueryBody, "joins"> {
   readonly joins?: readonly (QueryJoin | QueryStep)[] | undefined;
 }
 
+### build/query.d.ts#ParsedCypher
+type ParsedCypher = {
+  readonly ok: true;
+  readonly query: NamedQuery;
+  readonly places: QueryTextPlaces;
+  readonly labels: readonly CypherLabel[];
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryTextProblem[];
+};
+
 ### build/query.d.ts#ParsedQuery
 type ParsedQuery = {
   readonly ok: true;
@@ -3418,9 +3456,12 @@ type ParsedQuery = {
 };
 
 ### build/query.d.ts#ParsedQueryText
-type ParsedQueryText = {
+type ParsedQueryText = ParsedText<QueryDocument>;
+
+### build/query.d.ts#ParsedText
+type ParsedText<T> = {
   readonly ok: true;
-  readonly query: QueryDocument;
+  readonly query: T;
   readonly places: QueryTextPlaces;
 } | {
   readonly ok: false;
@@ -3597,7 +3638,7 @@ interface QueryLink {
 }
 
 ### build/query.d.ts#QueryNameOperation
-type QueryNameOperation = "bind" | "name" | "expand" | "bind_program" | "name_program";
+type QueryNameOperation = "bind" | "name" | "expand" | "bind_program" | "name_program" | "check_cypher";
 
 ### build/query.d.ts#QueryOrder
 interface QueryOrder {
@@ -3784,6 +3825,9 @@ export declare function bindProgram(program: unknown, table: string, catalog: Qu
 ### build/query.d.ts#bindQuery
 export declare function bindQuery(value: unknown, catalog: QueryCatalog): RespelledQuery<StoredQuery>;
 
+### build/query.d.ts#checkCypher
+export declare function checkCypher(text: string, catalog: QueryCatalog): CheckedCypher;
+
 ### build/query.d.ts#checkQuery
 export declare function checkQuery(value: unknown, tables: QueryTables, filters: FilterLanguage): CheckedQuery;
 
@@ -3811,6 +3855,15 @@ export declare function nameProgram(program: unknown, table: string, catalog: Qu
 ### build/query.d.ts#nameQuery
 export declare function nameQuery(value: unknown, catalog: QueryCatalog): RespelledQuery<NamedQuery>;
 
+### build/query.d.ts#nearNames
+export declare function nearNames(name: string, known: readonly string[]): string[];
+
+### build/query.d.ts#parseCypher
+export declare function parseCypher(text: string): ParsedCypher;
+
+### build/query.d.ts#parseNamedQuery
+export declare function parseNamedQuery(value: unknown): RespelledQuery<NamedQuery>;
+
 ### build/query.d.ts#parsePipeline
 export declare function parsePipeline(text: string): ParsedQueryText;
 
@@ -3819,6 +3872,9 @@ export declare function parseQuery(value: unknown): ParsedQuery;
 
 ### build/query.d.ts#parseSql
 export declare function parseSql(text: string): ParsedQueryText;
+
+### build/query.d.ts#printCypher
+export declare function printCypher(query: NamedQuery): string;
 
 ### build/query.d.ts#printPipeline
 export declare function printPipeline(query: QueryDocument): string;

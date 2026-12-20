@@ -179,7 +179,7 @@ class Make {
   }
 
   /** This function gives a filter of the normal form: the columns, and then at most one `$or` and one `$nor` with two filters or more. */
-  private normalFilter(scope: readonly Column[], depth: number): Record<string, unknown> {
+  normalFilter(scope: readonly Column[], depth: number): Record<string, unknown> {
     const filter = Object.fromEntries(this.some(scope, 2).map((one) => [one.name, this.normalCondition(one.type)]));
     if (depth === 0) return filter;
     // An $or in an $or is one list, so each filter here starts with a column.
@@ -320,6 +320,9 @@ class Make {
 
 /** The documents in the normal form of one text form, or all good documents with no form. `within` limits them to the parts of a form. */
 export const documentArb = (form?: Form, values: Values = VALUES, within?: Form): fc.Arbitrary<query1.QueryDocument> => fc.gen().map((pick) => new Make(pick, form, values, within).document());
+
+/** This function gives filters over some columns in the normal form of SQL. The Cypher form has the same normal form. */
+export const normalFilterArb = (columns: readonly Column[], depth: number, values: Values = VALUES): fc.Arbitrary<Record<string, unknown>> => fc.gen().map((pick) => new Make(pick, "SQL", values).normalFilter(columns, depth));
 
 /** This function gives the filters of each query of a document. */
 export const filtersOf = (query: query1.QueryDocument): unknown[] => [query, ...(query.sets ?? []).map((set) => set.query)].flatMap((body) => [body.where, body.group?.having]);

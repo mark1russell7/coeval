@@ -11,7 +11,7 @@
 
 import { isRecord } from "@mark1russell7/optional/read";
 import { pointerText } from "@mark1russell7/optional/schema";
-import { parseQuery, type QueryDocument, type QueryExpression, type QueryProblem } from "./query-document.ts";
+import { parseQuery, type Parsed, type QueryDocument, type QueryExpression, type QueryProblem } from "./query-document.ts";
 
 /** The longest text that a parser reads, in UTF-16 code units. */
 export const MAX_QUERY_TEXT: number = 1_000_000;
@@ -54,7 +54,10 @@ export interface QueryTextProblem {
 export type QueryTextPlaces = ReadonlyMap<string, TextPlace>;
 
 /** The result of the parse of a text: the document with the places of its parts, or each problem. */
-export type ParsedQueryText = { readonly ok: true; readonly query: QueryDocument; readonly places: QueryTextPlaces } | { readonly ok: false; readonly problems: readonly QueryTextProblem[] };
+export type ParsedQueryText = ParsedText<QueryDocument>;
+
+/** The result of the parse of a text of one form of the document. `T` is the form, for example a query with steps along links. */
+export type ParsedText<T> = { readonly ok: true; readonly query: T; readonly places: QueryTextPlaces } | { readonly ok: false; readonly problems: readonly QueryTextProblem[] };
 
 /** A part of a text, as its first and last offset. */
 export interface Span {
@@ -80,7 +83,7 @@ export function unsupported(span: Span, part: string, fix = "Remove it."): TextF
 }
 
 /** This function gives the function that finds the line and the column of a span of one text. */
-function placesIn(text: string): (span: Span) => TextPlace {
+export function placesIn(text: string): (span: Span) => TextPlace {
   const lines = [0, ...[...text.matchAll(/\n/g)].map((one) => one.index + 1)];
   return ({ start, end }) => {
     let low = 0;
@@ -133,19 +136,22 @@ export function problemsInText(places: QueryTextPlaces, problems: readonly Query
 }
 
 /**
- * This function does the parse of one form: it starts `read`, and then it checks the form of the document.
+ * This function does the parse of one form: it starts `read`, and then `check` checks the form of the document.
  * A fault gives one problem with its place. Each other error is a defect of the parser, and it goes to the caller.
+ * The default check is the one of `query/1` with plain joins.
  */
-export function parseText(text: string, read: (marks: Marks) => QueryDocument): ParsedQueryText {
+export function parseText(text: string, read: (marks: Marks) => QueryDocument): ParsedQueryText;
+export function parseText<T extends object>(text: string, read: (marks: Marks) => T, check: (value: unknown) => Parsed<T>): ParsedText<T>;
+export function parseText(text: string, read: (marks: Marks) => object, check: (value: unknown) => Parsed<object> = parseQuery): ParsedText<object> {
   const full: Span = { start: 0, end: text.length };
   const placeOf = placesIn(text);
-  const fail = (fault: TextFault): ParsedQueryText => {
+  const fail = (fault: TextFault): ParsedText<never> => {
     const place = placeOf(fault.span);
     return { ok: false, problems: [fault.part === undefined ? { kind: "syntax", problem: fault.message, place } : { kind: "unsupported", problem: fault.message, place, part: fault.part }] };
   };
   if (text.length > MAX_QUERY_TEXT) return fail(new TextFault(full, `the text has more than ${MAX_QUERY_TEXT} characters. Make it shorter.`));
   const marks = new Marks();
-  let query: QueryDocument;
+  let query: object;
   try {
     query = read(marks);
   } catch (error) {
@@ -154,7 +160,7 @@ export function parseText(text: string, read: (marks: Marks) => QueryDocument): 
   }
   const places = new Map<string, TextPlace>([["", placeOf(full)]]);
   marks.collect(placeOf, query, [], places);
-  const parsed = parseQuery(query);
+  const parsed = check(query);
   return parsed.ok ? { ok: true, query: parsed.query, places } : { ok: false, problems: problemsInText(places, parsed.problems) };
 }
 
