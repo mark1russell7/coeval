@@ -11,5 +11,5 @@
   "site-name": "coeval",
   "site-check": true,
   "site-check-pages": "/playground/,/,/start/model/,/releases/,/status/,/learn/replay/,/learn/conformance/,/learn/syntax/,/workflows/",
-  "site-check-probe": "packages/site/src/check-probe.ts"
+  "site-check-probe": "packages/site/src/check-probe.ts,/status/=packages/site/src/kpi-probe.ts"
 }
