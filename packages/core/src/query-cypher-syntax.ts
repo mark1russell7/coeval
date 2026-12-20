@@ -81,7 +81,7 @@ const TOKENS: readonly (readonly [Token["kind"], RegExp])[] = [
 const ESCAPES: Readonly<Record<string, string>> = { "\\": "\\", "'": "'", '"': '"', n: "\n", r: "\r", t: "\t", b: "\b", f: "\f" };
 
 /** This function gives the characters of a text in quotes. A backslash starts an escape, and `\uXXXX` is one UTF-16 code unit. */
-function textOf(raw: string, start: number): string {
+function cypherStringOf(raw: string, start: number): string {
   return raw.slice(1, -1).replaceAll(/\\(u[0-9A-Fa-f]{4}|[^])/g, (escape: string, code: string, at: number) => {
     if (code.length === 5) return String.fromCharCode(Number.parseInt(code.slice(1), 16));
     const one = ESCAPES[code];
@@ -111,7 +111,7 @@ function tokensOf(text: string): Token[] {
     const { kind, raw } = found;
     const end = start + raw.length;
     if (kind === "number" && /[A-Za-z0-9_]/.test(text[end] ?? "")) throw new TextFault({ start, end: end + 1 }, `"${text.slice(start, end + 1)}" is not a number and not a name. A name starts with a letter.`);
-    const value = kind === "text" ? textOf(raw, start) : kind === "quoted" ? raw.slice(1, -1).replaceAll("``", "`") : raw;
+    const value = kind === "text" ? cypherStringOf(raw, start) : kind === "quoted" ? raw.slice(1, -1).replaceAll("``", "`") : raw;
     tokens.push({ kind, start, end, text: value });
     start = end + at(SPACE, end).length;
   }
