@@ -64,18 +64,23 @@ function rowsOf(data: Data, document: object): readonly Readonly<Record<string, 
 
 // ---- The reference: a nested loop over the rows, with no code of the evaluator ------------------
 
-/** One row of a nested loop: the row of each table so far, or null after a left join with no match. */
+/** One row of a nested loop: the row of each table so far, or null after an outer join with no match. */
 type Tuple = readonly (Row | null)[];
 
 /** This function tells if a cell links to a row. A ref cell is a text, and it links to the row with that id. */
 const linksTo = (cell: unknown, row: Row | null): boolean => row !== null && typeof cell === "string" && cell === row.id;
 
-/** This function does one join as a nested loop: each tuple, then each row of the table, in their orders. */
-function nestedLoop(tuples: readonly Tuple[], rows: readonly Row[], kind: query1.JoinKind, match: (tuple: Tuple, row: Row) => boolean): Tuple[] {
-  return tuples.flatMap((tuple) => {
+/**
+ * This function does one join as a nested loop: each tuple, then each row of the table, in their orders.
+ * A right or full join then gives each row with no tuple, after `width` tables with no row.
+ */
+function nestedLoop(tuples: readonly Tuple[], rows: readonly Row[], kind: query1.JoinKind, match: (tuple: Tuple, row: Row) => boolean, width = 1): Tuple[] {
+  const pairs = tuples.flatMap((tuple) => {
     const matches = rows.filter((row) => match(tuple, row)).map((row) => [...tuple, row]);
-    return matches.length === 0 && kind === "left" ? [[...tuple, null]] : matches;
+    return matches.length === 0 && (kind === "left" || kind === "full") ? [[...tuple, null]] : matches;
   });
+  const alone = kind === "right" || kind === "full" ? rows.filter((row) => !tuples.some((tuple) => match(tuple, row))) : [];
+  return [...pairs, ...alone.map((row) => [...Array<null>(width).fill(null), row])];
 }
 
 const idsOfTuples = (tuples: readonly Tuple[]): (string | null)[][] => tuples.map((tuple) => tuple.map((row) => row?.id ?? null));
@@ -107,7 +112,7 @@ function caseOf(shape: Shape, data: Data, kinds: readonly [query1.JoinKind, quer
           ],
           select: [{ column: "o._id", as: "o" }, { column: "p._id", as: "p" }, { column: "m._id", as: "m" }],
         },
-        expected: idsOfTuples(nestedLoop(pairs, data.makers, second, ([, part], maker) => linksTo(cell(part, "maker"), maker))),
+        expected: idsOfTuples(nestedLoop(pairs, data.makers, second, ([, part], maker) => linksTo(cell(part, "maker"), maker), 2)),
       };
     }
     case "back link":
@@ -190,7 +195,9 @@ describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
       fc.property(dataArb, fc.constantFrom(...SHAPES), kind, kind, (data, shape, first, second) => {
         const document = { format: query1.QUERY_FORMAT, ...caseOf(shape, data, [first, second]).document } as query1.QueryDocument;
         const rows = rowsOf(data, document);
-        for (const { print, parse } of forms) {
+        // The pipeline form has no right and no full join.
+        const outer = document.joins!.some((join) => join.kind === "right" || join.kind === "full");
+        for (const { print, parse } of outer ? forms.slice(0, 1) : forms) {
           const parsed = parse(print(document));
           if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems));
           expect(parsed.query).toEqual(document);

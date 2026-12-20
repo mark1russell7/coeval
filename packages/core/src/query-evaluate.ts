@@ -5,8 +5,11 @@
  * These rules decide the result:
  *
  * - The steps go in this order: `from`, `joins`, `compute`, `where`, `group` (its totals, its `compute`, its `having`), `order`, `limit`, `select`.
+ *   With `distinct` or `sets`, the order is: the rows of each query, its `select` and its `distinct`, then `sets`, `order` and `limit`.
  * - The rows keep the order of the caller. A join gives the matches of the first row first. A group has the place of its first row.
  *   `order` is stable: rows with equal values keep their order.
+ * - A `right` or `full` join gives the rows of the new table with no match at the end, in their order.
+ * - `distinct` and the set operations keep the first of equal rows. A set operation reads the rows of the left side before those of the right side.
  * - A cell that does not agree with the type of its column has no value. In a result, no value is `null`.
  * - A join on a cell with no value has no match. In `by`, the cells with no value are one group.
  * - A join of a `ref` column with `_id` follows the link to the linked row. A ref to a row that does not exist has no match.
@@ -15,17 +18,18 @@
  *   A division of two whole numbers keeps its fraction.
  * - A total reads only the cells that have a value. With none, `count` gives 0 and each other total gives no value.
  * - With no `by`, all the rows are one group, also when there is no row.
+ * - `median` and `percentile` are the quantiles of the linear method of `@mark1russell7/rigor-statistics`. `median` is the place 50.
  * - The order of values is `compareStorageValues` of the filter language: no value first, and texts by their UTF-16 code units.
  * - A step that makes more rows than the limit stops the query. The result is then a problem, and it has no rows.
  *
  * Each evaluation makes one span (query-telemetry.ts). It has counts only: no name of a table or a column, and no value.
  */
 
-import { mean } from "@mark1russell7/rigor-statistics";
+import { mean, quantile } from "@mark1russell7/rigor-statistics";
 import { fieldOf } from "@mark1russell7/optional/read";
 import {
   aliasOf,
-  checkQuery,
+  checkSources,
   columnsOfTable,
   FILTER_POLICY,
   isCellOf,
@@ -33,6 +37,7 @@ import {
   ROW_ID_COLUMN,
   tablesOfQuery,
   type FilterLanguage,
+  type QueryBody,
   type QueryCell,
   type QueryColumn,
   type QueryCompute,
@@ -42,10 +47,12 @@ import {
   type QueryFilter,
   type QueryGroup,
   type QueryJoin,
+  type QueryOrder,
   type QueryResult,
   type QueryStop,
   type QueryTable,
   type QueryTotal,
+  type SetOperation,
 } from "./query-document.ts";
 import { evaluationSpan } from "./query-telemetry.ts";
 
@@ -79,6 +86,23 @@ class Stopped extends Error {
     super(limit);
     this.limit = limit;
   }
+}
+
+/** The cells of one row of a result, in the order of its columns. */
+type Tuple = readonly (QueryCell | undefined)[];
+
+/** This function gives one text for equal rows of a result. */
+const tupleKey = (row: Tuple): string => JSON.stringify(row.map((cell) => cell ?? null));
+
+/** This function gives the first of each group of equal rows, in the order of those rows. */
+function unique(rows: readonly Tuple[]): Tuple[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => {
+    const key = tupleKey(row);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** This function gives the cell of a column, for example `parts.name` or `cost`. No value gives undefined. */
@@ -121,9 +145,9 @@ function valueOf(expression: QueryExpression, row: Cells): QueryCell | undefined
   return op === "concat" ? args.join("") : finite((args as number[]).reduce(OPERATIONS[op]));
 }
 
-/** This function gives a total of a group. The checks of the document hold the types: `sum` and `mean` read only numbers. */
+/** This function gives a total of a group. The checks of the document hold the types: `sum`, `mean`, `median` and `percentile` read only numbers. */
 function totalOf(total: QueryTotal, rows: readonly Cells[], compare: FilterLanguage["compareStorageValues"]): QueryCell | undefined {
-  const { column, fn } = total;
+  const { column, fn, percent } = total;
   if (column === undefined) return rows.length;
   const cells = rows.map((row) => cellAt(row, column)).filter((cell) => cell !== undefined);
   if (fn === "count") return cells.length;
@@ -133,6 +157,10 @@ function totalOf(total: QueryTotal, rows: readonly Cells[], compare: FilterLangu
       return finite((cells as number[]).reduce((a, b) => a + b, 0));
     case "mean":
       return finite(mean(cells as number[]));
+    case "median":
+      return finite(quantile(cells as number[], 0.5));
+    case "percentile":
+      return finite(quantile(cells as number[], percent! / 100));
     case "min":
       return cells.reduce((a, b) => (compare(b, a) < 0 ? b : a));
     case "max":
@@ -176,12 +204,22 @@ class Evaluation {
   join(rows: readonly Cells[], join: QueryJoin): Cells[] {
     const lefts = join.on.map((pair) => pair.left);
     const rights = join.on.map((pair) => pair.right);
-    const found = Map.groupBy(this.read(join), (row) => keyOf(row, rights));
+    const table = this.read(join);
+    const found = Map.groupBy(table, (row) => keyOf(row, rights));
     const result: Cells[] = [];
+    const matched = new Set<Cells>();
+    const keepLeft = join.kind === "left" || join.kind === "full";
     for (const row of rows) {
       const matches = lefts.some((column) => cellAt(row, column) === undefined) ? [] : (found.get(keyOf(row, lefts)) ?? []);
-      if (matches.length === 0 && join.kind === "left") result.push(row);
-      for (const match of matches) result.push({ ...row, ...match });
+      if (matches.length === 0 && keepLeft) result.push(row);
+      for (const match of matches) {
+        matched.add(match);
+        result.push({ ...row, ...match });
+      }
+      this.guard(result.length);
+    }
+    if (join.kind === "right" || join.kind === "full") {
+      for (const row of table) if (!matched.has(row)) result.push(row);
       this.guard(result.length);
     }
     return result;
@@ -214,15 +252,44 @@ class Evaluation {
     return this.filter(this.compute(totals, group.compute ?? []), group.having);
   }
 
-  order(rows: readonly Cells[], order: readonly { readonly column: string; readonly direction?: "asc" | "desc" | undefined }[]): Cells[] {
+  /** This function sorts rows. `cellOf` gives the cell of a column of `order` in one row. */
+  order<T>(rows: readonly T[], order: readonly QueryOrder[], cellOf: (row: T, column: string) => QueryCell | undefined): T[] {
     this.guard();
     return rows.toSorted((a, b) => {
       for (const { column, direction } of order) {
-        const result = this.filters.compareStorageValues(cellAt(a, column), cellAt(b, column));
+        const result = this.filters.compareStorageValues(cellOf(a, column), cellOf(b, column));
         if (result !== 0) return direction === "desc" ? -result : result;
       }
       return 0;
     });
+  }
+
+  /** This function gives the rows of one query before its order: `from`, `joins`, `compute`, `where` and `group`. */
+  rows(query: QueryBody): readonly Cells[] {
+    let rows: readonly Cells[] = this.read(query.from);
+    for (const join of query.joins ?? []) rows = this.join(rows, join);
+    rows = this.compute(rows, query.compute ?? []);
+    rows = this.filter(rows, query.where);
+    return query.group === undefined ? rows : this.group(rows, query.group);
+  }
+
+  /** This function gives the rows of the result of one query: the cells of the columns `sources`, one time for equal rows with `distinct`. */
+  result(query: QueryBody, sources: readonly string[]): Tuple[] {
+    const rows = this.rows(query).map((row) => sources.map((column) => cellAt(row, column)));
+    return query.distinct === true ? unique(rows) : rows;
+  }
+
+  /** This function does one set operation on the rows of the two sides. */
+  combine(left: readonly Tuple[], op: SetOperation, right: readonly Tuple[]): Tuple[] {
+    this.guard();
+    if (op === "union" || op === "union-all") {
+      const all = [...left, ...right];
+      const result = op === "union" ? unique(all) : all;
+      this.guard(result.length);
+      return result;
+    }
+    const others = new Set(right.map(tupleKey));
+    return unique(left.filter((row) => others.has(tupleKey(row)) === (op === "intersect")));
   }
 }
 
@@ -235,14 +302,14 @@ class Evaluation {
 export function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits: QueryLimits = {}): QueryResult {
   const span = evaluationSpan();
   try {
-    const checked = checkQuery(value, new Map([...tables].map(([id, table]) => [id, table.fields])), filters);
+    const checked = checkSources(value, new Map([...tables].map(([id, table]) => [id, table.fields])), filters);
     if (!checked.ok) {
       span.end({ outcome: "problems", tables: 0, rowsRead: 0, rows: 0 });
       return checked;
     }
-    const { query, columns } = checked;
+    const { query, columns, sources } = checked;
     const steps = new Evaluation(tables, filters, limits);
-    const result = resultOf(query, columns, steps, limits);
+    const result = resultOf(query, columns, sources, steps, limits);
     span.end({ outcome: result.ok ? "done" : "stopped", tables: tablesOfQuery(query).length, rowsRead: steps.rowsRead, rows: result.ok ? result.rows.length : 0 });
     return result;
   } catch (error) {
@@ -251,17 +318,25 @@ export function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryT
   }
 }
 
+/** This function gives the rows of the result of a good document, each with the cells of its columns. */
+function tuplesOf(query: QueryDocument, sources: readonly (readonly string[])[], steps: Evaluation): readonly Tuple[] {
+  const own = sources[0]!;
+  const order = query.order ?? [];
+  if (query.distinct !== true && query.sets === undefined) {
+    // The order can read a column that the result does not have, so it comes before the columns of the result.
+    const rows = steps.order(steps.rows(query), order, cellAt).slice(0, query.limit);
+    return rows.map((row) => own.map((column) => cellAt(row, column)));
+  }
+  let rows = steps.result(query, own);
+  for (const [i, set] of (query.sets ?? []).entries()) rows = steps.combine(rows, set.op, steps.result(set.query, sources[i + 1]!));
+  return steps.order(rows, order, (row, column) => row[own.indexOf(column)]).slice(0, query.limit);
+}
+
 /** This function does the steps of a good document. A limit that stops a step gives a problem. */
-function resultOf(query: QueryDocument, columns: readonly QueryColumn[], steps: Evaluation, limits: QueryLimits): QueryResult {
+function resultOf(query: QueryDocument, columns: readonly QueryColumn[], sources: readonly (readonly string[])[], steps: Evaluation, limits: QueryLimits): QueryResult {
   try {
-    let rows: readonly Cells[] = steps.read(query.from);
-    for (const join of query.joins ?? []) rows = steps.join(rows, join);
-    rows = steps.compute(rows, query.compute ?? []);
-    rows = steps.filter(rows, query.where);
-    if (query.group !== undefined) rows = steps.group(rows, query.group);
-    rows = steps.order(rows, query.order ?? []).slice(0, query.limit);
-    const sources = query.select?.map((one) => one.column) ?? columns.map((column) => column.name);
-    return { ok: true, columns, rows: rows.map((row) => Object.fromEntries(columns.map((column, i) => [column.name, cellAt(row, sources[i]!) ?? null]))) };
+    const rows = tuplesOf(query, sources, steps);
+    return { ok: true, columns, rows: rows.map((row) => Object.fromEntries(columns.map((column, i) => [column.name, row[i] ?? null]))) };
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;
     const problem = error.limit === "rows" ? `a step of the query has more than ${limits.rows ?? MAX_QUERY_ROWS} rows. Join on a column with different values, or read a smaller table.` : "the query used all of its time. Make it smaller.";

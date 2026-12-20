@@ -22,11 +22,17 @@
  * - `$lookup` and the `$unwind` after it are one join. `preserveNullAndEmptyArrays: true` makes it a left join.
  * - `$lookup`, `$addFields` (or `$set`) and `$match` come before `$group` in each order. After `$group`, `$addFields` and `$match` read the groups.
  * - `$sort`, `$limit` and the last `$project` come at the end, in this order.
+ * - `$unionWith` is a `union-all` of `sets`. It comes after the `$project` of the first query, and its pipeline has a `$project` with the same
+ *   fields. `$sort` and `$limit` then come after it.
+ * - `$median` and `$percentile` of `$group` are the totals `median` and `percentile`.
+ *
+ * The form has no `distinct`, no `right` or `full` join, and no `union`, `intersect` or `except`. `printPipeline` refuses a document with one.
  *
  * The evaluator of `query/1` decides the result of a document. MongoDB gives another result for these cells:
  * - A `$lookup` of a cell with no value finds the rows of the other table with no value. A join of `query/1` finds nothing.
  * - `$sum` of no values is 0, and here it is no value. A division by 0 is an error, and here it gives no value.
  * - `$group` with `_id: null` gives no row for a table with no rows, and here it gives one row.
+ * - `$median` and `$percentile` of MongoDB give an approximate quantile of the data, and `$percentile` gives a list of one value.
  *
  * The text does not keep each spelling of a document. These parts come back in one normal form, with the same result:
  * - A short name that is equal to the id of its table goes, and the direction `asc` goes. A column that comes a second time in `order` also goes.
@@ -40,6 +46,7 @@ import {
   QUERY_FORMAT,
   ROW_ID_COLUMN,
   type ComputeOperation,
+  type QueryBody,
   type QueryCompute,
   type QueryDocument,
   type QueryExpression,
@@ -48,6 +55,7 @@ import {
   type QueryJoin,
   type QueryOrder,
   type QuerySelect,
+  type QuerySet,
   type QueryTable,
   type QueryTotal,
   type TotalFunction,
@@ -56,7 +64,7 @@ import { readPipeline, type PipelineField, type PipelineNode, type PipelineObjec
 import { columnsOf, FreshNames, MAX_TEXT_PARTS, parseText, sameExpression, TextFault, unsupported, type Marks, type ParsedQueryText, type Span } from "./query-text.ts";
 
 const OPERATIONS: Readonly<Record<ComputeOperation, string>> = { add: "$add", subtract: "$subtract", multiply: "$multiply", divide: "$divide", concat: "$concat" };
-const TOTALS: Readonly<Record<Exclude<TotalFunction, "count">, string>> = { sum: "$sum", min: "$min", max: "$max", mean: "$avg" };
+const TOTALS: Readonly<Record<Exclude<TotalFunction, "count" | "median" | "percentile">, string>> = { sum: "$sum", min: "$min", max: "$max", mean: "$avg" };
 
 // =============================================================================
 // The parser
@@ -79,6 +87,13 @@ const STEPS: ReadonlyMap<string, readonly [from: readonly number[], to?: number]
   ["$sort", [[0, 2], 3]],
   ["$limit", [[0, 2, 3], 4]],
   ["$project", [[0, 2, 3, 4], 5]],
+  ["$unionWith", [[5], 5]],
+]);
+
+/** The stages that are good after `$unionWith`: they read the rows of the full result. */
+const UNION_STEPS: typeof STEPS = /* @__PURE__ */ new Map([
+  ["$sort", [[5], 6]],
+  ["$limit", [[5, 6], 7]],
 ]);
 
 /** What to write in the place of a stage that a query does not have. */
@@ -139,6 +154,9 @@ class PipelineMeaning {
   private order: QueryOrder[] | undefined;
   private limit: unknown;
   private select: QuerySelect[] | undefined;
+  /** The field of MongoDB of each column of `select`. `$unionWith` matches the two sides by these fields. */
+  private selectKeys: string[] = [];
+  private readonly sets: QuerySet[] = [];
 
   constructor({ table, tableAt, stages }: PipelineText, marks: Marks) {
     this.marks = marks;
@@ -166,9 +184,10 @@ class PipelineMeaning {
     for (let i = 0; i < this.stages.length; i++) {
       const node = this.stages[i]!;
       const { key, at, value } = oneField(node, "a stage");
-      const steps = STEPS.get(key);
+      const steps = (this.sets.length > 0 ? UNION_STEPS.get(key) : undefined) ?? STEPS.get(key);
       if (steps === undefined) throw key.startsWith("$") ? unsupported(at, key, OTHER_STAGES.get(key)) : new TextFault(at, `"${key}" is not a stage. The name of a stage starts with $, for example $match.`);
       const [from, to = step] = steps;
+      if (key === "$unionWith" && step !== 5) throw unsupported(at, "$unionWith with no $project before it", "Name the columns of the first query in $project, and put $sort and $limit after $unionWith.");
       if (!from.includes(step)) throw unsupported(at, `${key} after ${before}`, "Use this order: $lookup, $addFields and $match, then $group, then $addFields and $match, then $sort, $limit, $project.");
       try {
         if (key === "$lookup") this.lookup(value, at, this.stages[++i]);
@@ -199,6 +218,7 @@ class PipelineMeaning {
       ...(order !== undefined && { order }),
       ...(limit !== undefined && { limit: limit as number }),
       ...(select !== undefined && { select }),
+      ...(this.sets.length > 0 && { sets: this.sets }),
     };
     return marks.set(query, this.spans);
   }
@@ -231,6 +251,9 @@ class PipelineMeaning {
       case "$project":
         this.spans["select"] = node;
         return this.project(objectOf(node, stage));
+      case "$unionWith":
+        if (this.order !== undefined || this.limit !== undefined) throw unsupported(at, "$sort or $limit before $unionWith", "Put them after $unionWith.");
+        return this.unionWith(objectOf(node, stage));
       default:
         throw unsupported(at, "$unwind with no $lookup before it", "A cell is not a list. Put $unwind after the $lookup of its table.");
     }
@@ -403,7 +426,7 @@ class PipelineMeaning {
       this.claim(key, at);
       return { key, at, total, ...this.total(key, total) };
     });
-    for (const { key, at, total, fn, column, columnAt } of totals) this.totals.push(this.marks.set({ as: key, fn, ...(column !== undefined && { column }) }, { as: at, fn: total, column: columnAt }));
+    for (const { key, at, total, fn, column, columnAt, percent } of totals) this.totals.push(this.marks.set({ as: key, fn, ...(column !== undefined && { column }), ...(percent !== undefined && { percent }) }, { as: at, fn: total, column: columnAt, percent: total }));
     this.marks.set(this.totals, Object.fromEntries(totals.map(({ at }, i) => [String(i), at])));
     this.by = this.marks.set(by, spans);
     this.keys = keys;
@@ -412,20 +435,66 @@ class PipelineMeaning {
     this.spans["group"] = value;
   }
 
-  private total(name: string, node: PipelineNode): { readonly fn: TotalFunction; readonly column?: string; readonly columnAt?: Span } {
+  private total(name: string, node: PipelineNode): { readonly fn: TotalFunction; readonly column?: string; readonly columnAt?: Span; readonly percent?: number } {
     const { key, at, value } = oneField(node, `the total "${name}"`);
+    if (key === "$median" || key === "$percentile") return this.quantile(key, value);
     if (key === "$count") {
       if (objectOf(value, "$count").fields.length > 0) throw new TextFault(value, "$count needs an empty object: { $count: {} }.");
       return { fn: "count" };
     }
     const fn = TOTAL_OF.get(key);
-    if (fn === undefined) throw unsupported(at, key, `Use one of these totals: ${[...TOTAL_OF.keys()].join(", ")}, $count.`);
+    if (fn === undefined) throw unsupported(at, key, `Use one of these totals: ${[...TOTAL_OF.keys()].join(", ")}, $median, $percentile, $count.`);
     if (fn === "sum") {
       if (value.kind === "value" && value.value === 1) return { fn: "count" };
       const counted = countedOf(value);
       if (counted !== undefined) return { fn: "count", column: this.target(counted), columnAt: counted };
     }
     return { fn, column: this.target(value), columnAt: value };
+  }
+
+  /** This function reads `$median` or `$percentile`: the value, the place of a percentile and the method. */
+  private quantile(operator: "$median" | "$percentile", node: PipelineNode): { readonly fn: "median" | "percentile"; readonly column: string; readonly columnAt: Span; readonly percent?: number } {
+    const fields = new Map(objectOf(node, operator).fields.map((one) => [one.key, one]));
+    const median = operator === "$median";
+    for (const { key, at } of fields.values()) if (key !== "input" && key !== "method" && (median || key !== "p")) throw new TextFault(at, `${operator} has no field "${key}".`);
+    const input = fields.get("input")?.value;
+    const method = fields.get("method")?.value;
+    if (input === undefined || method?.kind !== "value" || method.value !== "approximate") throw new TextFault(node, `${operator} needs the field input, and the field method with "approximate".`);
+    const column = this.target(input);
+    if (median) return { fn: "median", column, columnAt: input };
+    const p = fields.get("p")?.value;
+    const one = p?.kind === "list" && p.items.length === 1 ? p.items[0]! : undefined;
+    if (one?.kind !== "value" || typeof one.value !== "number") throw new TextFault(p ?? node, "$percentile needs the field p with a list of one number from 0 to 1.");
+    // 100 times a fraction of a whole percent can differ in its last bit, for example 0.07.
+    return { fn: "percentile", column, columnAt: input, percent: Number((one.value * 100).toPrecision(15)) };
+  }
+
+  /** This function reads the pipeline of `$unionWith` as one query of `sets`. Its fields are those of the first `$project`, in each order. */
+  private unionWith(node: PipelineObject): void {
+    const fields = new Map(node.fields.map((one) => [one.key, one]));
+    for (const { key, at } of node.fields) if (key !== "coll" && key !== "pipeline") throw new TextFault(at, `$unionWith has no field "${key}".`);
+    const coll = fields.get("coll")?.value;
+    const pipeline = fields.get("pipeline")?.value;
+    if (coll === undefined || pipeline?.kind !== "list") throw new TextFault(node, "$unionWith needs the field coll and a list in the field pipeline.");
+    const member = new PipelineMeaning({ table: stringOf(coll, "coll"), tableAt: coll, stages: pipeline.items }, this.marks);
+    const { format: _format, order, limit, sets, select, ...body } = member.document();
+    if (order !== undefined || limit !== undefined || sets !== undefined) throw unsupported(pipeline, "$sort, $limit or $unionWith in the pipeline of $unionWith", "Put them in the first pipeline.");
+    const keys = this.selectKeys;
+    const places = keys.map((key) => member.selectKeys.indexOf(key));
+    if (select === undefined || member.selectKeys.length !== keys.length || places.includes(-1)) throw new TextFault(pipeline, `the pipeline of $unionWith needs a $project with the fields of the first one: ${keys.join(", ")}.`);
+    // The names of the result are those of the first query, so the names of this side go.
+    const items = places.map((i) => this.marks.set({ column: select[i]!.column }, { column: this.marks.get(select[i]!, "column") }));
+    const query: QueryBody = { ...body, select: this.marks.set(items, Object.fromEntries(places.map((i, n) => [String(n), this.marks.get(select, String(i))]))) };
+    this.sets.push(this.marks.set({ op: "union-all", query: this.marks.set(query, member.spans) }, { op: node, query: pipeline }));
+    this.marks.set(this.sets, { [String(this.sets.length - 1)]: node });
+  }
+
+  /** This function gives the column of one field of `$sort`. After `$unionWith`, a field is a field of the result. */
+  private sortColumn(key: string, at: Span): string {
+    if (this.sets.length === 0) return this.column(key, at);
+    const found = this.select?.[this.selectKeys.indexOf(key)];
+    if (found === undefined) throw new TextFault(at, `the result has no field "${key}". Use one of: ${this.selectKeys.join(", ")}.`);
+    return found.column;
   }
 
   private sort({ fields, start, end }: PipelineObject): void {
@@ -436,7 +505,7 @@ class PipelineMeaning {
       if (value.kind === "object") throw unsupported(value, `$sort of "${key}" with an object`, "Use 1 or -1.");
       if (value.kind !== "value" || (value.value !== 1 && value.value !== -1)) throw new TextFault(value, `"${key}" of $sort needs 1 or -1, not ${kindOf(value)}.`);
       // The order of a full _id is the order of its fields.
-      for (const column of key === "_id" && this.keys !== undefined && !this.keys.has(key) ? this.by : [this.column(key, at)]) {
+      for (const column of key === "_id" && this.keys !== undefined && !this.keys.has(key) && this.sets.length === 0 ? this.by : [this.sortColumn(key, at)]) {
         if (order.some((one) => one.column === column)) continue;
         spans[String(order.length)] = at;
         order.push(this.marks.set({ column, ...(value.value === -1 && { direction: "desc" as const }) }, { column: at, direction: value }));
@@ -448,14 +517,15 @@ class PipelineMeaning {
   private project({ fields, start, end }: PipelineObject): void {
     const select: QuerySelect[] = [];
     const spans: Record<string, Span> = {};
-    const add = (at: Span, column: string, as?: string, columnAt = at): void => {
+    const add = (at: Span, key: string, column: string, as?: string, columnAt = at): void => {
       spans[String(select.length)] = at;
+      this.selectKeys.push(key);
       select.push(this.marks.set({ column, ...(as !== undefined && { as }) }, { column: columnAt, as: at }));
     };
     /** This function adds the id that MongoDB gives: the id of the row, or each column of the group. */
     const addId = (at: Span): void => {
-      if (this.keys !== undefined) for (const column of this.by) add(at, column);
-      else if (this.root !== undefined) add(at, `${this.root}.${ROW_ID_COLUMN}`);
+      if (this.keys !== undefined) for (const column of this.by) add(at, [...this.keys].find(([, one]) => one === column)![0], column);
+      else if (this.root !== undefined) add(at, "_id", `${this.root}.${ROW_ID_COLUMN}`);
     };
     const id = fields.find(({ key }) => key === "_id" || key.startsWith("_id."));
     if (id === undefined) addId({ start, end });
@@ -470,10 +540,10 @@ class PipelineMeaning {
         }
         const column = this.column(key, at);
         // The name of the result is the name in the text. A column with its table in front keeps the name of the query.
-        add(at, column, column === key || key.startsWith("_id.") ? undefined : key);
+        add(at, key, column, column === key || key.startsWith("_id.") ? undefined : key);
       } else {
         const path = pathOf(value);
-        if (path !== undefined) add(at, this.column(path, value), key, value);
+        if (path !== undefined) add(at, key, this.column(path, value), key, value);
         else {
           const expression = this.expression(value);
           const name = this.used.has(key.toLowerCase()) ? this.fresh.make(key) : key;
@@ -481,7 +551,7 @@ class PipelineMeaning {
           this.add(name, at, expression, value);
           // The other fields of the stage do not see the new one.
           this.names.delete(name);
-          add(at, name, name === key ? undefined : key);
+          add(at, key, name, name === key ? undefined : key);
         }
       }
     }
@@ -644,6 +714,7 @@ function joinOf(join: QueryJoin): unknown[] {
     if (!right.startsWith(`${as}.`)) throw new TypeError(`"${right}" is not a column of the table "${as}". Check the document with checkQuery first.`);
     return right.slice(as.length + 1);
   };
+  if (join.kind === "right" || join.kind === "full") throw absentPart(`a ${join.kind} join`);
   const [pair] = join.on;
   const equal = join.on.map(({ right }, i) => ({ $eq: [`$${foreign(right)}`, `$$v${i + 1}`] }));
   const lookup =
@@ -665,14 +736,23 @@ function groupPaths(by: readonly string[]): Map<string, string> {
   );
 }
 
-function totalOf({ fn, column }: QueryTotal): unknown {
+function totalOf({ fn, column, percent }: QueryTotal): unknown {
   if (column === undefined) return { $sum: 1 };
-  return fn === "count" ? { $sum: { $cond: [{ $gt: [`$${column}`, null] }, 1, 0] } } : { [TOTALS[fn]]: `$${column}` };
+  if (fn === "count") return { $sum: { $cond: [{ $gt: [`$${column}`, null] }, 1, 0] } };
+  if (fn === "median") return { $median: { input: `$${column}`, method: "approximate" } };
+  if (fn === "percentile") return { $percentile: { input: `$${column}`, p: [percent! / 100], method: "approximate" } };
+  return { [TOTALS[fn]]: `$${column}` };
 }
 
-/** This function gives the pipeline text of a document. The document must be good: `checkQuery` gives such a document. */
-export function printPipeline(query: QueryDocument): string {
-  const { from, joins = [], compute = [], where, group, order = [], limit, select } = query;
+/** This function gives the error of a part of `query/1` that the pipeline form does not have. */
+function absentPart(part: string): RangeError {
+  return new RangeError(`the pipeline form of MongoDB does not have ${part}. Use the SQL form of the document.`);
+}
+
+/** The stages of one query up to its order, and the path of each column after them. */
+function bodyStages(query: QueryBody): { readonly stages: unknown[]; readonly paths: Paths; readonly by: Paths } {
+  const { from, joins = [], compute = [], where, group } = query;
+  if (query.distinct === true) throw absentPart("distinct");
   const none: Paths = new Map();
   const by = groupPaths(group?.by ?? []);
   const paths: Paths = group === undefined ? none : by;
@@ -682,25 +762,73 @@ export function printPipeline(query: QueryDocument): string {
     const id = group.by === undefined ? null : Object.fromEntries([...by].map(([column, path]) => [path.slice("_id.".length), `$${column}`]));
     stages.push({ $group: { _id: id, ...Object.fromEntries((group.totals ?? []).map((total) => [total.as, totalOf(total)])) } }, ...addFieldsOf(group.compute ?? [], paths), ...match(group.having, paths));
   }
-  if (order.length > 0) {
-    const sort = new Map<string, number>();
-    for (const { column, direction } of order) {
-      const path = paths.get(column) ?? column;
-      // The first of two equal columns decides the order.
-      if (!sort.has(path)) sort.set(path, direction === "desc" ? -1 : 1);
-    }
-    stages.push({ $sort: Object.fromEntries(sort) });
+  return { stages, paths, by };
+}
+
+/** This function gives the last `$project` of a query, with these fields. A group has the field `_id`, and the result has it only when the query names a part of it. */
+function projectOf(query: QueryBody, items: readonly (readonly [string, unknown])[]): unknown {
+  const id = query.group !== undefined && !items.some(([key]) => key.startsWith("_id.")) ? { _id: 0 } : {};
+  return { $project: { ...id, ...Object.fromEntries(items) } };
+}
+
+/** This function gives the columns of the result of a query of a union, which a pipeline must name. */
+function namedColumns(query: QueryBody): readonly QuerySelect[] {
+  if (query.select !== undefined) return query.select;
+  const { group } = query;
+  if (group === undefined) throw absentPart('a "union-all" of a query with no "select" and no "group"');
+  return [...(group.by ?? []), ...[...(group.totals ?? []), ...(group.compute ?? [])].map((one) => one.as)].map((column) => ({ column }));
+}
+
+/** This function gives the `$sort` and the `$limit` of the order of a document. `pathOfColumn` gives the field of a column. */
+function lastStages({ order = [], limit }: QueryDocument, pathOfColumn: (column: string) => string): unknown[] {
+  const sort = new Map<string, number>();
+  for (const { column, direction } of order) {
+    const path = pathOfColumn(column);
+    // The first of two equal columns decides the order.
+    if (!sort.has(path)) sort.set(path, direction === "desc" ? -1 : 1);
   }
-  if (limit !== undefined) stages.push({ $limit: limit });
-  if (select !== undefined) {
-    const items = select.map(({ column, as }): [string, unknown] => {
+  return [...(sort.size > 0 ? [{ $sort: Object.fromEntries(sort) }] : []), ...(limit === undefined ? [] : [{ $limit: limit }])];
+}
+
+/** This function gives the stages of a document with `sets`. They are the first query, one `$unionWith` for each set, the order and the limit. */
+function unionStages(query: QueryDocument, sets: readonly QuerySet[]): unknown[] {
+  const first = bodyStages(query);
+  const select = namedColumns(query);
+  const keys = select.map(({ column, as }) => as ?? first.paths.get(column) ?? column);
+  const items = (own: readonly QuerySelect[], paths: Paths): (readonly [string, unknown])[] =>
+    own.map(({ column }, i) => {
       const path = paths.get(column) ?? column;
-      return as === undefined ? [path, 1] : [as, `$${path}`];
+      return [keys[i]!, keys[i] === path ? 1 : `$${path}`];
     });
-    // A group has the field _id, and the result has it only when the query names a part of it.
-    const id = group !== undefined && !items.some(([key]) => key.startsWith("_id.")) ? { _id: 0 } : {};
-    stages.push({ $project: { ...id, ...Object.fromEntries(items) } });
-  }
+  const unions = sets.map(({ op, query: body }) => {
+    if (op !== "union-all") throw absentPart(`"${op}"`);
+    const own = bodyStages(body);
+    return { $unionWith: { coll: body.from.table, pipeline: [...own.stages, projectOf(body, items(namedColumns(body), own.paths))] } };
+  });
+  return [...first.stages, projectOf(query, items(select, first.paths)), ...unions, ...lastStages(query, (column) => keys[select.findIndex((one) => one.column === column)]!)];
+}
+
+/** This function gives the stages of a document with no `sets`. */
+function queryStages(query: QueryDocument): unknown[] {
+  const { stages, paths } = bodyStages(query);
+  const { select } = query;
+  stages.push(...lastStages(query, (column) => paths.get(column) ?? column));
+  if (select === undefined) return stages;
+  const items = select.map(({ column, as }): [string, unknown] => {
+    const path = paths.get(column) ?? column;
+    return as === undefined ? [path, 1] : [as, `$${path}`];
+  });
+  return [...stages, projectOf(query, items)];
+}
+
+/**
+ * This function gives the pipeline text of a document. The document must be good: `checkQuery` gives such a document.
+ *
+ * @throws RangeError for a part that the form does not have, for example `distinct` or a `right` join.
+ */
+export function printPipeline(query: QueryDocument): string {
+  const { from } = query;
+  const stages = query.sets === undefined ? queryStages(query) : unionStages(query, query.sets);
   const table = /^[a-z][a-z0-9]*$/.test(from.table) ? `db.${from.table}` : `db.getCollection(${JSON.stringify(from.table)})`;
   // Each stage has its own line.
   const lines = stages.map(valueText).join(",\n  ");

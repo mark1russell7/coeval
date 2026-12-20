@@ -40,9 +40,14 @@ const runNamed = (query: query1.NamedQuery, catalog: query1.QueryCatalog, rows: 
 
 /** The queries of the tests. The generator also gives a filter with more clauses than the evaluator reads, and such a query has no filter here. SQL text can have more clauses than its document, so the limit here is half of 64. */
 const queries = (form?: Form): fc.Arbitrary<query1.NamedQuery> =>
-  fc.tuple(documentArb(form), choicesArb(0)).map(([document, choices]) => {
-    const { where, ...rest } = document;
-    return withSteps(keysIn(where) > 32 ? rest : document, choices);
+  fc.tuple(documentArb(form), choicesArb(0, form === "pipeline" ? ["inner", "left"] : undefined)).map(([document, choices]) => {
+    /** This function gives a query with no filter of more clauses than the limit here. */
+    const short = <T extends query1.QueryBody>(body: T): T => {
+      const { where, ...rest } = body;
+      return keysIn(where) > 32 ? (rest as T) : body;
+    };
+    const sets = document.sets?.map((set) => ({ op: set.op, query: short(set.query) }));
+    return withSteps({ ...short(document), ...(sets && { sets }) }, choices);
   });
 const queryArb = queries();
 
@@ -95,13 +100,13 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
         expect(cellsOf(query1.evaluateQuery(good(query1.expandQuery(stored, renamed)), tablesFor(renamed, rows, "ids"), filters))).toEqual(before);
         // The current names give the same stored query, but for a short name that the rename needs.
         const again = good(query1.bindQuery(named, renamed));
-        const aliases = (document: query1.NamedQuery): unknown => [document.from, ...(document.joins ?? [])].map((ref) => ref.as);
+        const aliases = (document: query1.NamedQuery): unknown => [document, ...(document.sets ?? []).map((set) => set.query)].map((body) => [body.from, ...(body.joins ?? [])].map((ref) => ref.as));
         if (isDeepStrictEqual(aliases(named), aliases(query))) {
           same++;
           expect(again).toEqual(stored);
         }
       }),
-      { seed, numRuns: 300 },
+      { seed, numRuns: 300, endOnFailure: true },
     );
     // Results with no row show nothing, and a rename with only new short names does not show the second property.
     expect(found).toBeGreaterThan(60);
@@ -130,7 +135,7 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
         expect(sql).toMatchObject({ ok: true });
         expect(sqlOf(stored, renamed)).toEqual(sql);
       }),
-      { seed, numRuns: 150 },
+      { seed, numRuns: 150, endOnFailure: true },
     );
   });
 
@@ -143,19 +148,31 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
       fc.property(fc.constantFrom(...CATALOG.tables.slice(0, 3)), choicesArb(1), rowsArb, (from, choices, rows) => {
         const steps = stepsAfter([["f", from.id]], choices);
         let tuples: Tuple[] = rows.get(from.id)!.map((row) => ({ f: row }));
+        /** This function does one join as a nested loop. A right or full join then gives each row with no tuple. */
+        const join = (all: readonly Tuple[], added: readonly query1.QueryRow[], alias: string, kind: query1.JoinKind, match: (tuple: Tuple, row: query1.QueryRow) => boolean): Tuple[] => {
+          const pairs = all.flatMap((tuple): Tuple[] => {
+            const found = added.filter((row) => match(tuple, row)).map((row) => ({ ...tuple, [alias]: row }));
+            return found.length === 0 && (kind === "left" || kind === "full") ? [{ ...tuple, [alias]: null }] : found;
+          });
+          const alone = kind === "right" || kind === "full" ? added.filter((row) => !all.some((tuple) => match(tuple, row))) : [];
+          return [...pairs, ...alone.map((row) => ({ [alias]: row }))];
+        };
         for (const { step, link, to } of steps) {
-          const isLeft = step.kind === "left";
+          const kind = step.kind ?? "inner";
           const ends = rows.get(link[to].table)!;
           const isMany = link.cardinality === "many-to-many";
           const pairRows = isMany ? rows.get(CATALOG.tables.find((table) => table.link === link.id)!.id)! : [];
-          tuples = tuples.flatMap((tuple): Tuple[] => {
-            const start = tuple[step.of];
-            const or = (found: Tuple[], none: Tuple): Tuple[] => (found.length === 0 && isLeft ? [none] : found);
-            const pairs = step.pairs ?? "hidden";
-            if (!isMany) return or(ends.filter((end) => (to === "left" ? refCell(start, link.id, "left") === end.id : start !== null && refCell(end, link.id, "left") === start?.id)).map((end) => ({ ...tuple, [step.as]: end })), { ...tuple, [step.as]: null });
-            const own = pairRows.filter((pair) => start !== null && refCell(pair, link.id, to === "left" ? "right" : "left") === start?.id);
-            return or(own.flatMap((pair) => or(ends.filter((end) => refCell(pair, link.id, to) === end.id).map((end) => ({ ...tuple, [pairs]: pair, [step.as]: end })), { ...tuple, [pairs]: pair, [step.as]: null })), { ...tuple, [pairs]: null, [step.as]: null });
-          });
+          if (!isMany) {
+            tuples = join(tuples, ends, step.as, kind, (tuple, end) => {
+              const start = tuple[step.of] ?? undefined;
+              return start !== undefined && (to === "left" ? refCell(start, link.id, "left") === end.id : refCell(end, link.id, "left") === start.id);
+            });
+            continue;
+          }
+          // A link with a join table is two joins: to the pairs, and from the pairs to the rows of the other side.
+          const pairs = step.pairs ?? "hidden";
+          tuples = join(tuples, pairRows, pairs, kind, (tuple, pair) => tuple[step.of] != null && refCell(pair, link.id, to === "left" ? "right" : "left") === tuple[step.of]!.id);
+          tuples = join(tuples, ends, step.as, kind, (tuple, end) => tuple[pairs] != null && refCell(tuple[pairs]!, link.id, to) === end.id);
         }
         if (tuples.length > 0) found++;
         const aliases = ["f", ...steps.flatMap(({ step }) => [...(step.pairs === undefined ? [] : [step.pairs]), step.as])];

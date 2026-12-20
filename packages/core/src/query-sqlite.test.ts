@@ -12,7 +12,7 @@ import { openDatabase } from "@mark1russell7/sqlite";
 import fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as query1 from "./query.ts";
-import { documentArb, keysIn, tablesArb, VALUES, type Values } from "./query-documents.test-support.ts";
+import { documentArb, filtersOf, keysIn, tablesArb, VALUES, type Values } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
 
 type Row = Readonly<Record<string, query1.QueryCell | null>>;
@@ -130,17 +130,30 @@ function rowDifference(sqlite: readonly Row[], limited: readonly Row[], full: re
   return undefined;
 }
 
-/** This function gives a document with the order columns at the end of its result, with the names `zzOrder0`, `zzOrder1` and on. */
-function withOrderColumns(query: query1.QueryDocument, columns: readonly query1.QueryColumn[]): query1.QueryDocument {
+/**
+ * This function gives a document with the order columns at the end of its result, with the names `zzOrder0`, `zzOrder1` and on.
+ * Each query of `sets` gets the column at the same place as the order column of the first query, so the sides keep the same columns.
+ */
+function withOrderColumns(query: query1.QueryDocument, columns: readonly query1.QueryColumn[], tables: ReadonlyMap<string, query1.QueryTableData>): query1.QueryDocument {
   const select = query.select ?? columns.map((column) => ({ column: column.name }));
-  return { ...query, select: [...select, ...(query.order ?? []).map((one, i) => ({ column: one.column, as: `${ORDER_KEY}${i}` }))] };
+  const order = query.order ?? [];
+  const keys = order.map((one, i) => ({ column: one.column, as: `${ORDER_KEY}${i}` }));
+  const sets = query.sets?.map(({ op, query: body }) => {
+    const own = query1.checkQuery({ format: query1.QUERY_FORMAT, ...body }, fieldsOf(tables), filters);
+    if (!own.ok) throw new Error(JSON.stringify(own.problems));
+    const items = body.select ?? own.columns.map((column) => ({ column: column.name }));
+    const places = order.map((one) => select.findIndex((item) => item.column === one.column));
+    // An order column that the result does not have is good only with no `sets`, and then this code does not run.
+    return { op, query: { ...body, select: [...items, ...places.map((place, i) => ({ column: items[place]!.column, as: `${ORDER_KEY}${i}` }))] } };
+  });
+  return { ...query, select: [...select, ...keys], ...(sets && { sets }) };
 }
 
 /** This function compares the result of SQLite with the result of the evaluator for one document, and fails on a difference. */
 function expectSameRows(query: query1.QueryDocument, tables: ReadonlyMap<string, query1.QueryTableData>): { readonly rows: number } {
   const plain = query1.evaluateQuery(query, tables, filters);
   if (!plain.ok) throw new Error(JSON.stringify(plain.problems));
-  const keyed = withOrderColumns(query, plain.columns);
+  const keyed = withOrderColumns(query, plain.columns, tables);
   const { limit: _, ...unlimited } = keyed;
   const [limited, full] = [query1.evaluateQuery(keyed, tables, filters), query1.evaluateQuery(unlimited, tables, filters)];
   const names = storedNames(fieldsOf(tables));
@@ -395,10 +408,10 @@ describe.each(SEEDS)("the rows of SQLite and of the evaluator, seed %i", (seed) 
   it("[QUERY.SQLITE-SAME] gives the same rows for each generated document over generated tables, with ties in any order", () => {
     let compared = 0;
     let rows = 0;
-    const covered = { joins: 0, groups: 0, orders: 0, limits: 0, filters: 0 };
+    const covered = { joins: 0, groups: 0, orders: 0, limits: 0, filters: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0 };
     fc.assert(
       fc.property(documentArb(undefined, EXACT), tablesArb(EXACT), (query, tables) => {
-        fc.pre(keysIn(query.where) <= 64 && keysIn(query.group?.having) <= 64 && query1.evaluateQuery(query, tables, filters).ok);
+        fc.pre(filtersOf(query).every((filter) => keysIn(filter) <= 64) && query1.evaluateQuery(query, tables, filters).ok);
         const result = expectSameRows(query, tables);
         compared++;
         rows += result.rows;
@@ -408,11 +421,17 @@ describe.each(SEEDS)("the rows of SQLite and of the evaluator, seed %i", (seed) 
         if (query.order !== undefined) covered.orders++;
         if (query.limit !== undefined && query.limit < 10) covered.limits++;
         if (query.where !== undefined || query.group?.having !== undefined) covered.filters++;
+        if (query.distinct === true) covered.distinct++;
+        for (const { op } of query.sets ?? []) covered[op]++;
+        for (const { kind } of query.joins ?? []) if (kind === "right" || kind === "full") covered[kind]++;
+        for (const { fn } of query.group?.totals ?? []) if (fn === "median" || fn === "percentile") covered[fn]++;
       }),
-      { seed, numRuns: 400, endOnFailure: true },
+      { seed, numRuns: 1500, endOnFailure: true },
     );
-    expect(compared).toBeGreaterThan(300);
-    expect(rows).toBeGreaterThan(250);
-    for (const [kind, count] of Object.entries(covered)) expect(count, kind).toBeGreaterThan(20);
-  });
+    expect(compared).toBeGreaterThan(1100);
+    expect(rows).toBeGreaterThan(1000);
+    // Each part has rows in some comparisons, also the parts that are less frequent in a document.
+    for (const [kind, count] of Object.entries(covered)) expect(count, kind).toBeGreaterThan(10);
+    // Each comparison makes two databases, and a run with coverage is slower.
+  }, 60_000);
 });

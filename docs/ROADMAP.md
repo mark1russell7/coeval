@@ -340,6 +340,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K311 | The stored form of a query in `/query`, with ids in the place of names, and a step along a link by its name (D264). `bindQuery` and `nameQuery` change one form to the other, and `expandQuery` gives the plain joins. Tests: QUERY.IDS-ROUND, QUERY.IDS-RENAME, QUERY.IDS-TEXT, QUERY.STEP. | in progress | K310 |
 | K312 | A wrapper of `bindQuery`, `nameQuery` and `expandQuery` of `/query` as procedures. The package `@procedures/datastore` of the client repository owns it. A procedure takes a query and a catalog, and it gives the stored form, the named form or the plain joins, with a span for each call. | later | K311 |
 | K313 | The round trip of `printPipeline` and `parsePipeline` of `/query` with column names that start with `$`. A test checks that the pipeline text of such a query parses back to the same query. The printer or the parser keeps the case. | later | K306 |
+| K314 | `query/1` has `distinct`, `union`, `union-all`, `intersect`, `except`, right and full joins, and the totals `median` and `percentile` (D268). The evaluator and SQLite give the same rows. Tests: QUERY.DISTINCT, QUERY.SETS, QUERY.OUTER-JOIN, QUERY.QUANTILE, QUERY.PIPELINE-PARTS. | in progress | K306 |
 
 ## The kits
 

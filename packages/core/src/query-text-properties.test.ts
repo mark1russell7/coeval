@@ -14,7 +14,7 @@ import { openDatabase } from "@mark1russell7/sqlite";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import * as query1 from "./query.ts";
-import { documentArb, FIELDS, keysIn, TABLES, tablesArb } from "./query-documents.test-support.ts";
+import { documentArb, FIELDS, filtersOf, keysIn, TABLES, tablesArb, VALUES } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
 
 /** The seeds of the properties: `SEED=<n>` gives other seeds, and a failure prints its seed. */
@@ -24,6 +24,12 @@ const FORMS = {
   SQL: { print: query1.printSql, parse: query1.parseSql },
   pipeline: { print: query1.printPipeline, parse: query1.parsePipeline },
 } as const;
+
+/** This function tells if each filter of a document has `most` keys or fewer. */
+const small = (query: query1.QueryDocument, most: number): boolean => filtersOf(query).every((filter) => keysIn(filter) <= most);
+
+/** This function gives all good documents with the parts that a form has. */
+const anyIn = (form: keyof typeof FORMS): fc.Arbitrary<query1.QueryDocument> => documentArb(undefined, VALUES, form);
 
 /** This function gives the document of a text, and fails for a text with a problem. */
 function queryOf(parsed: query1.ParsedQueryText, text: string): query1.QueryDocument {
@@ -62,8 +68,8 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
   it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-ROUND] (a) gives any document a text form that stays in %s", (form) => {
     const { print, parse } = FORMS[form];
     holds(
-      fc.property(documentArb(), (query) => {
-        fc.pre(keysIn(query.where) <= 32 && keysIn(query.group?.having) <= 32);
+      fc.property(anyIn(form), (query) => {
+        fc.pre(small(query, 32));
         const text = print(query);
         // The first parse can move a clause of a filter, and a computed column outside the result has its place from the first clause that uses it. Thus the second document is the one that stays.
         const second = print(queryOf(parse(text), text));
@@ -73,30 +79,34 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.TEXT-RESULT] (b) gives one result for a document, its SQL and its pipeline", () => {
+  /** This function holds that a document and its text in one form give one result. The pipeline form does not have each part, so each form has its own documents. */
+  const sameResult = (form: "SQL" | "pipeline"): void => {
+    const { print, parse } = FORMS[form];
     let rows = 0;
     holds(
-      fc.property(documentArb(), tablesArb(), (query, tables) => {
+      fc.property(anyIn(form), tablesArb(), (query, tables) => {
         // A filter takes 64 clauses, and the normal form of SQL can have more clauses than the first filter. Thus the filters here are half of the limit.
-        fc.pre(keysIn(query.where) <= 32 && keysIn(query.group?.having) <= 32);
+        fc.pre(small(query, 32));
         const result = query1.evaluateQuery(query, tables, filters);
         if (!result.ok) throw new Error(JSON.stringify(result.problems));
         rows += result.rows.length;
-        for (const { print, parse } of Object.values(FORMS)) {
-          const text = print(query);
-          const back = queryOf(parse(text), text);
-          expect(query1.evaluateQuery(back, tables, filters), text).toEqual(result);
-        }
+        const text = print(query);
+        const back = queryOf(parse(text), text);
+        expect(query1.evaluateQuery(back, tables, filters), text).toEqual(result);
       }),
     );
     // Results with no row show nothing.
-    expect(rows).toBeGreaterThan(300);
-  });
+    expect(rows, form).toBeGreaterThan(300);
+  };
+
+  // Each form has its own test, because the two in one test use too much of its timeout.
+  it("[QUERY.TEXT-RESULT] (b) gives one result for a document and its SQL", () => sameResult("SQL"));
+  it("[QUERY.TEXT-RESULT] (b) gives one result for a document and its pipeline", () => sameResult("pipeline"));
 
   it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-PLACE] (c) gives a document or problems with places for each text of %s", (form) => {
     const { print, parse } = FORMS[form];
     const pieces = { SQL: ["SELECT", "FROM", "WITH", "(", ")", ",", "'", '"', "NOT", "IS", "NULL", "IN", "*", "-", "1", "a", ".", "AS", "DISTINCT", "OVER", "\n", "é"], pipeline: ["{", "}", "[", "]", ",", ":", "'", '"', "$", "$facet", "null", "1", "a", ".", "//", "/*", "\n", "é"] }[form];
-    const changed = fc.tuple(documentArb(), fc.array(fc.record({ at: fc.double({ min: 0, max: 1, noNaN: true }), remove: fc.nat(6), add: fc.constantFrom("", ...pieces) }), { maxLength: 3 })).map(([query, changes]) =>
+    const changed = fc.tuple(anyIn(form), fc.array(fc.record({ at: fc.double({ min: 0, max: 1, noNaN: true }), remove: fc.nat(6), add: fc.constantFrom("", ...pieces) }), { maxLength: 3 })).map(([query, changes]) =>
       changes.reduce((text, { at, remove, add }) => {
         const start = Math.floor(at * text.length);
         return text.slice(0, start) + add + text.slice(start + remove);
@@ -118,7 +128,7 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     const tables = new Map(TABLES.map((id) => [id, FIELDS.filter((field) => field.name !== "day" && field.name !== "Size")]));
     let found = 0;
     holds(
-      fc.property(documentArb(), (query) => {
+      fc.property(anyIn(form), (query) => {
         const text = print(query);
         const parsed = parse(text);
         if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems));
@@ -133,7 +143,8 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
           found++;
           // The place is the column itself and not the part around it. ORDER BY can have the name that SELECT gives to the column.
           const words = text.slice(place.start, place.end);
-          const isNamed = path.startsWith("/order/") && new RegExp(`\\.${name} AS ${words}\\b`).test(text);
+          // After $unionWith, $sort has the name that $project gives too.
+          const isNamed = path.startsWith("/order/") && new RegExp(`\\.${name} AS ${words}\\b|\\b${words}: "\\$[^"]*\\.${name}"`).test(text);
           expect(isNamed ? name : words, `${path} of ${text}`).toContain(name);
           expect(words.length, `${path} of ${text}`).toBeLessThan(40);
         }
@@ -147,21 +158,26 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     /** This function gives one text for rows with no order. A sum of numbers with a fraction depends on the order of its rows. */
     const bag = (rows: readonly (readonly unknown[])[]): string[] => rows.map((row) => JSON.stringify(row.map((one) => (typeof one === "number" ? Number(one.toPrecision(9)) : one)))).toSorted();
     /** This function tells if the result has one group and only fixed values. SQLite refuses HAVING when SELECT has no total, and standard SQL does not. */
-    const isFixedGroup = ({ group, select }: query1.QueryDocument): boolean => {
+    const isFixedGroup = ({ group, select }: query1.QueryBody): boolean => {
       const totals = new Set(group?.totals?.map((one) => one.as));
       for (const { as, value } of group?.compute ?? []) if ([...totals].some((name) => JSON.stringify(value).includes(`"column":"${name}"`))) totals.add(as);
       return group !== undefined && group.by === undefined && select?.some((one) => totals.has(one.column)) === false;
     };
     let compared = 0;
     let found = 0;
-    /** The comparisons that have a row, for each kind of computed column. */
-    const covered = { rows: 0, groups: 0, divisions: 0 };
+    /** This function tells if the SQL of a document compares the ids of `*`, which query/1 does not. */
+    const comparesIds = (query: query1.QueryDocument): boolean => {
+      const bodies: query1.QueryBody[] = [query, ...(query.sets ?? []).map((set) => set.query)];
+      return (query.sets !== undefined || query.distinct === true) && bodies.some((body) => body.select === undefined && body.group === undefined);
+    };
+    /** The comparisons that have a row, for each kind of computed column and each part of more than one row set. */
+    const covered = { rows: 0, groups: 0, divisions: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0 };
     holds(
-      fc.property(documentArb(), tablesArb(), (query, tables) => {
+      fc.property(anyIn("SQL"), tablesArb(), (query, tables) => {
         const { limit: _, ...full } = query;
         const { from, joins = [] } = full;
         const text = query1.printSql(full);
-        fc.pre(!isFixedGroup(full) && keysIn(query.where) <= 32 && keysIn(query.group?.having) <= 32);
+        fc.pre(!comparesIds(full) && ![full, ...(full.sets ?? []).map((set) => set.query)].some(isFixedGroup) && small(query, 32));
         const result = query1.evaluateQuery(full, tables, filters);
         if (!result.ok) throw new Error(JSON.stringify(result.problems));
         const db = openDatabase(":memory:");
@@ -185,14 +201,19 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
           if (full.compute !== undefined) covered.rows++;
           if (full.group?.compute !== undefined) covered.groups++;
           if (text.includes(" / ")) covered.divisions++;
+          if (full.distinct === true) covered.distinct++;
+          for (const { op } of full.sets ?? []) covered[op]++;
+          for (const { kind } of joins) if (kind === "right" || kind === "full") covered[kind]++;
+          for (const { fn } of full.group?.totals ?? []) if (fn === "median" || fn === "percentile") covered[fn]++;
         } finally {
           db.close();
         }
       }),
-      300,
+      900,
     );
-    expect(compared).toBe(300);
-    expect(found).toBeGreaterThan(150);
+    expect(compared).toBe(900);
+    expect(found).toBeGreaterThan(300);
     for (const [kind, count] of Object.entries(covered)) expect(count, kind).toBeGreaterThan(3);
-  });
+    // Each comparison makes a database, and a run with coverage is slower.
+  }, 30_000);
 });

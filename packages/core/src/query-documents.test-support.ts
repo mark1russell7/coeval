@@ -2,6 +2,7 @@
  * The documents and the tables of the property tests of the entry `/query`.
  *
  * `documentArb` gives good documents. With a text form, it gives only documents in the normal form of that text form.
+ * The pipeline form does not have each part of a document. `within` limits the documents to the parts of one form, with each spelling.
  * `tablesArb` gives the rows of the tables `TABLES`. The sets of values are small, so that equal cells, groups and matches are frequent.
  * This module is only an input of the tests. Do not import it in the source.
  */
@@ -50,12 +51,15 @@ class Make {
   private readonly pick: fc.GeneratorValue;
   private readonly form: Form | undefined;
   private readonly values: Values;
+  /** True when the document has only the parts that the pipeline form has. */
+  private readonly forPipeline: boolean;
   private names = 0;
 
-  constructor(pick: fc.GeneratorValue, form: Form | undefined, values: Values) {
+  constructor(pick: fc.GeneratorValue, form: Form | undefined, values: Values, within: Form | undefined = form) {
     this.pick = pick;
     this.form = form;
     this.values = values;
+    this.forPipeline = within === "pipeline";
   }
 
   private int(max: number): number {
@@ -197,7 +201,9 @@ class Make {
     const column = this.one(scope);
     const fn = this.one(column.type === "number" ? query1.TOTAL_FUNCTIONS : column.type === "yes-no" ? (["count"] as const) : (["count", "min", "max"] as const));
     if (fn === "count" && this.yes()) return { as, fn, type: "number" };
-    return { as, fn, column: column.name, type: fn === "count" ? "number" : column.type };
+    // The pipeline form keeps the digits of 100 times a fraction, so 7 is in the list: 0.07 * 100 is not 7.
+    const percent = fn === "percentile" ? this.one([0, 7, 25, 50, 90, 100]) : undefined;
+    return { as, fn, column: column.name, ...(percent !== undefined && { percent }), type: fn === "count" ? "number" : column.type };
   }
 
   document(): query1.QueryDocument {
@@ -221,7 +227,7 @@ class Make {
         return { left: this.one(scope.filter((one) => one.type === right.type)).name, right: right.name };
       });
       scope = [...scope, ...own];
-      const kind = this.one([undefined, "inner", "left"] as const);
+      const kind = this.one(this.forPipeline ? ([undefined, "inner", "left"] as const) : ([undefined, "inner", "left", "right", "full"] as const));
       return { ...ref, ...(kind !== undefined && { kind }), on };
     });
     const tableColumns = scope;
@@ -248,8 +254,6 @@ class Make {
         ...(having !== undefined && { having: having as never }),
       };
     }
-    const directions = form === "pipeline" ? [undefined, "desc" as const] : [undefined, "asc" as const, "desc" as const];
-    const order = this.yes() ? this.some(scope, 3).map(({ name }) => ({ name, direction: this.one(directions) })) : [];
     const limit = this.yes() ? this.one([1, 3, 10_000]) : undefined;
     const selected = (list: readonly Column[]): query1.QuerySelect[] => (list.length === 0 ? [] : this.some(list, 5)).map(({ name }) => ({ column: name, ...(this.int(2) === 0 && { as: this.name() }) }));
     let select = this.yes() ? selected(scope) : undefined;
@@ -260,22 +264,65 @@ class Make {
     // SQL has no text for "each column of the groups, in order", because a query with no select gives them too.
     const all = scope.map((one) => one.name);
     const isDefault = group !== undefined && select !== undefined && select.length === all.length && select.every((one, i) => one.column === all[i] && !("as" in one));
-    return {
-      format: query1.QUERY_FORMAT,
+    const body: query1.QueryBody = {
       from,
       ...(joins.length > 0 && { joins }),
       ...(compute.length > 0 && { compute }),
       ...(where !== undefined && { where: where as never }),
       ...(group !== undefined && { group }),
+      ...(select !== undefined && !(form === "SQL" && isDefault) && { select }),
+      ...(!this.forPipeline && this.int(3) === 0 && { distinct: true }),
+    };
+    // The pipeline form names the columns of each side of a union.
+    const sets = (!this.forPipeline || body.select !== undefined) && this.int(2) === 0 ? this.list(1, 2, () => this.set(body, [...tableColumns, ...computed])) : [];
+    // With distinct or sets, the order reads only the columns of the result.
+    const results = body.select?.map((one) => one.column) ?? scope.filter((one) => group !== undefined || !one.name.endsWith("._id")).map((one) => one.name);
+    const orderable = body.distinct === true || sets.length > 0 ? scope.filter((one) => results.includes(one.name)) : scope;
+    const directions = form === "pipeline" ? [undefined, "desc" as const] : [undefined, "asc" as const, "desc" as const];
+    const order = this.yes() ? this.some(orderable, 3).map(({ name }) => ({ name, direction: this.one(directions) })) : [];
+    return {
+      format: query1.QUERY_FORMAT,
+      ...body,
+      ...(sets.length > 0 && { sets }),
       ...(order.length > 0 && { order: order.map(({ name, direction }) => ({ column: name, ...(direction !== undefined && { direction }) })) }),
       ...(limit !== undefined && { limit }),
-      ...(select !== undefined && !(form === "SQL" && isDefault) && { select }),
+    };
+  }
+
+  /**
+   * This function gives one query of `sets` whose columns are those of the first query. It reads other tables, which have the same fields,
+   * with the same short names, and other rows of them.
+   */
+  private set(first: query1.QueryBody, columns: readonly Column[]): query1.QuerySet {
+    const retable = <T extends query1.QueryTable>({ table, as, ...rest }: T): T => {
+      const alias = as ?? table;
+      // The same table half of the time, so that the two sides often have equal rows.
+      const id = this.yes() ? (table as (typeof TABLES)[number]) : this.one(TABLES);
+      return { ...rest, table: id, ...(alias !== id && { as: alias }) } as unknown as T;
+    };
+    const { where: same, distinct: _, select, ...body } = first;
+    const where = this.int(3) === 0 ? same : this.yes() ? (this.filter(columns, 1) as never) : undefined;
+    // The pipeline form names the columns of the result only in the first query.
+    const own = this.form === "pipeline" ? select?.map(({ column }) => ({ column })) : select;
+    return {
+      op: this.forPipeline ? "union-all" : this.one(query1.SET_OPERATIONS),
+      query: {
+        ...body,
+        from: retable(body.from),
+        ...(body.joins !== undefined && { joins: body.joins.map(retable) }),
+        ...(where !== undefined && { where }),
+        ...(own !== undefined && { select: own }),
+        ...(!this.forPipeline && this.int(3) === 0 && { distinct: true }),
+      },
     };
   }
 }
 
-/** The documents in the normal form of one text form, or all good documents with no form. */
-export const documentArb = (form?: Form, values: Values = VALUES): fc.Arbitrary<query1.QueryDocument> => fc.gen().map((pick) => new Make(pick, form, values).document());
+/** The documents in the normal form of one text form, or all good documents with no form. `within` limits them to the parts of a form. */
+export const documentArb = (form?: Form, values: Values = VALUES, within?: Form): fc.Arbitrary<query1.QueryDocument> => fc.gen().map((pick) => new Make(pick, form, values, within).document());
+
+/** This function gives the filters of each query of a document. */
+export const filtersOf = (query: query1.QueryDocument): unknown[] => [query, ...(query.sets ?? []).map((set) => set.query)].flatMap((body) => [body.where, body.group?.having]);
 
 /** This function counts the keys of a filter at each level. */
 export const keysIn = (filter: unknown): number => (typeof filter === "object" && filter !== null ? Object.values(filter).reduce<number>((sum, one) => sum + (Array.isArray(filter) ? 0 : 1) + keysIn(one), 0) : 0);

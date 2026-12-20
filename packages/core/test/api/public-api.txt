@@ -485,9 +485,11 @@ LINK_SIDES: build/query.d.ts#LINK_SIDES
 type LinkSide: build/query.d.ts#LinkSide
 MAX_QUERY_DEPTH: build/query.d.ts#MAX_QUERY_DEPTH
 MAX_QUERY_ROWS: build/query.d.ts#MAX_QUERY_ROWS
+MAX_QUERY_SETS: build/query.d.ts#MAX_QUERY_SETS
 MAX_QUERY_TEXT: build/query.d.ts#MAX_QUERY_TEXT
 NAMED_QUERY_SCHEMA: build/query.d.ts#NAMED_QUERY_SCHEMA
 type NamedQuery: build/query.d.ts#NamedQuery
+type NamedQueryBody: build/query.d.ts#NamedQueryBody
 type ParsedQuery: build/query.d.ts#ParsedQuery
 type ParsedQueryText: build/query.d.ts#ParsedQueryText
 QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
@@ -498,6 +500,7 @@ QUERY_NAMES_DURATION: build/query.d.ts#QUERY_NAMES_DURATION
 QUERY_NAMES_FAILURE_EVENT: build/query.d.ts#QUERY_NAMES_FAILURE_EVENT
 QUERY_SCHEMA: build/query.d.ts#QUERY_SCHEMA
 QUERY_SPAN: build/query.d.ts#QUERY_SPAN
+type QueryBody: build/query.d.ts#QueryBody
 type QueryCatalog: build/query.d.ts#QueryCatalog
 type QueryCatalogColumn: build/query.d.ts#QueryCatalogColumn
 type QueryCatalogLink: build/query.d.ts#QueryCatalogLink
@@ -523,6 +526,7 @@ type QueryProblem: build/query.d.ts#QueryProblem
 type QueryResult: build/query.d.ts#QueryResult
 type QueryRow: build/query.d.ts#QueryRow
 type QuerySelect: build/query.d.ts#QuerySelect
+type QuerySet: build/query.d.ts#QuerySet
 type QuerySpelling: build/query.d.ts#QuerySpelling
 type QueryStep: build/query.d.ts#QueryStep
 type QueryStop: build/query.d.ts#QueryStop
@@ -536,12 +540,15 @@ type QueryTotal: build/query.d.ts#QueryTotal
 ROW_ID_COLUMN: build/query.d.ts#ROW_ID_COLUMN
 type RespelledProgram: build/query.d.ts#RespelledProgram
 type RespelledQuery: build/query.d.ts#RespelledQuery
+SET_OPERATIONS: build/query.d.ts#SET_OPERATIONS
 STORED_QUERY_SCHEMA: build/query.d.ts#STORED_QUERY_SCHEMA
+type SetOperation: build/query.d.ts#SetOperation
 type SqliteNames: build/query.d.ts#SqliteNames
 type SqliteParameter: build/query.d.ts#SqliteParameter
 type SqliteQuery: build/query.d.ts#SqliteQuery
 type SqliteTableNames: build/query.d.ts#SqliteTableNames
 type StoredQuery: build/query.d.ts#StoredQuery
+type StoredQueryBody: build/query.d.ts#StoredQueryBody
 type StoredQueryStep: build/query.d.ts#StoredQueryStep
 TOTAL_FUNCTIONS: build/query.d.ts#TOTAL_FUNCTIONS
 type TextPlace: build/query.d.ts#TextPlace
@@ -3361,7 +3368,7 @@ interface FilterPolicy {
 }
 
 ### build/query.d.ts#JOIN_KINDS
-export declare const JOIN_KINDS: readonly ["inner", "left"];
+export declare const JOIN_KINDS: readonly ["inner", "left", "right", "full"];
 
 ### build/query.d.ts#JoinKind
 type JoinKind = (typeof JOIN_KINDS)[number];
@@ -3378,6 +3385,9 @@ export declare const MAX_QUERY_DEPTH: number;
 ### build/query.d.ts#MAX_QUERY_ROWS
 export declare const MAX_QUERY_ROWS: number;
 
+### build/query.d.ts#MAX_QUERY_SETS
+export declare const MAX_QUERY_SETS: number;
+
 ### build/query.d.ts#MAX_QUERY_TEXT
 export declare const MAX_QUERY_TEXT: number;
 
@@ -3385,9 +3395,17 @@ export declare const MAX_QUERY_TEXT: number;
 export declare const NAMED_QUERY_SCHEMA: Readonly<Record<string, unknown>>;
 
 ### build/query.d.ts#NamedQuery
-interface NamedQuery extends Omit<QueryDocument, "joins"> {
-  readonly joins?: readonly (QueryJoin | QueryStep)[] | undefined;
+interface NamedQuery extends Omit<QueryDocument, "joins" | "sets">, NamedQueryBody {
+  readonly sets?: readonly {
+    readonly op: QuerySet["op"];
+    readonly query: NamedQueryBody;
+  }[] | undefined;
   readonly bound?: undefined;
+}
+
+### build/query.d.ts#NamedQueryBody
+interface NamedQueryBody extends Omit<QueryBody, "joins"> {
+  readonly joins?: readonly (QueryJoin | QueryStep)[] | undefined;
 }
 
 ### build/query.d.ts#ParsedQuery
@@ -3442,6 +3460,17 @@ export declare const QUERY_SCHEMA: Readonly<Record<string, unknown>>;
 
 ### build/query.d.ts#QUERY_SPAN
 export declare const QUERY_SPAN = "coeval.query.evaluate";
+
+### build/query.d.ts#QueryBody
+interface QueryBody {
+  readonly from: QueryTable;
+  readonly joins?: readonly QueryJoin[] | undefined;
+  readonly compute?: readonly QueryCompute[] | undefined;
+  readonly where?: QueryFilter | undefined;
+  readonly group?: QueryGroup | undefined;
+  readonly select?: readonly QuerySelect[] | undefined;
+  readonly distinct?: boolean | undefined;
+}
 
 ### build/query.d.ts#QueryCatalog
 interface QueryCatalog {
@@ -3505,16 +3534,11 @@ interface QueryCompute {
 }
 
 ### build/query.d.ts#QueryDocument
-interface QueryDocument {
+interface QueryDocument extends QueryBody {
   readonly format: typeof QUERY_FORMAT;
-  readonly from: QueryTable;
-  readonly joins?: readonly QueryJoin[] | undefined;
-  readonly compute?: readonly QueryCompute[] | undefined;
-  readonly where?: QueryFilter | undefined;
-  readonly group?: QueryGroup | undefined;
+  readonly sets?: readonly QuerySet[] | undefined;
   readonly order?: readonly QueryOrder[] | undefined;
   readonly limit?: number | undefined;
-  readonly select?: readonly QuerySelect[] | undefined;
 }
 
 ### build/query.d.ts#QueryExpression
@@ -3613,6 +3637,12 @@ interface QuerySelect {
   readonly as?: string | undefined;
 }
 
+### build/query.d.ts#QuerySet
+interface QuerySet {
+  readonly op: SetOperation;
+  readonly query: QueryBody;
+}
+
 ### build/query.d.ts#QuerySpelling
 type QuerySpelling = "names" | "ids";
 
@@ -3662,6 +3692,7 @@ interface QueryTotal {
   readonly as: string;
   readonly fn: TotalFunction;
   readonly column?: string | undefined;
+  readonly percent?: number | undefined;
 }
 
 ### build/query.d.ts#ROW_ID_COLUMN
@@ -3685,8 +3716,14 @@ type RespelledQuery<T> = {
   readonly problems: readonly QueryProblem[];
 };
 
+### build/query.d.ts#SET_OPERATIONS
+export declare const SET_OPERATIONS: readonly ["union", "union-all", "intersect", "except"];
+
 ### build/query.d.ts#STORED_QUERY_SCHEMA
 export declare const STORED_QUERY_SCHEMA: Readonly<Record<string, unknown>>;
+
+### build/query.d.ts#SetOperation
+type SetOperation = (typeof SET_OPERATIONS)[number];
 
 ### build/query.d.ts#SqliteNames
 type SqliteNames = ReadonlyMap<string, SqliteTableNames>;
@@ -3709,8 +3746,16 @@ interface SqliteTableNames {
 }
 
 ### build/query.d.ts#StoredQuery
-interface StoredQuery extends Omit<QueryDocument, "joins"> {
+interface StoredQuery extends Omit<QueryDocument, "joins" | "sets">, StoredQueryBody {
+  readonly sets?: readonly {
+    readonly op: QuerySet["op"];
+    readonly query: StoredQueryBody;
+  }[] | undefined;
   readonly bound: true;
+}
+
+### build/query.d.ts#StoredQueryBody
+interface StoredQueryBody extends Omit<QueryBody, "joins"> {
   readonly joins?: readonly (QueryJoin | StoredQueryStep)[] | undefined;
 }
 
@@ -3720,7 +3765,7 @@ interface StoredQueryStep extends QueryStep {
 }
 
 ### build/query.d.ts#TOTAL_FUNCTIONS
-export declare const TOTAL_FUNCTIONS: readonly ["count", "sum", "min", "max", "mean"];
+export declare const TOTAL_FUNCTIONS: readonly ["count", "sum", "min", "max", "mean", "median", "percentile"];
 
 ### build/query.d.ts#TextPlace
 interface TextPlace {
