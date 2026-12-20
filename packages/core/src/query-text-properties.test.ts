@@ -79,27 +79,29 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.TEXT-RESULT] (b) gives one result for a document, its SQL and its pipeline", () => {
-    // The pipeline form does not have each part, so each form has its own documents.
-    for (const form of ["SQL", "pipeline"] as const) {
-      const { print, parse } = FORMS[form];
-      let rows = 0;
-      holds(
-        fc.property(anyIn(form), tablesArb(), (query, tables) => {
-          // A filter takes 64 clauses, and the normal form of SQL can have more clauses than the first filter. Thus the filters here are half of the limit.
-          fc.pre(small(query, 32));
-          const result = query1.evaluateQuery(query, tables, filters);
-          if (!result.ok) throw new Error(JSON.stringify(result.problems));
-          rows += result.rows.length;
-          const text = print(query);
-          const back = queryOf(parse(text), text);
-          expect(query1.evaluateQuery(back, tables, filters), text).toEqual(result);
-        }),
-      );
-      // Results with no row show nothing.
-      expect(rows, form).toBeGreaterThan(300);
-    }
-  });
+  /** This function holds that a document and its text in one form give one result. The pipeline form does not have each part, so each form has its own documents. */
+  const sameResult = (form: "SQL" | "pipeline"): void => {
+    const { print, parse } = FORMS[form];
+    let rows = 0;
+    holds(
+      fc.property(anyIn(form), tablesArb(), (query, tables) => {
+        // A filter takes 64 clauses, and the normal form of SQL can have more clauses than the first filter. Thus the filters here are half of the limit.
+        fc.pre(small(query, 32));
+        const result = query1.evaluateQuery(query, tables, filters);
+        if (!result.ok) throw new Error(JSON.stringify(result.problems));
+        rows += result.rows.length;
+        const text = print(query);
+        const back = queryOf(parse(text), text);
+        expect(query1.evaluateQuery(back, tables, filters), text).toEqual(result);
+      }),
+    );
+    // Results with no row show nothing.
+    expect(rows, form).toBeGreaterThan(300);
+  };
+
+  // Each form has its own test, because the two in one test use too much of its timeout.
+  it("[QUERY.TEXT-RESULT] (b) gives one result for a document and its SQL", () => sameResult("SQL"));
+  it("[QUERY.TEXT-RESULT] (b) gives one result for a document and its pipeline", () => sameResult("pipeline"));
 
   it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-PLACE] (c) gives a document or problems with places for each text of %s", (form) => {
     const { print, parse } = FORMS[form];
