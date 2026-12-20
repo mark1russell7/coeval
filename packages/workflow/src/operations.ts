@@ -1,6 +1,6 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { type Catalog, procedureStep } from "./catalog.ts";
-import { addJob, addStep, freeId, getIn, moveStep, outputChoices, removeJob, renameJob, setIn, setNeed, takeOutput } from "./edit.ts";
+import { addJob, addStep, freeId, getIn, moveStep, outputChoices, removeJob, renameJob, setIn, setNeed, takeOutput, takeWorkflowValue, workflowValueChoices } from "./edit.ts";
 
 /**
  * The operations of a workflow document as data. Each operation has an id, a summary, a JSON Schema of its input and
@@ -96,7 +96,8 @@ export type OperationId =
   | "addProcedureStep"
   | "moveStep"
   | "removeStep"
-  | "takeOutput";
+  | "takeOutput"
+  | "takeWorkflowValue";
 
 /**
  * The operations of the core. Each one changes a general workflow, and a host adds the operations of its own steps.
@@ -230,6 +231,18 @@ export const OPERATIONS: Readonly<Record<OperationId, OperationSpec>> = {
       const label = text(input, "label");
       const choice = outputChoices(doc, at, context.catalog).find((one) => one.label === label);
       return choice === undefined ? refuse(`The path has no value ${String(label)} of another job.`) : takeOutput(doc, at, choice);
+    },
+  },
+  takeWorkflowValue: {
+    summary: "This operation writes an output of another workflow of the workspace at a path, and adds the step that calls the workflow when no earlier step does.",
+    input: inputOf({ at: PATH, procedure: TEXT, output: TEXT, self: TEXT }, ["at", "procedure", "output"]),
+    apply: (doc, input, context) => {
+      const at = path(input, "at");
+      if (at === undefined) return refuse("The field at is not a JSON path into the document.");
+      if (context.catalog === undefined) return refuse("The operation takeWorkflowValue needs the catalog of procedures.");
+      const [procedure, output, self] = [text(input, "procedure"), text(input, "output"), text(input, "self")];
+      const choice = workflowValueChoices(doc, at, context.catalog, self === undefined ? {} : { self }).find((one) => one.procedure === procedure && one.output === output);
+      return choice === undefined ? refuse(`The path cannot read the output ${String(output)} of the workflow ${String(procedure)}.`) : takeWorkflowValue(doc, at, choice);
     },
   },
 };

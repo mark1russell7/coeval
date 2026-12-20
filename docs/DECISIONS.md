@@ -7522,6 +7522,27 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.
 
+## D265 (2026-12-19): a job output has a type, and a step takes a value of another workflow from a list
+
+**Context.** Row W30 asks for value edges between jobs and between workflows, picked from lists. A check makes sure that the source value exists and that its type fits. D255 gave the reverse pick of a value of another job. A declared job output had no type, thus the check could not compare it with the input that takes it. A person could pick a value of another workflow only after a manual add of the step that calls it.
+
+**The decision.**
+
+- `jobOutputs(doc, outputOf)` gives each declared output of each job with its source text and its type. The expression of the output gives the type. It is a step output of the catalog, an input, a literal, or an output of a needed job. A cycle of reads has no type.
+- `refChoices` and `outputChoices` give each output of another job with its type. The function `outputTypesOfCatalog` gives the output types of a catalog.
+- The check reads the type of an output through `needs` and `jobs`. The warning `ref-type` then covers a value edge between jobs. A read into an output for a field that its type does not have is the error `ref-needs-output-field` or `ref-job-output-field`.
+- `workflowValueChoices(doc, at, catalog, { self })` gives each output of each other workflow of the workspace. The catalog field `workflow` names a workflow. A choice reads an earlier call step, or it has the new call step `adds`.
+- `takeWorkflowValue` adds the call before the step of the position, or as the last step for the map `outputs` of a job. Then it writes the reference. The operation `takeWorkflowValue` of the table does the same.
+- The edited workflow (`self`) and the workflows of another workspace are not choices. A call of the first one is a cycle, and the host refuses a call of the second one.
+
+**Alternatives.**
+
+- A declared type in the map `outputs`. Rejected at this time. The source of the output gives the type, and a second fact can differ from it.
+- A new edit kind in `OutputEdit` for the call of a workflow. Rejected. A builder that reads each kind of edit then breaks. A separate choice type keeps `outputChoices` as it is.
+- The call step at the start of the job. Rejected. The step before the position keeps the call near its reader, and it reads the same earlier steps.
+
+**SemVer.** `@mark1russell7/workflow` gets MINOR. The two new errors can refuse a document that the check took before. Before 1.0.0, such a change is a MINOR.
+
 ## D268 (2026-12-20): `query/1` gets distinct, set operations, right and full joins, and two quantile totals
 
 **Context.** `query/1` had inner and left joins, and the totals count, sum, min, max and mean. A query could not give each row one time, join two results as sets, or give a median.

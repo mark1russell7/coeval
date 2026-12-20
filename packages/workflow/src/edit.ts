@@ -1,6 +1,7 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { scopeAt } from "./check.ts";
-import { type Catalog, type ValueType, typeAtPath, typeOfInput } from "./catalog.ts";
+import { type Catalog, type CatalogEntry, type ValueType, procedureStep, typeAtPath, typeOfInput } from "./catalog.ts";
+import { outputTypeTable, outputTypesOfCatalog } from "./values.ts";
 
 /**
  * The edits of a workflow document. Each edit gives a new document and keeps the original. A builder uses them on
@@ -296,10 +297,11 @@ export function refChoices(doc: unknown, at: readonly Key[], host: readonly RefC
       }
     }
   }
+  const outputType = scope.names.has("needs") || scope.names.has("jobs") ? outputTypeTable(doc, outputTypesOfCatalog(catalog)) : () => undefined;
   if (scope.names.has("needs") && scope.needs !== undefined) {
-    for (const id of scope.needs) for (const name of Object.keys(recordOr(getIn(jobs[id], ["value", "outputs"])))) out.push(choice("needs", "needs", id, "outputs", name));
+    for (const id of scope.needs) for (const name of Object.keys(recordOr(getIn(jobs[id], ["value", "outputs"])))) out.push(typed(outputType(id, name), "needs", "needs", id, "outputs", name));
   }
-  if (scope.names.has("jobs")) for (const [id, job] of Object.entries(jobs)) for (const name of Object.keys(recordOr(getIn(job, ["value", "outputs"])))) out.push(choice("jobs", "jobs", id, "outputs", name));
+  if (scope.names.has("jobs")) for (const [id, job] of Object.entries(jobs)) for (const name of Object.keys(recordOr(getIn(job, ["value", "outputs"])))) out.push(typed(outputType(id, name), "jobs", "jobs", id, "outputs", name));
   return [...out, ...host];
 }
 
@@ -367,6 +369,7 @@ export function outputChoices(doc: unknown, at: readonly Key[], catalog?: Catalo
   const inWorkflow = here === undefined && scope.names.has("jobs");
   if (!inJob && !inWorkflow) return [];
   const known = knownStepReads(doc);
+  const outputType = outputTypeTable(doc, outputTypesOfCatalog(catalog));
   const out: OutputChoice[] = [];
   for (const [id, job] of Object.entries(jobs)) {
     if (id === here || (here !== undefined && reaches(jobs, id, here))) continue;
@@ -375,7 +378,7 @@ export function outputChoices(doc: unknown, at: readonly Key[], catalog?: Catalo
     const refOf = (name: string): string[] => (here === undefined ? ["jobs", id, "outputs", name] : ["needs", id, "outputs", name]);
     const group = here === undefined ? "jobs" : "needs";
     const declared = recordOr(getIn(job, ["value", "outputs"]));
-    for (const name of Object.keys(declared)) out.push({ ...choice(group, ...refOf(name)), job: id, edits: need, ...row });
+    for (const name of Object.keys(declared)) out.push({ ...typed(outputType(id, name), group, ...refOf(name)), job: id, edits: need, ...row });
     const taken = new Set(Object.keys(declared));
     const sources = new Set(Object.values(declared).map((source) => JSON.stringify(source)));
     const outputs = catalog === undefined ? new Map<string, ValueType>() : stepOutputs(doc, ["value", "jobs", id], catalog);
@@ -426,3 +429,111 @@ export function takeOutput(doc: unknown, at: readonly Key[], picked: OutputChoic
   return { ok: true, doc: setIn(next, at, picked.doc) };
 }
 
+
+/** A value of another workflow of the workspace: an output of its procedure, read through a step of the job that calls it. */
+export interface WorkflowValueChoice extends RefChoice {
+  /** The key of the procedure of the workflow, for example `wf.home.backup`. */
+  readonly procedure: string;
+  /** The id and the workspace of the called workflow (the catalog field `workflow`). */
+  readonly workflow: { readonly id: string; readonly workspace: string };
+  /** The name of the output of the called workflow. */
+  readonly output: string;
+  /** The id of the step that calls the workflow. */
+  readonly step: string;
+  /** The new step that calls the workflow. The pick adds it before the position. A choice of an earlier call has none. */
+  readonly adds?: unknown;
+}
+
+/** The options of `workflowValueChoices`. */
+export interface WorkflowValueOptions {
+  /** The id of the edited workflow in its store. A call of its own workflow makes a cycle, thus it is not a choice. */
+  readonly self?: string;
+}
+
+/** This function gives the index of the step before which a new call goes. The position is a step field or the map `outputs` of a job. */
+function callIndexAt(doc: unknown, at: readonly Key[]): number | undefined {
+  const job = jobAt(at);
+  if (job === undefined || at[3] !== "value") return undefined;
+  if (at[4] === "steps" && typeof at[5] === "number") return at[5];
+  if (at[4] === "outputs") return listOr(getIn(doc, ["value", "jobs", job, "value", "steps"])).length;
+  return undefined;
+}
+
+/** This function gives the workflows of a catalog that a workflow can call: its own workspace, not itself, and with a record output. */
+function callableWorkflows(doc: unknown, catalog: Catalog, self: string | undefined): (CatalogEntry & { readonly workflow: { readonly id: string; readonly workspace: string } })[] {
+  const workspace = getIn(doc, ["value", "workspace"]);
+  return catalog.entries.flatMap((entry) => {
+    const { workflow } = entry;
+    if (workflow === undefined || workflow.id === self) return [];
+    if (typeof workspace === "string" && workspace !== "" && workflow.workspace !== workspace) return [];
+    return [{ ...entry, workflow }];
+  });
+}
+
+/**
+ * This function gives the values of the other workflows of the workspace that a position in a job can read. Each
+ * workflow is a procedure of the catalog with the field `workflow`, and each field of its output is a choice. A person
+ * picks the workflow, then the value, or picks the value first.
+ *
+ * - An earlier step of the job that calls the workflow gives the value with no edit. `refChoices` offers that value too.
+ * - Else the choice has the step `adds`: a new call of the workflow before the position, with a free id.
+ * - The edited workflow (`self`) and the workflows of another workspace are not choices. A call of them is a cycle or a refusal.
+ * - A position in a step field reads the steps before it. A position in the map `outputs` of a job reads each step.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param catalog - The catalog of procedures, with the procedures of the workflows.
+ * @param options - The options. The option `self` names the edited workflow.
+ * @returns The choices, by workflow and in the order of the catalog.
+ */
+export function workflowValueChoices(doc: unknown, at: readonly Key[], catalog: Catalog, options: WorkflowValueOptions = {}): WorkflowValueChoice[] {
+  const job = jobAt(at);
+  const index = callIndexAt(doc, at);
+  if (job === undefined || index === undefined || scopeAt(doc, at) === undefined) return [];
+  const steps = listOr(getIn(doc, ["value", "jobs", job, "value", "steps"]));
+  const taken = new Set(steps.flatMap((step) => {
+    const id = getIn(step, ["value", "id"]);
+    return typeof id === "string" ? [id] : [];
+  }));
+  /** The id of the first earlier step that calls each procedure. */
+  const earlier = new Map<string, string>();
+  for (const step of steps.slice(0, index)) {
+    const id = getIn(step, ["value", "id"]);
+    const procedure = procedureOfStep(step);
+    if (typeof id === "string" && procedure !== undefined && !earlier.has(procedure)) earlier.set(procedure, id);
+  }
+  const out: WorkflowValueChoice[] = [];
+  for (const entry of callableWorkflows(doc, catalog, options.self)) {
+    if (entry.output?.kind !== "record") continue;
+    const known = earlier.get(entry.key);
+    const step = known ?? freeId(taken, outputName([entry.workflow.id]));
+    if (known === undefined) taken.add(step);
+    const adds = known === undefined ? { adds: procedureStep(entry, step) } : {};
+    for (const [output, field] of Object.entries(entry.output.fields)) {
+      out.push({ ...typed(field.type, "workflows", "steps", step, output), procedure: entry.key, workflow: entry.workflow, output, step, ...adds });
+    }
+  }
+  return out;
+}
+
+/**
+ * This function applies a choice of `workflowValueChoices`. It adds the call step of the choice before the position, when
+ * the choice has one, then it writes the reference at the position. The step of the position moves down by one. A step id
+ * that the job has already is refused, and the document does not change.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param picked - The choice.
+ * @returns The new document, or the reason of a refusal.
+ */
+export function takeWorkflowValue(doc: unknown, at: readonly Key[], picked: WorkflowValueChoice): EditResult {
+  const job = jobAt(at);
+  const index = callIndexAt(doc, at);
+  if (job === undefined || index === undefined) return { ok: false, why: "A value of another workflow goes into a step or into the map outputs of a job." };
+  if (picked.adds === undefined) return { ok: true, doc: setIn(doc, at, picked.doc) };
+  const steps = listOr(getIn(doc, ["value", "jobs", job, "value", "steps"]));
+  if (steps.some((step) => getIn(step, ["value", "id"]) === picked.step)) return { ok: false, why: `The job ${job} already has a step ${picked.step}.` };
+  const next = addStep(doc, job, picked.adds, index);
+  const moved = at[4] === "steps" ? [...at.slice(0, 5), index + 1, ...at.slice(6)] : at;
+  return { ok: true, doc: setIn(next, moved, picked.doc) };
+}
