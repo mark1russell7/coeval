@@ -42,8 +42,11 @@ export const QUERY_ATTRIBUTES = {
 /** The name of the span of one compile to SQL for SQLite. */
 export const QUERY_COMPILE_SPAN = "coeval.query.compile";
 
-/** The operations between names and ids. The name of the span of each one is `coeval.query.<operation>`. */
-export type QueryNameOperation = "bind" | "name" | "expand" | "bind_program" | "name_program";
+/**
+ * The operations between names and ids. The name of the span of each one is `coeval.query.<operation>`.
+ * `check_cypher` reads a Cypher text and checks its names against a catalog.
+ */
+export type QueryNameOperation = "bind" | "name" | "expand" | "bind_program" | "name_program" | "check_cypher";
 
 /** The name of the histogram of the durations of the operations between names and ids, in seconds. The count of its points gives the rate. */
 export const QUERY_NAMES_DURATION = "coeval.query.names.duration";
@@ -157,7 +160,8 @@ export function observeNames<T>(operation: QueryNameOperation, run: () => T, fac
   const active = trace.setSpan(context.active(), span);
   let point: Attributes = { [QUERY_ATTRIBUTES.operation]: operation };
   try {
-    const value = run();
+    // The span of an operation in the run, for example the expand of a check, is a child of this span.
+    const value = context.with(active, run);
     const { outcome, tables, steps } = factsOf(value);
     point = { ...point, [QUERY_ATTRIBUTES.outcome]: outcome };
     span.setAttributes({ ...point, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.steps]: steps });

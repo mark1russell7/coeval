@@ -218,6 +218,11 @@ export const STORED_QUERY_SCHEMA: Readonly<Record<string, unknown>> = /* @__PURE
 });
 
 const readNamed = /* @__PURE__ */ documentReader<NamedQuery>(NAMED_QUERY_SCHEMA);
+
+/** This function reads a `NamedQuery` and checks its form only. A text form with steps along links uses it. */
+export function parseNamedQuery(value: unknown): RespelledQuery<NamedQuery> {
+  return readNamed(value);
+}
 const readStored = /* @__PURE__ */ documentReader<StoredQuery>(STORED_QUERY_SCHEMA);
 
 type Path = readonly (string | number)[];
@@ -227,6 +232,34 @@ type AnyQuery = NamedQuery | StoredQuery;
 const isStep = (join: QueryJoin | QueryStep): join is QueryStep => "via" in join;
 const otherSide = (side: LinkSide): LinkSide => (side === "left" ? "right" : "left");
 const quotedList = (names: readonly string[]): string => (names.length === 0 ? "It has none." : `Use one of: ${names.join(", ")}.`);
+
+/** This function gives the count of the edits that change one text into another: the Levenshtein distance of their code points. */
+function editsBetween(a: string, b: string): number {
+  const [left, right] = [[...a], [...b]];
+  let row = Array.from({ length: right.length + 1 }, (_, i) => i);
+  for (const [i, one] of left.entries()) {
+    const next = [i + 1];
+    for (const [j, other] of right.entries()) next.push(Math.min(row[j + 1]! + 1, next[j]! + 1, row[j]! + (one === other ? 0 : 1)));
+    row = next;
+  }
+  return row[right.length]!;
+}
+
+/**
+ * This function gives the names of `known` that are near `name`, the nearest first. A name is near when one edit changes it into `name`.
+ * A name of more than four characters can also have two edits. Small and capital letters are equal here.
+ */
+export function nearNames(name: string, known: readonly string[]): string[] {
+  const most = [...name].length > 4 ? 2 : 1;
+  const ranked = known.map((one) => ({ one, edits: editsBetween(one.toLowerCase(), name.toLowerCase()) })).filter(({ edits }) => edits > 0 && edits <= most);
+  return ranked.toSorted((a, b) => a.edits - b.edits).map(({ one }) => one).slice(0, 3);
+}
+
+/** This function gives the words of a name that does not exist: the near names first, and then each name. */
+const unknownName = (name: string, known: readonly string[]): string => {
+  const near = nearNames(name, known);
+  return `${near.length === 0 ? "" : `The near names are: ${near.join(", ")}. `}${quotedList(known)}`;
+};
 
 /** The end of a step: its link, its side, its table, and the columns that hold the link. */
 interface Followed {
@@ -369,7 +402,7 @@ class Respelling {
     const one = links.find(({ link, to, name }) => (this.from === "ids" ? link.id === step.via && to === step.to : name === step.via));
     if (one === undefined) {
       const known = this.from === "ids" ? links.map(({ link, to }) => `${link.id} to ${to}`) : links.flatMap(({ name }) => name ?? []);
-      this.report([...path, "via"], `the table "${spell(this.from, table)}" has no link "${step.via}"${step.to === undefined ? "" : ` to the side ${step.to}`}. ${quotedList(known)}`);
+      this.report([...path, "via"], `the table "${spell(this.from, table)}" has no link "${step.via}"${step.to === undefined ? "" : ` to the side ${step.to}`}. ${unknownName(step.via, known)}`);
       return undefined;
     }
     const followed = this.catalog.follow(one.link, one.to);
@@ -388,7 +421,7 @@ class Respelling {
     if (name === ROW_ID_COLUMN) return `${source.alias}.${name}`;
     const column = this.catalog.column(this.from, source.table, name);
     if (column === undefined) {
-      this.report(path, `the table "${spell(this.from, source.table)}" has no column "${name}". ${quotedList(this.catalog.columnsOf(source.table).map((one) => spell(this.from, one)))}`);
+      this.report(path, `the table "${spell(this.from, source.table)}" has no column "${name}". ${unknownName(name, this.catalog.columnsOf(source.table).map((one) => spell(this.from, one)))}`);
       return ref;
     }
     const spelled = spell(this.to, column);
