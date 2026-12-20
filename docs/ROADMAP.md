@@ -341,6 +341,8 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K312 | A wrapper of `bindQuery`, `nameQuery` and `expandQuery` of `/query` as procedures. The package `@procedures/datastore` of the client repository owns it. A procedure takes a query and a catalog, and it gives the stored form, the named form or the plain joins, with a span for each call. | later | K311 |
 | K313 | The round trip of `printPipeline` and `parsePipeline` of `/query` with column names that start with `$`. A test checks that the pipeline text of such a query parses back to the same query. The printer or the parser keeps the case. | later | K306 |
 | K314 | `query/1` has `distinct`, `union`, `union-all`, `intersect`, `except`, right and full joins, and the totals `median` and `percentile` (D268). The evaluator and SQLite give the same rows. Tests: QUERY.DISTINCT, QUERY.SETS, QUERY.OUTER-JOIN, QUERY.QUANTILE, QUERY.PIPELINE-PARTS. | in progress | K306 |
+| K315 | The Cypher form of `/query`: a small part of openCypher for a query with steps along links (D269). `parseCypher`, `printCypher` and `checkCypher`, which gives the near names of a name that does not exist. Tests: QUERY.CYPHER-ROUND, QUERY.CYPHER-PLACE, QUERY.CYPHER-CLAUSES, QUERY.CYPHER-REFUSE, QUERY.CYPHER-NAMES, QUERY.CYPHER-TELEMETRY. | in progress | K311 |
+| K316 | A wrapper of `parseCypher`, `printCypher` and `checkCypher` of `/query` as procedures, next to K312 in `@procedures/datastore` of the client repository. | later | K312, K315 |
 
 ## The kits
 

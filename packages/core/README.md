@@ -262,6 +262,7 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - `checkQuery` checks a document against the fields of its tables. Each problem names its place as a JSON Pointer.
 - `evaluateQuery` is the reference evaluator over rows. Another evaluator, for example a compiler to SQL, must give the same result.
 - `parseSql` and `printSql` are the SQL form of a document. `parsePipeline` and `printPipeline` are its form as an aggregation of MongoDB.
+- `parseCypher` and `printCypher` are a small part of openCypher for a query with steps along links (D269). `checkCypher` checks its names against a catalog.
 - The filter language is an input. Give the module `@procedures/client/query` as it is.
 - A query follows a `ref` column with a join on `_id` (D263). The field of the `ref` column names its table in `table`.
 - `bindQuery` gives the stored form of a query, with ids in the place of names (D264). After a rename, `nameQuery` gives the new names.
@@ -363,6 +364,8 @@ Each change between names and ids makes one span and one point of the histogram 
 | `sqliteCellOf`, `readSqliteRows` | The stored form of a cell, and the rows of the evaluator from the rows of SQLite |
 | `bindQuery`, `nameQuery`, `StoredQuery`, `NamedQuery`, `QueryStep` | The stored form of a query with ids, the form with the current names, and a step along a link |
 | `expandQuery`, `tablesOfCatalog` | The plain joins of a query with steps, and the fields of the tables of a catalog, with names or with ids |
+| `parseCypher`, `printCypher`, `checkCypher`, `CypherLabel` | The Cypher form of a query with steps, and the check of its names against a catalog |
+| `parseNamedQuery`, `nearNames` | The check of the form of a query with steps, and the near names of a name that does not exist |
 | `bindProgram`, `nameProgram` | The same change for the columns that a formula reads |
 | `QueryCatalog` | The tables, columns and links of a store, with their ids and their current names |
 | `QUERY_NAMES_DURATION`, `QUERY_NAMES_FAILURE_EVENT` | The names of the histogram and of the log record of these changes |

@@ -872,6 +872,12 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.STEP-HIDDEN | A step with no `pairs` gives no column of the join table in the result. |
 | QUERY.PROGRAM | A change of a formula to ids and back gives the same formula. A literal does not change. |
 | QUERY.IDS-TELEMETRY | Each change makes one span and one point of a histogram, and a log record in the same trace for a thrown error. No signal has a name, an id or a value. |
+| QUERY.CYPHER-ROUND | The parse of a printed Cypher text gives the same query with steps, when the query is in the normal form of the Cypher form. The catalog has each of its names. |
+| QUERY.CYPHER-PLACE | Each text gives a query or one problem or more, and no throw. Each problem has a place in the text. |
+| QUERY.CYPHER-CLAUSES | A Cypher text gives the query of its clauses. A step in a row of steps goes on the same path, and each left step has its own `OPTIONAL MATCH`. |
+| QUERY.CYPHER-REFUSE | A part of openCypher that the form does not have gives one problem with its place, and the problem names the part. A pattern has 8 steps at most. |
+| QUERY.CYPHER-NAMES | `checkCypher` gives a link, a column or a label that the catalog does not have, with its place in the text. A name that does not exist gets the near names. |
+| QUERY.CYPHER-TELEMETRY | Each check of a Cypher text makes one span and one point of the histogram of the names, with counts only. The span of its expand is a child of its span. |
 | QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. The span has no name of a table or a column, and no value. |
 
 ## The package
