@@ -235,6 +235,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D268 | `query/1` has `distinct`, set operations, right and full joins, and the totals `median` and `percentile`. The evaluator and SQLite give the same rows (K314). |
 | D270 | A decide on an old base marks its result `rebased`, with the words of the changes against the head document. The host gives the head version (K317). |
 | D271 | A replay starts at the nearest checkpoint, a document that the host can make again. A speed gate holds the gain at three sizes (K320). |
+| D273 | The builder and the run view are catalog components. Each has a record and a mount, and each edit of the builder is an event with the typed change and the new document (W57). |
 
 ## Open
 

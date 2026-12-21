@@ -1,5 +1,6 @@
 import { getIn } from "@mark1russell7/workflow";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
+import type { Operation } from "@mark1russell7/workflow";
 
 /** The mode of a saved workflow: a general workflow calls procedures, a GitHub workflow uses actions and scripts. */
 export type SavedMode = "general" | "github";
@@ -77,6 +78,22 @@ export interface BuilderRunResult {
 /** The views of the builder: the simple column of blocks, or the full form. The two views edit one document. */
 export type BuilderView = "simple" | "full";
 
+/**
+ * The change of one edit of the builder: an operation of the table of operations (`op` and its input), `undo`, `redo`
+ * or `load` of another workflow. The change is data, so a host can keep it, send it or replay it.
+ */
+export type BuilderChange = Operation | { readonly op: "undo" } | { readonly op: "redo" } | { readonly op: "load" };
+
+/** The change of an edit that loads another workflow. It is not an operation of the table, so the builder code reads it from here. */
+export const LOAD_CHANGE: BuilderChange = { op: "load" };
+
+/** One edit of the builder: the change and the document after it. */
+export interface BuilderEdit {
+  readonly change: BuilderChange;
+  /** The workflow document after the change. */
+  readonly doc: unknown;
+}
+
 /** The props of the builder. A host with a store gets the bar of the saved workflows of its workspace. */
 export interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
@@ -100,6 +117,10 @@ export interface WorkflowBuilderProps {
   readonly hosts?: readonly string[];
   /** The first view. The default is `full`. A person changes the view in the bar. */
   readonly view?: BuilderView;
+  /** The first document. Without it, the builder starts with a new workflow. A new value after the first render has no effect: a host mounts the builder again to load another document. */
+  readonly doc?: unknown;
+  /** This function gets each edit: the change and the new document. It gets no call for the first document. */
+  readonly onEdit?: (edit: BuilderEdit) => void;
   /**
    * The run port of the host. Without it, the button Run is off, and the simple view tells why. The host runs the
    * document with the grants of the workspace, and gives each entry of the record to `onEntry`.
