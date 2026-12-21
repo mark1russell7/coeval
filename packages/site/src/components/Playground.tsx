@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SyntaxIssue } from "@mark1russell7/coeval";
+import { followHash } from "@mark1russell7/site-pages/chrome";
 import RefArrows from "../glyphs/RefArrows.tsx";
 import { links } from "../lib/scope.ts";
 import { moveLinks } from "../lib/moves.ts";
@@ -20,12 +21,11 @@ import { SITE_SYNTAX, docText, markIssue, readText } from "../lib/syntax.ts";
 /** The wait after the last key, in milliseconds, before the text pane reads its text. */
 const TEXT_WAIT = 300;
 
-/** This function reads a document from the hash of the address, so that a link can open the playground with it. */
-function fromHash(): Json | undefined {
+/** This function reads a document from the decoded text of the hash, so that a link can open the playground with it. */
+function docOfHash(text: string): Json | undefined {
+  if (!text.startsWith("doc=")) return undefined;
   try {
-    const match = /#doc=([^&]+)/.exec(window.location.hash);
-    if (match?.[1] === undefined) return undefined;
-    return JSON.parse(decodeURIComponent(match[1])) as Json;
+    return JSON.parse(text.slice("doc=".length)) as Json;
   } catch {
     return undefined;
   }
@@ -51,16 +51,20 @@ export default function Playground() {
   const picture = useRef<HTMLDivElement>(null);
   const textBox = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    const linked = fromHash();
-    if (linked !== undefined) {
-      setDoc(linked);
-      setNames({});
-      setJsonText(prettyJson(linked));
-      setDraft(undefined);
-      setIssue(undefined);
-    }
-  }, []);
+  // A second link in the same tab changes only the hash. Thus the pane follows the hash and does not read it one time only.
+  useEffect(
+    () =>
+      followHash((text) => {
+        const linked = docOfHash(text);
+        if (linked === undefined) return;
+        setDoc(linked);
+        setNames({});
+        setJsonText(prettyJson(linked));
+        setDraft(undefined);
+        setIssue(undefined);
+      }),
+    [],
+  );
 
   // The pane reads the text of the reader after a short wait. A good text replaces the document. A bad text keeps the last good document.
   useEffect(() => {
