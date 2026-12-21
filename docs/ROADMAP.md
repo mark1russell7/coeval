@@ -343,6 +343,10 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K314 | `query/1` has `distinct`, `union`, `union-all`, `intersect`, `except`, right and full joins, and the totals `median` and `percentile` (D268). The evaluator and SQLite give the same rows. Tests: QUERY.DISTINCT, QUERY.SETS, QUERY.OUTER-JOIN, QUERY.QUANTILE, QUERY.PIPELINE-PARTS. | in progress | K306 |
 | K315 | The Cypher form of `/query`: a small part of openCypher for a query with steps along links (D269). `parseCypher`, `printCypher` and `checkCypher`, which gives the near names of a name that does not exist. Tests: QUERY.CYPHER-ROUND, QUERY.CYPHER-PLACE, QUERY.CYPHER-CLAUSES, QUERY.CYPHER-REFUSE, QUERY.CYPHER-NAMES, QUERY.CYPHER-TELEMETRY. | in progress | K311 |
 | K316 | A wrapper of `parseCypher`, `printCypher` and `checkCypher` of `/query` as procedures, next to K312 in `@procedures/datastore` of the client repository. | later | K312, K315 |
+| K317 | A proposal on an old base does not merge in silence (D270). `decide` takes the head version, and its result has the mark `rebased` with the words of the changes against the head. `rebaseOf` gives the mark before the decide. Test: VER.STALE. | in progress | K305 |
+| K318 | The mark `rebased` names each change that meets a later edit of the same part of the document. Found by K317 (D270 Limits): the mark tells only that the head moved. | later | K317 |
+| K319 | A wrapper of the replay, the decide and the checkpoints of `/versions` as procedures, in the client repository. Each call has a span. | later | K317 |
+| K320 | A replay starts at the nearest checkpoint (D271), so it applies at most 99 diffs. The checkpoint document has its checks, and `checkpointDrift` compares it with the versions. A speed gate in the bench has three rungs: 10, 1,000 and 100,000 versions. Tests: VER.CHECKPOINT, VER.CHECKPOINT-DRIFT. | in progress | K305 |
 
 ## The kits
 

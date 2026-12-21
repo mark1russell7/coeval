@@ -1,8 +1,10 @@
 /**
  * The entry `/versions`: document versions and proposals, generic over the change algebra of a document type.
  *
- * A version document holds the changes from the version before. The replay applies them in order. A proposal holds changes
+ * A version document holds the changes from the version before. The replay applies them in order. A checkpoint document
+ * holds the whole document at one version, so a replay starts at the nearest checkpoint (D271). A proposal holds changes
  * against one base version, with one decision for each change. The decide applies the kept changes to the head document.
+ * When the head moved after the base, the result says so, with the words of the changes against the head document (D270).
  * The entry has no I/O and no store: a host keeps the documents in its own collections.
  */
 
@@ -21,7 +23,10 @@ export interface ChangeAlgebra<D, C, P = unknown> {
   readonly apply: (doc: D, changes: readonly C[]) => Result<D, readonly P[]>;
   /** This function reads a document from data, or gives its problems. */
   readonly read: (data: unknown) => Result<D, readonly P[]>;
-  /** This function gives the words of one change for a person. `before` is the document that the change applies to. */
+  /**
+   * This function gives the words of one change for a person. `before` is the document that the change applies to. The
+   * words read the target of the change from `before`. Thus a change by position names the item that it changes in `before`.
+   */
   readonly changeText: (change: C, before: D) => string;
   /** This function gives the words of one problem for a person. */
   readonly problemText: (problem: P) => string;
@@ -41,6 +46,12 @@ export interface VersionStep<C> {
   readonly changes: readonly C[];
 }
 
+/** A document and its version number. */
+export interface DocAt<D> {
+  readonly version: number;
+  readonly doc: D;
+}
+
 /** The fields of a version document, with the subject in the field `subject`. */
 export interface VersionFields<C> extends VersionStep<C> {
   /** `<subject>-v<version>`. */
@@ -52,6 +63,17 @@ export interface VersionFields<C> extends VersionStep<C> {
 
 /** A version document. The key `K` names the field of the subject, for example `board`. */
 export type VersionDoc<C, K extends string = "subject"> = VersionFields<C> & { readonly [key in K]: string };
+
+/** The fields of a checkpoint document: the whole document at one version. A host can make it again from the versions. */
+export interface CheckpointFields<D> extends DocAt<D> {
+  /** `<subject>-c<version>`. */
+  readonly id: string;
+  /** The time when the host made the checkpoint. */
+  readonly at: string;
+}
+
+/** A checkpoint document. The key `K` names the field of the subject, for example `board`. */
+export type CheckpointDoc<D, K extends string = "subject"> = CheckpointFields<D> & { readonly [key in K]: string };
 
 /** The end of a proposal: who decided, when, and the version that the kept changes made (null when they made none). */
 export interface ProposalEnd {
@@ -88,6 +110,11 @@ export function versionId(subject: string, version: number): string {
   return `${subject}-v${version}`;
 }
 
+/** This function gives the id of the document of a checkpoint. */
+export function checkpointId(subject: string, version: number): string {
+  return `${subject}-c${version}`;
+}
+
 /** This function gives the id of the document of a proposal. */
 export function proposalId(subject: string, number: number): string {
   return `${subject}-p${number}`;
@@ -96,6 +123,26 @@ export function proposalId(subject: string, number: number): string {
 /** The changes of version 1: the changes from the empty document to `doc`. */
 export function firstChanges<D, C, P>(algebra: ChangeAlgebra<D, C, P>, doc: D): readonly C[] {
   return algebra.diff(algebra.empty(), doc);
+}
+
+/** The count of versions from one checkpoint to the next, when the host gives no number. */
+export const CHECKPOINT_EVERY = 100;
+
+/** This function tells if a host makes a checkpoint after this version: one after each `every` versions. */
+export function isCheckpointVersion(version: number, every: number = CHECKPOINT_EVERY): boolean {
+  return Number.isSafeInteger(version) && version >= 1 && Number.isSafeInteger(every) && every >= 1 && version % every === 0;
+}
+
+/**
+ * This function gives the latest checkpoint at or before a version, or `undefined`. A replay to that version needs only
+ * the version documents after this checkpoint, thus a host loads only these.
+ */
+export function nearestCheckpoint<T extends { readonly version: number }>(checkpoints: readonly T[], version: number): T | undefined {
+  let nearest: T | undefined;
+  for (const checkpoint of checkpoints) {
+    if (Number.isSafeInteger(checkpoint.version) && checkpoint.version >= 1 && checkpoint.version <= version && checkpoint.version > (nearest?.version ?? 0)) nearest = checkpoint;
+  }
+  return nearest;
 }
 
 /** A problem of a replay. */
@@ -108,6 +155,8 @@ export type ReplayProblem<P> =
   | { readonly kind: "twice"; readonly version: number }
   /** The changes of a version do not fit the document before it. */
   | { readonly kind: "misfit"; readonly version: number; readonly problems: readonly P[] }
+  /** The document of the checkpoint that the replay starts from is not a good document. */
+  | { readonly kind: "checkpoint"; readonly version: number; readonly problems: readonly P[] }
   /** The document after the changes is not a good document. */
   | { readonly kind: "bad"; readonly problems: readonly P[] };
 
@@ -122,6 +171,8 @@ export function replayProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, prob
       return `version ${problem.version} has more than one document`;
     case "misfit":
       return `version ${problem.version}: ${problem.problems.map(algebra.problemText).join("; ")}`;
+    case "checkpoint":
+      return `the checkpoint of version ${problem.version}: ${problem.problems.map(algebra.problemText).join("; ")}`;
     case "bad":
       return problem.problems.map(algebra.problemText).join("; ");
   }
@@ -129,19 +180,27 @@ export function replayProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, prob
 
 /**
  * This function gives the document at a version from the version documents of the subject, in any order.
- * It starts from the empty document, and applies the changes of versions 1 to `version` in order.
- * The result goes through the reader of the algebra, because the changes come from a store.
+ * It starts from the nearest checkpoint at or before `version`, or from the empty document when there is none. Then it
+ * applies the changes of each later version up to `version` in order. It does not read the versions before the start.
+ * The checkpoint and the result go through the reader of the algebra, because they come from a store.
  */
-export function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], version: number): Result<D, ReplayProblem<P>> {
+export function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], version: number, checkpoints: readonly DocAt<D>[] = []): Result<D, ReplayProblem<P>> {
   if (!Number.isSafeInteger(version) || version < 0) return err({ kind: "range", version });
+  const start = nearestCheckpoint(checkpoints, version);
+  const from = start?.version ?? 0;
   const byNumber = new Map<number, VersionStep<C>>();
   for (const step of versions) {
-    if (step.version < 1 || step.version > version) continue;
+    if (step.version <= from || step.version > version) continue;
     if (byNumber.has(step.version)) return err({ kind: "twice", version: step.version });
     byNumber.set(step.version, step);
   }
   let doc = algebra.empty();
-  for (let n = 1; n <= version; n++) {
+  if (start !== undefined) {
+    const read = algebra.read(start.doc);
+    if (read.tag === "err") return err({ kind: "checkpoint", version: from, problems: read.error });
+    doc = read.value;
+  }
+  for (let n = from + 1; n <= version; n++) {
     const step = byNumber.get(n);
     if (step === undefined) return err({ kind: "missing", version: n });
     const next = algebra.apply(doc, step.changes);
@@ -150,6 +209,24 @@ export function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: rea
   }
   const read = algebra.read(doc);
   return read.tag === "ok" ? read : err({ kind: "bad", problems: read.error });
+}
+
+/**
+ * This function checks a checkpoint against the versions. It gives the changes from the replay to the document of the
+ * checkpoint, and an empty list for a good checkpoint. The replay starts at an earlier checkpoint, or from the empty document.
+ * The reader of the algebra reads the document of the checkpoint first, and a bad document gives the problem `checkpoint`.
+ */
+export function checkpointDrift<D, C, P>(
+  algebra: ChangeAlgebra<D, C, P>,
+  versions: readonly VersionStep<C>[],
+  checkpoint: DocAt<D>,
+  checkpoints: readonly DocAt<D>[] = [],
+): Result<readonly C[], ReplayProblem<P>> {
+  const earlier = checkpoints.filter((other) => other.version < checkpoint.version);
+  const replay = replayAt(algebra, versions, checkpoint.version, earlier);
+  if (replay.tag === "err") return replay;
+  const read = algebra.read(checkpoint.doc);
+  return read.tag === "ok" ? ok(algebra.diff(replay.value, read.value)) : err({ kind: "checkpoint", version: checkpoint.version, problems: read.error });
 }
 
 /**
@@ -168,8 +245,29 @@ export function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, before: D,
 
 /** The part of a proposal that the decide needs. */
 export interface DecideProposal<C> {
+  /** The version that the changes apply to. */
+  readonly base: number;
   readonly changes: readonly C[];
   readonly decided?: ProposalEnd | undefined;
+}
+
+/** The mark of a proposal on an old base: the head version is later than the base version. */
+export interface Rebase {
+  /** The version that the changes were made against. */
+  readonly base: number;
+  /** The head version, which the kept changes apply to. */
+  readonly head: number;
+  /** The words of each change of the proposal, against the head document. */
+  readonly words: readonly string[];
+}
+
+/**
+ * This function tells if the head moved after the base of a proposal. It gives the words of each change against the head
+ * document, or `undefined` when the base is the head version. A host shows these words before the person decides.
+ */
+export function rebaseOf<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: Pick<DecideProposal<C>, "base" | "changes">): Rebase | undefined {
+  if (proposal.base === head.version) return undefined;
+  return { base: proposal.base, head: head.version, words: changeWords(algebra, head.doc, proposal.changes) };
 }
 
 /** The result of a decide. */
@@ -182,6 +280,8 @@ export interface Decision<D, C> {
   readonly decisions: readonly ProposalDecision[];
   /** The changes of the new version: the diff from the head document. An empty list makes no version. */
   readonly changes: readonly C[];
+  /** The mark of a proposal on an old base. A proposal on the head version has no mark. */
+  readonly rebased?: Rebase | undefined;
 }
 
 /** A problem of a decide. */
@@ -190,6 +290,8 @@ export type DecideProblem<P> =
   | { readonly kind: "decided" }
   /** A position to keep is not a position of a change. */
   | { readonly kind: "position"; readonly positions: readonly number[]; readonly count: number }
+  /** The base of the proposal is not a version from 1 to the head version. */
+  | { readonly kind: "base"; readonly base: number; readonly head: number }
   /** The kept changes do not fit the head document, or give a bad document. Nothing changes. */
   | { readonly kind: "misfit"; readonly problems: readonly P[] };
 
@@ -200,6 +302,8 @@ export function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, prob
       return "the proposal is decided";
     case "position":
       return `the proposal has ${problem.count} changes, so ${problem.positions.join(", ")} is not a position`;
+    case "base":
+      return `the base ${problem.base} is not a version from 1 to the head version ${problem.head}`;
     case "misfit":
       return `the kept changes do not fit the head document: ${problem.problems.map(algebra.problemText).join("; ")}`;
   }
@@ -207,22 +311,27 @@ export function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, prob
 
 /**
  * This function keeps the changes at the positions `keep` and drops the others.
- * The kept changes apply to the head document, not to the base version of the proposal.
+ * The kept changes apply to the head document, not to the base version of the proposal. When the head moved after the
+ * base, the result has the mark `rebased`. The new document can then differ from the document that the proposal showed.
  * A decide that keeps no change, or whose changes change nothing, makes no version.
  */
-export function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, now: D, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>> {
+export function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>> {
   if (proposal.decided !== undefined) return err({ kind: "decided" });
+  const { base } = proposal;
+  if (!Number.isSafeInteger(base) || base < 1 || base > head.version) return err({ kind: "base", base, head: head.version });
   const count = proposal.changes.length;
   const positions = new Set(keep);
   const wrong = [...positions].filter((n) => !Number.isSafeInteger(n) || n < 0 || n >= count).sort((a, b) => a - b);
   if (wrong.length > 0) return err({ kind: "position", positions: wrong, count });
   const kept = proposal.changes.filter((_change, n) => positions.has(n));
   const decisions = proposal.changes.map((_change, n): ProposalDecision => (positions.has(n) ? "kept" : "dropped"));
-  if (kept.length === 0) return ok({ doc: now, kept, decisions, changes: [] });
-  const applied = algebra.apply(now, kept);
+  const rebased = rebaseOf(algebra, head, proposal);
+  const mark = rebased === undefined ? {} : { rebased };
+  if (kept.length === 0) return ok({ doc: head.doc, kept, decisions, changes: [], ...mark });
+  const applied = algebra.apply(head.doc, kept);
   const after = applied.tag === "ok" ? algebra.read(applied.value) : applied;
   if (after.tag === "err") return err({ kind: "misfit", problems: after.error });
-  return ok({ doc: after.value, kept, decisions, changes: algebra.diff(now, after.value) });
+  return ok({ doc: after.value, kept, decisions, changes: algebra.diff(head.doc, after.value), ...mark });
 }
 
 /** The answer to a write that read an old version: the version that it read, and the head version. */
@@ -292,6 +401,21 @@ export function versionProblems<K extends string = "subject">(data: unknown, opt
   return out;
 }
 
+/** This function gives the problems of a checkpoint document, one for each bad field. The algebra reads the document in the field `doc`. */
+export function checkpointProblems<D, C, P, K extends string = "subject">(algebra: ChangeAlgebra<D, C, P>, data: unknown, options: Pick<DocCheckOptions<K>, "subject"> = {}): readonly FieldProblem[] {
+  if (!isObject(data)) return [{ path: "", text: "the checkpoint must be a JSON object" }];
+  const key = options.subject ?? "subject";
+  const out: FieldProblem[] = [];
+  const subject = data[key];
+  if (!isText(subject)) out.push({ path: pointer(key), text: "must be a text that is not empty" });
+  if (!isCount(data["version"])) out.push({ path: pointer("version"), text: "must be an integer of 1 or more" });
+  if (isText(subject) && isCount(data["version"]) && data["id"] !== checkpointId(subject, data["version"])) out.push({ path: pointer("id"), text: `must be <${key}>-c<version>` });
+  if (!isTime(data["at"])) out.push({ path: pointer("at"), text: "must be a time" });
+  const read = algebra.read(data["doc"]);
+  if (read.tag === "err") out.push({ path: pointer("doc"), text: read.error.map(algebra.problemText).join("; ") });
+  return out;
+}
+
 /** This function gives the problems of a proposal document, one for each bad field. It does not apply the changes. */
 export function proposalProblems<K extends string = "subject">(data: unknown, options: DocCheckOptions<K> = {}): readonly FieldProblem[] {
   if (!isObject(data)) return [{ path: "", text: "the proposal must be a JSON object" }];
@@ -327,6 +451,12 @@ export function proposalProblems<K extends string = "subject">(data: unknown, op
 export function readVersion<C, K extends string = "subject">(data: unknown, options: DocCheckOptions<K> = {}): Result<VersionDoc<C, K>, readonly FieldProblem[]> {
   const problems = versionProblems(data, options);
   return problems.length > 0 ? err(problems) : ok(data as VersionDoc<C, K>);
+}
+
+/** This function gives the checkpoint document of the data, or the problems of each bad field. */
+export function readCheckpoint<D, C, P, K extends string = "subject">(algebra: ChangeAlgebra<D, C, P>, data: unknown, options: Pick<DocCheckOptions<K>, "subject"> = {}): Result<CheckpointDoc<D, K>, readonly FieldProblem[]> {
+  const problems = checkpointProblems(algebra, data, options);
+  return problems.length > 0 ? err(problems) : ok(data as CheckpointDoc<D, K>);
 }
 
 /** This function gives the proposal document of the data, or the problems of each bad field. */
