@@ -77,6 +77,22 @@ export type RunEntry =
       /** `true` when the outcome comes from the `reconcile` port of the host, not from a call of this runner. */
       readonly reconciled?: boolean;
     }
+  | {
+      /**
+       * The run that a step called. The entry comes before the first entry of the called run. Thus a resume finds the
+       * same run, also when the document of the called workflow changed.
+       */
+      readonly type: "child";
+      /** The address of the effect that made the call. */
+      readonly at: string;
+      /** The idempotency key of the call: the same for each try. It is also the id of the trigger of the called run. */
+      readonly key: string;
+      /** The id of the called run. */
+      readonly run: string;
+      /** The mode of the step. With `call`, the step waits for the end of the run. With `start`, it does not wait. */
+      readonly mode: "call" | "start";
+      readonly time: number;
+    }
   | { readonly type: "step-end"; readonly instance: string; readonly status: StepStatus; readonly value?: unknown; readonly time: number }
   | {
       /**
@@ -116,6 +132,11 @@ export type RunEntry =
        * more lease time. A resume takes it at once.
        */
       readonly due?: number;
+      /**
+       * For a release: the ids of the called runs that the run waits for. A recovery takes the run again after the end
+       * of one of them, or after `due`.
+       */
+      readonly children?: readonly string[];
       /**
        * The random id of the runner instance that wrote the entry. Two live processes with one `holder` have two nonces.
        * An entry of an older runner has no nonce.

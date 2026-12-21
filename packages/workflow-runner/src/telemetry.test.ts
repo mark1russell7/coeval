@@ -293,6 +293,58 @@ describe("one trace across processes and workflows", () => {
     expect(new Set(spans.map((span) => span.spanContext().traceId)).size).toBe(1);
   });
 
+  /** A host whose runner starts each called workflow itself, through the port `workflow`. */
+  function caller(mode: "call" | "start", store: RunStore = memoryStore()) {
+    const inner = flow({ inner: job([step("work", { do: call("b.work") })]) }, "Child", [{ type: ["trigger", "call"], value: {} }]);
+    const { runner } = host({ "b.work": () => 1 }, {
+      store,
+      procedures: { "b.work": { idempotent: true }, "flow.child": { workflow: true } },
+      workflow: () => ({ doc: inner, owner: "technical" }),
+    });
+    return { runner, doc: flow({ outer: job([step("call", { do: call("flow.child"), mode })]) }, "Parent") };
+  }
+
+  test.each(["call", "start"] as const)("a run that the runner starts for a step in the mode %s is below that step", async (mode) => {
+    const store = memoryStore();
+    const { runner, doc } = caller(mode, store);
+    const result = await runner.start(manual(doc));
+    expect(result.status, result.why).toBe("succeeded");
+    // In the mode `start`, the called run goes on after the end of its caller.
+    const child = result.entries.flatMap((entry) => (entry.type === "child" ? [entry.run] : []))[0]!;
+    expect((await runner.resume(child)).status).toBe("succeeded");
+    const spans = await capture.spans();
+    expect(tree(spans)).toEqual([
+      "- > workflow.run Parent",
+      "workflow.job inner > workflow.step work",
+      "workflow.job outer > workflow.step call",
+      "workflow.run Child > workflow.job inner",
+      "workflow.run Parent > workflow.job outer",
+      "workflow.step call > coeval.workflow.call",
+      "workflow.step call > workflow.run Child",
+    ]);
+    expect(new Set(spans.map((span) => span.spanContext().traceId)).size).toBe(1);
+    const start = (await store.read(child))[0];
+    expect(start).toMatchObject({ type: "start", traceparent: expect.stringContaining(named(spans, "workflow.run Child").spanContext().spanId) as string });
+  });
+
+  test("after a stop in the wait for a called run, the recovery stays in the trace of the caller", async () => {
+    const full = memoryStore();
+    const first = caller("call", full);
+    const before = await first.runner.start(manual(first.doc));
+    const root = named(await capture.spans(), "workflow.run Parent").spanContext();
+    const child = before.entries.flatMap((entry) => (entry.type === "child" ? [entry.run] : []))[0]!;
+    await capture.reset();
+    // The stop: the caller has its entry `child`, and the called run has only its start.
+    const store = await stopped(before.run, before.entries.slice(0, before.entries.findIndex((entry) => entry.type === "child") + 1));
+    await store.append(child, 0, (await full.read(child))[0]!);
+    const again = caller("call", store);
+    expect((await again.runner.resume(before.run)).status).toBe("succeeded");
+    const spans = await capture.spans();
+    const runs = spans.filter((span) => span.name.startsWith("workflow.run")).map((span) => [span.name, span.attributes[A.resumed]]);
+    expect(runs.sort()).toEqual([["workflow.run Child", true], ["workflow.run Parent", true]]);
+    expect(new Set(spans.map((span) => span.spanContext().traceId))).toEqual(new Set([root.traceId]));
+  });
+
   test("the propagation gate passes across a workflow call", async () => {
     let handler: () => Promise<void> = async () => undefined;
     const start = family(() => handler());

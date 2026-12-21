@@ -26,6 +26,7 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 | --- | --- |
 | `procedures` | The facts of each procedure: its workspace inputs, and `idempotent` when it removes a second call with the same key. |
 | `call` | The host does one call. A secret input stays a reference, and the host reads its value. |
+| `workflow` | Optional. The host gives the document and the owner of the workflow that a step calls. The runner starts the run. |
 | `access` | The grant check. A deny, a throw and an unknown procedure each refuse the effect. |
 | `redact` | The host removes each secret value from a value before the record. |
 | `store` | The store of the records. An append at a wrong place gives `RecordConflict`. |
@@ -44,6 +45,34 @@ A run record holds the lease of its run. The runner renews the lease after each 
 - A restart with a stable `holder` id waits for the end of its old lease. Recover again at the time `until` of each run in `held`.
 
 The decision D236 in `docs/DECISIONS.md` gives the reasons.
+
+## A step that calls a workflow
+
+A step calls a workflow in one of two modes. With the mode `call`, the step waits, and its value is the outputs of the called run. With the mode `start`, the step does not wait, and its value is `{ run }`, the id of the called run.
+
+```ts
+const runner = workflowRunner({
+  ...ports,
+  procedures: { "workflow.team.build": { workflow: true } },
+  workflow: async ({ procedure }) => {
+    const saved = await documents.find(procedure);
+    return saved === undefined ? undefined : { doc: saved.doc, owner: saved.workspace, document: saved.id };
+  },
+});
+```
+
+- The runner writes the entry `child` with the id of the called run, and then it starts that run in the same store. Each try and each resume finds the same run.
+- The wait holds no process. The runner releases the lease, and the release names the called runs in `children`. A wait with no time limit has no timer.
+- The end of the called run wakes the caller. After a restart, `recover` takes each called run and then its caller. The caller ends one time.
+- A recovery with another `holder` id takes the caller one lease time after the end of the called run. Until then, the caller is in `waiting` with its `children`.
+- A called run that does not succeed fails the step with the code `#CALL!`. A retry of the step gives the same run and the same end.
+- The time limit of the step ends the wait, and the called run goes on. After a restart, the time limit of the step starts again.
+- Keep the record of a called run while its caller is open. With no record, a resume of the caller starts the workflow again.
+- Without the port `workflow`, the port `call` gets the call, and the host starts the workflow. A step with the mode `start` then makes the document `invalid`.
+
+Each call gives one span `coeval.workflow.call` and one point of the histogram `coeval.workflow.call.duration`. A call with no value also gives a log record. They have the mode and the outcome, and only the span has the run id. The signals go to the global providers of `@opentelemetry/api`.
+
+The decision D266 in `docs/DECISIONS.md` gives the reasons.
 
 ## The run budget
 

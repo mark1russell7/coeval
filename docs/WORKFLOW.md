@@ -66,7 +66,7 @@ A host gives the starts of a workspace as a catalog of the format `workflow.star
 
 A job is `{ type: "job", value }`. It has `steps` in order, and `needs`: the ids of the jobs that run before it. Jobs with no need between them run at the same time. A job can have a condition `if`, a `matrix`, `env`, `outputs` and a `timeout`.
 
-A step is `{ type: "step", value }`. Its field `do` holds one call. A step can also have an `id`, a `name`, a condition `if`, `env`, a `retry` rule, a `timeout` and `continue` (the job continues after a failure of the step).
+A step is `{ type: "step", value }`. Its field `do` holds one call. A step can also have an `id`, a `name`, a condition `if`, `env`, a `retry` rule, a `timeout` and `continue` (the job continues after a failure of the step). A step that calls a workflow can have a `mode`.
 
 ### Calls
 
@@ -86,6 +86,21 @@ Each workflow is a procedure, and `procedureOfWorkflow` gives its path: a prefix
 - A caller with `whole: true` reads all the outputs as one value. Each change of an output can then change the caller.
 - `workflowCallCycles(workflows, { prefix })` gives each group of workflows that call each other. Its `path` is a shortest cycle through the first workflow of the group.
 - A host puts the edited document first in the set. The first document with an id counts, and the cycle of its group then starts at it.
+
+The field `mode` of a step tells if the step waits for the called run (D266):
+
+```json
+{ "type": "step", "value": { "id": "build", "mode": "start", "do": { "type": ["procedure", "workflow", "team", "build"], "value": {} } } }
+```
+
+| Mode | The step | Its value |
+| --- | --- | --- |
+| `call` (the default) | It waits for the end of the called run. A called run that does not succeed fails the step. | The outputs of the called workflow. |
+| `start` | It starts the run and ends. The called run goes on by itself. | `{ "run": "<the run id>" }` |
+
+- Only a step with one direct call of a workflow in `do` can have a mode. Else the check gives the error `step-mode`.
+- The catalog tells which procedure is a workflow, with the fact `workflow: true`.
+- A step in the mode `start` is still a call for `workflowDependents` and `workflowCallCycles`. It reads no output.
 
 ### Expressions
 
@@ -208,6 +223,9 @@ The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one c
 - A trigger can give the name and the type of its event, and the workspace and the collection of its feed. An expression reads them as `event.event`, `event.type`, `event.from` and `event.collection`. `event.name` is the kind of the trigger.
 - The run id is the hash of the document, the owner, the kind and the id of the trigger, and its event or its collection. Two events with one id thus start two runs.
 - The runner gives its limit of tries to `checkWorkflow`. One rule checks each retry.
+- A host that gives the port `workflow` lets the runner start each called workflow in the same store. The wait of the caller is then in the record, not in a process (D266).
+- The entry `child` names the called run before that run starts. Each try and each resume of the step thus finds the same run.
+- A caller releases its lease when each of its running jobs waits. After a restart, a recovery takes the caller again when the called run ended.
 - `runQueue` (the entry `/service`) holds the runs that wait, with a bound. It refuses a duplicate and a full queue.
 
 | Status of a run | Meaning |

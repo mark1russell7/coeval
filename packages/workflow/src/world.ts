@@ -99,12 +99,13 @@ const step: Kind = {
       timeout: { shape: "number", min: 0 },
       continue: { shape: "one", values: [true, false] },
       repeat,
+      mode: { shape: "one", values: ["call", "start"] },
       layers: data,
     },
     required: ["do"],
     closed: true,
   },
-  summary: "One step of a job: a call of a procedure, with a condition, a retry rule, a time limit and a repeat rule.",
+  summary: "One step of a job: a call of a procedure, with a condition, a retry rule, a time limit, a repeat rule and the mode of a call of a workflow.",
 };
 
 const job: Kind = {

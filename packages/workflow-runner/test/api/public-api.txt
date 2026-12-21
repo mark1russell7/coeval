@@ -54,6 +54,12 @@ type TriggerEvent: build/record.chunk.d.ts#TriggerEvent
 type TriggerInputs: build/engine.chunk.d.ts#TriggerInputs
 WORKFLOW_ATTRIBUTES: build/index.d.ts#WORKFLOW_ATTRIBUTES
 WORKFLOW_SPANS: build/index.d.ts#WORKFLOW_SPANS
+WORKFLOW_CALL_ATTRIBUTES: build/index.d.ts#WORKFLOW_CALL_ATTRIBUTES
+WORKFLOW_CALL_DURATION: build/index.d.ts#WORKFLOW_CALL_DURATION
+WORKFLOW_CALL_FAILURE_EVENT: build/index.d.ts#WORKFLOW_CALL_FAILURE_EVENT
+WORKFLOW_CALL_SPAN: build/index.d.ts#WORKFLOW_CALL_SPAN
+type WorkflowCallOutcome: build/index.d.ts#WorkflowCallOutcome
+type WorkflowOfCall: build/engine.chunk.d.ts#WorkflowOfCall
 type WorkflowRunner: build/engine.chunk.d.ts#WorkflowRunner
 blobIdsOf: build/index.d.ts#blobIdsOf
 blobRecords: build/index.d.ts#blobRecords
@@ -166,6 +172,7 @@ interface RecoverReport {
     readonly run: string;
     readonly holder: string;
     readonly after: number;
+    readonly children?: readonly string[];
   }[];
   readonly failed: readonly {
     readonly run: string;
@@ -211,6 +218,7 @@ interface RunnerLimits {
 interface RunnerOptions {
   readonly procedures: Readonly<Record<string, RunnerProcedure>>;
   readonly call: (call: ProcedureCall) => Promise<unknown>;
+  readonly workflow?: (call: ProcedureCall) => WorkflowOfCall | undefined | Promise<WorkflowOfCall | undefined>;
   readonly access: (request: AccessRequest) => AccessAnswer | Promise<AccessAnswer>;
   readonly redact: (value: unknown) => unknown;
   readonly store: RunStore;
@@ -256,6 +264,15 @@ type TriggerInputs = {
   readonly ok: false;
   readonly why: string;
 };
+
+### build/engine.chunk.d.ts#WorkflowOfCall
+interface WorkflowOfCall {
+  readonly doc: unknown;
+  readonly owner: string;
+  readonly inputs?: Readonly<Record<string, unknown>>;
+  readonly document?: string;
+  readonly data?: unknown;
+}
 
 ### build/engine.chunk.d.ts#WorkflowRunner
 interface WorkflowRunner {
@@ -476,6 +493,24 @@ export declare const WORKFLOW_SPANS: {
   readonly job: "workflow.job";
   readonly step: "workflow.step";
 };
+### build/index.d.ts#WORKFLOW_CALL_ATTRIBUTES
+export declare const WORKFLOW_CALL_ATTRIBUTES: {
+  readonly mode: "coeval.workflow.call.mode";
+  readonly outcome: "coeval.workflow.call.outcome";
+  readonly run: "coeval.workflow.run.id";
+};
+
+### build/index.d.ts#WORKFLOW_CALL_DURATION
+export declare const WORKFLOW_CALL_DURATION = "coeval.workflow.call.duration";
+
+### build/index.d.ts#WORKFLOW_CALL_FAILURE_EVENT
+export declare const WORKFLOW_CALL_FAILURE_EVENT = "coeval.workflow.call.failure";
+
+### build/index.d.ts#WORKFLOW_CALL_SPAN
+export declare const WORKFLOW_CALL_SPAN = "coeval.workflow.call";
+
+### build/index.d.ts#WorkflowCallOutcome
+type WorkflowCallOutcome = RunStatus | "started" | "error";
 
 ### build/index.d.ts#blobIdsOf
 export declare function blobIdsOf(entries: readonly RunEntry[]): string[];
@@ -562,6 +597,13 @@ type RunEntry = {
   readonly time: number;
   readonly reconciled?: boolean;
 } | {
+  readonly type: "child";
+  readonly at: string;
+  readonly key: string;
+  readonly run: string;
+  readonly mode: "call" | "start";
+  readonly time: number;
+} | {
   readonly type: "step-end";
   readonly instance: string;
   readonly status: StepStatus;
@@ -593,6 +635,7 @@ type RunEntry = {
   readonly until: number;
   readonly time: number;
   readonly due?: number;
+  readonly children?: readonly string[];
   readonly nonce?: string;
 };
 

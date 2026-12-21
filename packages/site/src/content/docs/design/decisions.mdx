@@ -232,6 +232,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D262 | `compileSqlite` gives SQL text for SQLite with parameters and the stored names of a name map. A list names the parts that differ by design (K308). |
 | D263 | A query follows a `ref` column with a join on `_id`. The field of the `ref` column names its table, and the checks refuse a join to another table (K310). |
 | D264 | A stored query has the ids of its tables, columns and links, so a rename does not change it. A step along a link becomes the joins of `query/1` (K311). |
+| D266 | A step waits for a called workflow or only starts it. The wait is in the record and holds no process, so any runner goes on after a restart (W58). |
 | D268 | `query/1` has `distinct`, set operations, right and full joins, and the totals `median` and `percentile`. The evaluator and SQLite give the same rows (K314). |
 
 ## Open

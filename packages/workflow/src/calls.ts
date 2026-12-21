@@ -97,8 +97,10 @@ function callsOf(doc: unknown): ReadonlyMap<string, Reads> {
     };
     for (const step of listOr(j["steps"])) {
       const s = isEnvelope(step) ? recordOr(step.value) : {};
-      const call = calledBy(s["do"]);
-      if (call !== undefined) readsOf(call);
+      const called = calledBy(s["do"]);
+      if (called !== undefined) readsOf(called);
+      // A step in the mode `start` gives the id of the run. Thus a read of its value reads no output of the workflow.
+      const call = s["mode"] === "start" ? undefined : called;
       // The value of a call in an input goes into the input as one value.
       for (const inner of callsIn(isEnvelope(s["do"]) ? s["do"].value : undefined)) readsOf(inner).whole = true;
       for (const field of ["if", "do", "env"]) readIn(s[field]);
@@ -128,6 +130,7 @@ const procedureKey = (id: string, doc: unknown, options: WorkflowCallOptions): s
  *
  * - A call names the path of `procedureOfWorkflow`: the prefix, the workspace and the id.
  * - A read is a reference to a step that makes the call, or to `pass.value` in the repeat rule of that step.
+ * - A step in the mode `start` gives the id of the run, thus a read of its value is not a read of an output.
  * - A reference with no output name, and a call in an input of another call, read all the outputs: `whole` is true.
  * - A workflow that calls itself is one of its own callers.
  * - The first workflow with an id counts. Thus a host puts the edited document before the saved ones.
