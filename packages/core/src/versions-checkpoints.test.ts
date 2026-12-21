@@ -122,6 +122,14 @@ describe("the drift of a checkpoint", () => {
   it("gives the problem of the replay", () => {
     expect(checkpointDrift(records, [], { version: 1, doc: {} })).toEqual(err({ kind: "missing", version: 1 }));
   });
+
+  it("[VER.CHECKPOINT-DRIFT] gives the problem of a checkpoint whose document is bad", () => {
+    const steps = stepsOf([{}]);
+    for (const doc of [null, 5, [], { a: Number.NaN }]) {
+      const drift = checkpointDrift(records, steps, { version: 1, doc: doc as unknown as Doc });
+      expect(drift.tag === "err" ? drift.error.kind : drift).toBe("checkpoint");
+    }
+  });
 });
 
 describe("the checks of a checkpoint document", () => {

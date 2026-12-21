@@ -7631,7 +7631,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - `nearestCheckpoint` gives the start of a replay, so a host loads only the version documents after it.
 - The reader of the algebra reads the checkpoint, because it comes from a store. A bad document gives the new problem `checkpoint`.
 - `readCheckpoint` and `checkpointProblems` check the stored document, with a JSON Pointer to each bad field.
-- `checkpointDrift` replays the versions and gives the changes from the replay to the checkpoint. An empty list is a good checkpoint.
+- `checkpointDrift` replays the versions and gives the changes from the replay to the checkpoint. An empty list is a good checkpoint. A bad document gives the problem `checkpoint`.
 - The versions stay the source of truth. A host can remove each checkpoint and make it again.
 
 **The speed gate.** `bench/checkpoints.ts` compares the replay with checkpoints and the full replay, at 10, 1,000 and 100,000 versions. The limits of the ratio are 1.5, 0.4 and 0.1. The two arms are in one run on one machine, so the claim does not depend on the machine. The gate is a part of the bench job of `bench.yml`, through `paths.ts`.

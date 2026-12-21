@@ -214,6 +214,7 @@ export function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: rea
 /**
  * This function checks a checkpoint against the versions. It gives the changes from the replay to the document of the
  * checkpoint, and an empty list for a good checkpoint. The replay starts at an earlier checkpoint, or from the empty document.
+ * The reader of the algebra reads the document of the checkpoint first, and a bad document gives the problem `checkpoint`.
  */
 export function checkpointDrift<D, C, P>(
   algebra: ChangeAlgebra<D, C, P>,
@@ -223,7 +224,9 @@ export function checkpointDrift<D, C, P>(
 ): Result<readonly C[], ReplayProblem<P>> {
   const earlier = checkpoints.filter((other) => other.version < checkpoint.version);
   const replay = replayAt(algebra, versions, checkpoint.version, earlier);
-  return replay.tag === "ok" ? ok(algebra.diff(replay.value, checkpoint.doc)) : replay;
+  if (replay.tag === "err") return replay;
+  const read = algebra.read(checkpoint.doc);
+  return read.tag === "ok" ? ok(algebra.diff(replay.value, read.value)) : err({ kind: "checkpoint", version: checkpoint.version, problems: read.error });
 }
 
 /**

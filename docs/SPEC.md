@@ -833,7 +833,7 @@ The entry `/versions` keeps the versions of a document and the proposals against
 | VER.FIRST | The first changes of a document, applied to the empty document, give that document again. |
 | VER.STALE | A decide of a proposal whose base is older than the head has the mark `rebased`, or gives a problem. A result with no mark is the same document as the apply of the kept changes to the base (D270). |
 | VER.CHECKPOINT | A replay that starts at a checkpoint gives the same document as the full replay. It applies only the versions after the checkpoint (D271). |
-| VER.CHECKPOINT-DRIFT | The drift of a checkpoint is an empty list when its document is the replay at its version. Else it is the diff from the replay to its document. |
+| VER.CHECKPOINT-DRIFT | The drift of a checkpoint is an empty list when its document is the replay at its version. Else it is the diff from the replay to its document. A bad document gives the problem `checkpoint`. |
 
 ## Queries over tables
 
