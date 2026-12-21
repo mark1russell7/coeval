@@ -3,6 +3,7 @@
  *
  * A version document holds the changes from the version before. The replay applies them in order. A proposal holds changes
  * against one base version, with one decision for each change. The decide applies the kept changes to the head document.
+ * When the head moved after the base, the result says so, with the words of the changes against the head document (D270).
  * The entry has no I/O and no store: a host keeps the documents in its own collections.
  */
 
@@ -21,7 +22,10 @@ export interface ChangeAlgebra<D, C, P = unknown> {
   readonly apply: (doc: D, changes: readonly C[]) => Result<D, readonly P[]>;
   /** This function reads a document from data, or gives its problems. */
   readonly read: (data: unknown) => Result<D, readonly P[]>;
-  /** This function gives the words of one change for a person. `before` is the document that the change applies to. */
+  /**
+   * This function gives the words of one change for a person. `before` is the document that the change applies to. The
+   * words read the target of the change from `before`. Thus a change by position names the item that it changes in `before`.
+   */
   readonly changeText: (change: C, before: D) => string;
   /** This function gives the words of one problem for a person. */
   readonly problemText: (problem: P) => string;
@@ -166,10 +170,37 @@ export function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, before: D,
   });
 }
 
+/** A document and its version number. */
+export interface DocAt<D> {
+  readonly version: number;
+  readonly doc: D;
+}
+
 /** The part of a proposal that the decide needs. */
 export interface DecideProposal<C> {
+  /** The version that the changes apply to. */
+  readonly base: number;
   readonly changes: readonly C[];
   readonly decided?: ProposalEnd | undefined;
+}
+
+/** The mark of a proposal on an old base: the head version is later than the base version. */
+export interface Rebase {
+  /** The version that the changes were made against. */
+  readonly base: number;
+  /** The head version, which the kept changes apply to. */
+  readonly head: number;
+  /** The words of each change of the proposal, against the head document. */
+  readonly words: readonly string[];
+}
+
+/**
+ * This function tells if the head moved after the base of a proposal. It gives the words of each change against the head
+ * document, or `undefined` when the base is the head version. A host shows these words before the person decides.
+ */
+export function rebaseOf<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: Pick<DecideProposal<C>, "base" | "changes">): Rebase | undefined {
+  if (proposal.base === head.version) return undefined;
+  return { base: proposal.base, head: head.version, words: changeWords(algebra, head.doc, proposal.changes) };
 }
 
 /** The result of a decide. */
@@ -182,6 +213,8 @@ export interface Decision<D, C> {
   readonly decisions: readonly ProposalDecision[];
   /** The changes of the new version: the diff from the head document. An empty list makes no version. */
   readonly changes: readonly C[];
+  /** The mark of a proposal on an old base. A proposal on the head version has no mark. */
+  readonly rebased?: Rebase | undefined;
 }
 
 /** A problem of a decide. */
@@ -190,6 +223,8 @@ export type DecideProblem<P> =
   | { readonly kind: "decided" }
   /** A position to keep is not a position of a change. */
   | { readonly kind: "position"; readonly positions: readonly number[]; readonly count: number }
+  /** The base of the proposal is not a version from 1 to the head version. */
+  | { readonly kind: "base"; readonly base: number; readonly head: number }
   /** The kept changes do not fit the head document, or give a bad document. Nothing changes. */
   | { readonly kind: "misfit"; readonly problems: readonly P[] };
 
@@ -200,6 +235,8 @@ export function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, prob
       return "the proposal is decided";
     case "position":
       return `the proposal has ${problem.count} changes, so ${problem.positions.join(", ")} is not a position`;
+    case "base":
+      return `the base ${problem.base} is not a version from 1 to the head version ${problem.head}`;
     case "misfit":
       return `the kept changes do not fit the head document: ${problem.problems.map(algebra.problemText).join("; ")}`;
   }
@@ -207,22 +244,27 @@ export function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, prob
 
 /**
  * This function keeps the changes at the positions `keep` and drops the others.
- * The kept changes apply to the head document, not to the base version of the proposal.
+ * The kept changes apply to the head document, not to the base version of the proposal. When the head moved after the
+ * base, the result has the mark `rebased`. The new document can then differ from the document that the proposal showed.
  * A decide that keeps no change, or whose changes change nothing, makes no version.
  */
-export function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, now: D, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>> {
+export function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>> {
   if (proposal.decided !== undefined) return err({ kind: "decided" });
+  const { base } = proposal;
+  if (!Number.isSafeInteger(base) || base < 1 || base > head.version) return err({ kind: "base", base, head: head.version });
   const count = proposal.changes.length;
   const positions = new Set(keep);
   const wrong = [...positions].filter((n) => !Number.isSafeInteger(n) || n < 0 || n >= count).sort((a, b) => a - b);
   if (wrong.length > 0) return err({ kind: "position", positions: wrong, count });
   const kept = proposal.changes.filter((_change, n) => positions.has(n));
   const decisions = proposal.changes.map((_change, n): ProposalDecision => (positions.has(n) ? "kept" : "dropped"));
-  if (kept.length === 0) return ok({ doc: now, kept, decisions, changes: [] });
-  const applied = algebra.apply(now, kept);
+  const rebased = rebaseOf(algebra, head, proposal);
+  const mark = rebased === undefined ? {} : { rebased };
+  if (kept.length === 0) return ok({ doc: head.doc, kept, decisions, changes: [], ...mark });
+  const applied = algebra.apply(head.doc, kept);
   const after = applied.tag === "ok" ? algebra.read(applied.value) : applied;
   if (after.tag === "err") return err({ kind: "misfit", problems: after.error });
-  return ok({ doc: after.value, kept, decisions, changes: algebra.diff(now, after.value) });
+  return ok({ doc: after.value, kept, decisions, changes: algebra.diff(head.doc, after.value), ...mark });
 }
 
 /** The answer to a write that read an old version: the version that it read, and the head version. */

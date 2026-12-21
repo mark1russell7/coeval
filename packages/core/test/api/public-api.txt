@@ -590,6 +590,7 @@ ChangeAlgebra: build/versions.d.ts#ChangeAlgebra
 DecideProblem: build/versions.d.ts#DecideProblem
 DecideProposal: build/versions.d.ts#DecideProposal
 Decision: build/versions.d.ts#Decision
+DocAt: build/versions.d.ts#DocAt
 DocCheckOptions: build/versions.d.ts#DocCheckOptions
 EDIT_HISTORY_LIMIT: build/versions.d.ts#EDIT_HISTORY_LIMIT
 EditHistory: build/versions.d.ts#EditHistory
@@ -600,6 +601,7 @@ ProposalDecision: build/versions.d.ts#ProposalDecision
 ProposalDoc: build/versions.d.ts#ProposalDoc
 ProposalEnd: build/versions.d.ts#ProposalEnd
 ProposalFields: build/versions.d.ts#ProposalFields
+Rebase: build/versions.d.ts#Rebase
 ReplayProblem: build/versions.d.ts#ReplayProblem
 VersionConflict: build/versions.d.ts#VersionConflict
 VersionDoc: build/versions.d.ts#VersionDoc
@@ -619,6 +621,7 @@ proposalId: build/versions.d.ts#proposalId
 proposalProblems: build/versions.d.ts#proposalProblems
 readProposal: build/versions.d.ts#readProposal
 readVersion: build/versions.d.ts#readVersion
+rebaseOf: build/versions.d.ts#rebaseOf
 recordEdit: build/versions.d.ts#recordEdit
 redo: build/versions.d.ts#redo
 replayAt: build/versions.d.ts#replayAt
@@ -3916,12 +3919,17 @@ export type DecideProblem<P> = {
   readonly positions: readonly number[];
   readonly count: number;
 } | {
+  readonly kind: "base";
+  readonly base: number;
+  readonly head: number;
+} | {
   readonly kind: "misfit";
   readonly problems: readonly P[];
 };
 
 ### build/versions.d.ts#DecideProposal
 export interface DecideProposal<C> {
+  readonly base: number;
   readonly changes: readonly C[];
   readonly decided?: ProposalEnd | undefined;
 }
@@ -3932,6 +3940,13 @@ export interface Decision<D, C> {
   readonly kept: readonly C[];
   readonly decisions: readonly ProposalDecision[];
   readonly changes: readonly C[];
+  readonly rebased?: Rebase | undefined;
+}
+
+### build/versions.d.ts#DocAt
+export interface DocAt<D> {
+  readonly version: number;
+  readonly doc: D;
 }
 
 ### build/versions.d.ts#DocCheckOptions
@@ -3996,6 +4011,13 @@ export interface ProposalFields<C> {
   readonly decided?: ProposalEnd | undefined;
 }
 
+### build/versions.d.ts#Rebase
+export interface Rebase {
+  readonly base: number;
+  readonly head: number;
+  readonly words: readonly string[];
+}
+
 ### build/versions.d.ts#ReplayProblem
 export type ReplayProblem<P> = {
   readonly kind: "range";
@@ -4051,7 +4073,7 @@ export declare function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, be
 export declare function conflictOf(read: number, head: number): VersionConflict | undefined;
 
 ### build/versions.d.ts#decide
-export declare function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, now: D, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>>;
+export declare function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>>;
 
 ### build/versions.d.ts#decideProblemText
 export declare function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, problem: DecideProblem<P>): string;
@@ -4079,6 +4101,9 @@ export declare function readProposal<C, K extends string = "subject">(data: unkn
 
 ### build/versions.d.ts#readVersion
 export declare function readVersion<C, K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): Result<VersionDoc<C, K>, readonly FieldProblem[]>;
+
+### build/versions.d.ts#rebaseOf
+export declare function rebaseOf<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: Pick<DecideProposal<C>, "base" | "changes">): Rebase | undefined;
 
 ### build/versions.d.ts#recordEdit
 export declare function recordEdit<D>(history: EditHistory<D>, next: D, options?: EditOptions): EditHistory<D>;
