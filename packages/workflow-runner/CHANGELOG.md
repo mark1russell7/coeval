@@ -1,5 +1,27 @@
 # @mark1russell7/workflow-runner
 
+## 0.6.0
+
+### Minor Changes
+
+- 16d074f: A step calls a workflow in one of two modes (D266). With the field `mode` as `call`, the step waits for the outputs of the called run. With `start`, it gives the run id. The optional port `workflow` of the runner gives the document, and the runner starts the run in the same store. The wait is in the record: a caller releases its lease, and any runner goes on after the end of the called run. A reader of records that knows each kind of entry must read the new kind `child`. A resume after a late stop keeps the outputs of the run.
+
+### Patch Changes
+
+- 16d074f: Each run gives a tree of OpenTelemetry spans: the run, its jobs and its steps. A pass of a repeated step has its own span. Each error of a step is an event on its span, with the text after the port `redact`.
+  
+  A workflow that a step starts is in the trace of its parent. The `start` entry of a record has the optional field `traceparent`, so a resume continues the trace of the run.
+  
+  The package exports the names `WORKFLOW_SPANS` and `WORKFLOW_ATTRIBUTES`. It uses the global tracer of `@opentelemetry/api`. With no provider, the spans do nothing.
+  
+  PATCH: new spans, new exports and an optional field. Before 1.0.0, a feature is a PATCH.
+- Updated dependencies [16d074f]
+- Updated dependencies [16d074f]
+- Updated dependencies [37e825c]
+- Updated dependencies [37e825c]
+  - @mark1russell7/coeval@0.40.0
+  - @mark1russell7/workflow@0.4.3
+
 ## 0.5.9
 
 ### Patch Changes

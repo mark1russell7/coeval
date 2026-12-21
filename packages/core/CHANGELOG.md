@@ -2,6 +2,25 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.40.0
+
+### Minor Changes
+
+- 37e825c: A replay of the entry `/versions` can start at a checkpoint, so a document with many versions reads fast. A checkpoint document holds the whole document at one version.
+  `replayAt` takes a list of checkpoints as an optional parameter, and it applies only the versions after the nearest one. `isCheckpointVersion` and `nearestCheckpoint` tell a host which checkpoints to make and which versions to load. `checkpointDrift` compares a checkpoint with the versions. `readCheckpoint` checks the stored document.
+  
+  MINOR: `ReplayProblem` has the new kind `checkpoint`, and a reader that knows each kind must read it. Before 1.0.0, a breaking change is a MINOR.
+- 37e825c: The `decide` of the entry `/versions` no longer merges a proposal on an old base in silence. Its second parameter is the head as `{ version, doc }`, and the proposal gives its `base`.
+  When the head moved after the base, the result has `rebased`: the base, the head and the words of each change against the head document. The new function `rebaseOf` gives the same mark before the decide. A base that is not a version up to the head gives the new problem `base`.
+  
+  To move, change `decide(algebra, doc, proposal, keep)` to `decide(algebra, { version, doc }, proposal, keep)`. A document of the type `ProposalDoc` has its `base`.
+  
+  MINOR: a changed parameter and a new kind of `DecideProblem`. Before 1.0.0, a breaking change is a MINOR.
+
+### Patch Changes
+
+- 16d074f: The entry `/versions` has `mapHistory`. It changes each document of an edit history, for example for a move to another place. The change adds no step of undo, and a clean document stays clean. PATCH: before 1.0.0, a new feature is a PATCH.
+
 ## 0.39.9
 
 ### Patch Changes
