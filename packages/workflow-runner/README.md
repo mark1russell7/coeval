@@ -146,7 +146,7 @@ workflow.run Build
 | `workflow.status` | all | The final status, as in the record |
 | `error.type` | all | The code of the error, for example `#CALL!`, or the final status |
 
-`WORKFLOW_ATTRIBUTES` and `WORKFLOW_SPANS` export these names. The decision D272 in `docs/DECISIONS.md` gives the reasons.
+`WORKFLOW_ATTRIBUTES` and `WORKFLOW_SPANS` export these names. The decision D274 in `docs/DECISIONS.md` gives the reasons.
 
 ## The run graph
 

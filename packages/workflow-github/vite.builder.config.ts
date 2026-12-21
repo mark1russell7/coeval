@@ -17,7 +17,7 @@ function sheetFile(): Plugin {
 
 /**
  * The build of the entry /builder: one ES module for a host page that mounts it. The module holds React and each
- * package that the builder uses, so it has no import. This build empties the folder, and `tsdown` then adds the other files.
+ * package that the builder uses, so it has no import. This build empties the folder. `vite.catalog.config.ts` and `tsdown` then add the other files.
  */
 export default defineConfig({
   plugins: [react(), sheetFile()],
