@@ -1,9 +1,8 @@
 import { behaviorCheck } from "@mark1russell7/rigor-testkit/behavior";
-import { err, ok, type Result } from "@mark1russell7/optional";
+import { err, ok } from "@mark1russell7/optional";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
-  type ChangeAlgebra,
   changeWords,
   conflictOf,
   decide,
@@ -15,61 +14,10 @@ import {
   readVersion,
   replayAt,
   replayProblemText,
-  type VersionStep,
   versionId,
   versionProblems,
 } from "./versions.ts";
-
-/* The algebra of the tests: a document is a record of numbers. A change sets or removes one key. */
-
-type Doc = Readonly<Record<string, number>>;
-type Change = { readonly op: "set"; readonly key: string; readonly value: number } | { readonly op: "remove"; readonly key: string };
-type Problem = { readonly key: string; readonly text: string };
-
-const has = (doc: Doc, key: string): boolean => Object.hasOwn(doc, key);
-
-const records: ChangeAlgebra<Doc, Change, Problem> = {
-  empty: () => ({}),
-  diff: (before, after) => {
-    const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
-    const out: Change[] = [];
-    for (const key of keys) {
-      if (!has(after, key)) out.push({ op: "remove", key });
-      else if (!has(before, key) || before[key] !== after[key]) out.push({ op: "set", key, value: after[key]! });
-    }
-    return out;
-  },
-  apply: (doc, changes): Result<Doc, readonly Problem[]> => {
-    const next: Record<string, number> = { ...doc };
-    for (const change of changes) {
-      if (change.op === "remove") {
-        if (!has(next, change.key)) return err([{ key: change.key, text: "removes an unknown key" }]);
-        delete next[change.key];
-      } else next[change.key] = change.value;
-    }
-    return ok(next);
-  },
-  read: (data): Result<Doc, readonly Problem[]> => {
-    if (typeof data !== "object" || data === null || Array.isArray(data)) return err([{ key: "", text: "is not a record" }]);
-    const bad = Object.entries(data).filter(([, value]) => typeof value !== "number" || !Number.isFinite(value));
-    return bad.length > 0 ? err(bad.map(([key]) => ({ key, text: "is not a finite number" }))) : ok(data as Doc);
-  },
-  changeText: (change, before) => (change.op === "remove" ? `remove ${change.key}` : has(before, change.key) ? `change ${change.key} to ${change.value}` : `add ${change.key} = ${change.value}`),
-  problemText: (problem) => `${problem.key} ${problem.text}`,
-  isChange: (value) => typeof value === "object" && value !== null && ((value as { op?: unknown }).op === "set" || (value as { op?: unknown }).op === "remove"),
-};
-
-const docArb: fc.Arbitrary<Doc> = fc.dictionary(fc.constantFrom("a", "b", "c", "d", "e"), fc.integer({ min: -9, max: 9 }), { maxKeys: 5 });
-
-/** The version steps of a list of documents: version n holds the changes from document n - 1 to document n. */
-function stepsOf(docs: readonly Doc[]): VersionStep<Change>[] {
-  let before: Doc = records.empty();
-  return docs.map((doc, n) => {
-    const step = { version: n + 1, changes: records.diff(before, doc) };
-    before = doc;
-    return step;
-  });
-}
+import { type Change, type Doc, docArb, records, stepsOf } from "./versions.test-support.ts";
 
 describe("the laws of the versions", () => {
   it("[VER.REPLAY] the replay of the diffs gives each document, for the versions in any order", () => {
@@ -89,7 +37,7 @@ describe("the laws of the versions", () => {
     const inputs = fc.sample(fc.tuple(docArb, docArb), { seed: 1207, numRuns: 150 });
     const viaDecide = ([now, target]: readonly [Doc, Doc]) => {
       const changes = records.diff(now, target);
-      const decision = decide(records, now, { changes }, changes.keys());
+      const decision = decide(records, { version: 1, doc: now }, { base: 1, changes }, changes.keys());
       return decision.tag === "ok" ? ok(decision.value.doc) : decision;
     };
     const viaApply = ([now, target]: readonly [Doc, Doc]) => records.apply(now, records.diff(now, target));
@@ -102,7 +50,7 @@ describe("the laws of the versions", () => {
     fc.assert(
       fc.property(docArb, docArb, (now, target) => {
         const changes = records.diff(now, target);
-        const decision = decide(records, now, { changes }, []);
+        const decision = decide(records, { version: 1, doc: now }, { base: 1, changes }, []);
         expect(decision.tag).toBe("ok");
         if (decision.tag !== "ok") return;
         expect(decision.value.doc).toBe(now);
@@ -175,22 +123,24 @@ describe("the decide", () => {
     { op: "remove", key: "b" },
   ];
 
+  const empty = { version: 1, doc: {} };
+
   it("keeps some changes and applies them to the head document", () => {
-    const decision = decide(records, { b: 5 }, { changes }, [1]);
+    const decision = decide(records, { version: 2, doc: { b: 5 } }, { base: 2, changes }, [1]);
     expect(decision).toEqual(ok({ doc: {}, kept: [changes[1]], decisions: ["dropped", "kept"], changes: [{ op: "remove", key: "b" }] }));
   });
 
   it("makes no version when the kept changes change nothing", () => {
-    const decision = decide(records, { a: 1 }, { changes }, [0]);
+    const decision = decide(records, { version: 2, doc: { a: 1 } }, { base: 2, changes }, [0]);
     expect(decision.tag === "ok" && decision.value.changes).toEqual([]);
   });
 
   it("refuses a decided proposal, a wrong position and kept changes that do not fit", () => {
-    const decided = decide(records, {}, { changes, decided: { at: "2026-12-07T15:00:00Z", by: "owner", version: null } }, [0]);
+    const decided = decide(records, empty, { base: 1, changes, decided: { at: "2026-12-07T15:00:00Z", by: "owner", version: null } }, [0]);
     expect(decided.tag === "err" && decideProblemText(records, decided.error)).toBe("the proposal is decided");
-    const wrong = decide(records, {}, { changes }, [5, -1, 0]);
+    const wrong = decide(records, empty, { base: 1, changes }, [5, -1, 0]);
     expect(wrong.tag === "err" && decideProblemText(records, wrong.error)).toBe("the proposal has 2 changes, so -1, 5 is not a position");
-    const misfit = decide(records, {}, { changes }, [0, 1]);
+    const misfit = decide(records, empty, { base: 1, changes }, [0, 1]);
     expect(misfit.tag === "err" && decideProblemText(records, misfit.error)).toBe("the kept changes do not fit the head document: b removes an unknown key");
   });
 });

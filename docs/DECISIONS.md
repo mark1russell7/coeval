@@ -7594,3 +7594,54 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - `-[:name]-` with no direction as a step. Rejected. A link has one name for each side, and the arrow tells which side names it.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`, and a new value of `QueryNameOperation`. The problems of a link or a column that does not exist get more words. Before 1.0.0, a feature is a PATCH.
+
+## D270 (2026-12-21): a decide on an old base marks its result, and a host gives the head version
+
+**Context.** `decide` applied the kept changes to the head document, and it did not read the base version of the proposal (D257). A change by position can fit a newer document and change the wrong item. A change by id can put an old value back. In both cases, the result had no sign of it, and the person read the words of the changes against the old document.
+
+**The decision.**
+
+- `decide` takes the head as `{ version, doc }`, and the proposal gives its `base`. A host cannot leave the versions out.
+- The head version can be later than the base. The result then has the mark `rebased`: the base, the head, and the words of each change against the head document.
+- `rebaseOf` gives the same mark before a decide. A host shows it with an open proposal, so the person decides on words that are true for the head.
+- The write of the decide names the head version that the person read. `conflictOf` refuses it when the head moved again.
+- A base that is not a version from 1 to the head version gives the new problem `base`.
+- The contract of `changeText` is clear: the words read the target of the change from `before`.
+- The law VER.STALE holds for three algebras: changes by key, changes by position, and the change algebra of `@mark1russell7/board`. The board algebra needs no change.
+
+**Alternatives.**
+
+- An expected value in each change, so that an old change gives a conflict. Rejected. Each document type then changes its format, and the stored versions and proposals need a migration.
+- A refusal of each proposal on an old base. Rejected. Most proposals do not touch the part that moved, and the helper then makes each one again.
+- An optional head version. Rejected. A host that leaves it out keeps the silent merge.
+
+**Limits.** The mark tells that the head moved. It does not tell which change meets a later edit of the same part. The words of a change can also be the same against the two documents, for example `changed a box`.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. The second parameter of `decide` changes, the proposal needs `base`, and `DecideProblem` has a new kind. Before 1.0.0, a breaking change is a MINOR.
+
+## D271 (2026-12-21): a replay starts at the nearest checkpoint, and a checkpoint is a document that the host can make again
+
+**Context.** `replayAt` applied the diff of each version from the empty document (D257). Its time grew with the count of the versions. A document with thousands of versions paid that time at each read.
+
+**The decision.**
+
+- A checkpoint document holds the whole document at one version. Its id is `<subject>-c<version>`, and it has a subject, a version, a time and the field `doc`.
+- `replayAt` takes a list of checkpoints as an optional parameter. It starts from the latest checkpoint at or before the asked version, and it applies only the later versions.
+- A host makes a checkpoint after each `CHECKPOINT_EVERY` versions, which is 100. `isCheckpointVersion` tells the versions. A replay then applies at most 99 diffs.
+- `nearestCheckpoint` gives the start of a replay, so a host loads only the version documents after it.
+- The reader of the algebra reads the checkpoint, because it comes from a store. A bad document gives the new problem `checkpoint`.
+- `readCheckpoint` and `checkpointProblems` check the stored document, with a JSON Pointer to each bad field.
+- `checkpointDrift` replays the versions and gives the changes from the replay to the checkpoint. An empty list is a good checkpoint. A bad document gives the problem `checkpoint`.
+- The versions stay the source of truth. A host can remove each checkpoint and make it again.
+
+**The speed gate.** `bench/checkpoints.ts` compares the replay with checkpoints and the full replay, at 10, 1,000 and 100,000 versions. The limits of the ratio are 1.5, 0.4 and 0.1. The two arms are in one run on one machine, so the claim does not depend on the machine. The gate is a part of the bench job of `bench.yml`, through `paths.ts`.
+
+**Alternatives.**
+
+- The whole document in each version document. Rejected. A large document with small changes then fills the store (D257).
+- A cache of the last replay in the entry. Rejected. The entry has no state, and a new process starts with an empty cache.
+- A full replay in place of a bad checkpoint. Rejected. The fault then stays in the store with no sign of it.
+
+**Limits.** A replay trusts a checkpoint that reads as a good document. Only `checkpointDrift` finds a good document of the wrong version, so a host starts it on a schedule. `replayAt` also looks at each version of its list one time.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR, in the same release as D270. `ReplayProblem` has a new kind, and a reader that knows each kind must read it. The other parts are new or optional.

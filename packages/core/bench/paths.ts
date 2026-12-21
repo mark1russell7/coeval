@@ -61,6 +61,7 @@ import { caseRatios, resultRows, resultVerdict, type PairedTime, type ResultRow,
 import { freshRun, type FreshArm, type FreshRecord } from "@mark1russell7/rigor-bench/fresh";
 import { median } from "@mark1russell7/rigor-statistics";
 import type { Measured } from "./cases.ts";
+import { checkpointGate, GATE_ROUNDS } from "./checkpoints.ts";
 import { limitsOf } from "./limits.ts";
 import { ACCEPTED, armHash, caseVerdict, fallbackMark, resultHash, verdictRule, type BenchCase, type BenchMode, type BenchRun } from "./merge.ts";
 import { SAMPLES, TARGET_MS, WARMUP } from "./settings.ts";
@@ -304,6 +305,8 @@ async function main(): Promise<void> {
   const json = process.env["BENCH_JSON"];
   if (json !== undefined && json !== "") writeFileSync(json, `${JSON.stringify(record, null, 2)}\n`);
   if (results.outcome === "fail") process.exitCode = 1;
+  // The gate of the replay from a checkpoint compares two arms of the head only, thus it needs no base (K320, D271).
+  if (!(await checkpointGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
 }
 
 // The mode run `mode.ts` imports the functions of this file, and only a start of this file runs the bench.
