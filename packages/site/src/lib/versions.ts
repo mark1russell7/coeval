@@ -229,7 +229,7 @@ export function decideProposal(state: VersionsState): VersionsState {
   const conflict = conflictOf(proposal.base, headOf(state));
   if (conflict !== undefined) return { ...state, last: { kind: "conflict", conflict, what: "decide" } };
   const keep = proposal.keep.flatMap((kept, n) => (kept ? [n] : []));
-  const out = decide(fieldChanges, headDoc(state), { changes: proposal.changes }, keep);
+  const out = decide(fieldChanges, { version: headOf(state), doc: headDoc(state) }, { base: proposal.base, changes: proposal.changes }, keep);
   if (out.tag === "err") return { ...state, last: { kind: "problem", text: decideProblemText(fieldChanges, out.error) } };
   const dropped = proposal.changes.length - out.value.kept.length;
   if (out.value.changes.length === 0) return { ...state, proposal: undefined, last: { kind: "decided", version: null, kept: out.value.kept.length, dropped } };
