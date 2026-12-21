@@ -1,5 +1,25 @@
 # @mark1russell7/workflow-github
 
+## 0.1.34
+
+### Patch Changes
+
+- 16d074f: The builder asks before the menu Open, a starter or pasted YAML replaces unsaved edits. A choice in the workspace menu is not an edit, thus an empty workflow shows no count of problems. The tray of blocks is in the place of the selected value, thus it covers no row of the form. The span `workflow.builder.replace` tells each request and each answer. PATCH: fixes, and before 1.0.0 a new feature is a PATCH.
+- 16d074f: A step calls a workflow in one of two modes (D266). With the field `mode` as `call`, the step waits for the outputs of the called run. With `start`, it gives the run id. The optional port `workflow` of the runner gives the document, and the runner starts the run in the same store. The wait is in the record: a caller releases its lease, and any runner goes on after the end of the called run. A reader of records that knows each kind of entry must read the new kind `child`. A resume after a late stop keeps the outputs of the run.
+- e9501dd: The new entries `/catalog` and `/catalog/records` give the builder and the run view as components of the catalog of splay. Each has a component record and a mount function, with a span and metrics for each render and a log record for a wrong row.
+  
+  The builder has the new optional props `doc` and `onEdit`. `onEdit` gets each edit as `{ change, doc }`: the typed change and the new document.
+  
+  PATCH: a new entry and new optional props. The version is before 1.0.0, and nothing is removed.
+- Updated dependencies [16d074f]
+- Updated dependencies [16d074f]
+- Updated dependencies [16d074f]
+- Updated dependencies [37e825c]
+- Updated dependencies [37e825c]
+  - @mark1russell7/coeval@0.40.0
+  - @mark1russell7/workflow-runner@0.6.0
+  - @mark1russell7/workflow@0.4.3
+
 ## 0.1.33
 
 ### Patch Changes
