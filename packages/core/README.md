@@ -215,6 +215,8 @@ The entry `@mark1russell7/coeval/versions` keeps the versions of a document and 
 - A version document holds the changes from the version before. `replayAt` gives the document at a version.
 - A proposal holds changes against one base version, and one decision for each change.
 - `decide` applies the kept changes to the head document. A decide that keeps no change makes no version.
+- A proposal can have an old base. The result then has the mark `rebased`, with the words of the changes against the head document (D270).
+- `rebaseOf` gives this mark before the decide. Show its words to the person who decides.
 - `conflictOf` gives `CONFLICT` when a write read an old version.
 - An edit history gives undo and redo of an open document, and tells if it has changes after the last save.
 
@@ -236,8 +238,11 @@ const numbers: ChangeAlgebra<Doc, Change, string> = {
 
 replayAt(numbers, [{ version: 1, changes: [{ key: "a", value: 1 }] }], 1);
 // => { tag: "ok", value: { a: 1 } }
-decide(numbers, { a: 1 }, { changes: [{ key: "a", value: 2 }, { key: "b", value: 3 }] }, [1]);
+const changes = [{ key: "a", value: 2 }, { key: "b", value: 3 }];
+decide(numbers, { version: 1, doc: { a: 1 } }, { base: 1, changes }, [1]);
 // => ok: the document { a: 1, b: 3 }, the decisions ["dropped", "kept"], and the changes of one new version
+decide(numbers, { version: 2, doc: { a: 5 } }, { base: 1, changes }, [1]);
+// => ok, with rebased: { base: 1, head: 2, words: ["set a to 2", "set b to 3"] }
 ```
 
 | Name | What it is |
@@ -248,7 +253,9 @@ decide(numbers, { a: 1 }, { changes: [{ key: "a", value: 2 }, { key: "b", value:
 | `replayAt`, `ReplayProblem`, `replayProblemText` | The document at a version from the versions in any order, or the problem |
 | `firstChanges` | The changes of version 1: the diff from the empty document |
 | `changeWords` | The words of each change of a list, each with the document before it |
-| `decide`, `Decision`, `DecideProblem`, `decideProblemText` | The kept changes on the head document, or the problem |
+| `decide`, `Decision`, `DecideProposal`, `DecideProblem`, `decideProblemText` | The kept changes on the head document, or the problem |
+| `DocAt` | A document and its version number |
+| `rebaseOf`, `Rebase` | The mark of a proposal on an old base: the base, the head and the words of each change against the head document |
 | `conflictOf`, `VersionConflict` | The conflict rule of a write |
 | `versionProblems`, `proposalProblems`, `readVersion`, `readProposal`, `FieldProblem` | The checks of the two documents, with a JSON Pointer to each bad field |
 | `EditHistory`, `historyOf`, `recordEdit`, `EditOptions`, `EDIT_HISTORY_LIMIT` | The edit history of an open document. Edits of one group in a time window are one step of undo |

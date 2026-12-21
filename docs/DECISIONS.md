@@ -7594,3 +7594,27 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - `-[:name]-` with no direction as a step. Rejected. A link has one name for each side, and the arrow tells which side names it.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`, and a new value of `QueryNameOperation`. The problems of a link or a column that does not exist get more words. Before 1.0.0, a feature is a PATCH.
+
+## D270 (2026-12-21): a decide on an old base marks its result, and a host gives the head version
+
+**Context.** `decide` applied the kept changes to the head document, and it did not read the base version of the proposal (D257). A change by position can fit a newer document and change the wrong item. A change by id can put an old value back. In both cases, the result had no sign of it, and the person read the words of the changes against the old document.
+
+**The decision.**
+
+- `decide` takes the head as `{ version, doc }`, and the proposal gives its `base`. A host cannot leave the versions out.
+- The head version can be later than the base. The result then has the mark `rebased`: the base, the head, and the words of each change against the head document.
+- `rebaseOf` gives the same mark before a decide. A host shows it with an open proposal, so the person decides on words that are true for the head.
+- The write of the decide names the head version that the person read. `conflictOf` refuses it when the head moved again.
+- A base that is not a version from 1 to the head version gives the new problem `base`.
+- The contract of `changeText` is clear: the words read the target of the change from `before`.
+- The law VER.STALE holds for three algebras: changes by key, changes by position, and the change algebra of `@mark1russell7/board`. The board algebra needs no change.
+
+**Alternatives.**
+
+- An expected value in each change, so that an old change gives a conflict. Rejected. Each document type then changes its format, and the stored versions and proposals need a migration.
+- A refusal of each proposal on an old base. Rejected. Most proposals do not touch the part that moved, and the helper then makes each one again.
+- An optional head version. Rejected. A host that leaves it out keeps the silent merge.
+
+**Limits.** The mark tells that the head moved. It does not tell which change meets a later edit of the same part. The words of a change can also be the same against the two documents, for example `changed a box`.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. The second parameter of `decide` changes, the proposal needs `base`, and `DecideProblem` has a new kind. Before 1.0.0, a breaking change is a MINOR.

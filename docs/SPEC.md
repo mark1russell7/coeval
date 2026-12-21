@@ -831,6 +831,7 @@ The entry `/versions` keeps the versions of a document and the proposals against
 | VER.KEEP-ALL | A decide that keeps each change of a proposal gives the same document as the apply of those changes to the head document. |
 | VER.KEEP-NONE | A decide that keeps no change gives the head document and an empty list of changes. It makes no version. |
 | VER.FIRST | The first changes of a document, applied to the empty document, give that document again. |
+| VER.STALE | A decide of a proposal whose base is older than the head has the mark `rebased`, or gives a problem. A result with no mark is the same document as the apply of the kept changes to the base (D270). |
 
 ## Queries over tables
 
