@@ -7645,3 +7645,29 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** A replay trusts a checkpoint that reads as a good document. Only `checkpointDrift` finds a good document of the wrong version, so a host starts it on a schedule. `replayAt` also looks at each version of its list one time.
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR, in the same release as D270. `ReplayProblem` has a new kind, and a reader that knows each kind must read it. The other parts are new or optional.
+
+## D273 (2026-12-21): the builder and the run view are catalog components, and each edit is an event
+
+**Context.** A host that draws a page from a catalog of components needs, for each visual part, a record of plain data and a mount function. The builder and the run graph had only `mountBuilder` and `mountRunGraph`. These functions take a store and a tracer, and they give no event for an edit. A page could not list them, check their input, or follow the edits of a person.
+
+**The decision.**
+
+- The entry `/catalog` of `@mark1russell7/workflow-github` has two records: `workflow.builder` and `workflow.run`. A record has the fields of version 1 of the catalog of splay. The entry `/catalog/records` has the records alone, so a host that lists them loads no React.
+- Each record accepts the shape `table`. The rows of the builder are one workflow document. The rows of the run view are the entries of one run record of `workflow-runner`.
+- The mount is `mount(element, { props, rows, emit, theme, telemetry, logger })`. It gives `{ update(rows, props), destroy() }`. The functions are `mountWorkflowBuilder` and `mountWorkflowRun`.
+- A step names its procedure from the prop `procedures`: a list of keys with a description. The mount makes a manifest from it, so the catalog of the builder is the list of the host. Without the prop, the catalog is empty.
+- The builder has the new props `doc` and `onEdit`. Each edit calls `onEdit` with `{ change, doc }`. The change is an operation of the table of operations with its input, or `undo`, `redo` or `load`. The mount gives it to `emit` as the event `edit`.
+- A document in `update` that equals the last edit changes nothing. A document that differs loads in the builder, and it gives no event.
+- Each render has one span and one point of two metrics, through the tracer and the meter that the host gives. A wrong row or prop gives a log record, and the view shows a message. A view that throws shows a message, and the page goes on.
+- The mount follows `color-scheme`, and the property `theme` sets it. The mount gives a default value to each color that the host leaves empty. Each view has a text of its data in a `details` element.
+- One contract test goes over all records. It checks `validate` of splay, each fit, each misfit and the export of the module. It checks the span, the metrics and the log record. It checks that `destroy` removes each node and listener. It also fails when a mount function of the entry `/builder` has no record.
+
+**Alternatives.**
+
+- A new view in plain DOM for each part. Rejected. It copies a builder of 2,700 lines, and the two copies change at different times.
+- The event as a patch of the document. Rejected. The operation is already the typed change, and a host can replay it with `applyOperation`.
+- The records in the main entry. Rejected. A host that lists the records then loads React and the style sheet.
+
+**Limits.** The record names the module `/shared/workflow-github/catalog.js`. A host with another address changes `module.href`. The text of the data is a list of lines for the builder, so it is not a second editor. A new document in `update` replaces the open workflow, with its undo history.
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: a new entry, and the new optional props `doc` and `onEdit`. The version is before 1.0.0, and nothing is removed.

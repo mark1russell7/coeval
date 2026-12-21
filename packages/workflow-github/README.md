@@ -59,6 +59,38 @@ view(); // removes the view
 - A click on a job shows its steps. A click on a step shows the inputs and the outcome of each call, and the output of the step.
 - The slider and the buttons replay the record from its start. **Follow the end** shows each new entry of a live run.
 
+## The catalog components
+
+The entry `@mark1russell7/workflow-github/catalog` gives the builder and the run view as components of the catalog of `@mark1russell7/splay`. Each part has a component record and a mount function. The entry `@mark1russell7/workflow-github/catalog/records` has the records alone, with no React.
+
+| Record | Mount function | Rows |
+| --- | --- | --- |
+| `workflow.builder` | `mountWorkflowBuilder` | One workflow document, as the one row of the shape `table`. |
+| `workflow.run` | `mountWorkflowRun` | The entries of one run record of `@mark1russell7/workflow-runner`, as the rows of the shape `table`. |
+
+```js
+import { mountWorkflowBuilder } from "@mark1russell7/workflow-github/catalog";
+
+const view = mountWorkflowBuilder(element, {
+  props: { procedures: [{ key: "git.clone", description: "Clone a repository" }] },
+  rows: { rows: [doc] },
+  emit: (event, { change, doc }) => save(doc), // the event is "edit"
+  telemetry: { tracer, meter },
+  logger,
+});
+view.update({ rows: [otherDoc] }, props); // a document that differs from the last edit loads
+view.destroy(); // removes the nodes, the style sheet and each listener
+```
+
+- A step names its procedure from the prop `procedures`. Without the prop, the builder has no procedure to offer.
+- Each edit gives the event `edit` with the typed change and the new document. The change is an operation of the table of operations, or `undo`, `redo` or `load`. The builder also has the props `doc` and `onEdit` for the same use.
+- A document in `update` that equals the last edit changes nothing. A document that differs loads in the builder and gives no event.
+- Each render has one span `workflow.catalog.render` and one point of the metrics `workflow.catalog.renders` and `workflow.catalog.render.duration`. The host gives the tracer and the meter.
+- A wrong row or prop gives a log record to the `logger` of the host, and the view shows a message. A view that throws shows a message, and the page goes on.
+- The view follows `color-scheme`. The input `theme` fixes it. The mount sets a default for each color that the host leaves empty, so the host keeps its own theme.
+- Each view has a `details` element with its data as text. The builder gives the lines of the workflow. The run view gives a table of the jobs and the steps.
+- The test `src/catalog/catalog.test.tsx` goes over all records. It fails when a mount function of the entry `/builder` has no record.
+
 ### The colors of the host
 
 The sheet has no palette. It has no hex color, no `:root` block and no dark block. The host page gives each color as a CSS custom property. A host with a dark theme gives a dark value for each color.
