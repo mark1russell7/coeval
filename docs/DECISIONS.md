@@ -7561,6 +7561,8 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A called run that does not succeed fails the step. The time limit of the step ends the wait and does not stop the called run.
 - Each call gives a span, a point of a histogram and, for a failure, a log record. The span starts at the time of the call in the record, so it covers a restart.
 - A stop between the last transition of a run and its entry `end` lost the outputs of the run. A caller then read no outputs. The resume calculates them again from the record.
+- The type of a step in the mode `start` is `{ run }`, also for a job output that reads the step (D265). The pick of a value of another workflow does not read such a step. It adds a call.
+- The runner opens the span of a called run when it writes the first entry of that run. The span is below the step of the caller, and a restart keeps the trace (D270).
 
 **The test.** A test stops the runner after each append of three documents, then starts it with the same or another `holder` id. The caller must have one end with the right outputs. The test fails with no wake and no recovery of a caller, and it fails with a store that has no fence.
 

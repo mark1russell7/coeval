@@ -798,11 +798,11 @@ export declare function newGeneralWorkflow(catalog: Catalog): unknown;
 ### build/index.d.ts#outputChoices
 export declare function outputChoices(doc: unknown, at: readonly Key$1[], catalog?: Catalog): OutputChoice[];
 
-### build/index.d.ts#outputTypesOfCatalog
-export declare function outputTypesOfCatalog(catalog: Catalog | undefined): OutputTypeOf;
-
 ### build/index.d.ts#outputOfStep
 export declare function outputOfStep(step: unknown, output: ValueType | undefined): ValueType | undefined;
+
+### build/index.d.ts#outputTypesOfCatalog
+export declare function outputTypesOfCatalog(catalog: Catalog | undefined): OutputTypeOf;
 
 ### build/index.d.ts#procedureKeysOf
 export declare function procedureKeysOf(doc: unknown): readonly string[];

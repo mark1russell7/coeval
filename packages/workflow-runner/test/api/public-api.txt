@@ -53,11 +53,11 @@ type StepStatus: build/record.chunk.d.ts#StepStatus
 type TriggerEvent: build/record.chunk.d.ts#TriggerEvent
 type TriggerInputs: build/engine.chunk.d.ts#TriggerInputs
 WORKFLOW_ATTRIBUTES: build/index.d.ts#WORKFLOW_ATTRIBUTES
-WORKFLOW_SPANS: build/index.d.ts#WORKFLOW_SPANS
 WORKFLOW_CALL_ATTRIBUTES: build/index.d.ts#WORKFLOW_CALL_ATTRIBUTES
 WORKFLOW_CALL_DURATION: build/index.d.ts#WORKFLOW_CALL_DURATION
 WORKFLOW_CALL_FAILURE_EVENT: build/index.d.ts#WORKFLOW_CALL_FAILURE_EVENT
 WORKFLOW_CALL_SPAN: build/index.d.ts#WORKFLOW_CALL_SPAN
+WORKFLOW_SPANS: build/index.d.ts#WORKFLOW_SPANS
 type WorkflowCallOutcome: build/index.d.ts#WorkflowCallOutcome
 type WorkflowOfCall: build/engine.chunk.d.ts#WorkflowOfCall
 type WorkflowRunner: build/engine.chunk.d.ts#WorkflowRunner
@@ -487,12 +487,6 @@ export declare const WORKFLOW_ATTRIBUTES: {
   readonly error: "error.type";
 };
 
-### build/index.d.ts#WORKFLOW_SPANS
-export declare const WORKFLOW_SPANS: {
-  readonly run: "workflow.run";
-  readonly job: "workflow.job";
-  readonly step: "workflow.step";
-};
 ### build/index.d.ts#WORKFLOW_CALL_ATTRIBUTES
 export declare const WORKFLOW_CALL_ATTRIBUTES: {
   readonly mode: "coeval.workflow.call.mode";
@@ -508,6 +502,13 @@ export declare const WORKFLOW_CALL_FAILURE_EVENT = "coeval.workflow.call.failure
 
 ### build/index.d.ts#WORKFLOW_CALL_SPAN
 export declare const WORKFLOW_CALL_SPAN = "coeval.workflow.call";
+
+### build/index.d.ts#WORKFLOW_SPANS
+export declare const WORKFLOW_SPANS: {
+  readonly run: "workflow.run";
+  readonly job: "workflow.job";
+  readonly step: "workflow.step";
+};
 
 ### build/index.d.ts#WorkflowCallOutcome
 type WorkflowCallOutcome = RunStatus | "started" | "error";
