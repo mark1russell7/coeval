@@ -7594,3 +7594,33 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - `-[:name]-` with no direction as a step. Rejected. A link has one name for each side, and the arrow tells which side names it.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`, and a new value of `QueryNameOperation`. The problems of a link or a column that does not exist get more words. Before 1.0.0, a feature is a PATCH.
+
+## D270 (2026-12-18): each workflow run has a span tree, and a resume continues the trace of the run
+
+**Context.** A run of `@mark1russell7/workflow-runner` had no spans. A person saw the record of one run, but not its time next to the calls of the host. A workflow that a step starts had no visible relation to its parent.
+
+**The decision.**
+
+- A run has one span, each job has a span below it, and each step has a span below its job. A pass of a repeated step has a span below the span of the step.
+- The names are `workflow.run <name>`, `workflow.job <id>` and `workflow.step <id>`. The attributes use the `cicd.*` names of the OpenTelemetry conventions where one exists, and `workflow.*` for the rest.
+- The runner uses the global tracer of `@opentelemetry/api` and registers nothing, as the entry `/query` does.
+- The runner passes each parent span by hand. The tree is thus right for jobs that run at the same time, also in a host with no context manager.
+- The body of a step runs with its span as the active span. The spans of a host call and a child run are thus below the step.
+- Each try that fails gives an event `exception` on the span of the step. Its text is the text after the port `redact`, with 1000 characters at most. The span is an error only when the step ends with an error.
+- The `start` entry has the optional field `traceparent`. A resume is a child of the first span of the run, and it has a link to the span of its caller. A record with no such field, or with a bad one, gives a child of the active span.
+- A step, a job or a run with a recorded end gives no span. A resume thus shows only the work that it does.
+
+**Limits.**
+
+- A process that stops does not export its open spans. After a resume, the first span of that run is then absent, and a viewer shows the resumed span with an unknown parent.
+- The baggage of the caller is not in the record, so a resume does not have it.
+- `runQueue` starts a run from its queue with no trace of the caller that added it.
+
+**Alternatives.**
+
+- A wrapper around the runner makes the spans from the record. Rejected. The spans of the host calls then have no parent at the time of the call.
+- A resume starts a new trace with a link to the old trace. Rejected. A run is one unit of work, and its caller waits for it. One trace shows the whole run.
+- A span for each try. Rejected. A step has one try in most runs, and the events give the number of each try that failed.
+- A span for each recorded step at a resume. Rejected. The work did not run two times.
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.

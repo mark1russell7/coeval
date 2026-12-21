@@ -1,0 +1,234 @@
+/**
+ * The telemetry of the runner: the span tree of a run. The run has one span, each job has a span below it, and each step
+ * has a span below its job. A pass of a repeated step has a span below the span of the step.
+ *
+ * - The tracer comes from the global provider of `@opentelemetry/api`. A host starts the provider, for example with `@mark1russell7/otel-ts`.
+ *   With no provider, the spans do nothing. This module registers nothing.
+ * - The span of a run is a child of the active span at its start. A step that starts a workflow thus has the child run in its trace.
+ * - The host does each call with the span of the step as the active span, so the spans of the call are below the step.
+ * - Each error of a step is an event on its span. Its text is the text of the record, after the redaction of the host.
+ */
+
+import { type Attributes, type Context, SpanStatusCode, context, trace } from "@opentelemetry/api";
+import { captureLink, parseTraceparent } from "@mark1russell7/otel-ts/spans";
+import type { RunEntry, RunStatus, StepStatus } from "./record.ts";
+
+/** The name of the tracer of the runner. */
+const SCOPE = "@mark1russell7/workflow-runner";
+
+/**
+ * The first word of the name of each span. The name of the workflow, the id of the job or the id of the step follows it,
+ * for example `workflow.step test`.
+ */
+export const WORKFLOW_SPANS = { run: "workflow.run", job: "workflow.job", step: "workflow.step" } as const;
+
+/** The names of the attributes of the spans. The names of `cicd.*` and `error.type` are the names of the semantic conventions of OpenTelemetry. */
+export const WORKFLOW_ATTRIBUTES = {
+  /** The name of the workflow, from its document. Only the span of the run has it. */
+  name: "cicd.pipeline.name",
+  /** The run id. Each span of the tree has it. */
+  run: "cicd.pipeline.run.id",
+  /** The result of the run, as a value of the conventions: `success`, `failure`, `error` or `cancellation`. */
+  result: "cicd.pipeline.result",
+  /** The id of the job. The span of a job and the spans of its steps have it. */
+  job: "cicd.pipeline.task.name",
+  /** The result of the job, as a value of the conventions. */
+  jobResult: "cicd.pipeline.task.run.result",
+  /** The workspace that runs the workflow. */
+  workspace: "workflow.workspace",
+  /** The id of the document in the store of the host, or the hash of the document. */
+  document: "workflow.document.id",
+  /** The kind of the trigger, for example `manual` or `call`. */
+  trigger: "workflow.trigger.kind",
+  /** `true` when the span is of a resume of the run from its record. */
+  resumed: "workflow.run.resumed",
+  /** The final status of the run, the job or the step, as in the record. */
+  status: "workflow.status",
+  /** The id of the step in its job. */
+  step: "workflow.step.id",
+  /** The step instance in the record, for example `build[3fa1c2d4e5b6]/test`. */
+  instance: "workflow.step.instance",
+  /** The number of the last try of the step, from 1. A step that did not start has no value. */
+  tries: "workflow.step.tries",
+  /** The number of the pass of a repeated step, from 1. */
+  pass: "workflow.step.pass",
+  /** On an error event: the number of the try that gave the error. */
+  attempt: "workflow.step.try",
+  /** The class of the error: the code of the runner, for example `#CALL!`, or the final status. */
+  error: "error.type",
+} as const;
+
+/** The name of the event of one error, and the names of its attributes, as in the semantic conventions of OpenTelemetry. */
+const ERROR_EVENT = { name: "exception", type: "exception.type", message: "exception.message" } as const;
+
+/** The most characters of the text of an error on a span. */
+const ERROR_TEXT = 1000;
+
+/** The result of each final status as a value of the conventions. */
+const RESULTS: Readonly<Record<RunStatus | StepStatus, string>> = {
+  succeeded: "success",
+  skipped: "skip",
+  failed: "failure",
+  "timed-out": "timeout",
+  refused: "error",
+  invalid: "error",
+  "in-doubt": "error",
+  cancelled: "cancellation",
+};
+
+/** The statuses that are no error. */
+const CALM: ReadonlySet<RunStatus | StepStatus> = new Set(["succeeded", "skipped", "cancelled"]);
+
+/** This function tells if a final status is an error. */
+export function isError(status: RunStatus | StepStatus): boolean {
+  return !CALM.has(status);
+}
+
+/** One open span of the tree. One call of `end` or `fail` ends it. */
+export interface WorkflowSpan {
+  /** This function runs `fn` with this span as the active span. */
+  readonly run: <T>(fn: () => T) => T;
+  /** This function starts a span below this span. `result` is the attribute of its result, if the conventions have one. */
+  readonly child: (name: string, attributes: Attributes, result?: string) => WorkflowSpan;
+  /** This function adds attributes. */
+  readonly set: (attributes: Attributes) => void;
+  /** This function records one error as an event. The span ends as an error only when its final status is an error. */
+  readonly error: (type: string, why: string, attempt?: number) => void;
+  /** This function ends the span with the final status of the record. */
+  readonly end: (status: RunStatus | StepStatus, why?: string) => void;
+  /** This function ends the span for a thrown error. */
+  readonly fail: (error: unknown) => void;
+  /** The W3C `traceparent` of the span, or `undefined` with no trace. */
+  readonly traceparent: string | undefined;
+}
+
+/** The place of a new span: its parent, the links, and the attribute of its result. */
+interface Place {
+  readonly parent: Context;
+  readonly causes?: readonly (string | undefined)[];
+  /** The attribute of the result in the words of the conventions. The conventions have no such attribute for a step. */
+  readonly result?: string;
+}
+
+function open(name: string, attributes: Attributes, place: Place, text: (why: string) => string): WorkflowSpan {
+  const links = (place.causes ?? []).flatMap((cause) => {
+    const parsed = cause === undefined ? undefined : parseTraceparent(cause);
+    return parsed === undefined ? [] : [{ context: parsed }];
+  });
+  const span = trace.getTracer(SCOPE).startSpan(name, { attributes, links }, place.parent);
+  const active = trace.setSpan(place.parent, span);
+  let last: { readonly type: string; readonly why: string } | undefined;
+  const error = (type: string, why: string, attempt?: number): void => {
+    last = { type, why: text(why) };
+    span.addEvent(ERROR_EVENT.name, { [ERROR_EVENT.type]: type, [ERROR_EVENT.message]: last.why, ...(attempt === undefined ? {} : { [WORKFLOW_ATTRIBUTES.attempt]: attempt }) });
+  };
+  return {
+    run: (fn) => context.with(active, fn),
+    child: (childName, childAttributes, result) => open(childName, childAttributes, { parent: active, ...(result === undefined ? {} : { result }) }, text),
+    set: (more) => void span.setAttributes(more),
+    error,
+    end(status, why) {
+      span.setAttributes({ [WORKFLOW_ATTRIBUTES.status]: status, ...(place.result === undefined ? {} : { [place.result]: RESULTS[status] }) });
+      if (isError(status)) {
+        const message = last?.why ?? (why === undefined ? undefined : text(why));
+        span.setAttribute(WORKFLOW_ATTRIBUTES.error, last?.type ?? status);
+        span.setStatus({ code: SpanStatusCode.ERROR, ...(message === undefined ? {} : { message }) });
+      }
+      span.end();
+    },
+    fail(thrown) {
+      const type = thrown instanceof Error ? thrown.name : "_OTHER";
+      error(type, thrown instanceof Error ? thrown.message : String(thrown));
+      span.setAttributes({ [WORKFLOW_ATTRIBUTES.error]: type, ...(place.result === undefined ? {} : { [place.result]: "error" }) });
+      span.setStatus({ code: SpanStatusCode.ERROR, ...(last === undefined ? {} : { message: last.why }) });
+      span.end();
+    },
+    traceparent: captureLink(active),
+  };
+}
+
+/** This function gives the text of an error for a span: after the redaction of the host, and with a bound on its length. */
+function errorText(redact: (value: unknown) => unknown): (why: string) => string {
+  return (why) => {
+    try {
+      return String(redact(why)).slice(0, ERROR_TEXT);
+    } catch {
+      // A text with no redaction does not go to a span.
+      return "The redaction of the text failed.";
+    }
+  };
+}
+
+/** This function gives the active context, for the parent of the span of a run. */
+export function activeContext(): Context {
+  return context.active();
+}
+
+/**
+ * This function starts the span of a run.
+ *
+ * - A new run is a child of the span that was active at the call of `start`.
+ * - A resume is in the trace of the first span of the run, from the field `traceparent` of the record. It has a link to
+ *   the span that was active at the resume. A record with no trace gives a child of that active span.
+ */
+export function runSpan(start: RunEntry & { readonly type: "start" }, name: unknown, from: Context, resumed: boolean, redact: (value: unknown) => unknown): WorkflowSpan {
+  const first = resumed && typeof start.traceparent === "string" ? parseTraceparent(start.traceparent) : undefined;
+  const place: Place = {
+    parent: first === undefined ? from : trace.setSpanContext(from, first),
+    causes: first === undefined ? [] : [captureLink(from)],
+    result: WORKFLOW_ATTRIBUTES.result,
+  };
+  const attributes: Attributes = {
+    ...(typeof name === "string" ? { [WORKFLOW_ATTRIBUTES.name]: name } : {}),
+    [WORKFLOW_ATTRIBUTES.run]: start.run,
+    [WORKFLOW_ATTRIBUTES.workspace]: start.owner,
+    [WORKFLOW_ATTRIBUTES.document]: start.document ?? start.docHash,
+    [WORKFLOW_ATTRIBUTES.trigger]: start.trigger.kind,
+    [WORKFLOW_ATTRIBUTES.resumed]: resumed,
+  };
+  return open(typeof name === "string" ? `${WORKFLOW_SPANS.run} ${name}` : WORKFLOW_SPANS.run, attributes, place, errorText(redact));
+}
+
+/** This function starts the span of a job below the span of its run. */
+export function jobSpan(parent: WorkflowSpan, run: string, job: string): WorkflowSpan {
+  return parent.child(`${WORKFLOW_SPANS.job} ${job}`, { [WORKFLOW_ATTRIBUTES.run]: run, [WORKFLOW_ATTRIBUTES.job]: job }, WORKFLOW_ATTRIBUTES.jobResult);
+}
+
+/** The facts of a step for its span. */
+export interface StepSpanFacts {
+  readonly run: string;
+  readonly job: string;
+  readonly step: string;
+  readonly instance: string;
+  /** The number of the pass, for the span of one pass of a repeated step. */
+  readonly pass?: number;
+}
+
+/** This function starts the span of a step below the span of its job. A pass goes below the span of its step. */
+export function stepSpan(parent: WorkflowSpan, facts: StepSpanFacts): WorkflowSpan {
+  return parent.child(`${WORKFLOW_SPANS.step} ${facts.step}`, {
+    [WORKFLOW_ATTRIBUTES.run]: facts.run,
+    [WORKFLOW_ATTRIBUTES.job]: facts.job,
+    [WORKFLOW_ATTRIBUTES.step]: facts.step,
+    [WORKFLOW_ATTRIBUTES.instance]: facts.instance,
+    ...(facts.pass === undefined ? {} : { [WORKFLOW_ATTRIBUTES.pass]: facts.pass }),
+  });
+}
+
+/**
+ * This function runs `fn` in a span and ends the span with the status of its result. A throw ends the span and passes through.
+ * It is not an async function, because each async layer delays the work of a run against its timers.
+ */
+export function inSpan<T>(span: WorkflowSpan, fn: () => Promise<T>, endOf: (value: T) => { readonly status: RunStatus | StepStatus; readonly why?: string }): Promise<T> {
+  return span.run(fn).then(
+    (value) => {
+      const { status, why } = endOf(value);
+      span.end(status, why);
+      return value;
+    },
+    (error: unknown) => {
+      span.fail(error);
+      throw error;
+    },
+  );
+}

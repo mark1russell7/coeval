@@ -84,6 +84,41 @@ const runner = workflowRunner({
 - Give `happened` with `ok: true` only with the full value of the call. Each question on one call gets the same answer.
 - A later resume answers from the record and does not ask again. The decision D235 in `docs/DECISIONS.md` gives the reasons.
 
+## The span tree
+
+Each run gives a tree of OpenTelemetry spans. The runner uses the global tracer of `@opentelemetry/api` and registers nothing. With no provider in the host, the spans do nothing.
+
+```text
+workflow.run Build
+├─ workflow.job build
+│  ├─ workflow.step fetch
+│  └─ workflow.step test      ← an event `exception` for each try that fails
+└─ workflow.job ship
+   └─ workflow.step publish
+      └─ workflow.run Child   ← a workflow that the step starts
+```
+
+- A run is a child of the active span at `start`. The host does each call with the span of the step as the active span. Thus a child run is in the trace of its parent.
+- A child run in another process needs the trace context in the call. The transport of the host carries it.
+- Each pass of a repeated step has a span below the span of the step. Each row of a matrix has its own `workflow.step.instance`.
+- Each error of a step is an event `exception` on its span, with the text after `redact` and the number of the try. The span is an error only when the step ends with an error.
+- The `start` entry keeps the `traceparent` of the first span of the run. A resume continues that trace, with `workflow.run.resumed` and a link to the span of its caller.
+- A step or a job with a recorded end does no work at a resume, so it gets no second span.
+
+| Attribute | Spans | Value |
+| --- | --- | --- |
+| `cicd.pipeline.name` | run | The name of the workflow |
+| `cicd.pipeline.run.id` | all | The run id |
+| `cicd.pipeline.result` | run | `success`, `failure`, `error` or `cancellation` |
+| `cicd.pipeline.task.name` | job, step | The id of the job |
+| `cicd.pipeline.task.run.result` | job | The result of the job, in the same words, with `skip` and `timeout` |
+| `workflow.workspace`, `workflow.document.id`, `workflow.trigger.kind`, `workflow.run.resumed` | run | The facts of the start |
+| `workflow.step.id`, `workflow.step.instance`, `workflow.step.tries`, `workflow.step.pass` | step | The step, its key in the record, its last try and its pass |
+| `workflow.status` | all | The final status, as in the record |
+| `error.type` | all | The code of the error, for example `#CALL!`, or the final status |
+
+`WORKFLOW_ATTRIBUTES` and `WORKFLOW_SPANS` export these names. The decision D270 in `docs/DECISIONS.md` gives the reasons.
+
 ## The run graph
 
 `runGraph(entries)` gives the graph of a run from its record. The nodes and the edges are the graph of the builder for the document of the run. Each node gets a state, a time and an outcome.
