@@ -17,6 +17,7 @@ const machine = workflowMachine(); // the kernel machine of the language
 - `workflowCallCycles` gives each group of workflows of a set that call each other, with a shortest cycle of each group.
 - `jobOutputs` gives each declared output of each job with its source and its type. The check compares that type with the input that takes it.
 - `workflowValueChoices` gives the outputs of the other workflows of the workspace that a step can read. `takeWorkflowValue` adds the call step and the reference.
+- A step that calls a workflow can have the `mode` `call` (the step waits for the outputs) or `start` (the step gives the run id).
 
 ```ts
 import { workflowCallCycles, workflowDependents } from "@mark1russell7/workflow";

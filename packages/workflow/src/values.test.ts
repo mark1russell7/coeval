@@ -162,6 +162,21 @@ describe("the pick of a value of another workflow of the workspace", () => {
     ]);
   });
 
+  it("adds a new call when the earlier step only starts the workflow", () => {
+    const start = { type: "step", value: { id: "backup", mode: "start", do: { type: ["procedure", "wf", "technical", "backup"], value: {} } } };
+    const outputs = ["value", "jobs", "release", "value", "outputs"];
+    const doc = setIn(setIn(clone(SAMPLE_WORKFLOW), ["value", "jobs", "release", "value", "steps"], [start]), outputs, { run: ref("steps", "backup", "run") });
+    expect(jobOutputs(doc, outputTypesOfCatalog(workflows)).find((output) => output.name === "run")?.type).toEqual({ kind: "text" });
+    const place = [...outputs, "archive"];
+    const picked = workflowValueChoices(doc, place, workflows).find((choice) => choice.output === "archive");
+    if (picked === undefined) throw new Error("no choice");
+    expect(picked.adds).toBeDefined();
+    const taken = takeWorkflowValue(doc, place, picked);
+    if (!taken.ok) throw new Error(taken.why);
+    expect(getIn(taken.doc, place)).not.toEqual(ref("steps", "backup", "archive"));
+    expect(checkWorkflow(taken.doc, { procedures: proceduresOfCatalog(workflows) }).filter((issue) => issue.code.startsWith("ref-"))).toEqual([]);
+  });
+
   it("in the map outputs of a job, adds the call as the last step", () => {
     const outputs = ["value", "jobs", "release", "value", "outputs", "archive"];
     const picked = workflowValueChoices(SAMPLE_WORKFLOW, outputs, workflows)[0];

@@ -1,7 +1,7 @@
 import { runModel, step, type Step } from "@mark1russell7/rigor-testkit/model";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { canRedo, canUndo, type EditHistory, historyOf, isDirty, markSaved, recordEdit, redo, undo } from "./versions.ts";
+import { canRedo, canUndo, type EditHistory, historyOf, isDirty, mapHistory, markSaved, recordEdit, redo, undo } from "./versions.ts";
 
 /*
  * The model of the edit history: one line of documents and a cursor on it. The implementation keeps three lists (past,
@@ -155,6 +155,32 @@ describe("the edit history (laws)", () => {
     const saved = markSaved(typed);
     expect(isDirty(saved)).toBe(false);
     expect(recordEdit(saved, "abcd", { group: "name", at: 700 }).past).toEqual(["", "abc"]);
+  });
+
+  it("a change of each document is no edit: undo, redo and the saved document stay in their places", () => {
+    fc.assert(
+      fc.property(docs, fc.nat(12), fc.nat(12), (values, saveAt, back) => {
+        // Each document is an object, thus two documents are the same only when they are one value.
+        let history = historyOf<{ readonly value: number }>({ value: -1 });
+        values.forEach((value, index) => {
+          history = recordEdit(history, { value });
+          if (index === saveAt) history = markSaved(history);
+        });
+        for (let n = 0; n < back; n += 1) history = undo(history);
+        const moved = mapHistory(history, ({ value }) => ({ value: value + 100 }));
+        const plus = (list: readonly { readonly value: number }[]) => list.map(({ value }) => ({ value: value + 100 }));
+        expect(moved.past).toEqual(plus(history.past));
+        expect(moved.future).toEqual(plus(history.future));
+        expect([moved.present]).toEqual(plus([history.present]));
+        expect(isDirty(moved)).toBe(isDirty(history));
+        let [a, b] = [moved, history];
+        while (canUndo(b)) {
+          [a, b] = [undo(a), undo(b)];
+          expect(isDirty(a)).toBe(isDirty(b));
+        }
+      }),
+      { seed: 1218, numRuns: 300 },
+    );
   });
 
   it("an edit to the present document is no edit", () => {

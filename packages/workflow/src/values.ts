@@ -1,5 +1,5 @@
 import { isEnvelope, isRecord } from "@mark1russell7/coeval";
-import { type Catalog, type ValueType, typeAtPath, typeOfInput } from "./catalog.ts";
+import { type Catalog, type ValueType, outputOfStep, typeAtPath, typeOfInput } from "./catalog.ts";
 
 /**
  * The value edges between the jobs of a workflow. A job declares its outputs in its map `outputs`, and a later job reads
@@ -58,9 +58,10 @@ function typeOfLiteral(value: unknown): ValueType | undefined {
 /**
  * This function gives each declared output of each job of a workflow, in the order of the document.
  *
- * The type of an output comes from its expression. A reference to a step reads the output type of the procedure of the step. A
- * reference to an input reads the declaration of the input. A reference to an output of a needed job reads the type of
- * that output. A literal text, number or boolean has its own type. Another expression has no known type.
+ * The type of an output comes from its expression. A reference to a step reads the output type of the procedure of the step.
+ * A step in the mode `start` gives the id of the started run in place of that type. A reference to an input reads the
+ * declaration of the input. A reference to an output of a needed job reads the type of that output. A literal text, number
+ * or boolean has its own type. Another expression has no known type.
  *
  * @param doc - The workflow document.
  * @param outputOf - The output type of each procedure, by its path with dots. Without it, a step output has no known type.
@@ -80,7 +81,7 @@ export function jobOutputs(doc: unknown, outputOf: OutputTypeOf = () => undefine
     for (const step of listOr(recordOr(recordOr(jobs[job])["value"])["steps"])) {
       const id = isEnvelope(step) ? recordOr(step.value)["id"] : undefined;
       const procedure = procedureOf(step);
-      const type = procedure === undefined ? undefined : outputOf(procedure);
+      const type = procedure === undefined ? undefined : outputOfStep(step, outputOf(procedure));
       if (typeof id === "string" && type !== undefined) types.set(id, type);
     }
     stepTypes.set(job, types);

@@ -26,6 +26,7 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 | --- | --- |
 | `procedures` | The facts of each procedure: its workspace inputs, and `idempotent` when it removes a second call with the same key. |
 | `call` | The host does one call. A secret input stays a reference, and the host reads its value. |
+| `workflow` | Optional. The host gives the document and the owner of the workflow that a step calls. The runner starts the run. |
 | `access` | The grant check. A deny, a throw and an unknown procedure each refuse the effect. |
 | `redact` | The host removes each secret value from a value before the record. |
 | `store` | The store of the records. An append at a wrong place gives `RecordConflict`. |
@@ -44,6 +45,34 @@ A run record holds the lease of its run. The runner renews the lease after each 
 - A restart with a stable `holder` id waits for the end of its old lease. Recover again at the time `until` of each run in `held`.
 
 The decision D236 in `docs/DECISIONS.md` gives the reasons.
+
+## A step that calls a workflow
+
+A step calls a workflow in one of two modes. With the mode `call`, the step waits, and its value is the outputs of the called run. With the mode `start`, the step does not wait, and its value is `{ run }`, the id of the called run.
+
+```ts
+const runner = workflowRunner({
+  ...ports,
+  procedures: { "workflow.team.build": { workflow: true } },
+  workflow: async ({ procedure }) => {
+    const saved = await documents.find(procedure);
+    return saved === undefined ? undefined : { doc: saved.doc, owner: saved.workspace, document: saved.id };
+  },
+});
+```
+
+- The runner writes the entry `child` with the id of the called run, and then it starts that run in the same store. Each try and each resume finds the same run.
+- The wait holds no process. The runner releases the lease, and the release names the called runs in `children`. A wait with no time limit has no timer.
+- The end of the called run wakes the caller. After a restart, `recover` takes each called run and then its caller. The caller ends one time.
+- A recovery with another `holder` id takes the caller one lease time after the end of the called run. Until then, the caller is in `waiting` with its `children`.
+- A called run that does not succeed fails the step with the code `#CALL!`. A retry of the step gives the same run and the same end.
+- The time limit of the step ends the wait, and the called run goes on. After a restart, the time limit of the step starts again.
+- Keep the record of a called run while its caller is open. With no record, a resume of the caller starts the workflow again.
+- Without the port `workflow`, the port `call` gets the call, and the host starts the workflow. A step with the mode `start` then makes the document `invalid`.
+
+Each call gives one span `coeval.workflow.call` and one point of the histogram `coeval.workflow.call.duration`. A call with no value also gives a log record. They have the mode and the outcome, and only the span has the run id. The signals go to the global providers of `@opentelemetry/api`.
+
+The decision D266 in `docs/DECISIONS.md` gives the reasons.
 
 ## The run budget
 
@@ -83,6 +112,41 @@ const runner = workflowRunner({
 - Give `not-happened` only when the host can stop a late arrival of the call. Else give `unknown`.
 - Give `happened` with `ok: true` only with the full value of the call. Each question on one call gets the same answer.
 - A later resume answers from the record and does not ask again. The decision D235 in `docs/DECISIONS.md` gives the reasons.
+
+## The span tree
+
+Each run gives a tree of OpenTelemetry spans. The runner uses the global tracer of `@opentelemetry/api` and registers nothing. With no provider in the host, the spans do nothing.
+
+```text
+workflow.run Build
+├─ workflow.job build
+│  ├─ workflow.step fetch
+│  └─ workflow.step test      ← an event `exception` for each try that fails
+└─ workflow.job ship
+   └─ workflow.step publish
+      └─ workflow.run Child   ← a workflow that the step starts
+```
+
+- A run is a child of the active span at `start`. The host does each call with the span of the step as the active span. Thus a child run is in the trace of its parent.
+- A child run in another process needs the trace context in the call. The transport of the host carries it.
+- Each pass of a repeated step has a span below the span of the step. Each row of a matrix has its own `workflow.step.instance`.
+- Each error of a step is an event `exception` on its span, with the text after `redact` and the number of the try. The span is an error only when the step ends with an error.
+- The `start` entry keeps the `traceparent` of the first span of the run. A resume continues that trace, with `workflow.run.resumed` and a link to the span of its caller.
+- A step or a job with a recorded end does no work at a resume, so it gets no second span.
+
+| Attribute | Spans | Value |
+| --- | --- | --- |
+| `cicd.pipeline.name` | run | The name of the workflow |
+| `cicd.pipeline.run.id` | all | The run id |
+| `cicd.pipeline.result` | run | `success`, `failure`, `error` or `cancellation` |
+| `cicd.pipeline.task.name` | job, step | The id of the job |
+| `cicd.pipeline.task.run.result` | job | The result of the job, in the same words, with `skip` and `timeout` |
+| `workflow.workspace`, `workflow.document.id`, `workflow.trigger.kind`, `workflow.run.resumed` | run | The facts of the start |
+| `workflow.step.id`, `workflow.step.instance`, `workflow.step.tries`, `workflow.step.pass` | step | The step, its key in the record, its last try and its pass |
+| `workflow.status` | all | The final status, as in the record |
+| `error.type` | all | The code of the error, for example `#CALL!`, or the final status |
+
+`WORKFLOW_ATTRIBUTES` and `WORKFLOW_SPANS` export these names. The decision D274 in `docs/DECISIONS.md` gives the reasons.
 
 ## The run graph
 

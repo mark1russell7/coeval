@@ -623,6 +623,7 @@ firstChanges: build/versions.d.ts#firstChanges
 historyOf: build/versions.d.ts#historyOf
 isCheckpointVersion: build/versions.d.ts#isCheckpointVersion
 isDirty: build/versions.d.ts#isDirty
+mapHistory: build/versions.d.ts#mapHistory
 markSaved: build/versions.d.ts#markSaved
 nearestCheckpoint: build/versions.d.ts#nearestCheckpoint
 proposalId: build/versions.d.ts#proposalId
@@ -4123,6 +4124,9 @@ export declare function isCheckpointVersion(version: number, every?: number): bo
 
 ### build/versions.d.ts#isDirty
 export declare function isDirty<D>(history: EditHistory<D>): boolean;
+
+### build/versions.d.ts#mapHistory
+export declare function mapHistory<D>(history: EditHistory<D>, change: (doc: D) => D): EditHistory<D>;
 
 ### build/versions.d.ts#markSaved
 export declare function markSaved<D>(history: EditHistory<D>, saved?: D): EditHistory<D>;

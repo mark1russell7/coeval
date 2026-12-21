@@ -7543,6 +7543,60 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/workflow` gets MINOR. The two new errors can refuse a document that the check took before. Before 1.0.0, such a change is a MINOR.
 
+## D266 (2026-12-18): a step waits for a called workflow or only starts it, and the wait is in the record
+
+**Context.** Each workflow is a procedure (D238), so a step can call a workflow. The host then started the called run in its port `call`, and the caller waited in a promise of one process. The caller held its lease for the full wait. After a restart, the runner called the host again. A changed document of the called workflow then gave a second run. No step could start a workflow and go on.
+
+**The decision.**
+
+- A step has the field `mode`. `call` is the default: the step waits, and its value is the outputs of the called run. `start` does not wait, and the value is `{ run }`.
+- Only a step with one direct call of a workflow in `do` can have a mode. The fact `workflow` of a procedure tells the check which procedure is a workflow.
+- The runner has the optional port `workflow`. The host gives the document and its owner, and the runner makes the trigger and starts the run in the same store.
+- The new entry `child` names the called run, and it comes before the first entry of that run. A stop between the two entries is safe, because the named run did not start.
+- The idempotency key of the call is the id of the trigger. Each try and each resume thus gives the same run.
+- The caller releases its lease when each of its running jobs waits, as in D236. The release names the called runs in `children`. It has `due` only when a time limit ends the wait.
+- The end of a called run wakes a caller with the same `holder` id. A recovery also takes the caller of each run that it ended.
+- A recovery with another `holder` id waits one lease time after the end of the called run. Thus a live runner takes its caller first.
+- The fence of the record (`RecordConflict`) gives one end. Two runners can take one caller, and only one of them can append.
+- A called run that does not succeed fails the step. The time limit of the step ends the wait and does not stop the called run.
+- Each call gives a span, a point of a histogram and, for a failure, a log record. The span starts at the time of the call in the record, so it covers a restart.
+- A stop between the last transition of a run and its entry `end` lost the outputs of the run. A caller then read no outputs. The resume calculates them again from the record.
+- The type of a step in the mode `start` is `{ run }`, also for a job output that reads the step (D265). The pick of a value of another workflow does not read such a step. It adds a call.
+- The runner opens the span of a called run when it writes the first entry of that run. The span is below the step of the caller, and a restart keeps the trace (D274).
+
+**The test.** A test stops the runner after each append of three documents, then starts it with the same or another `holder` id. The caller must have one end with the right outputs. The test fails with no wake and no recovery of a caller, and it fails with a store that has no fence.
+
+**Alternatives.**
+
+- The host does the two modes in its port `call`. Rejected. The runner then does not know the called run, so the caller cannot release its lease.
+- A second runner entry that polls each called run. Rejected. The end of the called run is an event of the same store, and a timer for each wait holds a process.
+- The outputs of the called run in the record of the caller at the end of that run. Rejected. Two runs then write one record, and the fence protects one writer.
+- The mode as an input of the call. Rejected. The inputs belong to the called workflow, and an input with the same name can exist.
+- The end of a caller stops its called runs. Not in this decision.
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: a reader that knows each kind of entry must read the kind `child`, as in D254. `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: a new optional field and its checks.
+
+## D267 (2026-12-18): the builder asks before it replaces unsaved edits, a move to a workspace is not an edit, and the tray is in the flow of the form
+
+**Context.** A review of the builder after D259 found three faults. The menu Open, a starter and pasted YAML replaced unsaved edits with no question. A choice in the workspace menu was an edit, thus an empty workflow showed a count of problems. The tray stayed at the bottom of the screen and covered rows of the form during a scroll.
+
+**The decision.**
+
+- Each load goes through one function. With unsaved edits, the bar shows a question: keep the edits, or replace them. The focus starts on "Keep the edits", and Escape keeps them too.
+- The question also shows on a page with no store. The edits go there too, and a load removes the undo.
+- A save, an undo of each edit, or a move to another workspace ends the question.
+- A move to a workspace changes each document of the edit history with `mapHistory`, a new function of the entry `/versions`. It adds no step of undo. A clean document stays clean, and an edited document stays edited.
+- The tray is in the place of the selected value, in the normal flow of the form. A box in the flow covers no other row. The place exists in the two views, thus the simple view also shows the tray.
+- Each request to open a workflow and each answer gives the span `workflow.builder.replace`, with the source and the result.
+
+**Alternatives.**
+
+- The dialog `confirm` of the browser. Rejected. It stops the page, a frame can block it, and its buttons do not tell the result.
+- A load as a step of undo. Rejected. The undo then also changes the saved id, the mode and the starter, and the documents of two workflows mix in one history.
+- A tray in a column at the side. Rejected. A phone has one column, so the tray is then far from its value or over the form.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new function in the entry `/versions`. `@mark1russell7/workflow-github` gets PATCH: fixes, and a new span name. Before 1.0.0, a new feature is a PATCH.
+
 ## D268 (2026-12-20): `query/1` gets distinct, set operations, right and full joins, and two quantile totals
 
 **Context.** `query/1` had inner and left joins, and the totals count, sum, min, max and mean. A query could not give each row one time, join two results as sets, or give a median.
@@ -7671,3 +7725,33 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The record names the module `/shared/workflow-github/catalog.js`. A host with another address changes `module.href`. The text of the data is a list of lines for the builder, so it is not a second editor. A new document in `update` replaces the open workflow, with its undo history.
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH: a new entry, and the new optional props `doc` and `onEdit`. The version is before 1.0.0, and nothing is removed.
+
+## D274 (2026-12-18): each workflow run has a span tree, and a resume continues the trace of the run
+
+**Context.** A run of `@mark1russell7/workflow-runner` had no spans. A person saw the record of one run, but not its time next to the calls of the host. A workflow that a step starts had no visible relation to its parent.
+
+**The decision.**
+
+- A run has one span, each job has a span below it, and each step has a span below its job. A pass of a repeated step has a span below the span of the step.
+- The names are `workflow.run <name>`, `workflow.job <id>` and `workflow.step <id>`. The attributes use the `cicd.*` names of the OpenTelemetry conventions where one exists, and `workflow.*` for the rest.
+- The runner uses the global tracer of `@opentelemetry/api` and registers nothing, as the entry `/query` does.
+- The runner passes each parent span by hand. The tree is thus right for jobs that run at the same time, also in a host with no context manager.
+- The body of a step runs with its span as the active span. The spans of a host call and a child run are thus below the step.
+- Each try that fails gives an event `exception` on the span of the step. Its text is the text after the port `redact`, with 1000 characters at most. The span is an error only when the step ends with an error.
+- The `start` entry has the optional field `traceparent`. A resume is a child of the first span of the run, and it has a link to the span of its caller. A record with no such field, or with a bad one, gives a child of the active span.
+- A step, a job or a run with a recorded end gives no span. A resume thus shows only the work that it does.
+
+**Limits.**
+
+- A process that stops does not export its open spans. After a resume, the first span of that run is then absent, and a viewer shows the resumed span with an unknown parent.
+- The baggage of the caller is not in the record, so a resume does not have it.
+- `runQueue` starts a run from its queue with no trace of the caller that added it.
+
+**Alternatives.**
+
+- A wrapper around the runner makes the spans from the record. Rejected. The spans of the host calls then have no parent at the time of the call.
+- A resume starts a new trace with a link to the old trace. Rejected. A run is one unit of work, and its caller waits for it. One trace shows the whole run.
+- A span for each try. Rejected. A step has one try in most runs, and the events give the number of each try that failed.
+- A span for each recorded step at a resume. Rejected. The work did not run two times.
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.

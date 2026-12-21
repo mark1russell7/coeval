@@ -552,6 +552,19 @@ export function markSaved<D>(history: EditHistory<D>, saved: D = history.present
   return { ...history, present: saved, clean: saved, group: undefined, at: undefined };
 }
 
+/**
+ * This function changes each document of the history, for example for a move of the open document to another place. The
+ * change is not an edit: it adds no step of undo, and a clean document stays clean. Each document changes one time only.
+ */
+export function mapHistory<D>(history: EditHistory<D>, change: (doc: D) => D): EditHistory<D> {
+  const changed = new Map<D, D>();
+  const of = (doc: D): D => {
+    if (!changed.has(doc)) changed.set(doc, change(doc));
+    return changed.get(doc) as D;
+  };
+  return { ...history, past: history.past.map(of), present: of(history.present), future: history.future.map(of), clean: of(history.clean) };
+}
+
 /** This function tells if the present document has changes after the last save or load. */
 export function isDirty<D>(history: EditHistory<D>): boolean {
   return !Object.is(history.present, history.clean);

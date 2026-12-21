@@ -136,6 +136,7 @@ export declare const BUILDER_OPTIONAL: readonly string[];
 export declare const BUILDER_SPANS: {
   readonly edit: "workflow.builder.edit";
   readonly run: "workflow.builder.run";
+  readonly replace: "workflow.builder.replace";
 };
 
 ### build/builder.d.ts#BuilderChange

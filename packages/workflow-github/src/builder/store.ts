@@ -53,6 +53,8 @@ export const BUILDER_SPANS = {
   edit: "workflow.builder.edit",
   /** One span for each run from the builder. */
   run: "workflow.builder.run",
+  /** One span for each request to open another workflow, and one for each answer to the question about the unsaved edits. */
+  replace: "workflow.builder.replace",
 } as const;
 
 /** A request of the builder to run the open workflow. The host runs it, with the grants of the workspace. */

@@ -1,6 +1,6 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { scopeAt } from "./check.ts";
-import { type Catalog, type CatalogEntry, type ValueType, procedureStep, typeAtPath, typeOfInput } from "./catalog.ts";
+import { type Catalog, type CatalogEntry, type ValueType, outputOfStep, procedureStep, typeAtPath, typeOfInput } from "./catalog.ts";
 import { outputTypeTable, outputTypesOfCatalog } from "./values.ts";
 
 /**
@@ -313,7 +313,7 @@ function stepOutputs(doc: unknown, at: readonly Key[], catalog: Catalog): Map<st
   for (const step of listOr(getIn(doc, ["value", "jobs", at[2], "value", "steps"]))) {
     const id = getIn(step, ["value", "id"]);
     const procedure = procedureOfStep(step);
-    const output = procedure === undefined ? undefined : byKey.get(procedure);
+    const output = procedure === undefined ? undefined : outputOfStep(step, byKey.get(procedure));
     if (typeof id === "string" && output !== undefined) out.set(id, output);
   }
   return out;
@@ -476,6 +476,7 @@ function callableWorkflows(doc: unknown, catalog: Catalog, self: string | undefi
  * picks the workflow, then the value, or picks the value first.
  *
  * - An earlier step of the job that calls the workflow gives the value with no edit. `refChoices` offers that value too.
+ * - An earlier step in the mode `start` gives only the id of the run, thus it does not count as such a call.
  * - Else the choice has the step `adds`: a new call of the workflow before the position, with a free id.
  * - The edited workflow (`self`) and the workflows of another workspace are not choices. A call of them is a cycle or a refusal.
  * - A position in a step field reads the steps before it. A position in the map `outputs` of a job reads each step.
@@ -495,12 +496,13 @@ export function workflowValueChoices(doc: unknown, at: readonly Key[], catalog: 
     const id = getIn(step, ["value", "id"]);
     return typeof id === "string" ? [id] : [];
   }));
-  /** The id of the first earlier step that calls each procedure. */
+  /** The id of the first earlier step that calls each procedure and waits for it. A step in the mode `start` has no output of the workflow. */
   const earlier = new Map<string, string>();
   for (const step of steps.slice(0, index)) {
     const id = getIn(step, ["value", "id"]);
     const procedure = procedureOfStep(step);
-    if (typeof id === "string" && procedure !== undefined && !earlier.has(procedure)) earlier.set(procedure, id);
+    const waits = getIn(step, ["value", "mode"]) !== "start";
+    if (typeof id === "string" && procedure !== undefined && waits && !earlier.has(procedure)) earlier.set(procedure, id);
   }
   const out: WorkflowValueChoice[] = [];
   for (const entry of callableWorkflows(doc, catalog, options.self)) {

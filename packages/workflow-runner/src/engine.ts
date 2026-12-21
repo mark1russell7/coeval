@@ -6,7 +6,9 @@ import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type ProcedureInfo, checkWorkflow, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
+import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts";
 import { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
+import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, inSpan, isError, jobSpan, runSpan, stepSpan } from "./telemetry.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
 export interface RunnerProcedure extends ProcedureInfo {
@@ -41,6 +43,20 @@ export interface ProcedureCall {
   readonly origin: readonly RunOrigin[];
   /** The signal of the time limit of the step. */
   readonly signal: AbortSignal;
+}
+
+/** The workflow that a call of a step names, from the port `workflow`. The runner makes the trigger of its run. */
+export interface WorkflowOfCall {
+  /** The document of the called workflow. */
+  readonly doc: unknown;
+  /** The workspace that holds the document. */
+  readonly owner: string;
+  /** The inputs of the called run. The default is the inputs of the call. */
+  readonly inputs?: Readonly<Record<string, unknown>>;
+  /** The id of the document in the store of the host. */
+  readonly document?: string;
+  /** The data of the event of the call. A reference of the called workflow reads it as `event.data`. */
+  readonly data?: unknown;
 }
 
 /**
@@ -178,6 +194,19 @@ export interface RunnerOptions {
   readonly procedures: Readonly<Record<string, RunnerProcedure>>;
   /** The host does one call. A throw is the failure of the call. */
   readonly call: (call: ProcedureCall) => Promise<unknown>;
+  /**
+   * The workflow port. The runner asks it for the workflow of a call, when the facts of the procedure have `workflow: true`.
+   * Then the runner starts the called run in the same store, and it does not call the port `call`.
+   *
+   * - A step in the mode `call` waits for the end of the run, and its value is the outputs of the run. The wait is in the
+   *   record, and the runner releases the lease. Any runner of the store can go on after the end of the called run.
+   * - A step in the mode `start` does not wait. Its value is `{ run }`, the id of the called run.
+   *
+   * No workflow and a throw fail the try. The runner asks the port one time for each call. It asks again only after a stop
+   * that came before the start of the called run. Without the port, the host starts the workflow in its port `call`. Then no
+   * step can have the mode `start`.
+   */
+  readonly workflow?: (call: ProcedureCall) => WorkflowOfCall | undefined | Promise<WorkflowOfCall | undefined>;
   /** The grant check. A throw is a refusal. */
   readonly access: (request: AccessRequest) => AccessAnswer | Promise<AccessAnswer>;
   /**
@@ -282,8 +311,10 @@ export interface RecoverReport {
   /**
    * The runs whose runner released the lease during a long wait. The recovery does not take such a run before `after`:
    * the end of the wait and one lease time. Then the runner of the wait can take it again first.
+   * A run that waits for called runs has their ids in `children`. Its wait ends at the end of one of them. When that time is
+   * not known, `after` is the time of this recovery. A runner with the holder id of the release takes such a run with no extra lease time.
    */
-  readonly waiting: readonly { readonly run: string; readonly holder: string; readonly after: number }[];
+  readonly waiting: readonly { readonly run: string; readonly holder: string; readonly after: number; readonly children?: readonly string[] }[];
   readonly failed: readonly { readonly run: string; readonly why: string }[];
 }
 
@@ -304,17 +335,28 @@ class Halt extends Error {
 }
 
 /** The error of a document part that the runner cannot evaluate. */
-class PartError extends Error {}
+class PartError extends Error {
+  override readonly name = "PartError";
+}
+
+/** The place of a step in the span tree: its job, and the span above it. The span above a pass is the span of its loop. */
+interface Place {
+  readonly job: string;
+  readonly span: WorkflowSpan;
+  readonly pass?: number;
+}
 
 /** The answer of a recovery to a run with a released lease: the recovery takes it only after `after`. */
 class Parked extends Error {
   readonly holder: string;
   readonly after: number;
+  readonly children: readonly string[] | undefined;
 
-  constructor(holder: string, after: number) {
+  constructor(holder: string, after: number, children: readonly string[] | undefined) {
     super("The run waits with a released lease.");
     this.holder = holder;
     this.after = after;
+    this.children = children;
   }
 }
 
@@ -330,8 +372,16 @@ interface Prior {
   readonly jobStarts: ReadonlyMap<string, number>;
   /** The entries `pass` of each repeated step, by the instance of the step and the number of the pass. */
   readonly passes: ReadonlyMap<string, ReadonlyMap<number, PassEntry>>;
+  /** The entry `child` of each call of a workflow, by the idempotency key of the call. */
+  readonly children: ReadonlyMap<string, ChildEntry>;
   readonly end?: RunEntry & { readonly type: "end" };
 }
+
+/** The entry that names the run of a call of a workflow. */
+type ChildEntry = RunEntry & { readonly type: "child" };
+
+/** The entry of a lease. */
+type LeaseEntry = RunEntry & { readonly type: "lease" };
 
 /** The entry that ends one pass of a repeated step. */
 type PassEntry = RunEntry & { readonly type: "pass" };
@@ -354,12 +404,14 @@ function priorOf(entries: readonly RunEntry[]): Prior {
     if (was === undefined || time < was) jobStarts.set(job, time);
   };
   const passes = new Map<string, Map<number, PassEntry>>();
+  const children = new Map<string, ChildEntry>();
   let end: (RunEntry & { readonly type: "end" }) | undefined;
   for (const entry of entries) {
     if (entry.type === "rows") begin(entry.job, entry.time);
     else if (entry.type === "transition" && entry.machine === "workflow.step") begin(jobOfInstance(entry.instance), entry.time);
     if (entry.type === "effect-start") starts.set(entry.at, entry);
     else if (entry.type === "effect-end") ends.set(entry.at, entry.outcome);
+    else if (entry.type === "child") children.set(entry.key, entry);
     else if (entry.type === "step-end") steps.set(entry.instance, entry);
     else if (entry.type === "job-end") jobs.set(entry.instance, entry);
     else if (entry.type === "rows") rows.set(entry.job, entry.rows);
@@ -369,7 +421,7 @@ function priorOf(entries: readonly RunEntry[]): Prior {
       states.set(entry.instance, { state: entry.to, runs: was.runs + (entry.to === "running" ? 1 : 0), ...(entry.due === undefined ? {} : { due: entry.due }) });
     } else if (entry.type === "end") end = entry;
   }
-  return { ends, starts, steps, jobs, rows, states, jobStarts, passes, ...(end === undefined ? {} : { end }) };
+  return { ends, starts, steps, jobs, rows, states, jobStarts, passes, children, ...(end === undefined ? {} : { end }) };
 }
 
 /** The short hash of a matrix row. The address of a row does not change when the order of the rows changes. */
@@ -398,7 +450,7 @@ function jobOrder(jobs: Rec): readonly string[] | undefined {
  * The problems that make a document `invalid` for the runner, besides the errors of `checkWorkflow`. The check holds the
  * retry rule, with the limit of tries of the runner.
  */
-function runnerProblems(doc: unknown): readonly string[] {
+function runnerProblems(doc: unknown, starts: boolean): readonly string[] {
   const problems: string[] = [];
   const jobs = fieldsOrEmpty(valueOf(doc)["jobs"]);
   if (jobOrder(jobs) === undefined) problems.push("The needs of the jobs have a cycle or name no job.");
@@ -406,6 +458,7 @@ function runnerProblems(doc: unknown): readonly string[] {
     listOf(valueOf(job)["steps"]).forEach((step, index) => {
       const s = valueOf(step);
       if (typeof s["id"] !== "string") problems.push(`The step ${String(index + 1)} of the job ${id} has no id. The runner addresses each effect by the step id.`);
+      if (s["mode"] === "start" && !starts) problems.push(`The step ${String(s["id"] ?? index + 1)} of the job ${id} has the mode start. The host gives no port for the start of a workflow.`);
     });
   }
   return problems;
@@ -535,6 +588,41 @@ const RUNNER_CODES: ReadonlySet<string> = new Set(["#GRANT!", "#LOST!", "#SIZE!"
 /** The count of the bad fields that the reason of an error `#INPUT!` names. */
 const INPUT_PROBLEMS_SHOWN = 5;
 
+/** This function waits for a promise, or it throws the reason of the signal at its abort. */
+async function untilAbort<T>(signal: AbortSignal, promise: Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  let stop: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    stop = (): void => reject(signal.reason as Error);
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    if (stop !== undefined) signal.removeEventListener("abort", stop);
+  }
+}
+
+/** The effects of one try of a step at one time. The try waits for called runs when each open effect is such a wait. */
+interface OpenEffects {
+  /** The count of the effects with no answer. */
+  count: number;
+  /** The called run of each effect that waits for the end of a run, by the address of the effect. */
+  readonly children: Map<string, string>;
+  /** The time of the clock at the time limit of the try, or `Infinity`. */
+  readonly due: number;
+  /** The wait of the try in the waits of the run. */
+  mark?: RunWait | undefined;
+  /** `true` after the end of the try. */
+  done: boolean;
+}
+
+/** One wait of a job: the time of the clock at its end, and the called runs that can end it before. */
+interface RunWait {
+  readonly due: number;
+  readonly children?: readonly string[];
+}
+
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
 
@@ -613,10 +701,20 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     canonicalHash({ doc: canonicalHash(request.doc), owner: request.owner, trigger: sourceOf(request.trigger) });
 
   async function start(request: StartRequest): Promise<RunResult> {
+    const { run: id, span } = await record(request);
+    return resume(id, false, span);
+  }
+
+  /**
+   * This function writes the first entry of a run that has no record. It gives the run id, and the open span of a new run.
+   * The resume that gets the span ends it. A run with a record gets no span here.
+   */
+  async function record(request: StartRequest): Promise<{ readonly run: string; readonly span?: WorkflowSpan }> {
+    // The caller is the parent of the run, so the read comes before the first wait.
+    const caller = activeContext();
     const id = runIdOf(request);
-    const entries = await options.store.read(id);
-    if (entries.length > 0) return resume(id);
-    const start: RunEntry = {
+    if ((await options.store.read(id)).length > 0) return { run: id };
+    const facts: RunEntry & { readonly type: "start" } = {
       type: "start",
       run: id,
       docHash: canonicalHash(request.doc),
@@ -628,29 +726,107 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       time: wall(),
       ...(request.document === undefined ? {} : { document: request.document }),
     };
-    await options.store.append(id, 0, start);
+    const span = runSpan(facts, valueOf(request.doc)["name"], caller, false, options.redact);
+    const start: RunEntry & { readonly type: "start" } = { ...facts, ...(span.traceparent === undefined ? {} : { traceparent: span.traceparent }) };
+    try {
+      await options.store.append(id, 0, start);
+    } catch (error) {
+      span.fail(error);
+      throw error;
+    }
     started.set(request.owner, [...(started.get(request.owner) ?? []), { run: id, time: start.time, document: start.document ?? start.docHash }]);
-    return resume(id);
+    return { run: id, span };
   }
 
-  function resume(id: string, recovery = false): Promise<RunResult> {
+  /** This function resumes a run one time. `begun` is the span of a new run. */
+  function resume(id: string, recovery = false, begun?: WorkflowSpan): Promise<RunResult> {
     const running = active.get(id);
-    if (running !== undefined) return running;
-    const promise = resumeOnce(id, recovery).finally(() => active.delete(id));
+    // A recovery can take a new run before its start does. Then the span of the start ends with the same result.
+    if (running !== undefined) return begun === undefined ? running : inSpan(begun, () => running, (end) => end);
+    const promise = resumeOnce(id, recovery, begun).finally(() => active.delete(id));
     active.set(id, promise);
+    promise.then(wake).catch(() => undefined);
     return promise;
   }
 
-  async function resumeOnce(id: string, recovery: boolean): Promise<RunResult> {
+  /** This function gives the run whose step called the run of a result, or undefined for a run with another trigger. */
+  function callerOf(result: RunResult): string | undefined {
+    const first = result.entries[0];
+    if (first?.type !== "start" || first.trigger.kind !== "call") return undefined;
+    const origin = originOf(first.trigger.origin);
+    return typeof origin === "string" ? undefined : origin.at(-1)?.run;
+  }
+
+  /**
+   * This function resumes the caller of a run that ended, when the caller waits for it with a released lease of this
+   * holder id. After a restart, the caller has no promise in this process, thus the end of the called run wakes it. A recovery
+   * takes the callers of the other holders.
+   */
+  async function wake(result: RunResult): Promise<void> {
+    const caller = callerOf(result);
+    if (caller === undefined) return;
+    // A caller that this runner runs goes on by itself. A resume that a recovery parks leaves the map, so look again after it.
+    await active.get(caller)?.catch(() => undefined);
+    const lease = leaseOf(await options.store.read(caller));
+    if (lease?.holder === holder && isRelease(lease) && lease.children?.includes(result.run) === true) await resume(caller);
+  }
+
+  /** This function gives the last lease of a record with no end. */
+  function leaseOf(entries: readonly RunEntry[]): LeaseEntry | undefined {
+    return entries.some((entry) => entry.type === "end") ? undefined : entries.findLast((entry) => entry.type === "lease");
+  }
+
+  /** A release ends the lease at once, also for a reader with another wall clock. */
+  function isRelease(lease: LeaseEntry): boolean {
+    return lease.until <= lease.time;
+  }
+
+  /**
+   * This function gives the wall time from which a recovery can take a run with a released lease. It is the end of the wait
+   * and one lease time, so the runner of the wait can take the run first. The wait for a called run ends at the end of that
+   * run. The same holder id needs no extra time there, because the runner of the wait is this runner before its restart.
+   */
+  async function freeAt(lease: LeaseEntry): Promise<number> {
+    if (lease.due === undefined && lease.children === undefined) return 0;
+    let free = lease.due === undefined ? Infinity : lease.due + limits.lease;
+    for (const child of lease.children ?? []) {
+      const entries = await options.store.read(child);
+      const end = entries.findLast((entry) => entry.type === "end");
+      // A host can remove the record of a run that ended. Then the wait has no end in the store, and the resume decides.
+      if (entries.length === 0) return 0;
+      if (end !== undefined) free = Math.min(free, lease.holder === holder ? 0 : end.time + limits.lease);
+    }
+    return free;
+  }
+
+  async function resumeOnce(id: string, recovery: boolean, begun?: WorkflowSpan): Promise<RunResult> {
+    const caller = activeContext();
+    if (begun !== undefined) {
+      return inSpan(begun, async () => {
+        const ready = await readRun(id, recovery);
+        return "end" in ready ? ready.end : new Run(id, ready.first, ready.entries, ready.prior, begun).go();
+      }, (end) => end);
+    }
+    const ready = await readRun(id, recovery);
+    // A run that has its end does no work, so it gets no span.
+    if ("end" in ready) return ready.end;
+    const span = runSpan(ready.first, valueOf(ready.first.doc)["name"], caller, true, options.redact);
+    return inSpan(span, () => new Run(id, ready.first, ready.entries, ready.prior, span).go(), (end) => end);
+  }
+
+  /** This function reads the record of a run before a resume. It gives the recorded end, or the parts of an open run that this runner can take. */
+  async function readRun(id: string, recovery: boolean): Promise<{ readonly end: RunResult } | { readonly first: RunEntry & { readonly type: "start" }; readonly entries: RunEntry[]; readonly prior: Prior }> {
     const entries = [...(await options.store.read(id))];
     const first = entries[0];
     if (first?.type !== "start") throw new Error(`The run ${id} has no record.`);
     const prior = priorOf(entries);
-    if (prior.end !== undefined) return { run: id, status: prior.end.status, why: prior.end.why, entries, ...(prior.end.outputs === undefined ? {} : { outputs: prior.end.outputs }) };
+    if (prior.end !== undefined) return { end: { run: id, status: prior.end.status, why: prior.end.why, entries, ...(prior.end.outputs === undefined ? {} : { outputs: prior.end.outputs }) } };
     const lease = entries.findLast((entry) => entry.type === "lease");
-    // A release ends the lease at once, also for a reader with another wall clock. A recovery waits for the end of the wait.
-    const released = lease !== undefined && lease.until <= lease.time;
-    if (released && recovery && lease.due !== undefined && wall() < lease.due + limits.lease) throw new Parked(lease.holder, lease.due + limits.lease);
+    const released = lease !== undefined && isRelease(lease);
+    if (released && recovery) {
+      const free = await freeAt(lease);
+      if (wall() < free) throw new Parked(lease.holder, Number.isFinite(free) ? free : wall(), lease.children);
+    }
     if (lease !== undefined && !released && lease.until > wall()) {
       if (lease.holder !== holder) throw new RunHeld(id, lease.holder, lease.until);
       // The same holder id with another nonce: a second live process uses this id. A lease with no nonce is from an older runner.
@@ -659,24 +835,31 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         throw new RunHeld(id, lease.holder, lease.until);
       }
     }
-    return new Run(id, first, entries, prior).go();
+    return { first, entries, prior };
   }
 
   async function recover(recoverOptions: RecoverOptions = {}): Promise<RecoverReport> {
     if (options.store.open === undefined) throw new Error("The store gives no list of open runs: it has no function open.");
-    const waiting = (await options.store.open()).filter((id) => !active.has(id));
+    const live = new Set(active.keys());
+    const waiting = (await options.store.open()).filter((id) => !live.has(id));
     const resumed: { run: string; status: RunStatus; why: string }[] = [];
     const held: { run: string; holder: string; until: number }[] = [];
-    const parked: { run: string; holder: string; after: number }[] = [];
+    const parked: { run: string; holder: string; after: number; children?: readonly string[] }[] = [];
     const failed: { run: string; why: string }[] = [];
     const worker = async (): Promise<void> => {
       for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
         try {
           const result = await resume(id, true);
           resumed.push({ run: id, status: result.status, why: result.why });
+          // The end of a called run can end the wait of its caller. The recovery then takes the caller too.
+          const caller = callerOf(result);
+          if (caller === undefined || live.has(caller)) continue;
+          await active.get(caller)?.catch(() => undefined);
+          const place = parked.findIndex((one) => one.run === caller);
+          if (place >= 0) waiting.push(...parked.splice(place, 1).map((one) => one.run));
         } catch (error) {
           if (error instanceof RunHeld) held.push({ run: id, holder: error.holder, until: error.until });
-          else if (error instanceof Parked) parked.push({ run: id, holder: error.holder, after: error.after });
+          else if (error instanceof Parked) parked.push({ run: id, holder: error.holder, after: error.after, ...(error.children === undefined ? {} : { children: error.children }) });
           // Another runner wrote the record first: it holds the run now.
           else if (error instanceof RecordConflict) held.push({ run: id, holder: "another runner", until: wall() });
           else failed.push({ run: id, why: error instanceof Error ? error.message : String(error) });
@@ -704,8 +887,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private retaking: Promise<void> | undefined;
     /** The count of the jobs of the run that run at this time. */
     private tasks = 0;
-    /** The waits of the run at this time: the time of the clock at the end of each. */
-    private readonly waits = new Set<{ readonly due: number }>();
+    /** The waits of the run at this time, at most one for each running job. */
+    private readonly waits = new Set<RunWait>();
     /** This signal aborts when the runner loses the lease: each call in flight then stops. */
     private readonly lost = new AbortController();
     private readonly event: unknown;
@@ -719,13 +902,16 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private readonly document: string;
     private readonly entries: RunEntry[];
     private readonly prior: Prior;
+    /** The span of the run. The spans of its jobs are below it. */
+    private readonly span: WorkflowSpan;
 
-    constructor(id: string, first: RunEntry & { readonly type: "start" }, entries: RunEntry[], prior: Prior) {
+    constructor(id: string, first: RunEntry & { readonly type: "start" }, entries: RunEntry[], prior: Prior, span: WorkflowSpan) {
       this.id = id;
       this.first = first;
       this.document = first.document ?? first.docHash;
       this.entries = entries;
       this.prior = prior;
+      this.span = span;
       this.doc = first.doc;
       let state = "queued";
       for (const entry of entries) if (entry.type === "transition" && entry.machine === "workflow.run") state = entry.to;
@@ -766,7 +952,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
      * This function evaluates the outputs of the workflow after each job ended. The names are `inputs` and `jobs`: each job
      * gives its result and its outputs, as the outputs of a called workflow of GitHub. It gives a text when a part fails.
      */
-    private async workflowOutputs(done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<Readonly<Record<string, unknown>> | string> {
+    private async workflowOutputs(done: ReadonlyMap<string, { readonly status: StepStatus; readonly outputs?: unknown }>): Promise<Readonly<Record<string, unknown>> | string> {
       const jobs: Record<string, unknown> = {};
       for (const [id, end] of done) jobs[id] = { result: end.status, outputs: end.outputs ?? {} };
       try {
@@ -838,18 +1024,23 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     /**
      * This function releases the lease when each running job of the run waits, and each wait has `releaseWait` or more
      * left. The release is one lease entry that ends at once. Then the record does not grow during the wait.
+     * The wait for a called run has no end time, so it releases the lease at once. The entry names the called runs.
      */
     private idle(): void {
       if (this.released || this.ended || this.lost.signal.aborted || this.tasks === 0 || this.waits.size < this.tasks) return;
       const now = options.clock.now();
       let first = Infinity;
-      for (const wait of this.waits) first = Math.min(first, wait.due - now);
+      const children = new Set<string>();
+      for (const wait of this.waits) {
+        first = Math.min(first, wait.due - now);
+        for (const child of wait.children ?? []) children.add(child);
+      }
       if (first < limits.releaseWait) return;
       this.released = true;
       this.renewal?.();
       this.renewal = undefined;
       const time = wall();
-      this.write({ type: "lease", holder, until: time, time, nonce, due: time + first }).then(
+      this.write({ type: "lease", holder, until: time, time, nonce, ...(first === Infinity ? {} : { due: time + first }), ...(children.size === 0 ? {} : { children: [...children] }) }).then(
         () => {
           this.leaseUntil = time;
         },
@@ -910,8 +1101,12 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       if (this.runState !== "queued" && this.runState !== "running") {
         // A crash after the last transition of the run and before its end: the end follows the transition.
         const status = this.runState as RunStatus;
-        await this.write({ type: "end", status, why: "The record ended after the last transition of the run.", time: wall() });
-        return { run: this.id, status, why: "The record ended after the last transition of the run.", entries: this.entries };
+        const why = "The record ended after the last transition of the run.";
+        // The outputs read the inputs and the recorded ends of the jobs only, thus they are the outputs from before the stop.
+        const given = status === "succeeded" ? await this.workflowOutputs(this.prior.jobs) : undefined;
+        const outputs = typeof given === "string" || given === undefined ? {} : { outputs: given };
+        await this.write({ type: "end", status, why, ...outputs, time: wall() });
+        return { run: this.id, status, why, entries: this.entries, ...outputs };
       }
       if (this.runState === "queued") {
         const reject = await this.precheck();
@@ -960,7 +1155,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         ...checkWorkflow(this.doc, { machine, procedures: options.procedures, callNamespaces: options.callNamespaces ?? [], maxTries: limits.tries, maxPasses: limits.repeatPasses })
           .filter((issue) => issue.level === "error")
           .map((issue) => `${issue.code}: ${issue.message}`),
-        ...runnerProblems(this.doc),
+        ...runnerProblems(this.doc, options.workflow !== undefined),
       ];
       if (problems.length > 0) return this.finish("reject", "invalid", problems.join(" "));
       if (this.first.workspace !== this.first.owner) {
@@ -1041,9 +1236,15 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return out;
     }
 
-    private async job(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<{ status: StepStatus; outputs: unknown }> {
+    /** One job in its span. A job with a recorded end does no work, so it gets no span. */
+    private job(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<{ status: StepStatus; outputs: unknown }> {
       const recorded = this.prior.jobs.get(id);
-      if (recorded !== undefined) return { status: recorded.status, outputs: recorded.outputs ?? {} };
+      if (recorded !== undefined) return Promise.resolve({ status: recorded.status, outputs: recorded.outputs ?? {} });
+      const span = jobSpan(this.span, this.id, id);
+      return inSpan(span, () => this.jobBody(id, job, needs, done, span), ({ status }) => ({ status }));
+    }
+
+    private async jobBody(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>, span: WorkflowSpan): Promise<{ status: StepStatus; outputs: unknown }> {
       const end = async (status: StepStatus, outputs: unknown = {}): Promise<{ status: StepStatus; outputs: unknown }> => {
         await this.write({ type: "job-end", instance: id, status, ...(outputs === undefined ? {} : { outputs }), time: wall() });
         return { status, outputs };
@@ -1083,7 +1284,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         const started = this.prior.jobStarts.get(id) ?? wall();
         const deadline = typeof j["timeout"] === "number" ? options.clock.now() + Math.max(0, started + j["timeout"] * 1000 - wall()) : undefined;
         for (const instance of instances) {
-          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline);
+          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline, { job: id, span });
           if (ended.status !== "succeeded") status = ended.status;
           outputs = ended.outputs;
         }
@@ -1092,12 +1293,13 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       } catch (error) {
         if (!(error instanceof PartError)) throw error;
         this.failed = true;
+        span.error(error.name, error.message);
         return end("failed", { error: error.message });
       }
     }
 
     /** One job instance: its steps in order. */
-    private async instance(key: string, j: Rec, base: Rec, workflowEnv: Rec, deadline: number | undefined): Promise<{ status: StepStatus; outputs: unknown }> {
+    private async instance(key: string, j: Rec, base: Rec, workflowEnv: Rec, deadline: number | undefined, place: Place): Promise<{ status: StepStatus; outputs: unknown }> {
       const jobEnv = { ...workflowEnv, ...(await this.terms(j["env"], { ...base, env: workflowEnv })) };
       const steps: Record<string, unknown> = {};
       let failedBefore = false;
@@ -1108,7 +1310,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         const keep = (value: unknown): void => {
           steps[String(s["id"])] = value;
         };
-        const status = s["repeat"] === undefined ? await this.step(instance, s, names, failedBefore, keep, deadline) : await this.loop(instance, s, names, failedBefore, keep, deadline);
+        const status = s["repeat"] === undefined ? await this.step(instance, s, names, failedBefore, keep, deadline, place) : await this.loop(instance, s, names, failedBefore, keep, deadline, place);
         if (status === "failed" && s["continue"] !== true) failedBefore = true;
         if (status === "timed-out" || status === "cancelled") failedBefore = true;
         if (status === "refused" || status === "in-doubt") return { status, outputs: {} };
@@ -1130,13 +1332,30 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return status;
     }
 
+    /** This function writes the end of a step whose record stops after its last transition. The old process did not export its span, so the error goes to this span. */
+    private lateEnd(instance: string, status: StepStatus, span: WorkflowSpan): Promise<StepStatus> {
+      const why = "The record ended after the last transition of the step.";
+      if (isError(status)) span.error(status, why);
+      return this.stepEnd(instance, status, { why });
+    }
+
     /** One step: its condition, its tries, its time limit, and the grant check at each effect. */
-    private async step(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline?: number): Promise<StepStatus> {
+    private step(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, place: Place): Promise<StepStatus> {
+      return this.inStep(instance, s, keep, place, (span) => this.stepBody(instance, s, names, failedBefore, keep, deadline, span));
+    }
+
+    /** This function runs a step or a loop in its span. A step with a recorded end does no work, so it gets no span. */
+    private inStep(instance: string, s: Rec, keep: (value: unknown) => void, place: Place, body: (span: WorkflowSpan) => Promise<StepStatus>): Promise<StepStatus> {
       const recorded = this.prior.steps.get(instance);
       if (recorded !== undefined) {
         if (recorded.status === "succeeded") keep(recorded.value);
-        return recorded.status;
+        return Promise.resolve(recorded.status);
       }
+      const span = stepSpan(place.span, { run: this.id, job: place.job, step: String(s["id"]), instance, ...(place.pass === undefined ? {} : { pass: place.pass }) });
+      return inSpan(span, () => body(span), (status) => ({ status }));
+    }
+
+    private async stepBody(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, span: WorkflowSpan): Promise<StepStatus> {
       const was = this.prior.states.get(instance);
       const state = { value: was?.state ?? "pending" };
       const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], names)) };
@@ -1147,7 +1366,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
       if (state.value !== "pending" && state.value !== "running" && state.value !== "waiting") {
         // A crash after the last transition of the step and before its end: the end follows the transition.
-        if (state.value !== "succeeded") return this.stepEnd(instance, state.value as StepStatus, { why: "The record ended after the last transition of the step." });
+        if (state.value !== "succeeded") return this.lateEnd(instance, state.value as StepStatus, span);
         const outcome = await this.attempt(instance, s, scope, Math.max(was?.runs ?? 1, 1));
         if (outcome.kind !== "ok") throw new Error(`The step ${instance} succeeded in its record, and its replay gives no value.`);
         const value = options.redact(outcome.value);
@@ -1176,7 +1395,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       // A resume in the state running continues the same try: its effects replay, and an open effect is in doubt.
       if (attempt === 0) attempt = 1;
       for (;;) {
+        span.set({ [WORKFLOW_ATTRIBUTES.tries]: attempt });
         const outcome = await this.attempt(instance, s, scope, attempt, deadline);
+        // Each try that gives an error has its event, also when a later try succeeds.
+        if (outcome.kind !== "ok") span.error(outcome.code, outcome.why, attempt);
         if (outcome.kind === "ok") {
           await this.stepMove(instance, state, "succeed");
           const value = options.redact(outcome.value);
@@ -1206,22 +1428,24 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
      * records the result of `until`, the carry and the due time of the next pass. A resume reads these entries and does
      * not evaluate `until` or `carry` again. One `step-end` with the key of the step ends the loop, with the value of the last pass.
      */
-    private async loop(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline?: number): Promise<StepStatus> {
-      const recorded = this.prior.steps.get(instance);
-      if (recorded !== undefined) {
-        if (recorded.status === "succeeded") keep(recorded.value);
-        return recorded.status;
-      }
+    private loop(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, place: Place): Promise<StepStatus> {
+      return this.inStep(instance, s, keep, place, (span) => this.loopBody(instance, s, names, failedBefore, keep, deadline, { job: place.job, span }));
+    }
+
+    private async loopBody(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, place: Place): Promise<StepStatus> {
       const rule = fieldsOrEmpty(s["repeat"]);
       const passes = typeof rule["passes"] === "number" ? rule["passes"] : Infinity;
       const every = typeof rule["every"] === "number" ? rule["every"] * 1000 : 0;
       const within = typeof rule["within"] === "number" ? rule["within"] * 1000 : undefined;
       const done = this.prior.passes.get(instance) ?? new Map<number, PassEntry>();
-      const fail = (why: string): Promise<StepStatus> => this.stepEnd(instance, "failed", { why });
+      const fail = (why: string): Promise<StepStatus> => {
+        place.span.error("repeat", why);
+        return this.stepEnd(instance, "failed", { why });
+      };
       if (done.size === 0 && !this.prior.states.has(`${instance}#1`)) {
         // The first pass did not start: the condition, the cancel and the skip of the step, as for a step with no repeat.
         const state = { value: this.prior.states.get(instance)?.state ?? "pending" };
-        if (state.value !== "pending") return this.stepEnd(instance, state.value as StepStatus, { why: "The record ended after the last transition of the step." });
+        if (state.value !== "pending") return this.lateEnd(instance, state.value as StepStatus, place.span);
         if (this.halt !== undefined || (deadline !== undefined && options.clock.now() >= deadline)) {
           await this.stepMove(instance, state, "cancel");
           return this.stepEnd(instance, "cancelled");
@@ -1259,7 +1483,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           const limit = end === undefined ? deadline : Math.min(deadline ?? Infinity, options.clock.now() + Math.max(0, end - wall()));
           const status = await this.step(key, each, { ...names, pass: { number: n, carry } }, false, (given) => {
             value = given;
-          }, limit);
+          }, limit, { ...place, pass: n });
           if (status !== "succeeded") {
             if ((status === "timed-out" || status === "cancelled") && end !== undefined && wall() >= end && this.halt === undefined) {
               return fail(`The time limit within of the loop ended during the pass ${String(n)}.`);
@@ -1330,7 +1554,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
 
     /** One try of a step. */
-    private async attempt(instance: string, s: Rec, scope: Rec, attempt: number, deadline?: number): Promise<{ kind: "ok"; value: unknown } | { kind: "fail" | "expired"; why: string } | { kind: "halt"; status: "refused" | "in-doubt"; why: string }> {
+    private async attempt(instance: string, s: Rec, scope: Rec, attempt: number, deadline?: number): Promise<{ kind: "ok"; value: unknown } | { kind: "fail" | "expired"; code: string; why: string } | { kind: "halt"; code: string; status: "refused" | "in-doubt"; why: string }> {
       const controller = new AbortController();
       const stop = (): void => controller.abort(this.lost.signal.reason);
       if (this.lost.signal.aborted) stop();
@@ -1344,24 +1568,35 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         controller.abort(new Error("The time limit of the step ended."));
       });
       const open = new Set<string>();
+      const effects: OpenEffects = { count: 0, children: new Map(), due: timeout === undefined ? Infinity : options.clock.now() + timeout, done: false };
+      const mode = s["mode"] === "start" ? "start" : "call";
       let halt: Halt | undefined;
       const perform = async (effect: Effect): Promise<unknown> => {
+        effects.count += 1;
         try {
-          return await this.effect(instance, attempt, effect, controller.signal, open);
+          // Another effect of the try can wait for a called run with a released lease. This effect needs the lease.
+          await this.settle(effects);
+          return await this.effect(instance, attempt, effect, controller.signal, open, mode, effects);
         } catch (error) {
           if (error instanceof Halt) halt ??= error;
           throw error;
+        } finally {
+          effects.count -= 1;
+          void this.settle(effects).catch(() => undefined);
         }
       };
       try {
         const ran = await run(machine, s["do"], context({ names: scope, event: this.event, caps: callCaps }), { perform, signal: controller.signal });
-        if (halt !== undefined) return { kind: "halt", status: halt.status, why: halt.message };
+        // The evaluation can end before its effects, for example at the time limit. The next entry needs the lease.
+        effects.done = true;
+        await this.settle(effects);
+        if (halt !== undefined) return { kind: "halt", code: halt.status, status: halt.status, why: halt.message };
         if (expired) {
           const doubt = [...open].find((at) => !this.idempotent(at));
-          if (doubt !== undefined) return { kind: "halt", status: "in-doubt", why: `The time limit ended while the effect ${doubt} ran. Its procedure does not remove a second call.` };
-          return { kind: "expired", why: "The time limit of the step ended." };
+          if (doubt !== undefined) return { kind: "halt", code: "in-doubt", status: "in-doubt", why: `The time limit ended while the effect ${doubt} ran. Its procedure does not remove a second call.` };
+          return { kind: "expired", code: "timed-out", why: "The time limit of the step ended." };
         }
-        if (!ran.result.ok) return { kind: "fail", why: `${ran.result.error.code} ${String(options.redact(ran.result.error.reason))}` };
+        if (!ran.result.ok) return { kind: "fail", code: ran.result.error.code, why: `${ran.result.error.code} ${String(options.redact(ran.result.error.reason))}` };
         return { kind: "ok", value: ran.result.value };
       } finally {
         cancel?.();
@@ -1373,7 +1608,105 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
     private idempotent(at: string): boolean {
       const name = this.procedureAt.get(at);
-      return name !== undefined && Object.hasOwn(options.procedures, name) && options.procedures[name]?.idempotent === true;
+      const info = name !== undefined && Object.hasOwn(options.procedures, name) ? options.procedures[name] : undefined;
+      return info !== undefined && (info.idempotent === true || this.calls(info));
+    }
+
+    /** This function tells if the runner itself starts the workflow of a procedure. The record names the run, thus a second call gives the same run. */
+    private calls(info: RunnerProcedure): boolean {
+      return info.workflow === true && options.workflow !== undefined;
+    }
+
+    /**
+     * This function sets the wait of a try: the try waits when each of its open effects waits for a called run. A try that
+     * waits can release the lease. A try that does not wait takes it again.
+     */
+    private async settle(effects: OpenEffects): Promise<void> {
+      if (effects.mark !== undefined) this.waits.delete(effects.mark);
+      effects.mark = undefined;
+      if (!effects.done && effects.children.size > 0 && effects.children.size === effects.count) {
+        effects.mark = { due: effects.due, children: [...effects.children.values()] };
+        this.waits.add(effects.mark);
+        this.idle();
+      } else if (this.released) await this.retake();
+    }
+
+    /** The called run of each call of a workflow of this process, by the idempotency key of the call. */
+    private readonly called = new Map<string, string>();
+
+    /**
+     * This function starts the workflow of a call. In the mode `call` it also waits for the end of the run. The entry `child`
+     * goes into the record before the start of the run. Thus each resume and each try of the call finds the same run.
+     */
+    private async child(at: string, name: string, call: ProcedureCall, mode: "call" | "start", effects: OpenEffects): Promise<{ run: string; end?: RunEntry & { readonly type: "end" } }> {
+      let id = this.called.get(call.key) ?? this.prior.children.get(call.key)?.run;
+      if (id === undefined || (await options.store.read(id)).length === 0) {
+        const flow = await untilAbort(call.signal, Promise.resolve(options.workflow?.(call)));
+        if (flow === undefined) throw new Error(`The host gives no workflow for the procedure ${name}.`);
+        const request: StartRequest = {
+          doc: flow.doc,
+          owner: flow.owner,
+          trigger: { kind: "call", id: call.key, caller: this.first.owner, depth: call.depth + 1, origin: call.origin, ...(flow.data === undefined ? {} : { data: flow.data }) },
+          inputs: flow.inputs ?? call.inputs,
+          ...(flow.document === undefined ? {} : { document: flow.document }),
+        };
+        const run = runIdOf(request);
+        // A changed document gives another run. That is safe here: the earlier run has no record, thus it did not start.
+        if (run !== id) await this.write({ type: "child", at, key: call.key, run, mode, time: wall() });
+        id = run;
+        call.signal.throwIfAborted();
+        try {
+          const { run: made, span } = await record(request);
+          // The span of a new run ends with this resume. The wait below finds the same promise.
+          if (span !== undefined) resume(made, true, span).catch(() => undefined);
+        } catch (error) {
+          // A conflict tells that another runner wrote the same start.
+          if (!(error instanceof RecordConflict)) throw error;
+        }
+      }
+      this.called.set(call.key, id);
+      if (mode === "start") {
+        // The run goes on by itself. After a stop of this process, a recovery takes it.
+        resume(id, true).catch(() => undefined);
+        return { run: id };
+      }
+      effects.children.set(at, id);
+      const follow = this.follow(id, call.signal);
+      // A failure of the release below leaves the function before the wait reads this promise.
+      follow.catch(() => undefined);
+      try {
+        await this.settle(effects);
+        return { run: id, end: await follow };
+      } finally {
+        effects.children.delete(at);
+        await this.settle(effects);
+      }
+    }
+
+    /**
+     * This function gives the end of a called run. This runner runs the called run when no other runner holds it. Else it
+     * looks at the record again after each third of the lease time. Only the time limit of the step and the loss of the lease end this wait early.
+     */
+    private async follow(id: string, signal: AbortSignal): Promise<RunEntry & { readonly type: "end" }> {
+      for (;;) {
+        try {
+          const end = (await options.store.read(id)).findLast((entry) => entry.type === "end");
+          if (end !== undefined) return end;
+          await untilAbort(signal, resume(id, true));
+          continue;
+        } catch {
+          // Another runner holds the called run, the called run waits too, or the store failed. Look again later.
+          signal.throwIfAborted();
+        }
+        let cancel: (() => void) | undefined;
+        try {
+          await untilAbort(signal, new Promise<void>((resolve) => {
+            cancel = options.clock.after(Math.max(1, Math.floor(limits.lease / 3)), resolve);
+          }));
+        } finally {
+          cancel?.();
+        }
+      }
     }
 
     /**
@@ -1423,7 +1756,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
 
     /** One effect: the replay of its record, or the grant check and the live call. */
-    private async effect(instance: string, attempt: number, effect: Effect, signal: AbortSignal, open: Set<string>): Promise<unknown> {
+    private async effect(instance: string, attempt: number, effect: Effect, signal: AbortSignal, open: Set<string>, mode: "call" | "start", effects: OpenEffects): Promise<unknown> {
       const address = effect.address ?? `#${String(effect.index)}`;
       const at = `${instance}@${String(attempt)}/${address}`;
       const key = `${this.id}/${instance}/${address}`;
@@ -1470,7 +1803,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         }
       }
       const before = this.prior.starts.get(at);
-      if (before !== undefined && info.idempotent !== true) {
+      const calls = this.calls(info);
+      if (before !== undefined && info.idempotent !== true && !calls) {
         // The effect stays open during the question, so a time limit that ends in it gives a doubt, not a retry.
         open.add(at);
         // The inputs of the replay must be the inputs of the recorded start. Else an answer can be about another call.
@@ -1482,22 +1816,41 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         if (outcome.ok) return outcome.value;
         throw new Failure({ code: outcome.code as `#${string}`, reason: outcome.why });
       }
-      if (!this.prior.starts.has(at)) {
-        await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: wall() });
+      const started = before?.time ?? wall();
+      if (before === undefined) {
+        await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: started });
       }
       open.add(at);
       let outcome: Outcome;
+      let facts: Pick<WorkflowCallFacts, "outcome" | "run"> = { outcome: "error" };
       try {
-        const value = options.redact(await options.call({ procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, depth: this.first.trigger.depth ?? 0, origin: this.callOrigin(), signal }));
+        const call: ProcedureCall = { procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, depth: this.first.trigger.depth ?? 0, origin: this.callOrigin(), signal };
+        let answer: unknown;
+        if (calls) {
+          const { run: child, end } = await this.child(at, name, call, mode, effects);
+          if (end !== undefined && end.status !== "succeeded") {
+            facts = { outcome: end.status, run: child };
+            throw new Error(`The run ${child} of the workflow ${name} ended as ${end.status}. ${end.why}`);
+          }
+          facts = { outcome: end?.status ?? "started", run: child };
+          answer = end === undefined ? { run: child } : (end.outputs ?? {});
+        } else {
+          // `inStep` made the span of the step active, so a workflow that the host starts in this call is in the trace.
+          answer = await options.call(call);
+        }
+        const value = options.redact(answer);
         const bytes = JSON.stringify(value ?? null).length;
         outcome = bytes > limits.outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(limits.outcomeBytes)}.` } : { ok: true, value: value ?? null };
+        if (!outcome.ok) facts = { ...facts, outcome: "error" };
       } catch (error) {
         if (signal.aborted) throw error;
         const code = error instanceof Failure ? error.error.code : "#CALL!";
         const why = error instanceof Failure ? error.error.reason : error instanceof Error ? error.message : String(error);
         outcome = { ok: false, code, why: String(options.redact(why)) };
       }
-      await this.outcome({ type: "effect-end", at, outcome, time: wall() });
+      const time = wall();
+      await this.outcome({ type: "effect-end", at, outcome, time });
+      if (calls) observeWorkflowCall({ mode, ...facts, started, ended: time });
       open.delete(at);
       if (outcome.ok) return outcome.value;
       throw new Failure({ code: outcome.code as `#${string}`, reason: outcome.why });
