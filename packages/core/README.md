@@ -213,6 +213,8 @@ The entry `@mark1russell7/coeval/versions` keeps the versions of a document and 
 
 - A document type gives a change algebra: `empty`, `diff`, `apply`, `read`, `changeText` and `problemText`.
 - A version document holds the changes from the version before. `replayAt` gives the document at a version.
+- A checkpoint document holds the whole document at one version (D271). Give `replayAt` the checkpoints, and it applies only the versions after the nearest one.
+- Make a checkpoint after each version that `isCheckpointVersion` names. `checkpointDrift` compares a checkpoint with the versions.
 - A proposal holds changes against one base version, and one decision for each change.
 - `decide` applies the kept changes to the head document. A decide that keeps no change makes no version.
 - A proposal can have an old base. The result then has the mark `rebased`, with the words of the changes against the head document (D270).
@@ -250,7 +252,11 @@ decide(numbers, { version: 2, doc: { a: 5 } }, { base: 1, changes }, [1]);
 | `ChangeAlgebra` | The functions of a document type that the core uses. The type is structural |
 | `VersionDoc`, `ProposalDoc`, `ProposalEnd`, `ProposalDecision`, `PROPOSAL_DECISIONS` | The stored documents. The key `K` names the field of the subject |
 | `versionId`, `proposalId` | The ids `<subject>-v<version>` and `<subject>-p<number>` |
-| `replayAt`, `ReplayProblem`, `replayProblemText` | The document at a version from the versions in any order, or the problem |
+| `replayAt`, `ReplayProblem`, `replayProblemText` | The document at a version from the versions in any order, or the problem. It takes the checkpoints as an optional list |
+| `CheckpointDoc`, `checkpointId` | The stored checkpoint and its id `<subject>-c<version>` |
+| `isCheckpointVersion`, `CHECKPOINT_EVERY`, `nearestCheckpoint` | The versions that get a checkpoint, and the checkpoint that a replay starts from |
+| `checkpointDrift` | The changes from the replay to the document of a checkpoint. A good checkpoint has none |
+| `checkpointProblems`, `readCheckpoint` | The checks of a checkpoint document |
 | `firstChanges` | The changes of version 1: the diff from the empty document |
 | `changeWords` | The words of each change of a list, each with the document before it |
 | `decide`, `Decision`, `DecideProposal`, `DecideProblem`, `decideProblemText` | The kept changes on the head document, or the problem |

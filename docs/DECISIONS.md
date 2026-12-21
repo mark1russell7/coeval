@@ -7618,3 +7618,30 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The mark tells that the head moved. It does not tell which change meets a later edit of the same part. The words of a change can also be the same against the two documents, for example `changed a box`.
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR. The second parameter of `decide` changes, the proposal needs `base`, and `DecideProblem` has a new kind. Before 1.0.0, a breaking change is a MINOR.
+
+## D271 (2026-12-21): a replay starts at the nearest checkpoint, and a checkpoint is a document that the host can make again
+
+**Context.** `replayAt` applied the diff of each version from the empty document (D257). Its time grew with the count of the versions. A document with thousands of versions paid that time at each read.
+
+**The decision.**
+
+- A checkpoint document holds the whole document at one version. Its id is `<subject>-c<version>`, and it has a subject, a version, a time and the field `doc`.
+- `replayAt` takes a list of checkpoints as an optional parameter. It starts from the latest checkpoint at or before the asked version, and it applies only the later versions.
+- A host makes a checkpoint after each `CHECKPOINT_EVERY` versions, which is 100. `isCheckpointVersion` tells the versions. A replay then applies at most 99 diffs.
+- `nearestCheckpoint` gives the start of a replay, so a host loads only the version documents after it.
+- The reader of the algebra reads the checkpoint, because it comes from a store. A bad document gives the new problem `checkpoint`.
+- `readCheckpoint` and `checkpointProblems` check the stored document, with a JSON Pointer to each bad field.
+- `checkpointDrift` replays the versions and gives the changes from the replay to the checkpoint. An empty list is a good checkpoint.
+- The versions stay the source of truth. A host can remove each checkpoint and make it again.
+
+**The speed gate.** `bench/checkpoints.ts` compares the replay with checkpoints and the full replay, at 10, 1,000 and 100,000 versions. The limits of the ratio are 1.5, 0.4 and 0.1. The two arms are in one run on one machine, so the claim does not depend on the machine. The gate is a part of the bench job of `bench.yml`, through `paths.ts`.
+
+**Alternatives.**
+
+- The whole document in each version document. Rejected. A large document with small changes then fills the store (D257).
+- A cache of the last replay in the entry. Rejected. The entry has no state, and a new process starts with an empty cache.
+- A full replay in place of a bad checkpoint. Rejected. The fault then stays in the store with no sign of it.
+
+**Limits.** A replay trusts a checkpoint that reads as a good document. Only `checkpointDrift` finds a good document of the wrong version, so a host starts it on a schedule. `replayAt` also looks at each version of its list one time.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR, in the same release as D270. `ReplayProblem` has a new kind, and a reader that knows each kind must read it. The other parts are new or optional.

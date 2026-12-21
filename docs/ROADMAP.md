@@ -346,6 +346,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K317 | A proposal on an old base does not merge in silence (D270). `decide` takes the head version, and its result has the mark `rebased` with the words of the changes against the head. `rebaseOf` gives the mark before the decide. Test: VER.STALE. | in progress | K305 |
 | K318 | The mark `rebased` names each change that meets a later edit of the same part of the document. Found by K317 (D270 Limits): the mark tells only that the head moved. | later | K317 |
 | K319 | A wrapper of the replay, the decide and the checkpoints of `/versions` as procedures, in the client repository. Each call has a span. | later | K317 |
+| K320 | A replay starts at the nearest checkpoint (D271), so it applies at most 99 diffs. The checkpoint document has its checks, and `checkpointDrift` compares it with the versions. A speed gate in the bench has three rungs: 10, 1,000 and 100,000 versions. Tests: VER.CHECKPOINT, VER.CHECKPOINT-DRIFT. | in progress | K305 |
 
 ## The kits
 
