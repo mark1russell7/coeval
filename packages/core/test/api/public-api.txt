@@ -586,7 +586,10 @@ tablesOfQuery: build/query.d.ts#tablesOfQuery
 
 ## ./versions (build/versions.d.ts): names
 
+CHECKPOINT_EVERY: build/versions.d.ts#CHECKPOINT_EVERY
 ChangeAlgebra: build/versions.d.ts#ChangeAlgebra
+CheckpointDoc: build/versions.d.ts#CheckpointDoc
+CheckpointFields: build/versions.d.ts#CheckpointFields
 DecideProblem: build/versions.d.ts#DecideProblem
 DecideProposal: build/versions.d.ts#DecideProposal
 Decision: build/versions.d.ts#Decision
@@ -610,15 +613,21 @@ VersionStep: build/versions.d.ts#VersionStep
 canRedo: build/versions.d.ts#canRedo
 canUndo: build/versions.d.ts#canUndo
 changeWords: build/versions.d.ts#changeWords
+checkpointDrift: build/versions.d.ts#checkpointDrift
+checkpointId: build/versions.d.ts#checkpointId
+checkpointProblems: build/versions.d.ts#checkpointProblems
 conflictOf: build/versions.d.ts#conflictOf
 decide: build/versions.d.ts#decide
 decideProblemText: build/versions.d.ts#decideProblemText
 firstChanges: build/versions.d.ts#firstChanges
 historyOf: build/versions.d.ts#historyOf
+isCheckpointVersion: build/versions.d.ts#isCheckpointVersion
 isDirty: build/versions.d.ts#isDirty
 markSaved: build/versions.d.ts#markSaved
+nearestCheckpoint: build/versions.d.ts#nearestCheckpoint
 proposalId: build/versions.d.ts#proposalId
 proposalProblems: build/versions.d.ts#proposalProblems
+readCheckpoint: build/versions.d.ts#readCheckpoint
 readProposal: build/versions.d.ts#readProposal
 readVersion: build/versions.d.ts#readVersion
 rebaseOf: build/versions.d.ts#rebaseOf
@@ -3900,6 +3909,9 @@ export declare function tablesOfCatalog(catalog: QueryCatalog, spelling: QuerySp
 ### build/query.d.ts#tablesOfQuery
 export declare function tablesOfQuery(query: QueryDocument): string[];
 
+### build/versions.d.ts#CHECKPOINT_EVERY
+export declare const CHECKPOINT_EVERY = 100;
+
 ### build/versions.d.ts#ChangeAlgebra
 export interface ChangeAlgebra<D, C, P = unknown> {
   readonly empty: () => D;
@@ -3909,6 +3921,15 @@ export interface ChangeAlgebra<D, C, P = unknown> {
   readonly changeText: (change: C, before: D) => string;
   readonly problemText: (problem: P) => string;
   readonly isChange?: ((value: unknown) => boolean) | undefined;
+}
+
+### build/versions.d.ts#CheckpointDoc
+export type CheckpointDoc<D, K extends string = "subject"> = CheckpointFields<D> & { readonly [key in K]: string; };
+
+### build/versions.d.ts#CheckpointFields
+export interface CheckpointFields<D> extends DocAt<D> {
+  readonly id: string;
+  readonly at: string;
 }
 
 ### build/versions.d.ts#DecideProblem
@@ -4033,6 +4054,10 @@ export type ReplayProblem<P> = {
   readonly version: number;
   readonly problems: readonly P[];
 } | {
+  readonly kind: "checkpoint";
+  readonly version: number;
+  readonly problems: readonly P[];
+} | {
   readonly kind: "bad";
   readonly problems: readonly P[];
 };
@@ -4069,6 +4094,15 @@ export declare function canUndo<D>(history: EditHistory<D>): boolean;
 ### build/versions.d.ts#changeWords
 export declare function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, before: D, changes: readonly C[]): readonly string[];
 
+### build/versions.d.ts#checkpointDrift
+export declare function checkpointDrift<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], checkpoint: DocAt<D>, checkpoints?: readonly DocAt<D>[]): Result<readonly C[], ReplayProblem<P>>;
+
+### build/versions.d.ts#checkpointId
+export declare function checkpointId(subject: string, version: number): string;
+
+### build/versions.d.ts#checkpointProblems
+export declare function checkpointProblems<D, C, P, K extends string = "subject">(algebra: ChangeAlgebra<D, C, P>, data: unknown, options?: Pick<DocCheckOptions<K>, "subject">): readonly FieldProblem[];
+
 ### build/versions.d.ts#conflictOf
 export declare function conflictOf(read: number, head: number): VersionConflict | undefined;
 
@@ -4084,17 +4118,28 @@ export declare function firstChanges<D, C, P>(algebra: ChangeAlgebra<D, C, P>, d
 ### build/versions.d.ts#historyOf
 export declare function historyOf<D>(doc: D, limit?: number): EditHistory<D>;
 
+### build/versions.d.ts#isCheckpointVersion
+export declare function isCheckpointVersion(version: number, every?: number): boolean;
+
 ### build/versions.d.ts#isDirty
 export declare function isDirty<D>(history: EditHistory<D>): boolean;
 
 ### build/versions.d.ts#markSaved
 export declare function markSaved<D>(history: EditHistory<D>, saved?: D): EditHistory<D>;
 
+### build/versions.d.ts#nearestCheckpoint
+export declare function nearestCheckpoint<T extends {
+  readonly version: number;
+}>(checkpoints: readonly T[], version: number): T | undefined;
+
 ### build/versions.d.ts#proposalId
 export declare function proposalId(subject: string, number: number): string;
 
 ### build/versions.d.ts#proposalProblems
 export declare function proposalProblems<K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): readonly FieldProblem[];
+
+### build/versions.d.ts#readCheckpoint
+export declare function readCheckpoint<D, C, P, K extends string = "subject">(algebra: ChangeAlgebra<D, C, P>, data: unknown, options?: Pick<DocCheckOptions<K>, "subject">): Result<CheckpointDoc<D, K>, readonly FieldProblem[]>;
 
 ### build/versions.d.ts#readProposal
 export declare function readProposal<C, K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): Result<ProposalDoc<C, K>, readonly FieldProblem[]>;
@@ -4112,7 +4157,7 @@ export declare function recordEdit<D>(history: EditHistory<D>, next: D, options?
 export declare function redo<D>(history: EditHistory<D>): EditHistory<D>;
 
 ### build/versions.d.ts#replayAt
-export declare function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], version: number): Result<D, ReplayProblem<P>>;
+export declare function replayAt<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], version: number, checkpoints?: readonly DocAt<D>[]): Result<D, ReplayProblem<P>>;
 
 ### build/versions.d.ts#replayProblemText
 export declare function replayProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, problem: ReplayProblem<P>): string;
