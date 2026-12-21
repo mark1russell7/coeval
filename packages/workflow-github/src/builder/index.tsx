@@ -6,7 +6,7 @@ import type { WorkflowBuilderProps } from "./store.ts";
 
 export type { RunGraphProps } from "./RunGraphView.tsx";
 export { BUILDER_SPANS } from "./store.ts";
-export type { BuilderRunRequest, BuilderRunResult, BuilderSpan, BuilderTracer, BuilderView, SavedMode, SavedWorkflow, SpanValue, WorkflowBuilderProps, WorkflowStore } from "./store.ts";
+export type { BuilderChange, BuilderEdit, BuilderRunRequest, BuilderRunResult, BuilderSpan, BuilderTracer, BuilderView, SavedMode, SavedWorkflow, SpanValue, WorkflowBuilderProps, WorkflowStore } from "./store.ts";
 
 /**
  * The style sheet of the builder as text. It has no palette: the host page gives each color in `BUILDER_COLORS`.

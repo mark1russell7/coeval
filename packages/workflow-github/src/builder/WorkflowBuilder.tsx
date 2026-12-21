@@ -71,6 +71,8 @@ import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS
 import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type SimpleBlock, blockOutputs, hiddenParts, jobIds, newBlockStep, outputText, simpleBlocks } from "./simple.ts";
 import {
   BUILDER_SPANS,
+  LOAD_CHANGE,
+  type BuilderEdit,
   type BuilderRunRequest,
   type BuilderRunResult,
   type BuilderTracer,
@@ -2162,7 +2164,7 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, view: firstView = "full", run, tracer, workspaces, onWorkspace }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
   // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
   const [view, setView] = useState<BuilderView>(firstView);
@@ -2171,6 +2173,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const hostCatalog = manifest !== undefined || manifestUrl !== undefined;
   // The edit history of the open document (the entry /versions of coeval): undo, redo, and the changes after the last save or load.
   const [history, setHistory] = useState<EditHistory<unknown>>(() => {
+    if (firstDoc !== undefined) return historyOf(firstDoc);
     const first = startDoc("new", newStepCatalog(firstCatalog(manifest, manifestUrl).catalog)).doc;
     return historyOf(workspace === undefined ? first : inWorkspace(first, workspace));
   });
@@ -2258,10 +2261,19 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     clearTimeout(messageTimer.current);
     messageTimer.current = setTimeout(() => setMessage({ text: "", tone: "problem" }), 6000);
   };
+  /** This function gives an edit to the host. A broken function of the host changes nothing in the builder. */
+  const told = (edit: BuilderEdit): void => {
+    try {
+      onEdit?.(edit);
+    } catch {
+      // A host that throws does not stop an edit.
+    }
+  };
   const load = (next: unknown, problems: readonly string[]) => {
     // A load mounts a new simple view, thus it stops a live run.
     leaving.current = "load";
     setHistory(historyOf(next));
+    told({ change: LOAD_CHANGE, doc: next });
     setImportProblems(problems);
     setCatalogChanges([]);
     setSelected(undefined);
@@ -2287,6 +2299,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
       say(result.why);
       return result;
     }
+    told({ change: operation, doc: result.doc });
     // The keys of one field join: the edits of one value in one second are one step of undo.
     const group = editGroup(operation);
     const at = Date.now();
@@ -2305,6 +2318,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     endSpan(span, can ? undefined : `There is no edit to ${kind}.`);
     if (!can) return;
     setHistory((current) => (kind === "undo" ? undo(current) : redo(current)));
+    told({ change: { op: kind }, doc: (kind === "undo" ? undo(history) : redo(history)).present });
     setSelected(undefined);
   };
   // The saved workflows of the workspace, for the menu Open, and the save and the remove of the open workflow.
