@@ -7755,3 +7755,24 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D343 (2026-12-22): the ladder gate prints its margin, and a walk that passes by chance fails the plain ladder
+
+**Context.** The weekly job `ladder-plain` blocked on 2026-12-01 with no change of the code. The time interval of `typeCheck of steps` ended at 1.201, and the bound is 1.2. Two more runs of the same morning ended at 1.207 and 1.195. Thus one commit passed and blocked. D215 removed the cause one day later: the interval reads the median slope, and the young generation has a fixed size. But no line of the gate told that a walk was near its edge. The next walk near an edge then also shows only at a random block.
+
+**Decision.**
+
+- The mode `merge` prints the margin of each walk, in spreads of its runs. The margin is the distance of the pooled interval to the nearest edge of the verdict. The spread is the standard deviation of the medians of the counted runs.
+- The time verdict has three edges: the top and the bottom of the band of D205, and the bound 1.2. The memory verdict has only its bound.
+- With `LADDER_BLOCK=1`, a walk that passes with a margin under 1 spread gives the exit code 4. The linear row of `ladder-plain` expects the exit code 0, so that job fails before a block by chance.
+- A block keeps the exit code 3. One counted run has no spread, thus the rows of `ladder-flip` do not read the margin.
+
+**Why.** A pass near an edge is not a stable read. The spread of the runs tells how far the next pool can move, so the distance in spreads has the same meaning for each walk.
+
+**Alternatives.**
+
+- More rounds for one walk. The rounds of one runner share that runner, so more rounds do not make the difference between runners smaller. The margin shows if a walk needs a change.
+- A margin only to the bound 1.2. The time verdict also blocks when the low end leaves the band. A walk near that edge has the same fault.
+- A warning with no exit code. Nobody reads the summary of a green weekly job.
+
+**Limits.** Five runs give a rough spread. A pool of runs that are near each other by chance reads a margin that is too large. The pull request job `ladder-verdict` prints the margin, and it does not fail on it.
