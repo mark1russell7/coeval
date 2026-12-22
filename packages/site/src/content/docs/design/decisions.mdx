@@ -246,6 +246,14 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D338 | The generator draws the depth, the size, the width and the alphabet, and the tiers agree one point below, at and above each limit. |
 | D339 | The functions of a sequence take linear time, and two steps with one ID give a finding. |
 | D340 | A runner has a type rule, a kind has the type of its input, and a sequence gives each step the types of the steps before it. |
+| D285 | The semantics page names each row of `SPEC.md` without a rule, and the laws of the merge state three limits of a nested merge (K291). |
+| D286 | A function gives the types of the paths into a root on demand. The check asks only for the paths that a reference reads (K71). |
+| D287 | A node of the tree gives its parts the types of `self`: its own parts, and the types of the `self` around it at `parent` (K74). |
+| D288 | The entry `/reactions` starts a run at an event of the host. One event starts each reaction at most one time, and a change of data repeats no run (L3). |
+| D289 | With the option `dataEdges`, the graph of a schedule shows each node that a reference in data leads to, before a run (S1d). |
+| D290 | A read that follows a reference in a bound value keeps the roots of the host, thus a change of the target gives a new result (S1d). |
+| D291 | A syntax profile has literals of data, one name for each call, pairs, `$` in names and a minus sign before a word (M17). |
+| D292 | A syntax profile can keep the exact text of a number, and a test compares the timer arithmetic with its profile (M18). |
 
 ## Open
 

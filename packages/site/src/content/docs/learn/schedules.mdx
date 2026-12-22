@@ -42,6 +42,8 @@ From the graph, a static analysis gives three results before the start. It finds
 
 The functions `cycles`, `heights` and `nodeLayers` give these three results, and `necessary` gives the nodes that an observer needs (decision D33). A cycle of eager reads is certain. A cycle through a branch of `if` is only possible, because the test can skip the read. The demand still gives the value of each node. The function `checkCycles` gives each certain cycle as an issue with the code `#CYCLE!`, before a run (decision D131).
 
+A reference in the data of the host can also lead a read to another node. The option `dataEdges` of `schedule` adds an edge for each such reference (decision D289).
+
 ## Stop early when nothing changed
 
 A push schedule can stop early. When a cell computes again and gives the same result as before, its readers do not compute again. This is an early cutoff.

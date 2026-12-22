@@ -1429,6 +1429,41 @@ export function isPrecise(type: unknown, domains: Readonly<Record<string, Domain
   return answer;
 }
 
+/**
+ * This function gives the type of the JSON of a value (TREE.TYPE-RESULT). The JSON of a value replaces each node of a
+ * tree in it. Only a member of a type of plain data stays the same, thus each other type gives `unknown`. A domain of a
+ * language and an open record can hold a node.
+ *
+ * @param type - The type of the value.
+ * @param domains - The domains of the machine.
+ * @returns The type of the JSON.
+ */
+export function plainType(type: ValueType, domains: Readonly<Record<string, Domain>> | undefined, depth = 0): ValueType {
+  if (depth > MAX_TYPE_DEPTH) return "unknown";
+  const form = formOf(type, domains);
+  const inner = (item: ValueType): ValueType => plainType(item, domains, depth + 1);
+  switch (form.t) {
+    case "base":
+      return Object.hasOwn(STD_DOMAINS, form.name) && domainOf(form.name, domains) === STD_DOMAINS[form.name] ? type : "unknown";
+    case "list":
+      return { list: inner(form.item) };
+    case "union": {
+      const members = form.members.map(inner);
+      return members.includes("unknown") ? "unknown" : { union: members };
+    }
+    case "record": {
+      if (!form.closed) return "unknown";
+      const fields: Record<string, ValueType> = {};
+      for (const key of Object.keys(form.fields)) setOwn(fields, key, inner(form.fields[key] as ValueType));
+      return { record: fields, ...(form.optional.size === 0 ? {} : { optional: [...form.optional] }), closed: true };
+    }
+    case "top":
+      return "unknown";
+    default:
+      return type;
+  }
+}
+
 /** The keys of the header of an envelope. A record with only these keys can have the form of an envelope. */
 export const HEADER_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(["type", "value", "name", "own"]);
 

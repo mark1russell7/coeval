@@ -31,12 +31,13 @@ c     ::= #PART? | #DEPTH! | #KIND? | #NOEVAL | #VALUE! | #NAME? | #N/A | #REF!
 r     ::= ok(u) | err(c, ρ?)                        a result: a value, or an error with an optional place
 
 σ     ::= none | term | list | map | record | deep | text | number | one   a shape
-γ     ::= same(in?) | mask(in?) | only(caps, in?)   a capability rule (D14)
+γ     ::= same(in?) | mask(in?) | only(caps, in?) | grant(from, in?)          a capability rule (D14, D146)
 κ     ::= {verbs: β ⇀ n, parts: σ, scope, caps: [γ, …], side, effects, pure, lazy, tree}    a kind and its contract
 e     ::= κ | ns({s: e, …}, κ?) | alias([world, k, …])                      an entry of the world
 W     ::= {kinds: {s: e, …}, defaults: β ⇀ n, fallback: κ?}                a world
 M     ::= {W, E: n ⇀ code, R: n ⇀ code, derefs, walkers, permits?, maxDepth?, maxWork?, plain?, roots?, adopt?}
 Γ     ::= {self, names, world, event, caps}         a context: the five roots (D10)
+φ     ::= {clauses: [(k̄, q), …], outer: φ?, ended}  a frame of a handler, which a context can carry (D146)
 ε     ::= [(kind, payload, ρ, Γ, address), …]       the effects, in their order
 S     ::= done(r) | wait(p, a ↦ S)                  the steps of a run: a one-shot resumption (D11)
 ```
@@ -124,10 +125,11 @@ SPLIT-RECORD  [SHAPE.RECORD, SHAPE.REQUIRED, SHAPE.CLOSED, SHAPE.PROTO]
     ──────────────────────────────────
     σ ⊢ v ⇝ the parts of the fields, in the order of the own keys of v
 
-SPLIT-DEEP  [SHAPE.DEEP]
-    σ = deep(of?)
+SPLIT-DEEP  [SHAPE.DEEP, SHAPE.DEEP-STACK]
+    σ = deep(of?)        v has each depth, because the split keeps its own stack
     ──────────────────────────────────
     σ ⊢ v ⇝ a part for each envelope at each depth of v, and the rest is data
+    v holds itself at the path ℓ  ⇒  σ ⊢ v ⇝ bad(ℓ)
 
 SPLIT-FILL  [EVAL.FILL]
     σ ⊢ v ⇝ ok(p̄, δ, fill)
@@ -212,7 +214,7 @@ L-STOP  [LADDER.UNKNOWN]
     ─────────────────────────────────────
     ladder(H, o, κ̂, β) = stop
 
-L-KIND  [LADDER.KIND, VERB.LADDER]
+L-KIND  [LADDER.KIND, VERB.LADDER, VERB.PREPARE]
     κ̂ = κ        β is an own key of κ.verbs        H(κ.verbs(β))
     ─────────────────────────────────────
     ladder(H, o, κ̂, β) = kind κ.verbs(β)
@@ -410,7 +412,7 @@ E-RUNNER  [RUN.WAIT, RUN.DRIVE-NESTED, MACHINE.RUNNER]
     ─────────────────────────────────────
     M, Γ ⊢ᵦ v : τd @ ρ, h ⇓ place(drive(S), ρ) ! ε
 
-E-THROW  [VALUE.THROW, VALUE.DEPTH, PLAN.FAIL-LATE]
+E-THROW  [VALUE.THROW, VALUE.DEPTH, PLAN.FAIL-LATE, PLAN.FAIL-PART]
     the code F or G throws x, when it compiles d or when it evaluates d
     ─────────────────────────────────────
     M, Γ ⊢ᵦ v : τd @ ρ, h ⇓ place(thrown(x), ρ) ! ε
@@ -459,7 +461,7 @@ H-PLACE  [VALUE.FAILURES]
     thus an error keeps the place of the document where it started
 ```
 
-`permits(caps, k̄)` holds when one capability is a prefix of the keys `k̄` of the effect, key by key (CAP.KEYS, CAP.NAMESPACE). `⊓` is the meet of two lists of capabilities (`intersectCaps`). A rule covers a part when one of its patterns `in` matches the path, or when it has no patterns.
+`permits(caps, k̄)` holds when one capability is a prefix of the keys `k̄` of the effect, key by key (CAP.KEYS, CAP.NAMESPACE). The capability `[]` is a prefix of each effect (CAP.EACH). `⊓` is the meet of two lists of capabilities (`intersectCaps`). A rule covers a part when one of its patterns `in` matches the path, or when it has no patterns.
 
 `F` gets the data `δ`, the handles `q̄`, the context and also `d`. Thus the seal of D7 holds for code that keeps the obligation C5: it reads its parts only through their handles (EVAL.SEALED). A compiled evaluator gives its compiled parts a context directly, without a handle. Since K91, the grant of H-GRANT keeps C1 for such code (D32). The reference has no grant, because its definitions are function evaluators.
 
@@ -496,7 +498,7 @@ F-RECORD  [FORMULA.RECORD, FORMULA.COMBINE]
     F(record)⟨q̄⟩ = ok({ℓ1: u1, …}) when values(q̄) = ū
     a field whose error e passes the rule omit of the profile is absent
 
-F-LIST  [FORMULA.LIST, FORMULA.COMBINE]
+F-LIST  [FORMULA.LIST, FORMULA.COMBINE, EVAL.ARGS]
     F(list)⟨q̄⟩ = ok([u1, …, um]) when values(q̄) = ū, and the error else
 
 F-LET  [FORMULA.LET]
@@ -512,9 +514,10 @@ F-FN  [FORMULA.FN, FORMULA.FN-PARAMS, FORMULA.CALL-DEPTH, CAP.LATENT]
     after that clock, each application of f adds one point to the count of work (see WORK)
     the closure keeps Γ, thus it keeps the capabilities of the document that made it
 
-WORK  [WORK.LIMIT, WORK.NODE, WORK.EQUATION, WORK.SHARED, WORK.AFTER, WORK.PREPARE]
-    one evaluation has one count w, from 0. The equations of its trees add to the same count
+WORK  [WORK.LIMIT, WORK.DEFAULT, WORK.OPTION, WORK.HOST, WORK.RUN, WORK.NODE, WORK.HIGHER, WORK.EQUATION, WORK.SHARED, WORK.AFTER, WORK.AFTER-EQUATION, WORK.PREPARE, WORK.CALLER]
+    one evaluation or run has one count w, from 0. The equations of its trees add to the same count
     an application of a closure adds 1, a node that an equation makes adds 8, a second visit in the JSON of a tree adds 1
+    each point goes to the count of the evaluation that runs, not of the evaluation that made the closure (D276)
     w > maxWork ⇒ the point throws Failure(err(#WORK!)). The default of maxWork is 200000 (D134)
     after the end of the evaluation, each entry from the host starts from w = 0
     a fold stops at the first point, thus prepare adds no point
@@ -573,16 +576,18 @@ T-DEMAND  [TREE.ONCE, TREE.MEMO, TREE.ORDER-FREE]
     state(ν, a) = done(r)        ⇒  demand(ν, a) = r
     state(ν, a) = new            ⇒  state(ν, a) := pending, r = rungs(ν, a),
                                     state(ν, a) := done(r), and demand(ν, a) = r
+    a circular attribute, and a result that read an approximation, follow T-CIRCULAR and T-ROUND
 
 T-CYCLE  [TREE.CYCLE]
-    state(ν, a) = pending        ⇒  demand(ν, a) = err(#CYCLE!), with the chain of the attributes
+    state(ν, a) = pending, and T-APPROXIMATION does not apply
+                                 ⇒  demand(ν, a) = err(#CYCLE!), with the chain of the attributes
     the error gets the place of the reference that closed the cycle
 
 T-ERROR  [TREE.ERROR]
     demand(ν, a) = err(e) in a step        ⇒  the reference gives e, with its code, reason, place and cause
 ```
 
-The contract `κ.tree` of a kind gives equations (D42). `κ.tree.equations(a)` gives the attribute `a` of a node of the kind. `κ.tree.down(a)` gives the attribute `a` of each child. `κ.tree.attributes(a)` declares `copy`, a `fold` or a `default`. In these rules, `μ` is the parent of `ν` in the same tree, and `κν` is the kind of `ν`. `eq(ν, t, N)` evaluates the term `t` with `self = ν`, the names `N` and no capabilities. `rungs(ν, a)` takes the first rule that applies, in this order.
+The contract `κ.tree` of a kind gives equations (D42). `κ.tree.equations(a)` gives the attribute `a` of a node of the kind. `κ.tree.down(a)` gives the attribute `a` of each child. `κ.tree.attributes(a)` declares `copy`, a `fold`, a `collect`, a `default`, a `higher` or a `circular`. `κ.tree.at(a)` gives an equation with parameters, `κ.tree.contributes(a)` gives a contribution, and `κ.tree.forwards` names an attribute. In these rules, `μ` is the parent of `ν` in the same tree, and `κν` is the kind of `ν`. `eq(ν, t, N)` evaluates the term `t` with `self = ν`, the names `N` and no capabilities. `rungs(ν, a)` takes the first rule that applies, in this order.
 
 ```text
 T-LADDER  [TREE.LADDER, TREE.RUNGS]
@@ -591,7 +596,10 @@ T-LADDER  [TREE.LADDER, TREE.RUNGS]
     κμ.tree.down(a) = t                     ⇒  rungs(ν, a) = eq(μ, t, names(μ, ν))                parent
     κν.tree.attributes(a) declares copy     ⇒  rungs(ν, a) = demand(μ, a)                         copy
     κν.tree.attributes(a) declares a fold   ⇒  rungs(ν, a) = fold(ν, a)                           default
+    κν.tree.attributes(a) has a collect     ⇒  rungs(ν, a) = collect(ν, a)                        default
     κν.tree.attributes(a).default = t       ⇒  rungs(ν, a) = eq(ν, t, {})                         default
+    κν.tree.attributes(a).higher = t        ⇒  rungs(ν, a) = higher(ν, t)                         default
+    κν.tree.forwards = b, and b ≠ a         ⇒  rungs(ν, a) = forward(ν, a, b)                     forward
     else                                    ⇒  rungs(ν, a) = err(#N/A)
     trace(ν, a) gives the rungs that the demand visited, and the rung that answered
 
@@ -609,6 +617,69 @@ T-FOLD  [TREE.FOLD]
         where ν1 … νk are the nodes of the tree in demand(ν, children), in their order
         and combine(x, y) = eq(ν, κν.tree.attributes(a).fold.combine, {acc: x, item: y})
     the first err of the unit, of a child or of combine is the result of the fold
+
+T-COLLECT  [TREE.COLLECT]
+    visit(ν) is ν, then visit(νi) for each node νi of the tree in demand(ν, children), in order, each node one time
+    [μ1, …, μm] = the nodes of visit(ν) whose kind has the equation κμ.tree.contributes(a)
+    collect(ν, a) = combine(… combine(eq(ν, unit, {}), eq(μ1, contributes(a), {})) …, eq(μm, contributes(a), {}))
+        where combine(x, y) = eq(ν, κν.tree.attributes(a).collect.combine, {acc: x, item: y})
+    the first err is the result, and a bad declaration gives err(#VALUE!)
+
+T-NAMED  [TREE.NAMED]
+    κν.tree.attributes(a).collect = names  ⇒  collect(ν, a) = ok({x: μ, …}) for each μ of visit(ν) with the header x
+                                               two nodes with one header give err(#VALUE!)
+    the step ⟨tree.named, {name: x, in: a}⟩ on t goes from t up the steps parent
+        to the first thing that answers a, and it gives the entry x of that registry
+        no entry x, or no registry on the way  ⇒  err(#N/A)        the default of in is names
+
+T-AT  [TREE.AT]
+    the step ⟨tree.at, {attr: a, args: ū}⟩ on ν, with κν.tree.at(a) = {params: x̄, equation: t}
+    the keys of ū are not x̄         ⇒  err(#VALUE!)        κν.tree.at has no a  ⇒  err(#N/A)
+    the instance (ν, a, ū) is new    ⇒  its result is eq(ν, t, {x̄: ū}), and the node keeps it one time
+    the instance is done             ⇒  the kept result. Two lists ū that are equal by DOC.EQUALS are one instance
+    the instance is pending          ⇒  err(#CYCLE!), also in a fixed point
+
+T-HIGHER  [TREE.HIGHER, TREE.HIGHER-CYCLE, TREE.HIGHER-DEPTH]
+    eq(ν, t, {}) = ok(j), and j is JSON data        eq(ν, j, {}) = ok(ν'), and ν' is a node
+    g(ν) = the count of the generated documents around ν        g(ν) < 64
+    ─────────────────────────────────────
+    higher(ν, t) = ok(ν'), with the parent ν and g(ν') = g(ν) + 1, and ν' is not in demand(ν, children)
+    j is not JSON data, or the result is no node  ⇒  err(#VALUE!)        g(ν) = 64  ⇒  err(#DEPTH!)
+    a demand of a pending attribute in the generated subtree follows T-CYCLE
+
+T-FORWARD  [TREE.FORWARD]
+    forward(ν, a, b) = demand(ν', a)        when demand(ν, b) = ok(ν'), and ν' is a node
+                     = err(e)               when demand(ν, b) = err(e)
+                     = err(#VALUE!)         when demand(ν, b) gives a value that is no node
+    a node that a forward reaches counts as one generated document in the limit of T-HIGHER
+    json(ν) holds only the parts of ν
+```
+
+A circular attribute has the declaration `circular: { start, limit }`, and its value is a fixed point (D113). One evaluation has at most one open fixed point `P`. The leader of `P` is the first circular attribute of the demand. `round(P)` is the number of the round, and `P(ν, a)` is the last value of an attribute with the round that gave it.
+
+```text
+T-CIRCULAR  [TREE.CIRCULAR, TREE.CIRCULAR-ORDER, TREE.CIRCULAR-LIMIT]
+    a is circular in κν, state(ν, a) = new, and no fixed point is open        r0 = ok(start)
+    ri = rungs(ν, a) in the round i of the new point P with the leader (ν, a)
+    ─────────────────────────────────────
+    ri = err(e)                                       ⇒  demand(ν, a) = err(e)
+    no value of the round i is new by DOC.EQUALS      ⇒  demand(ν, a) = ri, and each circular attribute
+                                                         of that round gets state := done(its value)
+    i = limit, and a value of the round i is new      ⇒  demand(ν, a) = err(#CYCLE!, the place of ν)
+    else the round i + 1 starts. The default of limit is 100
+
+T-APPROXIMATION  [TREE.CIRCULAR, TREE.CIRCULAR-MIXED]
+    state(ν, a) = pending, P is open, and the chain from (ν, a) to this demand is in P
+    each attribute of that chain is circular
+    ─────────────────────────────────────
+    demand(ν, a) = P(ν, a), or ok(start) when P has no value of a
+    each attribute of the chain above the leader of P then read an approximation
+
+T-ROUND  [TREE.CIRCULAR-ONCE]
+    P is open, and P(ν, a) has the number round(P)        ⇒  demand(ν, a) = P(ν, a), and a does not evaluate again
+    P is open, and a is circular and new in this round     ⇒  P(ν, a) := rungs(ν, a), with the number round(P)
+    a plain attribute or an instance that read an approximation keeps its result in P, only for its round
+    after P, its state is new again, thus its next demand evaluates it with the final values
 ```
 
 The equations of a kind are not parts of a document. Thus the plan of a document holds none of them, and a cache of the machine keeps each compiled equation (TREE.PLAN).
@@ -630,7 +701,7 @@ ST-RUNNER  [RUN.SEQ, RUN.EAGER, SEQ.LAST, SEQ.NAMES]
     ─────────────────────────────────────
     M, Γ ⊢ᵦ v : τd @ ρ, h ⇓ S, with place(·, ρ) on its result
 
-ST-SEQ  [SEQ.LAST, SEQ.NAMES, SEQ.LAWS]
+ST-SEQ  [SEQ.LAST, SEQ.NAMES, SEQ.LAWS, RUN.STOP]
     the runner control.seq gets the steps q1 … qm, and xi is the header of qi when qi has one
     Γ1 = Γ        qi(Γi) = ok(ui)        Γ(i+1) = Γi with names + {last: ui} + {xi: ui}
     ─────────────────────────────────────
@@ -642,10 +713,10 @@ The steps of a sequence see the names around it. A step sees `last` and the head
 
 ### Effects
 
-The rules X-CAP and X-RECORD apply to each effect in each handler, after the rule X-NEEDS-RUNNER of a run.
+The rules X-CAP and X-RECORD apply to each effect that goes to the host, in each handler. The rule X-NEEDS-RUNNER of a run comes first, then the rules of the frames, and then these two rules.
 
 ```text
-X-CAP  [RUN.CAP, CAP.HOOK, CAP.PURE, RUN.PURE, CAP.MONOTONE]
+X-CAP  [RUN.CAP, CAP.HOOK, CAP.PURE, RUN.PURE, CAP.MONOTONE, CAP.NAMESPACE, CAP.KEYS, CAP.EACH, VERB.CONTRACT]
     allowed(Γ, k̄) = M.permits(Γ.caps, k̄, Γ) when the machine has the hook, else permits(Γ.caps, k̄)
     allowed(Γ, k̄) is false
     ─────────────────────────────────────
@@ -657,6 +728,46 @@ X-RECORD  [RUN.ADDRESS, RUN.EFFECT, EFFECT.ORDER]
     effect(k̄, u) at ρ adds (k̄, u, ρ, Γ, a) to ε, and count(ρ) goes up by one
     the root has one scope with the prefix "" and its own counts
     the item i of the n-th all of a scope is a scope with the prefix: prefix · all<n>.<i>/
+```
+
+### The frames
+
+A frame is a handler that a document gives (D146). A context `Γ` can carry one frame `φ(Γ)` and a list of clause kinds `K(Γ)`. They are not roots, thus no path reaches them. A spread of a context keeps them, and a context that code makes without a spread has none. The kind `handle` has the rule `grant` for its body. These rules apply to an effect before X-CAP, in the order of the group.
+
+```text
+X-FRAME  [CAP.GRANT, HANDLE.DEEP, HANDLE.KINDS, HANDLE.NARROW]
+    the runner gives the clauses c̄ = [(k̄1, q1), …] to the part p at the path ℓ, and Γp = part(Γ, Γ, ℓ)
+    φ = {clauses: c̄, outer: φ(Γp), ended: false}
+    ─────────────────────────────────────
+    p gets Γp with the frame φ and K = rules(κ.caps, ℓ, K(Γp) + [k̄1, …]), and Γp.caps does not change
+    when p gives done(r), φ.ended := true
+    each mask, each only and each list of capabilities that code writes narrows K as it narrows Γ.caps
+    a part keeps in K only the kinds that K or caps of its parent permits
+
+X-NO-CLAUSE  [HANDLE.NARROW, HANDLE.KINDS, HANDLE.FORWARD]
+    Γ has no frame, or permits(K(Γ), k̄) is false, or no clause of φ(Γ) and of its outer frames permits k̄
+    ─────────────────────────────────────
+    effect(k̄, u) at ρ goes to X-CAP. The rule permits is the rule of the kernel, not the hook of the machine
+
+X-ENDED  [HANDLE.ENDED]
+    (k̄i, qi) is the first clause of the innermost frame φ' with permits([k̄i], k̄)
+    φ'.ended = true, or φ' is a frame of another evaluation
+    ─────────────────────────────────────
+    effect(k̄, u) at ρ gives err(#CAP!, ρ), and the host does not see the effect
+
+X-CLAUSE  [HANDLE.DO, HANDLE.FORWARD, HANDLE.CLAUSE, HANDLE.SEALED, HANDLE.AGREES]
+    (k̄i, qi) is the first clause of the innermost frame with permits([k̄i], k̄), and that frame is active
+    ─────────────────────────────────────
+    effect(k̄, u) at ρ gives the steps qi(Γh with names = Γh.names + {payload: u}), and ε gets nothing
+    Γh is the context of the document handle. It has the frame around handle, thus an effect of qi goes out
+
+ST-HANDLE  [HANDLE.DO, HANDLE.ABORT, HANDLE.RETURN, HANDLE.VALUE]
+    the op of a clause is no text and no list of keys, or a clause has not exactly one of do and abort  ⇒  err(#VALUE!)
+    a clause do gives the result of its part to the effect
+    a clause abort keeps the result r of its part, and the body stops        ⇒  handle gives r
+    the body gives err(e), and no clause abort answered                      ⇒  handle gives err(e)
+    the body gives ok(u), and there is no return                             ⇒  handle gives ok(u)
+    the body gives ok(u)        ⇒  handle gives q_return(Γh with names = Γh.names + {result: u})
 ```
 
 ### The two handlers
@@ -697,8 +808,10 @@ WAIT  [RUN.SEQ, RUN.EAGER]
     run(wait(p, k)) = run(k(a)) when p gives a, and run(k throws x) when p rejects with x
     the steps before the first wait happen in the call
 
-ABORT  [RUN.ABORT]
+ABORT  [RUN.ABORT, RUN.UNWIND]
     the signal of the host aborts the run        ⇒  err(#ABORT), and the steps stop
+    a stop ends each runner that waits, from the inner runner to the outer runner, and its finally code runs
+    a wait in that code gets no answer
 
 ALL  [RUN.ALL, RUN.FAIL-FAST, RUN.REPLAY]
     all(q̄, limit, failFast) starts the items in order, with at most limit items at one time
@@ -828,7 +941,20 @@ P-FOLD  [PLAN.FOLD, PLAN.SHARED]
 
 The facts of the rule are the facts of D24, as `factsOf` reads them. A trap of a root refuses each read of a field, thus code that reads its context directly cannot fold. A copy of the names reads no field, thus `let` can fold. `copy` takes plain data: primitives, lists without holes, and records with the prototype of an object or no prototype. It keeps each object that an earlier fold made.
 
-P-FOLD keeps SIM-PLAN. A pure code keeps C4, thus its result depends only on its data, its parts and what its paths reach. A closed part reaches only the names that it binds, and these are the same in each context. Thus `r` is the result of the part in each context, and the copy gives a value that `sameValue` finds the same. A list of reads gets each read of the part. Thus a folded part that reads its own names evaluates again when the evaluation records reads (READS.RECORD). The tier `folds` of `agree` compares the plan with folds and the plan without folds.
+The host can declare fixed names for a plan (D60). Then a part can also fold when its free names are fixed.
+
+```text
+P-FIXED  [PLAN.FIXED]
+    X = {x: v, …} is the option fixed, without each x whose value is not deeply frozen plain data
+    the premises of P-FOLD hold, with ∅ ≠ free(d) ⊆ X in the place of free(d) = ∅
+    the probe resolves [names, x, k̄] in X for each x of free(d)
+    ─────────────────────────────────────
+    C⟦d⟧(Γ, rt) = v        when Γ.names has each x of free(d) as an own key, with the value X(x) by Object.is
+                = C'⟦d⟧(Γ, rt)        else, and C' is the code without the fold
+    a list of reads and a runtime of another plan also take C'
+```
+
+P-FIXED keeps SIM-PLAN too. The test of the names makes `Γ` and the probe the same for each name that the part reads. P-FOLD keeps SIM-PLAN. A pure code keeps C4, thus its result depends only on its data, its parts and what its paths reach. A closed part reaches only the names that it binds, and these are the same in each context. Thus `r` is the result of the part in each context, and the copy gives a value that `sameValue` finds the same. A list of reads gets each read of the part. Thus a folded part that reads its own names evaluates again when the evaluation records reads (READS.RECORD). The tier `folds` of `agree` compares the plan with folds and the plan without folds.
 
 ## The laws of the semantics
 
@@ -840,7 +966,7 @@ Property tests examine six laws on generated documents and machines (K93, D37). 
 | The same machine, document, context and mock give the same result, effects and reads, also after an evaluation in another context. | EVAL.DETERMINISTIC | E-APPLY, H-SEAL, T-DEMAND | Each code, each host thing and the mock are functions, and each formula profile keeps C8. An overflow of the stack of the host is the one exception (K94). |
 | Fewer capabilities change an evaluation only at an effect that they refuse and more capabilities permit. | CAP.MONOTONE | H-CONTEXT, H-GRANT, X-CAP | The document does not read the root `caps`. The code keeps C1, and the hook `permits` permits more for more capabilities. |
 | A merge that adds only new entries keeps the result of each document of the base. | COMPOSE.CONSERVATIVE | K-START, K-FALLBACK, L-DEFAULT | The document names no new kind and no new code. It reads no changed entry of the world. No new default answers a verb of the base. |
-| The order of the demands changes no attribute. | TREE.ORDER-FREE | T-DEMAND, T-CYCLE | The tree has no cycle. A root gives the first error of its attributes in their order, thus that error can differ. |
+| The order of the demands changes no attribute. | TREE.ORDER-FREE | T-DEMAND, T-CYCLE, T-CIRCULAR | The tree has no cycle, or each cycle is circular with monotone equations (TREE.CIRCULAR-ORDER). A root gives the first error of its attributes in their order, thus that error can differ. |
 | A sequence with one step gives the step. The steps at the end can go into a nested sequence. The steps at the start can too, when only the last of them has a name. | SEQ.LAWS | ST-SEQ | A name reaches only the later steps of its own sequence and of the sequences in them. |
 
 Why each law holds:
@@ -849,13 +975,45 @@ Why each law holds:
 - **EVAL.DETERMINISTIC.** Each rule gives one conclusion for its premises. The only state of an evaluation is the memo of a tree and the counts of the addresses, and each evaluation makes them new (TREE.MEMO, X-RECORD).
 - **CAP.MONOTONE.** The capabilities appear only in H-CONTEXT, H-GRANT and X-CAP. `narrow`, the meet and `permits` give more for more capabilities. Thus two evaluations are the same up to the first effect whose answers differ, and there the fewer capabilities refuse.
 - **COMPOSE.CONSERVATIVE.** A new entry does not change the lookup of a key of the base, unless a fallback answered that key before (K-FALLBACK). A new default changes only a verb that no rung of the base answered (L-DEFAULT).
-- **TREE.ORDER-FREE.** By T-DEMAND, an attribute is a function of the attributes that it demands. Only T-CYCLE reads the state `pending`, and the order of the demands decides where a cycle closes.
+- **TREE.ORDER-FREE.** By T-DEMAND, an attribute is a function of the attributes that it demands. Only T-CYCLE and T-APPROXIMATION read the state `pending`, and the order of the demands decides where a cycle closes. For a circular cycle, that order also decides the leader. With monotone equations, each leader reaches the same least fixed point.
 - **SEQ.LAWS.** By ST-SEQ, the names of a step depend only on the names before it and on the earlier results of its own sequence. A nested sequence starts with the names around it, and its names stay in it.
 
 ## What the calculus leaves out
 
 - The reason and the cause of an error, the hops of a path, the trace and the list of reads.
 - The rules of `check`, of the types and of the facts. Each one is an abstract version of a rule of this page (R5).
+- The merge of worlds and machines. A merge comes before an evaluation, and it has its own laws and limits (WORLD.LAWS).
+- The cells that a host gives the tree kit. A cell keeps a final result of T-DEMAND, and it does not change the result.
 - The schedule and the durable cache. They evaluate documents by the judgment 4, each node with its own `self` when the host gives one (D30, D31, D135).
 - The kinds of the standard world other than the tree and `seq`. Their evaluators are host code, as each evaluator of a language is.
 - A body with more nested documents than the clock of `call` permits for each application. Its recursion can meet the stack of the host first, and each tier then stops at a different depth (VALUE.DEPTH, D125).
+
+### The rows without a rule
+
+A rule of this page names each other row of `SPEC.md`. A test fails for a row that is in neither place, and for an entry of this table that is not true (SEM.ROWS). A star stands for each row of a prefix. Such a prefix has no rule at all.
+
+| Rows | Why no rule names them |
+| --- | --- |
+| DOC.STORED, DOC.EQUALS, DOC.RECORD, DOC.HOST-EQUALS, RESULT.* | They tell when two documents or two results are the same. The rules use DOC.EQUALS as a relation. |
+| WORLD.MERGE, WORLD.CONFLICT, WORLD.REPLACE, WORLD.LAWS, WORLD.RESTRICT, MACHINE.MERGE, MACHINE.KNOWN, MACHINE.AGREES, MACHINE.RESTRICT, LANG.* | They make a machine from parts before an evaluation starts. Each rule reads the machine that they give. |
+| COMPOSE.EXTEND, COMPOSE.RESTRICT, COMPOSE.UNIFY, COMPOSE.EXTEND-UNIFY, COMPOSE.INCREMENTAL, COMPOSE.CONFLICT, COMPOSE.EXTEND-VERB, COMPOSE.PIRACY, FORMULA.EXTEND | They are recipes and conflicts of the merge (D35). |
+| COMPOSE.BOUNDARY, CAP.PURE-ONE, RUN.IF-TRUTH, STDOPS.* | They tell what one evaluator or one runner of a language does. That code is host code, the function F or G of the rules. |
+| TREE.NEAREST-SELF, TREE.NEAREST-MATCH | They are options of one walker. R-WALKER gives the call of each walker. |
+| REACT.* | They tell when a host starts a run. Each run is a run of this page. |
+| CLASSIFY.*, GEN.*, CODEC.*, SYNTAX.*, STEPS.*, LAYERS.*, VER.*, QUERY.*, PKG.* | They are tools beside the evaluation: they make, read, write or compare documents. |
+| STATIC.*, TYPE.*, FACTS.*, ORDER.*, GRAPH.*, EXT.TYPE | They are the static kit. Each one is an abstract version of a rule of this page. |
+| VERB.CHECK, VERB.EFFECTS, RUN.DRIVES, RUN.CAN-WAIT, CAP.DECLARED, CAP.PERMITS, CAP.EFFECTS-OF, CAP.EFFECTS-SOUND, CAP.OWN-EFFECTS | They tell what `check` finds about effects and waits before a run. |
+| TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
+| TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
+| TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
+| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.WIDE, FORMULA.SPEED, WORK.KEEPS, WORK.QUIET | They tell when the plan compiles, what it keeps and how fast it is. SIM-PLAN gives its meaning. |
+| PLAN.PATH, PLAN.PATH-EXPORT, PLAN.PATH-READS, PLAN.PATH-ROUTE, PLAN.PATH-STD, PLAN.PATH-STD-SAME, PLAN.PATH-STD-AGREES, PLAN.PATH-STD-NAV, PLAN.PATH-STD-CACHE, PLAN.PATH-STD-WRAP | They are the compiled form of a path. R-SAME gives its meaning. |
+| PLAN.GUARD, PLAN.GUARD-NONE, PLAN.GUARD-BOUNDARY | A guard tests a value against a type at a boundary, and this page has no types. |
+| PLAN.TRACE, TRACE.*, HOP.*, DEREF.HOPS, READS.*, REF.READS | They tell what the trace, the hops and the list of reads record beside the result. |
+| VERB.DEFAULT, VERB.FORMAT | They tell the default of an option, and that a merge can add a verb. L-KIND and L-DEFAULT serve each verb. |
+| REF.FORMULA, REF.TREE, REF.RESOLVE, REF.EFFECTS, REF.RUN, VERB.AGREE, STEPPER.* | They tell which code reads the rules of this page. |
+| AGREE.VALUES, AGREE.ERRORS, AGREE.TIER, AGREE.LEAN, AGREE.STEPPER, AGREE.MOCK, AGREE.MUTANT, AGREE.COMPLETE, AGREE.DIMENSIONS, AGREE.FAILURES-NAMED, SPEC.SEEDS, RUN.AGREES, RUN.AGREES-READS, RUN.AGREES-ONE-REPLAYER, RUN.AGREES-EQUATIONS, WORK.AGREES, CONFORM.*, SEM.* | They are the tests of the rules and of the obligations. |
+| RUN.LISTENER, RUN.ALL-QUEUE | They tell how many listeners and reactions a run keeps in the host. ABORT and ALL give the results. |
+| RUN.RECORD, RUN.REPLAY-MISMATCH, RUN.REPLAY-RUNS, RUN.REPLAY-ORDER, RUN.REPLAY-JSON, RUN.REPLAY-CAUSES, RUN.REPLAY-HIDDEN, RUN.REPLAY-FIELDS, RUN.REPLAY-CAUSE-PARTS, RUN.REPLAY-CAUSE-ITEMS, RUN.REPLAY-SHARED, RUN.REPLAY-SHARED-VALUES, RUN.REPLAY-GOLDEN | A recorder and a replayer are one `perform` of the host. X-RUN and ALL give their part in a run. |
+| DURABLE.*, SCHED.* | They evaluate documents by the judgment 4 and keep the results (D30, D31, D135). |
+| EXT.ENCODE, EXT.ROUNDTRIP, EXT.SPECIFIC, EXT.TIE | They write a value of the host as a document. F-EXT-DOMAIN reads such a document. |

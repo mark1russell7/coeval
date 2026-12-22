@@ -267,7 +267,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K288 | The field order of a tree does not change the depth of a forward or the result of a long chain of demands. An equation sets the depth of each node that it makes. From a review. | later | D126 |
 | K289 | The functions of `order.ts` work by index in linear time, and two steps with one ID give a finding. General graph functions go to their home package. From a review. | in progress (the order: D339. The graph functions wait for a release of `@mark1russell7/collections`) | D192 |
 | K290 | The README states how a slower case holds `Speed OK`. The record of the speed limits states its count of runs, and a change of the formula kit starts the Lean comparison. From a review. | later | D117 |
-| K291 | The semantics page has a rule for each feature of its areas. A feature with no rule is in the list of what the calculus leaves out. WORLD.LAWS states its limits, and its test generates verbs and extensions. From a review. | later | D34 |
+| K291 | The semantics page has a rule for each feature of its areas. A feature with no rule is in the list of what the calculus leaves out. WORLD.LAWS states its limits, and its test generates verbs and extensions. From a review. | done (2026-12-22, D285) | D34 |
 | K292 | The site finds a kind by the type of its envelope, and it keys a path by a JSON encoding. The median, the permutations and the seeded draw come from their home packages. From a review. | later | D10 |
 | K293 | Each scroll box and selectable card of the diagrams works with a keyboard and has an accessible state. With reduced motion, Play goes to the end at once, and the explorer tells the reader when the evaluation did not reach a card. From a review. | later | D8 |
 | K294 | Each color of the diagrams has one meaning, with its own shape or label in the key of the glyphs. The key takes its page number from the order of the guide. From a review. | later | D8 |
@@ -302,10 +302,10 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K64 | The effects of an own entry for another evaluator. Its code can cause effects that no contract declares, thus `effectsOf` and `check` do not see them. A declaration in the hook `facts` can give them. From K18. | done (2026-11-03, D118) | K18 |
 | K65 | A compiled runner can evaluate a part with its code that does not wait. The check of the waits assumes that a runner passes each wait of its parts through. A contract mark for such parts makes the check exact. From K19. Since K110, such a part fails only when it really waits, thus only the check is not exact. | done (2026-11-03, D119) | K19 |
 | K70 | A step into a base type of the kernel, a function, or a list with a key that is not an index or `length`, is a type issue. Today it gives `unknown`, and the run gives `#N/A` there. From K25. | done (2026-11-03, D120) | K25 |
-| K71 | A type provider for `world` that gives the type of a path on demand, for a large store. Today the host gives one type for the whole root. From K25. | later | K25 |
+| K71 | A type provider for `world` that gives the type of a path on demand, for a large store. Today the host gives one type for the whole root. From K25. | done (2026-12-22, D286) | K25 |
 | K72 | A walker declares the type of what it reaches, thus a path with a step document gets a type. Today a step document gives `unknown`. From K25. | done (2026-11-03, D121) | K25 |
 | K73 | `typeFromSchema` reads `$ref` into `$defs` of the same schema, and `allOf` of records. Today a schema with `$ref` reads as `unknown`, and `allOf` tests nothing. From K25. | done (2026-11-03, D123) | K25 |
-| K74 | The tree kit gives its kinds type rules with `PartType.roots`, thus an attribute of a node knows the type of `self`. Today the parts of a node get `unknown` roots. From K25. | later | K25, L2b |
+| K74 | The tree kit gives its kinds type rules with `PartType.roots`, thus an attribute of a node knows the type of `self`. Today the parts of a node get `unknown` roots. From K25. | done (2026-12-22, D287) | K25, L2b |
 | K75 | A language compiles its own paths: an export of `compilePath`, and a route through `Runtime` that records the reads, for the second tier of a language (D13). Today only the formula kit uses compiled paths. From K12. | done (2026-11-03, D129) | K12 |
 | K76 | The mark "total" for compiled code: `compileNode` does not wrap the code of `lit` in `placedCode`, thus a literal costs one call (R1 P2). From K12. | done (2026-10-28, released in the next batch, D50) | K12 |
 | K77 | The standard evaluator `ref.resolve` compiles its path. It is a function evaluator, thus each evaluation resolves its path again. It needs a definition for the reference (REF.DIRECT). From K12. | done (2026-11-03, D133) | K12 |
@@ -366,7 +366,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | L2g | Collection attributes and a registry of binding names, so that `tree.named` finds each node of a subtree (R3 P7) | done (2026-11-03, D122) | L2b |
 | L2h | Attributes with parameters, for example the height of a node at a given width (R3 P8) | done (2026-11-03, D124) | L2a |
 | L2i | Higher-order attributes and forwarding: an equation gives a document, and the kit puts it under the node (R3 P9) | done (2026-11-03, D126) | L2b |
-| L3 | The reaction kit: an event starts a run, and a change of data does not repeat a run | later | L1 |
+| L3 | The reaction kit: an event starts a run, and a change of data does not repeat a run | done (2026-12-22, D288) | L1 |
 | L4 | The formula kit: the shared constructs and the operations of a language, through a profile (D13) | done (2026-10-21) | K2 |
 | L5 | The storage adapter: one query language for the world, with an adapter for each store | later | K2 |
 | L6 | The layers of a document, as the entry `@mark1russell7/coeval/layers`: the contract of an add-on on a core (`schema`, `parse`, `check`), `readLayer` and `checkLayers`. Two libraries had the same contract, each with its own copy. The entry imports nothing. | done (2026-11-16, version 0.37.1, D217) | none |
@@ -383,7 +383,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | S1a | `factsOf` gives the static facts of a document: its reads with marks for lazy parts, its side, its effects, and the marks `pure` and `volatile` (R4 P2) | done (2026-10-24, D24, released in the next batch) | K2, K3 |
 | S1b | A list of reads for each evaluation, and `verifyReads`, which keeps an old result when each read gives the same thing again (R4 P3) | done (2026-10-24, D26, released in the next batch) | K4 |
 | S1c | Two levels of durability: a host keeps one epoch for the structure and one for the data, thus a change of data compiles nothing (R4 P7) | done (2026-10-24, D30, released in the next batch: `durable`, `Epochs`) | S1a, S1b |
-| S1d | References in the data of a host for a static graph. A reference in the data, or in the value of a node, can lead a read to another node (DEREF.COLLAPSE). The static reads and the edges of D31 do not show it, but the reads of an evaluation do. From S1a. | later | S1a |
+| S1d | References in the data of a host for a static graph. A reference in the data, or in the value of a node, can lead a read to another node (DEREF.COLLAPSE). The static reads and the edges of D31 do not show it, but the reads of an evaluation do. From S1a. | done (2026-12-22, D289, D290: the option `dataEdges` of `schedule`) | S1a |
 | S1e | A measure of the cost of the list of reads: a CI benchmark of the formula of FORMULA.SPEED with the list and without it. From S1b. | done (2026-10-25: the job `bench.yml` of K12 has the case "the same formula, with a list of reads") | S1b, K12 |
 | S1f | A context for each node of a schedule: the host gives each node its own `self`, thus one formula at each cell of a grid shares one plan. Before, each node got the context of the host. Since D135, the option `selfOf` of `schedule` gives the `self` of a node, and a new `self` is a change of data. From S1. | done (2026-11-03, D135) | S1 |
 | S2 | The static analysis: cycles, an order for a push schedule, and the independent groups, with a new `graph.ts` (R4 P5) | done (2026-10-25, D33, released in the next batch: `components`, `heights`, `nodeLayers`, `necessary`, `cycles` and `NodeGraph`. A cycle of eager edges is certain, but the demand of D31 gives the values. An edge without a target reads each node that is not a sink) | S1a, S1 |
@@ -421,8 +421,8 @@ Since 2026-10-24, the work of each language on its integration happens in the re
 | M14 | The program format of procedures runs on `run`, and its checker uses the static kit | done (2026-10-24, client #134) | M12 |
 | M15 | The formula language of positions reads documents with the static kit, and the kernel is its reference interpreter | later, in the repository of the language (the kernel side is done in 0.4.0) | M12 |
 | M16 | The defs of a user interface: bindings through the formula kit, one world for paths and runs, and checks from the static kit | later, in the repository of the host | M12 |
-| M17 | The formula language of render reads and writes its text through a profile of the syntax kit (D41), not its own parser | later, in the repository of the language | C15 |
-| M18 | The spreadsheet formula syntax of Vex and the algebra syntax of another language become profiles of the syntax kit (D41) | later, in the repositories of the languages | C15 |
+| M17 | The formula language of render reads and writes its text through a profile of the syntax kit (D41), not its own parser | the kit part is done (2026-12-22, D291). The language changes in its own repository after the release of the kit part | C15 |
+| M18 | The spreadsheet formula syntax of Vex and the algebra syntax of another language become profiles of the syntax kit (D41) | the kit part is done (2026-12-22, D292): the timer arithmetic is a profile, and a test compares it with the parser of its package. The spreadsheet formula syntax waits for five additions to the kit | C15 |
 
 ## The workflow language
 

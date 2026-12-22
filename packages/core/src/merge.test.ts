@@ -10,6 +10,7 @@ import {
   type MergeConflict,
   type Random,
   type Runner,
+  type VerbEntries,
   type Walker,
   type World,
   type WorldEntry,
@@ -152,6 +153,10 @@ describe("the merge of worlds", () => {
 /* Random parts for the laws of the merge. The pools are small, thus two parts often share a path. */
 
 const LEAVES: readonly WorldEntry[] = [num, txt, { ...num }, alias("a"), alias("b")];
+/** A kind that a part gives with an entry of a verb in it. It is equal to `num` with that entry from `extends`. */
+const VIEWED: Kind = { ...num, verbs: { ...num.verbs, view: "view.a" } };
+const VERBS = ["view", "print"] as const;
+const EXTENDED: readonly (readonly Key[])[] = [["kinds", "a"], ["kinds", "b"], ["kinds", "ns", "kinds", "p"], ["kinds", "ns", "fallback"], ["fallback"]];
 
 function randomNamespace(rng: Random, depth: number): WorldEntry {
   const kinds: Record<string, WorldEntry> = {};
@@ -159,6 +164,7 @@ function randomNamespace(rng: Random, depth: number): WorldEntry {
   return rng.chance(0.4) ? { kinds, fallback: rng.pick([num, txt]) } : { kinds };
 }
 
+/** The parts of a world without `verbs` and `extends`: each one is a world, thus a merge of it gives it back. */
 function randomWorld(rng: Random): World {
   const kinds: Record<string, WorldEntry> = {};
   for (const key of ["a", "b", "c"]) if (rng.chance(0.4)) kinds[key] = rng.pick(LEAVES);
@@ -167,14 +173,50 @@ function randomWorld(rng: Random): World {
   return rng.chance(0.15) ? { kinds, defaults, fallback: rng.pick([num, txt]) } : { kinds, defaults };
 }
 
+/** A part with verbs that it owns, and with entries that it adds to kinds. Few parts have a kind, thus a merge often succeeds. */
+function randomPart(rng: Random): WorldPart {
+  const kinds: Record<string, WorldEntry> = {};
+  for (const key of ["a", "b"]) if (rng.chance(0.4)) kinds[key] = rng.chance(0.15) ? VIEWED : num;
+  if (rng.chance(0.4)) kinds["ns"] = { kinds: rng.chance(0.6) ? { p: num } : {}, ...(rng.chance(0.4) ? { fallback: num } : {}) };
+  const verbs = VERBS.filter(() => rng.chance(0.25));
+  const entries: VerbEntries[] = [];
+  // Most entries have a verb that the part owns. The others are legal only on a kind that the part gives.
+  for (const verb of VERBS) {
+    if (rng.chance(verbs.includes(verb) ? 0.7 : 0.05)) entries.push({ kind: rng.pick(EXTENDED), verbs: { [verb]: `${verb}.${rng.pick(["a", "a", "b"])}` } });
+  }
+  return { kinds, ...(rng.chance(0.3) ? { fallback: num } : {}), ...(verbs.length > 0 ? { verbs } : {}), ...(entries.length > 0 ? { extends: entries } : {}) };
+}
+
+/** This function tells if a part gives a kind at a path of `extends`. It reads the part itself, not the code of the merge. */
+function givesKind(part: WorldPart, path: readonly Key[]): boolean {
+  let at: unknown = part;
+  for (const key of path) at = typeof at === "object" && at !== null && Object.hasOwn(at, key) ? (at as Record<string, unknown>)[key] : undefined;
+  return typeof at === "object" && at !== null && Object.hasOwn(at, "verbs");
+}
+
+/**
+ * This function gives the limits of associativity that apply when a group of parts merges first and another part merges
+ * with the result (WORLD.LAWS).
+ */
+function limitsOf(group: readonly WorldPart[], other: WorldPart): readonly string[] {
+  const paths = group.flatMap((part) => (part.extends ?? []).map((entry) => entry.kind));
+  const limits: string[] = [];
+  if (paths.some((path) => givesKind(other, path) && !group.some((part) => givesKind(part, path)))) limits.push("base outside");
+  if (group.some((part) => !docEquals(part, other) && (part.verbs ?? []).some((verb) => other.verbs?.includes(verb) === true))) limits.push("owners apart");
+  if (paths.some((path) => givesKind(other, path) && group.some((part) => givesKind(part, path)))) limits.push("kind again");
+  return limits;
+}
+
 const FNS: readonly EvalFn[] = [one, two];
 const ROOTS = [["names"], ["names", "self"], ["self", "names"]] as const;
 
-function randomMachine(rng: Random): Machine {
+function randomMachine(rng: Random): Machine;
+function randomMachine<W extends WorldPart>(rng: Random, world: (rng: Random) => W): MachinePart & { readonly world: W };
+function randomMachine(rng: Random, world: (rng: Random) => WorldPart = randomWorld): MachinePart {
   const evaluators: Record<string, EvalFn> = {};
   for (const key of ["x", "y"]) if (rng.chance(0.4)) evaluators[key] = rng.pick(FNS);
   return {
-    world: randomWorld(rng),
+    world: world(rng),
     evaluators,
     ...(rng.chance(0.2) ? { maxDepth: rng.pick([10, 20]) } : {}),
     ...(rng.chance(0.2) ? { roots: rng.pick(ROOTS) } : {}),
@@ -233,6 +275,81 @@ describe("the laws of the merge", () => {
     // With the default seeds, the counts are exact (K200, D95). Of 1500 merges each, some succeed and the others have conflicts.
     if (DEFAULT_RUN) expect(counts).toEqual({ worlds: 313, machines: 180 });
     else for (const [name, merged] of Object.entries(counts)) expect(merged, name).toBeGreaterThan(100);
+  });
+
+  it("[WORLD.LAWS] parts with verbs and extends keep each law in one merge, and a nested merge differs only at the three limits", () => {
+    const counts: Record<string, Record<string, number>> = {};
+    const laws = <P extends object, T extends P>(name: string, make: (rng: Random) => P, worldIn: (part: P) => WorldPart, merge: (...parts: P[]) => T, equal: (x: T, y: T) => boolean): void => {
+      const count: Record<string, number> = { merged: 0, same: 0 };
+      const add = (key: string): void => void (count[key] = (count[key] ?? 0) + 1);
+      for (let seed = 0; seed < 3000; seed += 1) {
+        const rng = random(seed);
+        const [a, b, c] = [make(rng), make(rng), make(rng)];
+        const at = `${name}, seed ${seed}`;
+        const alone = attempt(() => merge(a));
+        expect(sameOutcome(attempt(() => merge(a, a)), alone, equal), `${at}: idempotence`).toBe(true);
+        if (alone.ok) expect(equal(merge(alone.value), alone.value), `${at}: a merge of a result`).toBe(true);
+        const ab = attempt(() => merge(a, b));
+        const ba = attempt(() => merge(b, a));
+        expect(sameOutcome(ab, ba, equal), `${at}: a merge of two parts in another order`).toBe(true);
+        const flat = attempt(() => merge(a, b, c));
+        for (const other of [() => merge(c, a, b), () => merge(b, c, a), () => merge(c, b, a)]) expect(sameOutcome(attempt(other), flat, equal), `${at}: three parts in another order`).toBe(true);
+        if (flat.ok) add("merged");
+        for (const [nested, limits] of [
+          [attempt(() => merge(merge(a, b), c)), limitsOf([worldIn(a), worldIn(b)], worldIn(c))],
+          [attempt(() => merge(a, merge(b, c))), limitsOf([worldIn(b), worldIn(c)], worldIn(a))],
+        ] as const) {
+          // Two results are always equal. Only a limit can make one merge a conflict and the other a result.
+          if (flat.ok && nested.ok) expect(equal(flat.value, nested.value), `${at}: two results`).toBe(true);
+          if (limits.length === 0) expect(sameOutcome(flat, nested, equal), `${at}: associativity without a limit`).toBe(true);
+          if (flat.ok === nested.ok) add("same");
+          else add(`${limits.join(" and ")}: only the ${flat.ok ? "flat" : "nested"} merge succeeds`);
+        }
+      }
+      counts[name] = count;
+    };
+    laws("worlds", randomPart, (part) => part, (...parts: WorldPart[]): World => mergeWorlds(...parts), docEquals);
+    laws("machines", (rng) => randomMachine(rng, randomPart), (part) => part.world, (...parts: (MachinePart & { readonly world: WorldPart })[]): Machine => mergeMachines(...parts), sameMachine);
+    // The seeds are fixed, thus the counts are exact. Each limit occurs, and most nested merges give the outcome of the flat merge.
+    expect(counts).toEqual({
+      worlds: {
+        merged: 1120,
+        same: 5444,
+        "base outside: only the flat merge succeeds": 162,
+        "base outside and kind again: only the flat merge succeeds": 6,
+        "kind again: only the flat merge succeeds": 180,
+        "kind again: only the nested merge succeeds": 4,
+        "owners apart: only the nested merge succeeds": 201,
+        "owners apart and kind again: only the nested merge succeeds": 3,
+      },
+      machines: {
+        merged: 662,
+        same: 5651,
+        "base outside: only the flat merge succeeds": 109,
+        "base outside and kind again: only the flat merge succeeds": 4,
+        "kind again: only the flat merge succeeds": 99,
+        "kind again: only the nested merge succeeds": 3,
+        "owners apart: only the nested merge succeeds": 134,
+      },
+    });
+  });
+
+  it("[WORLD.LAWS] an example of each limit of associativity", () => {
+    const base: WorldPart = { kinds: { a: num } };
+    const viewA: WorldPart = { verbs: ["view"], extends: [{ kind: ["kinds", "a"], verbs: { view: "view.a" } }] };
+    const viewB: WorldPart = { verbs: ["view"], extends: [{ kind: ["kinds", "b"], verbs: { view: "view.a" } }] };
+    const extended: World = { kinds: { a: VIEWED }, defaults: {} };
+    // The base is outside the group of the extension, thus the group has no kind for the entry.
+    expect(mergeWorlds(viewA, { kinds: { b: txt } }, base).kinds["a"]).toEqual(VIEWED);
+    expect(conflictsOf(() => mergeWorlds(mergeWorlds(viewA, { kinds: { b: txt } }), base))).toMatchObject([{ reason: "A part adds a verb to a path without a kind." }]);
+    // The world of a merge has no owners, thus a later merge does not see the second owner of the verb.
+    expect(conflictsOf(() => mergeWorlds(base, viewA, { ...viewB, kinds: { b: num } }))).toMatchObject([{ path: ["verbs", "view"], reason: "Two parts own this verb." }]);
+    expect(mergeWorlds(mergeWorlds(base, viewA), { ...viewB, kinds: { b: num } })).toEqual({ kinds: { a: VIEWED, b: VIEWED }, defaults: {} });
+    // An entry of extends is a part of the kind after the merge, thus the kind of the base is then another kind.
+    expect(mergeWorlds(base, viewA, base)).toEqual(extended);
+    expect(conflictsOf(() => mergeWorlds(mergeWorlds(base, viewA), base))).toMatchObject([{ path: ["kinds", "a"], reason: "Two parts give two different kinds." }]);
+    expect(conflictsOf(() => mergeWorlds(base, viewA, extended))).toMatchObject([{ path: ["kinds", "a"] }]);
+    expect(mergeWorlds(mergeWorlds(base, viewA), extended)).toEqual(extended);
   });
 });
 
