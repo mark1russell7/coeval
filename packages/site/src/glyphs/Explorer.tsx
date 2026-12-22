@@ -238,7 +238,7 @@ function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, init
         </div>
 
         {panel && (
-          <aside className="cv-panel" aria-label={`The selected card: ${label}`}>
+          <aside className="cv-panel" aria-label="The selected card">
             {focus === undefined && selected !== undefined ? (
               <>
                 <p className="cv-panel-title">
@@ -264,15 +264,15 @@ function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, init
                   )}
                 </p>
                 <section>
-                  <h3 className="cv-panel-head">1. The ladder finds its evaluator</h3>
+                  <h4 className="cv-panel-head">1. The ladder finds its evaluator</h4>
                   <LadderGlyph world={SITE_WORLD} doc={focus.doc} declared={focus.declared} answer={focus.answer} />
                 </section>
                 <section>
-                  <h3 className="cv-panel-head">2. Its context</h3>
+                  <h4 className="cv-panel-head">2. Its context</h4>
                   <ContextStrip scope={focus.scope as Readonly<Record<string, Json>>} caps={focus.caps.map((cap) => (typeof cap === "string" ? cap : cap.join(".")))} />
                 </section>
                 <section>
-                  <h3 className="cv-panel-head">3. What its evaluator gets</h3>
+                  <h4 className="cv-panel-head">3. What its evaluator gets</h4>
                   {focusSplit === undefined || !focusSplit.ok || focusSplit.parts.length === 0 ? (
                     <p className="cv-muted cv-small">
                       Data only: <span className="ce-mono">{JSON.stringify(focusSplit?.ok === true ? focusSplit.data : focus.doc.value)}</span>
@@ -292,11 +292,11 @@ function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, init
                   )}
                 </section>
                 <section>
-                  <h3 className="cv-panel-head">4. Its result</h3>
+                  <h4 className="cv-panel-head">4. Its result</h4>
                   {focus.exit < tick ? <Port result={focus.result} /> : <span className="cv-muted cv-small">Not yet.</span>}
                 </section>
                 <section>
-                  <h3 className="cv-panel-head">Its type</h3>
+                  <h4 className="cv-panel-head">Its type</h4>
                   <span className="ce-mono cv-small">{typing.types.get(pathKey(focus.path)) ?? "unknown"}</span>
                 </section>
               </>

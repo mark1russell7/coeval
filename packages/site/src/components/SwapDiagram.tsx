@@ -58,7 +58,7 @@ function SwapDiagram() {
             <p className="ce-panel-title">Two parts with the value 5</p>
             <div className="cv-gallery">
               {PARTS.map((item) => (
-                <div key={item.id} data-quiet={item.id !== current}>
+                <div key={item.id} style={{ opacity: item.id === current ? 1 : 0.45 }}>
                   <span className="ce-doc-label">Part {item.id}</span>
                   <Evaluated doc={item.doc} />
                 </div>

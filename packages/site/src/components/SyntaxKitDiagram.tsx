@@ -67,7 +67,7 @@ function Operators({ id, used }: { readonly id: ProfileId; readonly used: Readon
             return (
               <tr key={`${op.symbol} ${op.fixity}`} data-used={on ? "true" : undefined} style={on ? { background: "var(--color-surface-sunken)", fontWeight: 700 } : undefined}>
                 <td className="ce-mono">
-                  {on && <span role="img" aria-label="used by the text">▸ </span>}
+                  {on && <span aria-label="used by the text">▸ </span>}
                   {op.symbol}
                 </td>
                 <td>{op.prec}</td>
@@ -160,9 +160,9 @@ function SyntaxKitDiagram() {
 
         <div className="ce-two">
           <section aria-label="The document">
-            <h3 className="ce-bar-label" style={{ margin: "0 0 var(--space-2)" }}>
+            <h4 className="ce-bar-label" style={{ margin: "0 0 var(--space-2)" }}>
               The document
-            </h3>
+            </h4>
             {read.ok ? (
               <ul className="ce-mono" style={{ listStyle: "none", margin: 0, padding: "var(--space-2) var(--space-3)", lineHeight: 1.7, fontSize: "0.85rem", background: "var(--color-surface-sunken)", borderRadius: "var(--radius)", overflowWrap: "anywhere" }}>
                 {rows.map((row, index) => (

@@ -20,7 +20,7 @@
   border-radius: 10px;
   background: var(--color-surface);
   vertical-align: top;
-  transition: border-color 160ms, box-shadow 160ms, background-color 160ms;
+  transition: border-color 160ms, box-shadow 160ms, opacity 160ms, background-color 160ms;
 }
 
 .cv-card[data-variant="block"] {
@@ -244,12 +244,9 @@
   border-color: var(--ce-current);
 }
 
-/* A quiet card is gray, and it has no opacity: its text keeps its contrast (contrast.test.ts). */
 .cv-card[data-state="skipped"] {
   border-style: dashed;
-  background: var(--color-surface-sunken);
-  color: var(--color-ink-muted);
-  filter: grayscale(1);
+  opacity: 0.5;
 }
 
 /* The outline goes around the double ring of the current card, thus a card can show the two states. */
@@ -574,10 +571,7 @@
 }
 
 .cv-shelf[data-state="unvisited"] {
-  border-style: dashed;
-  background: var(--color-surface-sunken);
-  color: var(--color-ink-muted);
-  filter: grayscale(1);
+  opacity: 0.45;
 }
 
 .cv-shelf[data-state="answers"] {
@@ -1343,8 +1337,7 @@
 
 .cv-cell[data-old="true"] .cv-card {
   border-style: dashed;
-  background: var(--color-surface-sunken);
-  filter: grayscale(1);
+  opacity: 0.55;
 }
 
 .cv-cell-name {
@@ -1432,12 +1425,14 @@
   color: var(--part);
   font-family: var(--font-mono);
   font-size: 0.82rem;
+  opacity: 0.55;
 }
 
 .cv-root[data-lit="true"] {
   border-style: solid;
   background: color-mix(in srgb, var(--part) 14%, var(--color-surface));
   font-weight: 700;
+  opacity: 1;
 }
 
 .cv-hops {

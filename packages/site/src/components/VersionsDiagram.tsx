@@ -65,9 +65,9 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
         const lit = version <= chosen;
         const count = state.versions[version - 1]?.changes.length ?? 0;
         return (
-          <g key={`step-${String(version)}`} data-quiet={!lit}>
-            <path d={`M ${String(from + 8)} ${String(LINE_Y - 10)} Q ${String((from + to) / 2)} ${String(LINE_Y - 40)} ${String(to - 8)} ${String(LINE_Y - 10)}`} fill="none" style={{ stroke: lit ? "var(--color-ink-secondary)" : "var(--color-rule-strong)" }} strokeWidth="2" strokeDasharray={lit ? undefined : "2 5"} markerEnd={lit ? "url(#ce-versions-step)" : undefined} />
-            <text x={(from + to) / 2} y={LINE_Y - 30} textAnchor="middle" fontSize="12" style={{ fill: lit ? "var(--color-ink-secondary)" : "var(--color-ink-muted)", fontFamily: "var(--font-mono)" }}>
+          <g key={`step-${String(version)}`} opacity={lit ? 1 : 0.25}>
+            <path d={`M ${String(from + 8)} ${String(LINE_Y - 10)} Q ${String((from + to) / 2)} ${String(LINE_Y - 40)} ${String(to - 8)} ${String(LINE_Y - 10)}`} fill="none" style={{ stroke: "var(--color-ink-secondary)" }} strokeWidth="2" markerEnd="url(#ce-versions-step)" />
+            <text x={(from + to) / 2} y={LINE_Y - 30} textAnchor="middle" fontSize="12" style={{ fill: "var(--color-ink-secondary)", fontFamily: "var(--font-mono)" }}>
               +{count}
             </text>
           </g>

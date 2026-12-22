@@ -5,8 +5,8 @@
  * The probe drives the core of the site. A starting document and a text each change the result. A bad text keeps the
  * last good document. A card takes a new part, and the steps of the evaluation move.
  *
- * `write-probes.ts` removes the types and the `export` line, and the site check starts the result as the body of an async
- * function. `axe-probe.ts` runs after it.
+ * The site check reads this TypeScript file directly. It removes the types and the `export` line, and it starts the
+ * result as the body of an async function.
  */
 
 // The site check gives these helpers to the probe.
