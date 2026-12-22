@@ -1,7 +1,7 @@
 import { seedsFrom } from "@mark1russell7/rigor-generators";
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { type WorkflowOfSet, procedureOfWorkflow, workflowCallCycles, workflowDependents } from "./index.ts";
+import { type WorkflowOfSet, checkWorkflow, procedureOfWorkflow, recursionDepthOf, workflowCallCycles, workflowDependents } from "./index.ts";
 
 /** The seed of the property tests: `COEVAL_SEED`, or a fixed seed. Thus each local run makes the same sets, and each night makes new ones. */
 const [SEED = 53] = seedsFrom(process.env["COEVAL_SEED"], [53]);
@@ -158,6 +158,49 @@ describe("on random sets of workflows", () => {
           const callers = reads.flatMap((targets, index) => (targets[id] === undefined ? [] : [{ id: nameOf(index), outputs: [...targets[id]].sort(), whole: false }]));
           expect(workflowDependents(set, id)).toEqual(callers);
         }
+      }),
+      { seed: SEED, numRuns: 300 },
+    );
+  });
+});
+
+describe("a workflow that states a recursion limit", () => {
+  /** This function gives a workflow with a recursion rule. */
+  const limited = ({ id, doc }: WorkflowOfSet, recursion: unknown = { depth: 3 }): WorkflowOfSet => ({ id, doc: { type: "workflow", value: { ...(doc as { readonly value: object }).value, recursion } } });
+
+  test("the reader gives the depth, and a value of another form states no limit", () => {
+    expect(recursionDepthOf(limited(caller("a")).doc)).toBe(3);
+    expect(recursionDepthOf(caller("a").doc)).toBeUndefined();
+    for (const bad of [null, 3, {}, { depth: 0 }, { depth: 1.5 }, { depth: "3" }]) expect(recursionDepthOf(limited(caller("a"), bad).doc)).toBeUndefined();
+    expect(recursionDepthOf("text")).toBeUndefined();
+    expect(recursionDepthOf({ type: "job", value: { recursion: { depth: 3 } } })).toBeUndefined();
+  });
+
+  test("the check refuses a bad rule, and a depth above the limit of the runner", () => {
+    const found = (recursion: unknown, maxRecursion?: number) => checkWorkflow(limited(caller("a", "b"), recursion).doc, maxRecursion === undefined ? {} : { maxRecursion }).filter((issue) => issue.code !== "triggers-none").map((issue) => [issue.level, issue.code, issue.at.join("/")]);
+    expect(found({ depth: 3 })).toEqual([]);
+    expect(found({ depth: 8 }, 8)).toEqual([]);
+    expect(found({ depth: 9 }, 8)).toEqual([["error", "recursion-depth", "value/recursion/depth"]]);
+    for (const bad of [{ depth: 0 }, { depth: 1.5 }, {}, { depth: 2, more: 1 }, true]) expect(found(bad).map(([level]) => level)).toContain("error");
+  });
+
+  test("with the option unlimited, a limit takes away only the cycles through its workflow", () => {
+    const set = [limited(caller("a", "b")), caller("b", "a", "c"), caller("c", "b")];
+    expect(workflowCallCycles(set)).toEqual([{ workflows: ["a", "b", "c"], path: ["a", "b", "a"] }]);
+    // The cycle of b and c does not go through a, thus it has no limit.
+    expect(workflowCallCycles(set, { unlimited: true })).toEqual([{ workflows: ["b", "c"], path: ["b", "c", "b"] }]);
+    expect(workflowCallCycles([limited(caller("a", "a"))], { unlimited: true })).toEqual([]);
+  });
+
+  test("the cycles with no limit are the cycles of the set without the workflows that state a limit", () => {
+    const sets = fc.array(fc.record({ targets: fc.uniqueArray(fc.nat({ max: 5 }), { maxLength: 3 }), limit: fc.boolean() }), { maxLength: 6 });
+    fc.assert(
+      fc.property(sets, (rows) => {
+        const set = rows.map(({ targets, limit }, index) => {
+          const one = caller(`w${String(index)}`, ...targets.map((target) => `w${String(target)}`));
+          return limit ? limited(one) : one;
+        });
+        expect(workflowCallCycles(set, { unlimited: true })).toEqual(workflowCallCycles(set.filter((_, index) => rows[index]?.limit === false)));
       }),
       { seed: SEED, numRuns: 300 },
     );

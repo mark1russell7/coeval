@@ -135,6 +135,17 @@ const matrix: Kind = {
   summary: "A job runs one time for each combination of the values of its axes.",
 };
 
+/**
+ * The recursion rule of a workflow: the workflow can start itself again through calls. `depth` is the most runs of the workflow
+ * above a run in one chain of calls. Without this rule, a host refuses a save that makes a cycle of calls.
+ */
+const recursion: Shape = {
+  shape: "record",
+  fields: { depth: { shape: "number", whole: true, min: 1 } },
+  required: ["depth"],
+  closed: true,
+};
+
 const workflow: Kind = {
   verbs: { eval: "workflow.workflow" },
   parts: {
@@ -149,13 +160,14 @@ const workflow: Kind = {
       env: terms,
       jobs: { shape: "map", item: node },
       outputs: terms,
+      recursion,
       layers: data,
       catalogs: data,
     },
     required: ["name", "workspace", "triggers", "jobs"],
     closed: true,
   },
-  summary: "A workflow: its triggers, its inputs, the names of its secrets, and its jobs. It belongs to one workspace.",
+  summary: "A workflow: its triggers, its inputs, the names of its secrets, its recursion limit, and its jobs. It belongs to one workspace.",
 };
 
 /**

@@ -33,6 +33,7 @@ type ReconcileRequest: build/engine.chunk.d.ts#ReconcileRequest
 RecordConflict: build/record.chunk.d.ts#RecordConflict
 type RecoverOptions: build/engine.chunk.d.ts#RecoverOptions
 type RecoverReport: build/engine.chunk.d.ts#RecoverReport
+type RefusalCode: build/record.chunk.d.ts#RefusalCode
 type RetentionGroup: build/index.d.ts#RetentionGroup
 type RetentionPlan: build/index.d.ts#RetentionPlan
 type RetentionRule: build/index.d.ts#RetentionRule
@@ -660,6 +661,9 @@ declare class RecordConflict extends Error {
   constructor(run: string, seq: number, length: number);
 }
 
+### build/record.chunk.d.ts#RefusalCode
+type RefusalCode = "#RECURSION!";
+
 ### build/record.chunk.d.ts#RunEntry
 type RunEntry = {
   readonly type: "start";
@@ -744,6 +748,7 @@ type RunEntry = {
   readonly type: "end";
   readonly status: RunStatus;
   readonly why: string;
+  readonly code?: RefusalCode;
   readonly outputs?: Readonly<Record<string, unknown>>;
   readonly time: number;
 } | {

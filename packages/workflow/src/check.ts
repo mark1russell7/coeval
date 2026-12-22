@@ -104,6 +104,8 @@ export interface WorkflowCheckOptions {
    * it, more than `PASSES_WARNING` passes give a warning.
    */
   readonly maxPasses?: number;
+  /** The most depth of a stated recursion. A runner gives its limits, and a deeper recursion is an error. Without it, each depth of 1 or more is good. */
+  readonly maxRecursion?: number;
   /**
    * With `true`, the keys of a reference have no case, as in the expressions of GitHub. These keys are the ids of
    * inputs, steps, jobs and axes, and the fields of a job. The default is `false`: `needs.build.Outputs` then names no field of the job `build`.
@@ -299,6 +301,21 @@ function secretsIn(value: unknown, at: readonly Key[], allowed: boolean, calls: 
   return out;
 }
 
+/**
+ * This function gives the recursion limit that a workflow states in its field `recursion: { depth }`, or undefined when it states none.
+ *
+ * - The limit is the most runs of the workflow above a run in one chain of calls. With the depth 3, the first run and 3 recursive runs start.
+ * - The runner refuses the next run with the code `#RECURSION!`. The limits of the runner stay the upper limits.
+ * - A value of another form gives undefined. The check gives a problem for it.
+ *
+ * @param doc - The document `{ type: "workflow", value }`.
+ */
+export function recursionDepthOf(doc: unknown): number | undefined {
+  if (!isEnvelope(doc) || doc.type !== "workflow") return undefined;
+  const depth = recordOr(recordOr(doc.value)["recursion"])["depth"];
+  return typeof depth === "number" && Number.isInteger(depth) && depth >= 1 ? depth : undefined;
+}
+
 type Report = (level: "error" | "warning", code: string, at: readonly Key[], message: string) => void;
 
 const isAmount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -406,6 +423,12 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   const hostNames = options.hostNames ?? [];
   /** The namespaces of the calls that the host runs. */
   const calls = new Set(["procedure", ...(options.callNamespaces ?? [])]);
+
+  // The kernel checks the shape of the recursion rule. The runner gives the most depth that it holds.
+  const depth = recursionDepthOf(doc);
+  if (depth !== undefined && options.maxRecursion !== undefined && depth > options.maxRecursion) {
+    error("recursion-depth", [...root, "recursion", "depth"], `The runner gives at most ${String(options.maxRecursion)} runs of one workflow above a run in a chain of calls.`);
+  }
 
   // The field catalogs holds the hashes of the catalogs of the last save.
   const stamped = value["catalogs"];

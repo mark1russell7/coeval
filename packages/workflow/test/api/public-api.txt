@@ -109,6 +109,7 @@ procedureKeysOf: build/index.d.ts#procedureKeysOf
 procedureOfWorkflow: build/index.d.ts#procedureOfWorkflow
 procedureStep: build/index.d.ts#procedureStep
 proceduresOfCatalog: build/index.d.ts#proceduresOfCatalog
+recursionDepthOf: build/index.d.ts#recursionDepthOf
 refChoices: build/index.d.ts#refChoices
 removeJob: build/index.d.ts#removeJob
 renameJob: build/index.d.ts#renameJob
@@ -630,6 +631,7 @@ interface WorkflowCallCycle {
 ### build/index.d.ts#WorkflowCallOptions
 interface WorkflowCallOptions {
   readonly prefix?: readonly string[];
+  readonly unlimited?: boolean;
 }
 
 ### build/index.d.ts#WorkflowCheckOptions
@@ -646,6 +648,7 @@ interface WorkflowCheckOptions {
   readonly unknownStart?: "warning" | "error";
   readonly maxTries?: number;
   readonly maxPasses?: number;
+  readonly maxRecursion?: number;
   readonly caseless?: boolean;
   readonly catalogs?: CatalogHashes;
 }
@@ -869,6 +872,9 @@ export declare function procedureStep(entry: CatalogEntry, id?: string): unknown
 export declare function proceduresOfCatalog(catalog: Catalog): Readonly<Record<string, ProcedureInfo & {
   readonly idempotent?: boolean;
 }>>;
+
+### build/index.d.ts#recursionDepthOf
+export declare function recursionDepthOf(doc: unknown): number | undefined;
 
 ### build/index.d.ts#refChoices
 export declare function refChoices(doc: unknown, at: readonly Key$1[], host?: readonly RefChoice[], catalog?: Catalog): RefChoice[];
