@@ -1333,4 +1333,132 @@ describe("the index and filter steps of a profile", () => {
     expect(reason({ calls: { caseless: true } })).toMatchObject({ code: "invalid" });
     expect(reason({ calls: { ops: ["fromJSON", "fromJson"], caseless: true } })).toMatchObject({ code: "invalid" });
   });
+
+  /** A profile like the formula language of a renderer (D291): each literal of JSON, `$` in names, one name for each call and pairs. */
+  const CELLS: SyntaxProfile = {
+    operators: [
+      { symbol: "<", fixity: "infix", prec: 1, kind: "ops.<" },
+      { symbol: "+", fixity: "infix", prec: 2, kind: "ops.+" },
+      { symbol: "-", fixity: "infix", prec: 2, kind: "ops.-" },
+      { symbol: "*", fixity: "infix", prec: 3, kind: "ops.*" },
+    ],
+    literals: { data: true, signed: "words", words: { true: true, false: false, null: null, undefined: undefined, NaN: Number.NaN, Infinity: Number.POSITIVE_INFINITY } },
+    refs: { bare: "world", roots: [], dollar: true },
+    calls: {
+      quoted: true,
+      forms: [
+        { name: "if", kind: "if", fields: ["test", "then", "else"], min: 2 },
+        { name: "fn", kind: "fn", fields: ["params", "body"] },
+        { name: "record", kind: "record", args: "pairs" },
+      ],
+    },
+  };
+  const w = (...path: Json[]): Json => ref("world", ...path);
+
+  it("[SYNTAX.DATA-LITERAL] reads and writes a list and a record of data as one literal", () => {
+    expect(doc(CELLS, '{"k": [1, null, -2], "a b": {"t": "x"}}')).toEqual({ k: [1, null, -2], "a b": { t: "x" } });
+    for (const source of ["[]", "{}", '[1, "a", [true]]', '{"k": {"j": null}}', 'get([1], {"a": 1})', '[1] + {"a": 2}']) expect(text(CELLS, doc(CELLS, source)), source).toBe(source);
+    // A record with the shape of a document stays data, because its literal has the envelope lit.
+    expect(doc(CELLS, '{"type": "lit", "value": 1}')).toEqual({ type: "lit", value: { type: "lit", value: 1 } });
+    expect(text(CELLS, { type: "lit", value: { type: "lit", value: 1 } })).toBe('{"type": "lit", "value": 1}');
+    const own = doc(CELLS, '{"__proto__": 1}') as object;
+    expect([Object.keys(own), Object.getPrototypeOf(own)]).toEqual([["__proto__"], Object.prototype]);
+    // An item is data, thus a reference, a word that JSON cannot write and a sum are issues at their place.
+    const item = "Each item of a literal of data is a literal that JSON writes, not a document.";
+    expect(issue(CELLS, "[1, x]")).toEqual({ offset: 4, length: 1, message: item });
+    expect(issue(CELLS, "[NaN]")).toEqual({ offset: 1, length: 3, message: item });
+    expect(issue(CELLS, "[1 + 2]")).toMatchObject({ offset: 3, message: 'A "," or a closing bracket is missing.' });
+    expect(issue(CELLS, "{a: 1}")).toEqual({ offset: 1, length: 1, message: 'Each entry of a record of data is a text, a ":" and a literal.' });
+    expect(issue(CELLS, '{"a": 1, "a": 2}')).toEqual({ offset: 9, length: 3, message: "The record of data has the key a two times." });
+    expect(issue(CELLS, "[1, 2")).toEqual({ offset: 0, length: 1, message: "A closing bracket is missing." });
+    expect(issues(CELLS, "f([1, x, 2], [y])").map(([offset]) => offset)).toEqual([6, 14]);
+    expect(issue({ ...CELLS, maxDepth: 8 }, `${"[".repeat(9)}${"]".repeat(9)}`)).toMatchObject({ message: "The text is deeper than 8 levels." });
+    expect(print(CELLS, [Number.NaN]).ok).toBe(false);
+    // Without the field, a list has no text. The field needs the texts, and it takes the braces.
+    expect(print(STD_SYNTAX, [1]).ok).toBe(false);
+    expect(parse(STD_SYNTAX, "[1]").ok).toBe(false);
+    expect(() => parse({ literals: { data: true, strings: false } }, "1")).toThrow("need the texts");
+    expect(() => parse({ literals: { data: true }, constructs: { record: "record" } }, "1")).toThrow("construct form record");
+  });
+
+  it("[SYNTAX.QUOTED-CALL] reads the name of a call as one name, and a name in backticks is always an operation", () => {
+    expect(doc(CELLS, "`+`(1, 2, 3)")).toEqual(op("+", 1, 2, 3));
+    expect(doc(CELLS, "`a.b`(1)")).toEqual(op("a.b", 1));
+    expect(doc(CELLS, "`if`(x)")).toEqual(op("if", w("x")));
+    expect(doc(CELLS, "$f(1)")).toEqual(op("$f", 1));
+    expect(text(CELLS, op("+", 1, 2))).toBe("1 + 2");
+    for (const source of ["`+`(1, 2, 3)", "`-`(x)", "`a.b`(1)", "`if`(x)", "``()", "true(1)", "$f()", "if(x, 1)"]) expect(text(CELLS, doc(CELLS, source)), source).toBe(source);
+    expect(issue(CELLS, "a.b(1)")).toEqual({ offset: 0, length: 3, message: "The name of a call has no dots. Write the name in backticks." });
+    expect(issue({ calls: { quoted: true, ops: ["max"] } }, "`min`(1)")).toEqual({ offset: 0, length: 5, message: "This syntax has no function min." });
+    expect(print({ calls: { quoted: true, ops: ["max"] } }, op("min", 1)).ok).toBe(false);
+    // Without the field, a name in backticks names no call.
+    expect(parse(STD_SYNTAX, "`f`(1)").ok).toBe(false);
+    expect(() => parse({ calls: { quoted: true, forms: [{ name: "a.b", kind: "k" }] } }, "1")).toThrow("one name in this syntax");
+  });
+
+  it("[SYNTAX.PAIRS] a form with pairs reads a text and a document in turn into a record", () => {
+    const source = 'record("a", 1, "b c", x + 1)';
+    expect(doc(CELLS, source)).toEqual({ type: "record", value: { a: 1, "b c": op("+", w("x"), 1) } });
+    expect(text(CELLS, doc(CELLS, source))).toBe(source);
+    expect(doc(CELLS, "record()")).toEqual({ type: "record", value: {} });
+    const turn = "The arguments of the form record are a text and a document in turn.";
+    expect(issue(CELLS, 'record("a")')).toEqual({ offset: 7, length: 3, message: turn });
+    expect(issue(CELLS, "record(a, 1)")).toEqual({ offset: 7, length: 1, message: turn });
+    expect(issue(CELLS, 'record("a", 1, "a", 2)')).toEqual({ offset: 15, length: 3, message: "The form record has the field a two times." });
+    const box: SyntaxProfile = { literals: { envelopes: { number: "number" } }, calls: { forms: [{ name: "box", kind: "box", args: "pairs", fields: ["w", "h"], wrap: ["w"] }] } };
+    expect(doc(box, 'box("w", 1, "h", 2)')).toEqual({ type: "box", value: { w: { type: "number", value: 1 }, h: 2 } });
+    expect(text(box, doc(box, 'box("w", 1, "h", 2)'))).toBe('box("w", 1, "h", 2)');
+    expect(issue(box, 'box("x", 1)')).toEqual({ offset: 4, length: 3, message: "The form box has no field x." });
+    expect(print({ ...box, literals: { strings: false } }, { type: "box", value: { w: x } }).ok).toBe(false);
+    expect(() => parse({ calls: { forms: [{ name: "f", kind: "f", args: "pairs", min: 1 }] } }, "1")).toThrow("takes no min");
+    expect(() => parse({ calls: { forms: [{ name: "f", kind: "f", args: "pairs", fields: ["a"], data: ["a"] }] } }, "1")).toThrow("takes no data");
+  });
+
+  it("[SYNTAX.DOLLAR] puts a dollar sign into a name", () => {
+    expect(doc(CELLS, "$a.b$ + _$1")).toEqual(op("+", w("$a", "b$"), w("_$1")));
+    expect(text(CELLS, w("$a", "b$"))).toBe("$a.b$");
+    expect(text(STD_SYNTAX, ref("names", "$a"))).toBe("`$a`");
+    expect(parse(STD_SYNTAX, "$a").ok).toBe(false);
+    expect(doc({ refs: { dollar: true, dash: true } }, "$a-b")).toEqual(ref("names", "$a-b"));
+    // A word operator does not read the start of a name with a dollar sign.
+    expect(parse({ ...STD_SYNTAX, refs: { dollar: true } }, "a and$ b").ok).toBe(false);
+  });
+
+  it("[SYNTAX.SIGNED-WORD] a minus sign can stand before a space and before the word of a number", () => {
+    const minus = { type: ["ext", "number"], value: "-Infinity" };
+    expect([doc(CELLS, "-Infinity"), doc(CELLS, "- Infinity"), doc(CELLS, "- 3"), doc(CELLS, "a - -3")]).toEqual([minus, minus, -3, op("-", w("a"), -3)]);
+    expect(text(CELLS, minus)).toBe("-Infinity");
+    expect(issue(CELLS, "-x")).toEqual({ offset: 0, length: 1, message: "A minus sign is valid only before a number. For another value, write 0 - x." });
+    expect(issue({ literals: { signed: "words" } }, "-")).toEqual({ offset: 0, length: 1, message: "A minus sign is valid only before a number." });
+    expect(() => parse({ ...STD_SYNTAX, literals: { signed: "words" } }, "1")).toThrow("takes the text of the minus sign");
+    // Without the field, the documents stay the same.
+    expect(doc(STD_SYNTAX, "-Infinity")).toEqual(op("neg", { type: ["ext", "number"], value: "Infinity" }));
+    expect(text(STD_SYNTAX, minus)).toBe("-1e999");
+  });
+
+  it("[SYNTAX.DIGITS-STEP] a step of digits that a number does not write again stays a text", () => {
+    expect(doc(STD_SYNTAX, "a.0.10")).toEqual(ref("names", "a", 0, 10));
+    expect(doc(STD_SYNTAX, "a.007.12345678901234567890")).toEqual(ref("names", "a", "007", "12345678901234567890"));
+    expect(text(STD_SYNTAX, ref("names", "a", "007"))).toBe("a.`007`");
+  });
+
+  it("[SYNTAX.ROUNDTRIP] gives the same document back for 2000 seeded documents with literals of data and pairs", () => {
+    expect(checkSyntax(CELLS)).toEqual([]);
+    const data: Json[] = [1, -2, "s", "`\"", true, null, [], {}, [1, ["a"]], { a: [null], "b c": { type: "x" } }];
+    const leaves: Json[] = [...data, { type: "lit", value: { type: "x", value: 1 } }, w("$x"), w("a", "b c", 0), w("true"), w("if"), { type: ["ext", "number"], value: "-Infinity" }, { type: ["ext", "undefined"], value: null }];
+    const build = (rng: Random, depth: number): Json => {
+      const choice = depth > 3 ? 0 : rng.int(6);
+      const sub = (): Json => build(rng, depth + 1);
+      if (choice === 0) return pick(rng, leaves);
+      if (choice === 1) return op(pick(rng, ["<", "+", "-", "*"]), sub(), sub());
+      if (choice === 2) return op(pick(rng, ["+", "f", "a.b", "if", "record", "true", "$f", "", "a b"]), ...Array.from({ length: rng.int(4) }, sub));
+      if (choice === 3) return { type: "record", value: rng.int(2) === 0 ? { a: sub(), "b c": sub() } : {} };
+      if (choice === 4) return { type: "if", value: { test: sub(), then: sub(), ...(rng.int(2) === 0 ? { else: sub() } : {}) } };
+      return { type: "fn", value: { params: ["x"], body: sub() } };
+    };
+    for (let seed = 1; seed <= 2000; seed += 1) {
+      const made = build(random(seed), 0);
+      expect(doc(CELLS, text(CELLS, made)), `${String(seed)}: ${text(CELLS, made)}`).toEqual(made);
+    }
+  });
 });

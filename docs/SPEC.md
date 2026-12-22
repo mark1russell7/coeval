@@ -727,6 +727,12 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | SYNTAX.INDEX | A profile with `refs.index` reads `a[key]`. A literal key of a reference extends its path. Each other key gives the kind of `refs.index` with the value `[term, key]`. |
 | SYNTAX.FILTER | A profile with `refs.filter` reads `a.*`. Each later name step goes into the filter, and an index step ends the filter. |
 | SYNTAX.DASH | A profile with `refs.dash` reads `-` in a name after its first character. `print` writes such a name without backticks. |
+| SYNTAX.DATA-LITERAL | With `literals.data`, `[1, "a"]` and `{"k": [true]}` are literals of data (D291). Each key is a text, and each item is a literal that JSON writes or a literal of data. A record with the shape of a document is the value of a `lit` envelope. The field takes no form `constructs.record`. |
+| SYNTAX.QUOTED-CALL | With `calls.quoted`, the name of a call is one name, plain or in backticks (D291). A name in backticks selects no form: `` `if`(x) `` applies `ops.if`, and `` `a.b`(1) `` applies `ops.a.b`. `print` writes an operator with another number of terms as such a call. A name with dots and without backticks gives an issue. |
+| SYNTAX.PAIRS | A call form with `args: "pairs"` reads a text and a document in turn, for example `record("a", 1, "b", x)`, and its value is a record (D291). A second key with the same name gives an issue. |
+| SYNTAX.DOLLAR | With `refs.dollar`, a name can hold `$`, also as its first character (D291). `print` writes such a name without backticks. |
+| SYNTAX.SIGNED-WORD | With `literals.signed: "words"`, a minus sign can stand before a space and before the word of a number, for example `-Infinity` (D291). A minus sign before another term gives an issue. A profile with the prefix operator `-` does not take the field. |
+| SYNTAX.DIGITS-STEP | A step of digits that a number does not write again stays a text, for example `a.007` (D291). |
 | SYNTAX.CASELESS | A profile with `calls.caseless` reads a call name without case. The document has the name of the form or of `calls.ops`. |
 | SYNTAX.HEX | A profile with `literals.hex` reads a hexadecimal number, for example `0xff`. Without the field, the text is not valid. |
 | SYNTAX.STEP-PRINT | `print` writes each index step and filter step so that `parse` reads the same document. A literal key of a reference has no text. |

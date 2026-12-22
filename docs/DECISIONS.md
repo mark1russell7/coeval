@@ -7912,3 +7912,31 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - The hops of each resolution in the list. Rejected. Each read of a bound name then makes a list of hops, and most reads follow no reference.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a fix.
+
+## D291 (2026-12-22): a syntax profile has literals of data, one name for each call, pairs, `$` in names and a sign before a word
+
+**Context.** M17. The formula language of render has its own parser of 280 lines and its own printer. D41 gave the syntax kit so that such a language is a profile. The review of that language found six texts that no profile could describe. The parser and the printer of the language thus stayed.
+
+**The decision.** Each text gets an option of the profile. No option changes a profile without it.
+
+- `literals.data` reads a list and a record of data as one literal, as JSON writes them (SYNTAX.DATA-LITERAL). A record with the shape of a document gets the envelope `lit`, because the kernel reads such a bare record as a document.
+- `calls.quoted` makes the name of a call one name (SYNTAX.QUOTED-CALL). A name in backticks is always an operation. Thus an operator with three terms, and an operation with the name of a form, have a text.
+- `args: "pairs"` is a form with a text and a document in turn (SYNTAX.PAIRS).
+- `refs.dollar` puts `$` into a name (SYNTAX.DOLLAR).
+- `literals.signed: "words"` puts the minus sign into `-Infinity` and `- 3` (SYNTAX.SIGNED-WORD).
+- A step of digits stays a text when a number does not write it again (SYNTAX.DIGITS-STEP). Before, `a.007` read as the key `7`, and a long key lost digits. This part is a fix, and it has no option.
+
+**The measure.** A profile in the tests has each option. 2000 generated documents come back from their text, and `checkSyntax` finds no fault. The formula language gives equal documents before and after the change for 20000 generated expressions.
+
+**Limits.**
+
+- An item of a literal of data is a literal that JSON writes. `[NaN]` and `[undefined]` give an issue.
+- The kit has no scope for the parameters of a function. The language gives such a reference its root after `parse`, and before `print`.
+- A nesting of approximately 700 calls uses the stack of the host. `parse` then gives an issue, and it does not throw.
+
+**Alternatives.**
+
+- The rules of the language in a pattern of `refs.patterns`. Rejected. A regular expression does not read nested brackets, and the pattern becomes a second tokenizer.
+- The sign before a word in each profile. Rejected. Some texts with an issue then become valid in the profiles that exist, and the pinned issues of D138 change.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new options with defaults that keep the behavior, and a fix. Before 1.0.0, a feature is a PATCH.

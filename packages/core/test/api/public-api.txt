@@ -1313,6 +1313,7 @@ interface SyntaxCalls {
   readonly forms?: readonly SyntaxForm[];
   readonly separator?: string;
   readonly caseless?: boolean;
+  readonly quoted?: boolean;
 }
 
 ### build/index.d.ts#SyntaxConstructs
@@ -1356,7 +1357,7 @@ interface SyntaxForm {
 }
 
 ### build/index.d.ts#SyntaxFormArgs
-type SyntaxFormArgs = "list" | "fields" | "named" | "literal";
+type SyntaxFormArgs = "list" | "fields" | "named" | "literal" | "pairs";
 
 ### build/index.d.ts#SyntaxHeader
 interface SyntaxHeader {
@@ -1373,7 +1374,7 @@ interface SyntaxIssue {
 ### build/index.d.ts#SyntaxLiterals
 interface SyntaxLiterals {
   readonly numbers?: boolean;
-  readonly signed?: boolean;
+  readonly signed?: boolean | "words";
   readonly hex?: boolean;
   readonly strings?: false | {
     readonly quote?: "\"" | "'";
@@ -1381,6 +1382,7 @@ interface SyntaxLiterals {
   };
   readonly words?: Readonly<Record<string, unknown>>;
   readonly envelopes?: SyntaxEnvelopes;
+  readonly data?: boolean;
 }
 
 ### build/index.d.ts#SyntaxOperator
@@ -1417,6 +1419,7 @@ interface SyntaxRefs {
   readonly fields?: boolean;
   readonly patterns?: readonly SyntaxRefPattern[];
   readonly dash?: boolean;
+  readonly dollar?: boolean;
   readonly index?: string;
   readonly filter?: string;
 }
