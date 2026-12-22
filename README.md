@@ -25,6 +25,7 @@ The kernel is on npm as `@mark1russell7/coeval`. Its API is not stable before ve
 | Package | Contents |
 | --- | --- |
 | [`@mark1russell7/coeval`](./packages/core) | The kernel: envelopes, the ladder, kind contracts, sealed parts, plans, the run side with capabilities, error values with a place, the static kit, the formula kit and a small standard world |
+| [`@mark1russell7/coeval-syntax`](./packages/syntax) | The syntax kit with no dependencies: a parser and a printer from a profile, and the reader of GitHub expressions |
 | [`@coeval/site`](./packages/site) | The site: a visual grammar where each concept has one glyph, a guide that adds glyphs one page at a time, and a playground. GitHub Pages serves it. |
 
 ## What the gates read

@@ -7776,3 +7776,28 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 | The starters are data, so they can be a package of their own. | Rejected. They change with the format of the add-on, and the entry already loads nothing else. |
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. Nothing is removed, because no entry gave the starters before.
+
+## D321 (2026-12-22): the light package of the syntax kit is a build of the kernel source
+
+**Context.** W41 asks for a package of the syntax kit with no dependencies, so that the conventions package can read GitHub expressions with `GITHUB_SYNTAX`. The row says that the kernel uses the package.
+
+**The decision.**
+
+- The new package is `@mark1russell7/coeval-syntax`. Its entry `.` has `parse`, `print`, `checkSyntax` and `STD_SYNTAX`. Its entry `/github` has `GITHUB_SYNTAX`, `parseExpression`, `printExpression` and `splitText`.
+- The source stays in the kernel and in the GitHub add-on. The build of the new package takes the code from them, and it drops each part that the kit does not use.
+- The kernel does not depend on the new package. This is a change of the text of W41.
+- The published files have no import of another package. A test bundles each entry and fails on an import, on code of `node_modules` and on a size of 130 kB. The build also fails on code of `node_modules`.
+- A second test reads the corpus with the bundle, with the add-on and with the reader of the conventions package.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The kernel can depend on the new package, and then npm has the code one time. | Rejected. The kernel then waits for the first publish of a package that is not on npm. The parser also uses the value codec of the kernel, and a move of the parser moves that part too. |
+| A program with the kernel and the light package has the parser two times. | Accepted. It costs 90 kB before a minifier. The documents are plain JSON, so the two copies agree on each document. |
+| A fix of the parser can miss the light package. | Accepted as a risk. The README tells the author to name the package in the changeset. No gate holds this rule. |
+| An entry of the kernel is enough. | Rejected by D240. npm installs each dependency of a package, also for one entry. |
+
+**Limits.** The conventions package keeps its reader until the first npm publish of this package. The evaluation of an expression for one event stays there (D240).
+
+**SemVer.** `@mark1russell7/coeval-syntax` starts at 0.1.0. No other package changes.
