@@ -170,7 +170,7 @@ function strictTruthy(value: unknown): boolean | undefined {
  * This function sets an own data property. Only the key `__proto__` needs `defineProperty`: an assignment to it
  * changes the prototype. An assignment is faster for each other key of a new plain object.
  */
-function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+export function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
   if (key === "__proto__") Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
   else target[key] = value;
 }
@@ -723,7 +723,7 @@ export function declaredTruthOf(code: unknown): DeclaredTruth | undefined {
   return (typeof code === "object" || typeof code === "function") && code !== null ? truthByCode.get(code) : undefined;
 }
 
-/** An evaluator of the kit that reads functions of a profile: its name, and the fields of the profile (D137). */
+/** An evaluator of the kit: its name, and the fields of its profile (D137). */
 export interface ProfileReader {
   readonly name: string;
   readonly profile: FormulaProfile;
@@ -732,8 +732,8 @@ export interface ProfileReader {
 /** The evaluators of the kit that `conforms` examines the functions of a profile with. */
 const PROFILE_READERS: readonly string[] = ["formula.op", "formula.ext", "formula.record", "formula.ref"];
 
-/** The profile of each evaluator of the kit that reads its functions, for `conforms` (D137). */
-const readerByCode = /* @__PURE__ */ new WeakMap<object, ProfileReader>();
+/** The name and the profile of each evaluator of the kit, for `conforms` (D137) and for the regions of a plan (PLAN.REGION). */
+const kitByCode = /* @__PURE__ */ new WeakMap<object, ProfileReader>();
 
 /**
  * This function gives the profile of an evaluator of the kit, when that evaluator reads functions of the profile
@@ -743,7 +743,32 @@ const readerByCode = /* @__PURE__ */ new WeakMap<object, ProfileReader>();
  * @returns The name of the evaluator and the profile, or `undefined`.
  */
 export function profileReaderOf(code: unknown): ProfileReader | undefined {
-  return (typeof code === "object" || typeof code === "function") && code !== null ? readerByCode.get(code) : undefined;
+  const kit = kitCodeOf(code);
+  return kit !== undefined && PROFILE_READERS.includes(kit.name) ? kit : undefined;
+}
+
+/**
+ * This function gives the name and the profile of an evaluator that the kit made (PLAN.REGION). A copy of an evaluator
+ * is not an evaluator of the kit. The kernel does not export the function.
+ *
+ * @param code - The evaluator or the runner.
+ * @returns The name of the evaluator and the profile, or `undefined`.
+ */
+export function kitCodeOf(code: unknown): ProfileReader | undefined {
+  return (typeof code === "object" || typeof code === "function") && code !== null ? kitByCode.get(code) : undefined;
+}
+
+/** This function gives the operation of a profile with a name, or `undefined`. The kernel does not export the function. */
+export function opOf(profile: FormulaProfile, name: string): OpFn | undefined {
+  const ops = profile.ops;
+  if (ops === undefined) return undefined;
+  if (typeof ops === "function") return ops(name);
+  return Object.hasOwn(ops, name) ? ops[name] : undefined;
+}
+
+/** This function gives the value of an `if` without `else`. The kernel does not export the function. */
+export function otherwiseOf(profile: FormulaProfile): unknown {
+  return Object.hasOwn(profile, "otherwise") ? profile.otherwise : null;
 }
 
 /** This function makes new evaluators of the formula kit for the fields of one profile. */
@@ -758,7 +783,7 @@ function makeEvaluators(profile: FormulaProfile): Readonly<Record<string, Evalua
     const type = Object.hasOwn(types, name) ? types[name] : undefined;
     const made = Object.freeze(type === undefined ? evaluator : { ...evaluator, type });
     if (truth !== undefined && TRUTH_READERS.includes(name)) truthByCode.set(made, truth);
-    if (PROFILE_READERS.includes(name)) readerByCode.set(made, { name, profile });
+    kitByCode.set(made, { name, profile });
     out[name] = made;
   }
   return Object.freeze(out);
@@ -862,17 +887,11 @@ function kitOf(profile: FormulaProfile): Kit {
 /** This function makes the code of the evaluators of the formula kit, without their type rules. */
 function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledEvaluator>> {
   const truthy = profile.truthy ?? strictTruthy;
-  const otherwise = ok(Object.hasOwn(profile, "otherwise") ? profile.otherwise : null);
+  const otherwise = ok(otherwiseOf(profile));
   const logicValue = profile.logic === "value";
   const omit = profile.omit;
   const missing = profile.missing;
   const check = profile.check;
-  const lookup = (name: string): OpFn | undefined => {
-    const ops = profile.ops;
-    if (ops === undefined) return undefined;
-    if (typeof ops === "function") return ops(name);
-    return Object.hasOwn(ops, name) ? ops[name] : undefined;
-  };
   const notTruth = (what: string): Failed => fail("#VALUE!", `The ${what} must give a truth value.`);
   const combine = profile.combine;
   /** This function evaluates each part. Without `combine`, the first error stops it. A field that `omit` skips is absent. */
@@ -1142,7 +1161,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
           }
         };
       }
-      const fn = lookup(name) as ((...args: unknown[]) => unknown) | undefined;
+      const fn = opOf(profile, name) as ((...args: unknown[]) => unknown) | undefined;
       if (fn === undefined) {
         const unknown = fail("#NAME?", `The language has no operation ${name}.`);
         return () => unknown;

@@ -63,6 +63,7 @@ import { median } from "@mark1russell7/rigor-statistics";
 import type { Measured } from "./cases.ts";
 import { checkpointGate, GATE_ROUNDS } from "./checkpoints.ts";
 import { limitsOf } from "./limits.ts";
+import { REGION_ROUNDS, regionGate } from "./regions.ts";
 import { ACCEPTED, armHash, caseVerdict, fallbackMark, resultHash, verdictRule, type BenchCase, type BenchMode, type BenchRun } from "./merge.ts";
 import { SAMPLES, TARGET_MS, WARMUP } from "./settings.ts";
 
@@ -307,6 +308,8 @@ async function main(): Promise<void> {
   if (results.outcome === "fail") process.exitCode = 1;
   // The gate of the replay from a checkpoint compares two arms of the head only, thus it needs no base (K320, D271).
   if (!(await checkpointGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
+  // The gate of the regions compares two plans of the head only (D280).
+  if (!(await regionGate(REGION_ROUNDS, run, FLAGS))) process.exitCode = 1;
 }
 
 // The mode run `mode.ts` imports the functions of this file, and only a start of this file runs the bench.

@@ -7,6 +7,7 @@ import { boundariesOf } from "./typing.ts";
 import { type Effect, type Machine, type Perform, type Read, type TraceNode, JOURNAL, evaluate, makeContext, prepare, run, sharedCopy } from "./evaluate.ts";
 import { type FormulaProfile, Held, isClosure } from "./formula.ts";
 import { type Definitions, reference, referenceRun } from "./reference.ts";
+import { jsRegions } from "./regions.ts";
 import { stepper } from "./stepper.ts";
 import { type ReplaySettle, recorder, relay, replayer } from "./replay.ts";
 
@@ -20,9 +21,10 @@ import { type ReplaySettle, recorder, relay, replayer } from "./replay.ts";
  *   it has folds when the option `observe` stops the folds of the plan.
  * - `fixed`: a plan that declares each name of plain data fixed (PLAN.FIXED). It evaluates with a frozen copy of
  *   each such name, and then with the context of `agree`. `agreeRun` does not have this tier.
+ * - `regions`: a plan with the regions of generated JavaScript of `jsRegions` (PLAN.REGION).
  * - `other`: the second tier of a language, from the option `other`.
  */
-export type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "stepper" | "other";
+export type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "regions" | "stepper" | "other";
 
 /** What a second tier gives: its result, and its effects when it records them. */
 export interface TierResult {
@@ -93,7 +95,7 @@ export interface AgreeOptions {
 }
 
 /** The tiers that `agree` compares when its options name none. */
-const DEFAULT_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "fixed"]);
+const DEFAULT_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "fixed", "regions"]);
 
 /** The outcome of `agree`: the result of the plan, or the first tier that disagrees with it. */
 export type Agreement =
@@ -295,6 +297,11 @@ export function agree(machine: Machine, doc: unknown, context: Context = makeCon
       other = reference(machine, doc, context, { ...declared, ...mock, effects: otherEffects, ...(options.definitions === undefined ? {} : { definitions: options.definitions }) });
     } else if (tier === "stepper") {
       other = stepper(machine, doc, context, { ...declared, ...mock, effects: otherEffects, ...(options.profile === undefined ? {} : { profile: options.profile }), ...(options.definitions === undefined ? {} : { definitions: options.definitions }) });
+    } else if (tier === "regions") {
+      const regions = prepare(machine, doc, { ...declared, fold: folds, regions: jsRegions });
+      // The compilation can call the operations of a profile that is a function, and an evaluation does not.
+      observe?.();
+      other = regions.evaluate(context, { effects: otherEffects, ...mock });
     } else if (tier === "traced") {
       const traced = evaluate(machine, doc, context, { ...declared, ...mock });
       other = traced.result;
@@ -525,6 +532,10 @@ export async function agreeRun(machine: Machine, doc: unknown, context: Context 
       other = await referenceRun(machine, doc, context, { ...declared, ...host, reads: tierReads, ...(options.definitions === undefined ? {} : { definitions: options.definitions }) });
     } else if (tier === "traced") {
       other = (await run(machine, doc, context, { ...declared, ...host })).result;
+    } else if (tier === "regions") {
+      const regions = prepare(machine, doc, { ...declared, fold: folds, regions: jsRegions });
+      observe?.();
+      other = await regions.run(context, host);
     } else if (tier === "folds") {
       other = await prepare(machine, doc, { ...declared, fold: !folds }).run(context, host);
     } else {

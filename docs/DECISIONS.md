@@ -7869,3 +7869,33 @@ The seeds 4, 5 and 13 are in the set because they find these changes.
 - A deep value with a leaf that is not JSON becomes a term with one document for each level. Thus `decodeValue` gives `#DEPTH!` for it. A deep JSON value goes back.
 
 **SemVer.** PATCH: a call that gave a `RangeError` gives its result.
+
+## D280 (2026-12-22): Hot pure parts can run as generated JavaScript
+
+**Context.** The research of the staging tiers proposed a tier of generated JavaScript (R1, P5). A plan is a tree of closures. Each document costs one call, one result object and one test of the result. The proposal had a condition: a benchmark in CI shows a real gain first.
+
+**Decision.**
+
+- **`prepare` has the option `regions`, and the package exports `jsRegions`.** A region joins the documents of the formula kit that are next to each other into one function. The kinds are `lit`, `ref`, a strict operation, `if`, `and`, `or`, a list and a record.
+- **The host selects the plans.** A host gives the option for a plan that it evaluates many times. The kernel does not count evaluations, and a plan without the option stays the same.
+- **The closure stays the definition.** A region calls the closure of a document that it does not know. The quick read of a reference knows only plain data, and its closure takes each other case.
+- **The text of a region holds no data of a document.** Each text, key and function is an argument (PLAN.REGION-TEXT).
+- **One `try` and `catch` serves a region.** A local variable holds the site of the current host call, thus an exception gets the reason and the place of its closure.
+- **`agree` has the default tier `regions`.** Thus each corpus of generated documents compares the regions with the plan and the reference.
+- **A speed gate holds the gain.** `bench/regions.ts` compares the two plans for five hot parts, in each job of `bench.yml`. The limit of the ratio is 1 for a sum of two names, 0.9 for long paths and 0.8 for the other three. The two arms are in one run on one machine. The table of the gate also gives the number of evaluations that repay the compilation.
+
+**Proof.** The tests compare each result, error, read and host call with the closures. Six wrong compilers, for example one that turns the branches of an `if`, each make a disagreement. The new tier found one fault: a table of operations that throws stopped the compilation. A test of the gate shows that it fails when the gain goes.
+
+**Alternatives.**
+
+- *A field `emit` for each kind of a host.* The interface of a region is then a public contract before a host needs it. A document of a host calls a region for each of its parts.
+- *A change of tier after a count of evaluations.* The count costs time at each evaluation, and the plan must keep its document. The rule PLAN.LEAN forbids that.
+- *Regions for each plan.* The compilation of a region is slower than the compilation of closures, and most plans of a reactive language evaluate only some times.
+
+**Limits.**
+
+- A list of reads makes each reference use its closure, thus a scheduler that records reads gets a smaller gain.
+- The kinds that bind names, a lazy operation, and a profile with `combine` or `omit` keep their closures.
+- A page with a content security policy without `unsafe-eval` gets no gain.
+
+**SemVer.** PATCH: a new option of `prepare`, new exports, and one more default tier of `agree`.
