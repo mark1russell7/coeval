@@ -8554,3 +8554,160 @@ The tests compare each result, error, read and host call with the closures. Six 
 - With a relation, `effectEdges` compares each pair of effect steps, thus its time is quadratic. K289 is about the other functions of `order.ts`.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, optional fields and optional arguments. Before 1.0.0, a feature is a PATCH.
+
+## D320 (2026-12-22): the starters are an entry of plain data, and the source text of an import holds no blank
+
+**Context.** The starters of D242 were a part of the builder. No entry of the package gave them. A host with a canvas of its own thus kept a copy of the data and of the mark search.
+
+**The decision.**
+
+- The entry `/starters` of `@mark1russell7/workflow-github` gives `STARTERS`, `marksIn`, `blankPlaces`, `openBlanks` and `startersByTask`. The builder reads the same module.
+- The module imports nothing. A test holds this. The YAML of the GitHub starters is text in the module, so no build needs a loader for it.
+- The functions that need the YAML parser or the sample catalog stay in the builder.
+- `marksIn` leaves out the keys `source` and `texts` of the GitHub layer of the workflow. They hold the source text of an import, and a person edits neither. A mark there left a blank open after its fill.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A YAML file is easier to edit than lines of text in a module. | Accepted as a cost. A test reads each starter and writes it again, byte for byte. |
+| A host can lack the event or the procedure of a starter. | Accepted. The host leaves out that starter by its id, and the check marks a step that calls no known procedure. |
+| The starters are data, so they can be a package of their own. | Rejected. They change with the format of the add-on, and the entry already loads nothing else. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. Nothing is removed, because no entry gave the starters before.
+
+## D321 (2026-12-22): the light package of the syntax kit is a build of the kernel source
+
+**Context.** W41 asks for a package of the syntax kit with no dependencies, so that the conventions package can read GitHub expressions with `GITHUB_SYNTAX`. The row says that the kernel uses the package.
+
+**The decision.**
+
+- The new package is `@mark1russell7/coeval-syntax`. Its entry `.` has `parse`, `print`, `checkSyntax` and `STD_SYNTAX`. Its entry `/github` has `GITHUB_SYNTAX`, `parseExpression`, `printExpression` and `splitText`.
+- The source stays in the kernel and in the GitHub add-on. The build of the new package takes the code from them, and it drops each part that the kit does not use.
+- The kernel does not depend on the new package. This is a change of the text of W41.
+- The published files have no import of another package. A test bundles each entry and fails on an import, on code of `node_modules` and on a size of 130 kB. The build also fails on code of `node_modules`.
+- A second test reads the corpus with the bundle, with the add-on and with the reader of the conventions package.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The kernel can depend on the new package, and then npm has the code one time. | Rejected. The kernel then waits for the first publish of a package that is not on npm. The parser also uses the value codec of the kernel, and a move of the parser moves that part too. |
+| A program with the kernel and the light package has the parser two times. | Accepted. It costs 90 kB before a minifier. The documents are plain JSON, so the two copies agree on each document. |
+| A fix of the parser can miss the light package. | Accepted as a risk. The README tells the author to name the package in the changeset. No gate holds this rule. |
+| An entry of the kernel is enough. | Rejected by D240. npm installs each dependency of a package, also for one entry. |
+
+**Limits.** The conventions package keeps its reader until the first npm publish of this package. The evaluation of an expression for one event stays there (D240).
+
+**SemVer.** `@mark1russell7/coeval-syntax` starts at 0.1.0. No other package changes.
+
+## D322 (2026-12-22): a formula of another language is a kind of an expression, with named inputs
+
+**Context.** W15 asks for Vex formulas in the conditions and the inputs of a workflow. Two ways are possible: an add-on language for the expressions, or only a step that calls the procedure `vex.evaluate`.
+
+**The decision.**
+
+- The add-on language `workflow-formula` has one kind for each engine: `["formula", engine]`. Its value is `{ program, inputs }`.
+- The program is data. It reads only the values of `inputs`, and each input is an expression of the workflow. The kernel function `boundary` has the same rule: no name goes into the other language.
+- An engine is a port with a name and the function `read`. `vexFormulas(vex, domains)` makes the engine of Vex from the module that the host gives.
+- `checkWorkflow` and the runner take the engines in the option `formulas`. The runner refuses a document with a bad program before its first effect.
+- The result is a JSON value. A secret in an input is an error.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A step of `vex.evaluate` needs no new kind. | It is still possible. But a step cannot stand in the condition of a job, in the condition of a step or in the test of a repeat. It also adds entries to the record for a pure value. |
+| The world of Vex can go into the machine of the workflow, and then a formula needs no `inputs`. | Rejected. The two languages have different meanings for `names` and `ops`. The check of the references then does not know which names are from the workflow. |
+| The names of the inputs are a second list to write. | Accepted. The list makes each value edge visible in the graph, and a rename of a job changes only the inputs. |
+| A dependency on Vex is simpler for the host. | Rejected. Vex depends on coeval, and a host with another version of Vex then has two. The tests use the real Vex as a development dependency. |
+| A long program stops the event loop of the runner, and no time limit can end it. | Accepted as a limit. The author of a workflow writes the program, as with each expression. A host that runs documents of strangers gives no engine. |
+| A resumed run evaluates the formula again. A new version of the engine can then give another value. | Accepted. Each expression has this risk at a new version of the kernel. The record holds the inputs of each call that started, and a resume compares them. |
+| A formula in the record is not visible in the trace. | Accepted. A formula is pure, and its error is on the span of its step. A span for each evaluation is noise. |
+
+**Limits.** The builder shows a formula but does not edit it (row W62). The export to GitHub has no text for a formula.
+
+**SemVer.** PATCH for `@mark1russell7/workflow` and `@mark1russell7/workflow-runner`: new exports and an optional option before 1.0.0.
+
+## D323 (2026-12-22): an answer opens a run in doubt again, and the runner asks the host at more moments
+
+**Context.** D235 made `in-doubt` a final status. A late answer of the host or of a person then had no use, and the critic of D235 named four more gaps. Row W38 holds them.
+
+**The decision.**
+
+- The runner has the function `settle`. It takes the answers of a person, and it asks the port `reconcile` about the other open calls. `doubtsOf` gives the open calls to a view.
+- The answers are `effect-end` entries with `reconciled`. The new event `settle` of the two state machines opens each step and then the run. There is no new type of entry.
+- The transition of the run is the last write, and it is the one point at which the run is open again. A stop before it leaves the run in doubt, and a second `settle` goes on from the record.
+- The states `in-doubt` and `cancelled` of a step, and `in-doubt` of a run, are no longer final states of the machines.
+- All open calls need an answer. Else nothing is written, and the result gives the open calls with the reasons.
+- The step goes on in the same try. The steps that the doubt cancelled start, and the jobs that it cancelled are evaluated.
+- At the time limit of a step, a call without an outcome gets a question. The limit `reconcileGrace` (default 5 seconds) bounds it. The call itself can give its outcome in the same time, and the first of the two wins.
+- After a throw of the port, the runner waits 1 second, then 2, then 4, and asks again in the limit `reconcile`.
+- The answer `running` makes the runner wait and ask again. Only the time limit of the step or the loss of the lease ends these questions.
+- The answer `not-happened` with `again: true` gives a second call in the same try. Its address ends with `~2`, and the call and each question have the number `call`. The limit `tries` bounds the calls of one try.
+
+**A fault that the work found.** A resume from a record that stops after the end of a failed, refused or doubtful job ended the run as `succeeded`. The runner kept the failure in memory only. With this change, it reads the failure, the refusal and the doubt from the record. A test resumes each prefix of such a run.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A record with an end is closed. Each reader looks for the last `end` entry, and that entry can be out of date. | Accepted as the cost, and the change is MINOR. `endOf` and `isOpenRun` are the one reading of a record, and each reader of this repository uses them. |
+| A new run with the old outcomes keeps each record closed. | Rejected. The new run has another run id and thus other idempotency keys. An idempotent call then runs a second time. |
+| A person can give a wrong answer, and the runner then calls a second time or not at all. | Accepted. Only the host knows who can answer. The record keeps the field `by` for each such outcome. |
+| The runner can write the answers that it has, also when a call is still open. | Rejected at this time. The port gives the same answer again, and a view can keep the answers of a person. A record that changes only with the full answer is easier to read. |
+| At the time limit, the late outcome of the call and the answer of the host can disagree. | Accepted. The first one goes into the record, and the runner drops the other one. A test holds the two orders. |
+| A question at the time limit makes the step longer than its limit. | Accepted. The grace time is short and has a limit of its own. The value 0 turns it off. |
+| An answer `running` can keep a run for ever. | Accepted for a step with no time limit. A live call also keeps such a run for ever. |
+| `not-happened` can always call again in the same try. | Rejected. A host of D235 then gets a second call that it does not expect. The field `again` is its choice. |
+
+**Limits.**
+
+- A run that called the run in doubt gets its failure and keeps it. `settle` does not open the caller again. A retry of the step in the caller finds the new end.
+- A step of another job that failed after the doubt got no retry. It stays failed.
+- A stop in the grace time after a `not-happened` gives a failed try at the resume, not a time limit. The retry rule is the same.
+- A store with its own list of open runs must change its function `open`. Else a run that stops just after the answer waits for the next `settle`.
+
+**SemVer.** MINOR for `@mark1russell7/workflow-runner`. The function `open` of a store has a new rule, and a run can leave the status `in-doubt`. A throw of the port is not final. `WorkflowRunner` has the new function `settle`.
+
+## D324 (2026-12-22): a runner closes before a planned restart, and a run that moved has its own error
+
+**Context.** D236 left four gaps in its list of limits. A planned restart waits for the end of each old lease. A recovery has one try. A runner that lost a run in a long wait gets `RecordConflict` hours later. An append that the store wrote, with a failed reply, stops the run. Row W39 holds them.
+
+**The decision.**
+
+- `close` ends the work of a runner. It starts no run and no call, and it waits for the live calls for the time `within` (default 20 seconds).
+- Then the runner writes a plain release for each run: a lease with `until` equal to `time`, with no `due` and no `children`. The next recovery thus takes the run at once.
+- The release can come between any two entries, because a resume from each prefix of a record is correct (D225). A test closes a run after each of its appends.
+- The release and the stop of the run are one step of the writer. No later entry of the old runner can follow the release.
+- At the end of the time, an idempotent call gets the abort signal and its run goes. A call that is not idempotent keeps the lease of its run, and the report gives its address.
+- A step whose call did not start before the close does not time out. Its try goes on at the next runner.
+- `recover` has the option `within`. It tries a held run again at the end of its lease, and a waiting run at its time `after`. Such a run uses no place of the limit `concurrency` during its wait.
+- `RunMoved` extends `RecordConflict`. It has the run, the holder and the end of the lease. Each write and each look can give it.
+- In a released wait with an end time, the runner looks at the record after 1 lease time, then after 2, 4 and 8. Each later look comes after 10. A wait of a day has approximately 150 reads at the most.
+- After each failed append, the runner reads the record. Its own entry at that place is a success. An entry that the store writes after its error is also taken, before the next entry.
+- The counter `coeval.workflow.lease.events` counts the events of the leases. `close` has the span `workflow.close`. A run that a close released ends its span with no error.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The host can stop its loop and wait for the end of each run. | Rejected. A run can wait for a day or for another run. |
+| A close can release at once and let the next runner ask the `reconcile` port. | Rejected as the rule. Many hosts have no such port, and a doubt needs a person. The wait for the live call is cheaper. |
+| A close can release the run of a call that is not idempotent too. | Rejected. The next runner then ends the run as `in-doubt` while the call still runs. The lease keeps it for one more lease time. |
+| The next runner calls an idempotent call again while the old process can still do it. | Accepted. The loss of a lease has the same effect since D227, and the key makes it safe. |
+| A plain release drops `due`, so each runner can take a run that only waits. | Accepted. The old runner stops, thus somebody must hold the timer. The next runner writes its own release with `due`. |
+| Two runners can write equal entries, and one then takes the entry of the other as its own. | A runner writes its lease first, and the lease has the random nonce. A `start` entry has no nonce. Two equal starts are one run, and the lease then selects the runner. |
+| The looks at the record cost reads of the store. | Accepted. The time between the looks grows. A wait for a called run has no end time and keeps no timer, as before. |
+| `RunMoved` breaks a host that looks for `RecordConflict`. | It extends that class, and `instanceof` still works. A check of the field `name` breaks, thus the change is MINOR. |
+| A recovery with `within` waits for ever for a live runner. | The time has a limit. At its end the run is in `held`, with its last lease. |
+
+**Limits.**
+
+- A run in a wait for a called run learns only at the end of that run that it moved.
+- A `settle` in work during a close is not in the report. Its record is correct after each entry, and a second `settle` goes on.
+- A store that does not answer keeps the run until the process stops. The close waits one third of the lease time more for the release. Then the run is in `kept`.
+- A failed read after a failed append gives the error of the append, as before.
+- The outcome of a call whose append failed, with no entry in the record, gives a doubt. A later look can find the entry. Then `settle` opens the run again with no question.
+
+**SemVer.** MINOR for `@mark1russell7/workflow-runner`. `WorkflowRunner` has the new function `close`, so an implementation of the type must give it. The `name` of the error of a moved run changes from `RecordConflict` to `RunMoved`.

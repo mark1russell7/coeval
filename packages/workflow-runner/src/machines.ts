@@ -20,7 +20,7 @@ export const RUN_MACHINE: Machine = {
     failed: { final: true },
     refused: { final: true, note: "A grant, an owner or a check refused the run. No later effect happened." },
     invalid: { final: true, note: "The document has an error. No effect happened." },
-    "in-doubt": { final: true, note: "An effect started and has no outcome, and its procedure does not remove a second call." },
+    "in-doubt": { note: "An effect started and has no outcome, and its procedure does not remove a second call. The run stays here until an answer settles each doubt (D323)." },
     cancelled: { final: true },
   },
   events: {
@@ -31,6 +31,7 @@ export const RUN_MACHINE: Machine = {
     reject: { kind: "local" },
     doubt: { kind: "local" },
     cancel: { kind: "app" },
+    settle: { kind: "app" },
   },
   knobs: {},
   timers: {},
@@ -43,6 +44,7 @@ export const RUN_MACHINE: Machine = {
     { id: "refuse", from: "running", to: "refused", on: "refuse" },
     { id: "doubt", from: "running", to: "in-doubt", on: "doubt" },
     { id: "cancel", from: ["queued", "running"], to: "cancelled", on: "cancel" },
+    { id: "settle", from: "in-doubt", to: "running", on: "settle" },
   ],
 };
 
@@ -66,8 +68,8 @@ export const STEP_MACHINE: Machine = {
     failed: { final: true },
     "timed-out": { final: true },
     refused: { final: true },
-    "in-doubt": { final: true },
-    cancelled: { final: true },
+    "in-doubt": { note: "An answer settles the doubt, and the same try goes on (D323)." },
+    cancelled: { note: "A step that a doubt cancelled starts when an answer settles the doubt (D323)." },
   },
   events: {
     run: { kind: "local" },
@@ -80,6 +82,7 @@ export const STEP_MACHINE: Machine = {
     refuse: { kind: "local" },
     doubt: { kind: "local" },
     cancel: { kind: "app" },
+    settle: { kind: "app" },
   },
   knobs: {},
   timers: {},
@@ -94,5 +97,7 @@ export const STEP_MACHINE: Machine = {
     { id: "refuse", from: ["pending", "running"], to: "refused", on: "refuse" },
     { id: "doubt", from: ["pending", "running"], to: "in-doubt", on: "doubt" },
     { id: "cancel", from: ["pending", "running", "waiting"], to: "cancelled", on: "cancel" },
+    { id: "settle", from: "in-doubt", to: "running", on: "settle" },
+    { id: "settle-cancelled", from: "cancelled", to: "pending", on: "settle" },
   ],
 };
