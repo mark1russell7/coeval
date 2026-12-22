@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { patched } from "./workflow.test-support.ts";
+import { patched } from "./workflow-text.ts";
 
 const PATCH = `diff --git a/w/a.yml b/w/a.yml
 index 1..2 100644

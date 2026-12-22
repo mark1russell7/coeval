@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
-import { workflowText } from "../src/workflow.test-support.ts";
 import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
 import { gateError } from "./speed-read.ts";
+import { workflowText } from "./workflow-text.ts";
 
 const SCRIPT = fileURLToPath(new URL("./speed-read.ts", import.meta.url));
 const MERGE = fileURLToPath(new URL("./merge.ts", import.meta.url));

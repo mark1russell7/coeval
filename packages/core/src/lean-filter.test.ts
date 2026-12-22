@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { workflowText } from "./workflow.test-support.ts";
+import { workflowText } from "../bench/workflow-text.ts";
 
 const SOURCE = new URL("./", import.meta.url);
 /** A value import or export of a file of this folder. A type leaves no code, thus the pattern skips `import type`. */
