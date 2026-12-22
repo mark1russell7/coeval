@@ -537,3 +537,63 @@ test("the fold of the record reads the new entry and gives the same steps", asyn
   expect(others).toHaveLength(entries.length - 1);
   expect({ ...foldRunRecord(runFold(), entries), count: 0 }).toEqual({ ...foldRunRecord(runFold(), others), count: 0 });
 });
+
+/** A workflow that calls itself: each run starts the next one, and it states the recursion limit `depth`. */
+const recursive = (depth?: number) =>
+  flow("Loop", { main: job([step({ id: "work", do: call("note.add", {}) }), step({ id: "again", do: call("flow.loop", {}) })]) }, depth === undefined ? {} : { recursion: { depth } });
+const LOOP = { "flow.loop": { workflow: true, idempotent: true }, "note.add": { idempotent: true } } as const;
+
+/** This function starts the workflow that calls itself, and gives the records of its runs in the order of their starts. */
+async function loopOf(depth: number | undefined, limits: NonNullable<RunnerOptions["limits"]> = {}) {
+  const shared = world();
+  shared.docs["flow.loop"] = recursive(depth);
+  const first = await processOf(shared, { overrides: { limits, procedures: LOOP } }).runner.start({ ...manual(shared.docs["flow.loop"]), document: "flow.loop" });
+  const runs: (readonly RunEntry[])[] = [];
+  for (let id: string | undefined = first.run; id !== undefined; ) {
+    const entries = entriesOf(shared, id);
+    runs.push(entries);
+    id = entries.flatMap((entry) => (entry.type === "child" ? [entry.run] : []))[0];
+  }
+  return { shared, first, runs };
+}
+
+describe("a workflow that states a recursion limit", () => {
+  test.each([1, 2, 5])("with the depth %i, the first run and that many recursive runs do their work, and the next one is refused with #RECURSION!", async (depth) => {
+    const { shared, runs } = await loopOf(depth);
+    // One call past the limit makes a record, and that run does no work.
+    expect(shared.calls).toHaveLength(depth + 1);
+    expect(runs).toHaveLength(depth + 2);
+    expect(runs.at(-1)?.at(-1)).toMatchObject({ type: "end", status: "refused", code: "#RECURSION!", why: expect.stringContaining(`states the recursion limit ${String(depth)}, and ${String(depth + 1)} runs of it are above this run`) });
+    // The step that made the call gets the same code, so its record tells the cause.
+    expect(runs.at(-2)?.find((entry) => entry.type === "effect-end" && !entry.outcome.ok)).toMatchObject({ outcome: { code: "#RECURSION!" } });
+  });
+
+  test("the span of the refused run and the span of the step above it have the code as the class of the error", async () => {
+    const capture = captureTelemetry();
+    const unregister = capture.register();
+    try {
+      const { runs } = await loopOf(1);
+      const refused = runs.at(-1)?.[0];
+      const spans = (await capture.spans()).filter((span) => span.attributes["error.type"] === "#RECURSION!");
+      expect(spans.map((span) => span.attributes["cicd.pipeline.run.id"] ?? span.attributes["workflow.step.id"])).toContain(refused?.type === "start" ? refused.run : "no start");
+      expect(spans.map((span) => span.attributes["workflow.step.id"])).toContain("again");
+      for (const span of spans) expect(span.status.code).toBe(SpanStatusCode.ERROR);
+    } finally {
+      unregister();
+      await capture.shutdown();
+    }
+  });
+
+  test("a limit above the limits of the runner is a problem of the check, and the first run does no work", async () => {
+    const { shared, first } = await loopOf(3, { callDepth: 2 });
+    expect(first.status).toBe("invalid");
+    expect(first.why).toContain("recursion-depth: The runner gives at most 2 runs");
+    expect(shared.calls).toEqual([]);
+  });
+
+  test("the run budget of the workspace stops a recursion below its limit", async () => {
+    const { shared, runs } = await loopOf(5, { starts: 3, share: 1 });
+    expect(shared.calls).toHaveLength(3);
+    expect(runs.at(-1)?.at(-1)).toMatchObject({ status: "refused", why: expect.stringContaining("run budget of the workspace w is 3 runs") });
+  });
+});

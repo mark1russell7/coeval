@@ -4,13 +4,13 @@ import { readRecord } from "@mark1russell7/optional/read";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
-import { type FormulaEngine, type ProcedureInfo, checkWorkflow, formulaLanguage, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
+import { type FormulaEngine, type ProcedureInfo, checkWorkflow, formulaLanguage, inputProblems, inputTargets, recursionDepthOf, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts";
 import { type RunDoubt, doubtsOf, reopening } from "./doubt.ts";
 import { type ReconcileMoment, observeReconcile } from "./doubt-telemetry.ts";
 import { observeLease } from "./lease-telemetry.ts";
-import { type EndEntry, type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, RunMoved, RunnerClosed, endOf, isReopen } from "./record.ts";
+import { type EndEntry, type Outcome, type RefusalCode, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, RunMoved, RunnerClosed, endOf, isReopen } from "./record.ts";
 import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, closeSpan, inSpan, isError, jobSpan, runSpan, settleSpan, stepSpan } from "./telemetry.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
@@ -159,7 +159,10 @@ export interface RunnerLimits {
    * refuses a run of a document that has its share of starts in the window. A manual run gets no check of the share. The default is 0.5.
    */
   readonly share?: number;
-  /** The most times that the document of a run is in the trace of its origin. The runner refuses a run with more. The default is 8. */
+  /**
+   * The most times that the document of a run is in the trace of its origin. The runner refuses a run with more. The default is 8.
+   * A workflow that states a recursion limit gets the lower of the two limits. A limit above `loops` or `callDepth` is a problem of the check.
+   */
   readonly loops?: number;
   /** The most runs in the trace of the origin of a run. The runner refuses a run with more. The default is 64. */
   readonly origin?: number;
@@ -1456,9 +1459,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       this.runState = t.to;
     }
 
-    private async finish(event: string, status: RunStatus, why: string, outputs?: Readonly<Record<string, unknown>>): Promise<RunResult> {
+    private async finish(event: string, status: RunStatus, why: string, outputs?: Readonly<Record<string, unknown>>, code?: RefusalCode): Promise<RunResult> {
       await this.move(event);
-      await this.write({ type: "end", status, why, ...(outputs === undefined ? {} : { outputs }), time: wall() });
+      // The span of the run gets the code as the class of its error.
+      if (code !== undefined) this.span.error(code, why);
+      await this.write({ type: "end", status, why, ...(code === undefined ? {} : { code }), ...(outputs === undefined ? {} : { outputs }), time: wall() });
       return { run: this.id, status, why, entries: this.entries, ...(outputs === undefined ? {} : { outputs }) };
     }
 
@@ -1737,7 +1742,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     /** The checks before the first effect: the document, the owner and the trigger. */
     private async precheck(): Promise<RunResult | undefined> {
       const problems = [
-        ...checkWorkflow(this.doc, { machine, formulas: options.formulas ?? [], procedures: options.procedures, callNamespaces: options.callNamespaces ?? [], maxTries: limits.tries, maxPasses: limits.repeatPasses })
+        ...checkWorkflow(this.doc, { machine, formulas: options.formulas ?? [], procedures: options.procedures, callNamespaces: options.callNamespaces ?? [], maxTries: limits.tries, maxPasses: limits.repeatPasses, maxRecursion: Math.min(limits.loops, limits.callDepth) })
           .filter((issue) => issue.level === "error")
           .map((issue) => `${issue.code}: ${issue.message}`),
         ...runnerProblems(this.doc, options.workflow !== undefined),
@@ -1763,6 +1768,17 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           "refuse",
           "refused",
           `The document of this run is ${String(loops.length)} times in the origin of the run. The limit is ${String(limits.loops)}. A loop goes through the runs ${runsText(loops)}.`,
+        );
+      }
+      const stated = recursionDepthOf(this.doc);
+      if (stated !== undefined && loops.length > stated) {
+        unstart();
+        return this.finish(
+          "refuse",
+          "refused",
+          `The workflow states the recursion limit ${String(stated)}, and ${String(loops.length)} runs of it are above this run. The recursion goes through the runs ${runsText(loops)}.`,
+          undefined,
+          "#RECURSION!",
         );
       }
       const budget = await budgetOf(this.first.owner);
@@ -2509,7 +2525,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           const { run: child, end } = await this.child(at, name, call, mode, effects);
           if (end !== undefined && end.status !== "succeeded") {
             facts = { outcome: end.status, run: child };
-            throw new Error(`The run ${child} of the workflow ${name} ended as ${end.status}. ${end.why}`);
+            const reason = `The run ${child} of the workflow ${name} ended as ${end.status}. ${end.why}`;
+            throw end.code === undefined ? new Error(reason) : new Failure({ code: end.code, reason });
           }
           facts = { outcome: end?.status ?? "started", run: child };
           answer = end === undefined ? { run: child } : (end.outputs ?? {});

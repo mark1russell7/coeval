@@ -61,5 +61,5 @@ export { WORKFLOW_CALL_ATTRIBUTES, WORKFLOW_CALL_DURATION, WORKFLOW_CALL_FAILURE
 export { LEASE_ATTRIBUTES, LEASE_EVENTS, type LeaseEvent } from "./lease-telemetry.ts";
 export { type RunDoubt, doubtsOf } from "./doubt.ts";
 export { RECONCILE_ANSWERS, RECONCILE_ATTRIBUTES, type ReconcileKind, type ReconcileMoment } from "./doubt-telemetry.ts";
-export { type EndEntry, type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, RunMoved, RunnerClosed, endOf, isOpenRun, memoryStore } from "./record.ts";
+export { type EndEntry, type Outcome, type RefusalCode, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, RunMoved, RunnerClosed, endOf, isOpenRun, memoryStore } from "./record.ts";
 export { WORKFLOW_ATTRIBUTES, WORKFLOW_SPANS } from "./telemetry.ts";
