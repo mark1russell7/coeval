@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   type Json,
   type Machine,
@@ -195,14 +195,19 @@ describe("a stop of a run", () => {
         return Promise.resolve("fast");
       };
       const doc: Json = { type: "together", value: [{ type: "seq", value: Array.from({ length: steps }, () => log("fast")) }, ...Array.from({ length: slow }, () => log("slow"))] };
-      const then = vi.spyOn(Promise.prototype, "then");
+      // A plain count, because the spies of the test library use promises too.
+      const real = Object.getOwnPropertyDescriptor(Promise.prototype, "then") as PropertyDescriptor & { value: (...args: unknown[]) => unknown };
+      let reactions = 0;
+      const counted = function (this: unknown, ...args: unknown[]): unknown {
+        reactions += 1;
+        return Reflect.apply(real.value, this, args);
+      };
+      Object.defineProperty(Promise.prototype, "then", { ...real, value: counted });
       let result: unknown;
-      let reactions: number;
       try {
         result = await runIn(tier, machineOf([]), doc, { perform });
       } finally {
-        reactions = then.mock.calls.length;
-        then.mockRestore();
+        Object.defineProperty(Promise.prototype, "then", real);
       }
       expect(result, tier).toEqual({ ok: true, value: ["fast", ...Array.from({ length: slow }, () => "slow")] });
       expect(reactions, tier).toBeLessThan(10 * (slow + steps));
