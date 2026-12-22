@@ -207,6 +207,34 @@ A join with a finding gives no layers. Each finding has the field `from`, with t
 | `RecordsJoin`, `RecordTwice`, `SettingJoin` | The results of the two tools |
 | `RecordsJoinOptions` | The options `equal` and `text` of `joinRecords`: a record that is equal to the first record of its key joins it, and the message of a fault gives the records |
 
+## Reactive schedules
+
+The entry `@mark1russell7/coeval/reactive` has schedules on signals. They have the functions and the meaning of `schedule` (D295).
+
+- `pushPullSchedule` marks the readers of a change, and a read then visits only marked nodes. Use it for a view that reads many clean nodes.
+- The option `signals` takes a library of signals. The default is `versionedSignals()`, the small library of the kernel.
+- A signal of that library inside a value of the host is a read of the node. Call `changeSignals` after a change of such a signal.
+- Each operation with work gives a span and a point through `@opentelemetry/api`.
+
+```ts
+import { STD_MACHINE } from "@mark1russell7/coeval";
+import { pushPullSchedule } from "@mark1russell7/coeval/reactive";
+
+const cells = pushPullSchedule(STD_MACHINE);
+cells.set("price", { type: "number", value: 20 });
+cells.set("total", { type: "add", value: [{ type: "ref", value: ["world", "price"] }, 5] });
+cells.read("total"); // => { ok: true, value: 25 }
+cells.set("price", { type: "number", value: 30 });
+cells.read("total"); // => { ok: true, value: 35 }
+```
+
+| Name | What it is |
+| --- | --- |
+| `pushPullSchedule`, `ReactiveOptions`, `ReactiveSchedule` | The schedule with dirty marks and a demand |
+| `SignalLibrary`, `ReadableSignal`, `WritableSignal` | The port to a library of signals |
+| `versionedSignals` | The library of the kernel |
+| `SCHEDULE_ATTRIBUTES`, `SCHEDULE_DURATION`, `SCHEDULE_FAILURE_EVENT`, `SCHEDULE_OVERFLOW_EVENT` | The names of the telemetry |
+
 ## Versions and proposals
 
 The entry `@mark1russell7/coeval/versions` keeps the versions of a document and the proposals against a version (D257). It has no I/O and no store.

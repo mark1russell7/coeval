@@ -42,6 +42,17 @@ From the graph, a static analysis gives three results before the start. It finds
 
 The functions `cycles`, `heights` and `nodeLayers` give these three results, and `necessary` gives the nodes that an observer needs (decision D33). A cycle of eager reads is certain. A cycle through a branch of `if` is only possible, because the test can skip the read. The demand still gives the value of each node. The function `checkCycles` gives each certain cycle as an issue with the code `#CYCLE!`, before a run (decision D131).
 
+## Choose a schedule of the kernel
+
+| Function | Entry | When it computes |
+| --- | --- | --- |
+| `schedule` | the main entry | Demand: a read verifies each node below it after a change (D31) |
+| `pushPullSchedule` | `/reactive` | Push and pull: a change marks the readers, and a read visits only marked nodes (D295) |
+
+Each one has the same functions and gives the same values. The harness `agreeSchedule` examines each one with random edits.
+
+The entry `/reactive` runs on a library of signals. A host can give its own library, and the nodes then also follow the signals in the values of the host.
+
 ## Stop early when nothing changed
 
 A push schedule can stop early. When a cell computes again and gives the same result as before, its readers do not compute again. This is an early cutoff.

@@ -395,7 +395,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | S3a | A harness for one meaning across schedules: a model-based test, and `agreeSchedule(engine)` for the engine of each host (R4 P4) | done (2026-10-28, D58, released in the next batch: `agreeSchedule` and its types. The kernel has two orders, demand with verifying traces and demand with a memo only, and both agree. Push-pull and push by height are not in the kernel: S3d and S3e) | K9, K22, S1b, S1 |
 | S3b | A reference adapter for signals in the tests, with `sameResult` as its `equals` (R4 P6) | done (2026-11-08, D155) | K22 |
 | S3c | Derivatives of aggregates: an operation of a profile gives a derivative, thus an aggregate updates in a time that the size of the change sets (R4 P8) | later (only after a language over positions asks for it) | S3, L4 |
-| S3d | A push-pull schedule: a change pushes dirty marks to the readers, and a demand pulls only the dirty nodes. `agreeSchedule` examines it. S3b gives a first push-pull engine in the tests. From S3a. | later | S3a, S1 |
+| S3d | A push-pull schedule: a change pushes dirty marks to the readers, and a demand pulls only the dirty nodes. `agreeSchedule` examines it. S3b gives a first push-pull engine in the tests. From S3a. | done (2026-12-22, D295: `pushPullSchedule` in the new entry `/reactive`, on a port to a library of signals) | S3a, S1 |
 | S3e | A push schedule by height: after a change, the changed nodes evaluate in the order of `heights`, with an early cutoff by `sameResult`. `agreeSchedule` examines it. From S3a. | later | S3a, S2, K22 |
 | S4 | Equations for effect kinds: a contract declares which operations commute, so that a schedule can change the order of their steps (R2 P6) | later | S1 |
 

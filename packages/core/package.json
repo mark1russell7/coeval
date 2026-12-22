@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./layers": "./src/layers.ts",
     "./query": "./src/query.ts",
+    "./reactive": "./src/reactive.ts",
     "./versions": "./src/versions.ts",
     "./package.json": "./package.json"
   },
@@ -72,6 +73,10 @@
       "./query": {
         "types": "./build/query.d.ts",
         "default": "./build/query.js"
+      },
+      "./reactive": {
+        "types": "./build/reactive.d.ts",
+        "default": "./build/reactive.js"
       },
       "./versions": {
         "types": "./build/versions.d.ts",

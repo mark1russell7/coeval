@@ -7755,3 +7755,34 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D295 (2026-12-22): the push-pull schedule runs on a small port to a library of signals
+
+**Context.** The kernel had one schedule: demand with verifying traces (D31). After each change, a demand of a node verifies each node below it, also when the change is far away. D155 showed in the tests that signals give the same meaning. Hosts also hold signals of other libraries in their values, and the kernel could not see a change of them.
+
+**The decision.**
+
+- The new entry `/reactive` has `pushPullSchedule`. It has the functions of `schedule` and the meaning of D31, and `agreeSchedule` examines it.
+- A change pushes a dirty mark to the readers, along the reads of the last evaluations. A demand of a clean node gives its result at once. A demand of a dirty node visits only dirty nodes.
+- The port `SignalLibrary` has three functions: `signal`, `computed` and `untracked`. Each evaluation is a computed, and each value of a node is a signal. The library decides if an evaluation is still valid.
+- An evaluation has no nested demand. A read of a dirty node stops the evaluation, the schedule finishes that node, and the reader evaluates again. This is the walk of D139 for each demand. Thus no computed reads a computed, and a library that refuses cycles sees none.
+- Before an evaluation, the schedule finishes the nodes that it probably reads: the reads of the last evaluation, or the eager edges. Thus a second evaluation occurs only for a new lazy read.
+- The algorithm of Tarjan over the demands gives each node of a cycle `#CYCLE!`. A library cannot check a cycle, thus a dirty node of a cycle always evaluates again.
+- `sameResult` is the cutoff. An equal result keeps the old object, thus each library that compares by identity stops there. The port needs no option `equals`.
+- The context of a node tells the schedule when an evaluation reads `names`, `self` or `event`. Thus a change of data marks only the nodes that read data.
+- Each operation with work has a span, a point of a histogram and a log record for a fault. A clean demand has none, because it does no work.
+
+**Alternatives.**
+
+- A computed that reads the computed of another node, as in D155. Rejected. A chain then uses the stack of the host for each node, and some libraries throw on a read of a computed that runs.
+- A strategy as an option of `schedule`. Rejected. Each host of the main entry then loads the library and the telemetry.
+- A dependency on one outside library. Rejected. Each host has its own library, and the kernel stays small.
+
+**Limits.**
+
+- A node that returns to an earlier value between two demands of its reader changes the reader. `schedule` compares the values, thus it keeps that result.
+- The option `inPlace` of `durable` is not in the options, because a reactive schedule keeps no list of reads.
+- A first read of the whole root `world` through a lazy part evaluates its reader one time for each dirty node.
+- A document or a host value must not change the schedule during an evaluation.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new entry, and nothing changes in the other entries. Before 1.0.0, a feature is a PATCH.
