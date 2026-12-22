@@ -242,6 +242,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D306 | Each tier uses one function for the meet of capabilities, with one canonical list. A part has `handled` only under a rule `grant`, and a clause answers only the kinds that the document names. `stepOf` throws for a step that the ladder does not have. |
 | D307 | `effectsOf` and `factsOf` give a kind as a text with dots, or as the list of its keys when a key holds a dot (`capOf`). `conforms` compares the keys. A contract can declare a kind as a list of keys. |
 | D308 | `decodeValue` is a linear reader of the forms of `encodeValue`, with no evaluation. A second effect at one address gives `#VALUE!` in `decodeLog`, and `replayer`, `encodeLog` and a recorder of a second run throw. |
+| D309 | `plan.evaluateEach` evaluates one plan at each position of a list, with the root `self` as the position. |
 
 ## Open
 

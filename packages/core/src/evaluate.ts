@@ -1420,6 +1420,15 @@ class Session implements Runtime {
     if (work > limit) throw new Failure(workFailure(limit));
   }
 
+  /**
+   * `true` when the runtime is as new after an evaluation, thus the next position of a list can use it (PLAN.EACH). No
+   * code counted work, caused an effect or started a scope. The plan did not mark the end, thus no value of the
+   * evaluation keeps the runtime (WORK.KEEPS).
+   */
+  get fresh(): boolean {
+    return this.top === undefined && this.work === undefined && this.list === undefined && this.scope === undefined;
+  }
+
   /** The effects of the evaluation, in their order. */
   get effects(): Effect[] {
     return (this.list ??= []);
@@ -1940,6 +1949,17 @@ export interface Plan {
    * @returns The result.
    */
   evaluate(context?: Context, options?: EvalOptions): Result;
+  /**
+   * This function evaluates the document at many positions, for example in each row of a sheet column (PLAN.EACH). The
+   * root `self` is the position, and each other root comes from one context. The results are the same as those of one
+   * `evaluate` for each position with the context `{ ...context, self }`. The document does not compile again.
+   *
+   * @param positions - The value of the root `self` at each position.
+   * @param context - The other roots of each position.
+   * @param options - The options of `evaluate`. Each position adds to the same lists, and the same mock answers it.
+   * @returns The result of each position, in the order of the positions.
+   */
+  evaluateEach(positions: readonly unknown[], context?: Context, options?: EvalOptions): readonly Result[];
   /**
    * This function runs the document: the host does each effect, and the run waits when the host waits.
    *
@@ -2857,6 +2877,26 @@ export function rootContext(machine: Machine, ctx: Context): Context {
   return root;
 }
 
+/** The count of the keys of a root context without extra fields: the roots, the capabilities and the grant. */
+const ROOT_KEYS = 6;
+
+/**
+ * This function gives the function that makes the root context of a position (PLAN.EACH): the root of the list of
+ * positions with another `self`. The grant and the epoch stay, because each position has the capabilities of the host.
+ *
+ * The function reads the fields of the root one time. A root with only the fields of the kernel gives each position in
+ * one object literal, which is faster than a spread. A root with another field gives a spread, thus no field gets lost.
+ *
+ * @param root - The root context of the list.
+ * @returns The function that gives the context of a position.
+ */
+function positionsOf(root: Context): (self: unknown) => Context {
+  const { event, names, world, caps } = root;
+  const plain = Reflect.ownKeys(root).length === ROOT_KEYS && ["self", "event", "names", "world", "caps", GRANT].every((key) => Object.hasOwn(root, key));
+  if (!plain) return (self) => ({ ...root, self });
+  return (self): Granted => ({ self, event, names, world, caps, [GRANT]: caps });
+}
+
 /**
  * This function compiles a document into a plan. The ladder, the kinds and the parts are known after it. A plan
  * evaluates many times. A document that does not compile gives a plan that fails with the reason, when it evaluates.
@@ -2945,6 +2985,23 @@ class CompiledPlan implements Plan {
     const ctx = rootContext(machine, context);
     const s = new Session(machine, ctx.caps, false, this.traced, evalOptions?.perform, undefined, evalOptions?.effects, readingOf(evalOptions?.reads, ctx));
     return this.code(ctx, s);
+  }
+
+  evaluateEach(positions: readonly unknown[], context: Context = makeContext(), evalOptions: EvalOptions = {}): readonly Result[] {
+    const { machine, code, traced } = this;
+    const { perform, effects, reads } = evalOptions;
+    const at = positionsOf(rootContext(machine, context));
+    const results: Result[] = [];
+    // One runtime serves each position while it stays as new. A trace, a mock and a list need one for each position.
+    const shares = !traced && perform === undefined && effects === undefined && reads === undefined;
+    let shared: Session | undefined;
+    for (let index = 0; index < positions.length; index += 1) {
+      const ctx = at(positions[index]);
+      const s = shared ?? new Session(machine, ctx.caps, false, traced, perform, undefined, effects, readingOf(reads, ctx));
+      results.push(code(ctx, s));
+      shared = shares && s.fresh ? s : undefined;
+    }
+    return results;
   }
 
   run(context: Context = makeContext(), runOptions: PlanRunOptions = {}): Promise<Result> {

@@ -1718,6 +1718,7 @@ interface Plan {
   readonly traced: boolean;
   readonly root: CompiledPart;
   evaluate(context?: Context, options?: EvalOptions): Result;
+  evaluateEach(positions: readonly unknown[], context?: Context, options?: EvalOptions): readonly Result[];
   run(context?: Context, options?: PlanRunOptions): Promise<Result>;
 }
 
@@ -2469,7 +2470,7 @@ export declare const THING: unique symbol;
 type Thing = unknown;
 
 ### build/index.d.ts#Tier
-type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "stepper" | "other";
+type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "each" | "stepper" | "other";
 
 ### build/index.d.ts#TierInput
 interface TierInput {

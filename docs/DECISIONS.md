@@ -7843,3 +7843,22 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** A recorder of two runs whose addresses are all different gives one log with no report.
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR: `decodeValue` and the recorder refuse more before 1.0.0.
+
+## D309 (2026-12-22): one plan evaluates at many positions
+
+**Context.** K17, from R1 (P7). A language over positions evaluates one formula at each row of a sheet column, or at each node of a tree. A plan is such a formula for one context. For each row, the host made a context, the kernel copied it for the root of the evaluation, and the kernel made a runtime. For a column of one read, this work was approximately 40 percent of the time in a local measure.
+
+**Decision.** A plan has the method `evaluateEach(positions, context, options)`. A position is the value of the root `self`, as in a language over positions, and each other root comes from one context.
+
+- The results are those of one `evaluate` for each position with `{ ...context, self }`. The lists and the mock of the options work as in that loop.
+- The kernel reads the fields of the root context one time. It then makes the context of each position in one step.
+- Positions share one runtime only while the runtime is as new. A plan that marks the end of its evaluation (WORK.KEEPS) gets a new runtime at each position. Thus each position has its own limit of work, and a closure keeps its own position.
+- `agree` has the tier `each`, and it is a default tier. Thus each generated document of each language compares the list with the plan.
+
+**The speed gate.** `bench/positions.ts` compares the two arms on 1,000 rows in `bench.yml`. The limit of the ratio is 0.85 for a column of one read, and 0.97 for a column of two operations. The gate shares its code with the gate of the checkpoints (`bench/limit-gate.ts`).
+
+**Alternatives.** R1 gave `evaluateEach(contexts)`. A list of contexts keeps the copy of each context, and a local measure then showed a gain of only 2 to 6 percent. A compiler that works on a vector of positions, in the style of X100, needs a second code for each construct. It waits for a language that measures a need for it. An iterator of positions adds a call for each position, and a column is a list.
+
+**SemVer.** MINOR: the interface `Plan` has a new method, and `agree` has a new default tier. Code that makes its own `Plan` adds the method.
+
+**What is left.** The spreadsheet language of the family uses the method after a release of the kernel.

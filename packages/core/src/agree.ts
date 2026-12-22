@@ -20,9 +20,12 @@ import { type ReplaySettle, recorder, relay, replayer } from "./replay.ts";
  *   it has folds when the option `observe` stops the folds of the plan.
  * - `fixed`: a plan that declares each name of plain data fixed (PLAN.FIXED). It evaluates with a frozen copy of
  *   each such name, and then with the context of `agree`. `agreeRun` does not have this tier.
+ * - `each`: the list evaluation of the same plan, `evaluateEach`, with the root `self` of the context as its positions
+ *   (PLAN.EACH-AGREES). Without a mock and without the option `observe`, the list has the position two times, thus the
+ *   two positions can share one runtime. `agreeRun` does not have this tier.
  * - `other`: the second tier of a language, from the option `other`.
  */
-export type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "stepper" | "other";
+export type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "each" | "stepper" | "other";
 
 /** What a second tier gives: its result, and its effects when it records them. */
 export interface TierResult {
@@ -51,8 +54,7 @@ export interface AgreeOptions {
   /** The definitional code of the compiled evaluators of the machine, for the reference. */
   readonly definitions?: Definitions;
   /**
-   * The tiers to compare with the plan. The default is the reference, the traced evaluation, a second evaluation, the
-   * plan with the other choice of folds and the plan with fixed names. The tier `stepper` is not a default.
+   * The tiers to compare with the plan. The default is each tier other than `stepper`.
    */
   readonly tiers?: readonly Exclude<Tier, "other">[];
   /** The profile of the formula kit, for the tier `stepper`. */
@@ -93,7 +95,7 @@ export interface AgreeOptions {
 }
 
 /** The tiers that `agree` compares when its options name none. */
-const DEFAULT_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "fixed"]);
+const DEFAULT_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "fixed", "each"]);
 
 /** The outcome of `agree`: the result of the plan, or the first tier that disagrees with it. */
 export type Agreement =
@@ -303,6 +305,14 @@ export function agree(machine: Machine, doc: unknown, context: Context = makeCon
       const why = fixedDiffers(machine, doc, context, result, effects, { ...declared, ...mock }, options);
       if (why !== undefined) return { ok: false, tier, plan: result, other: why.other, reason: why.reason };
       continue;
+    } else if (tier === "each" && observe === undefined && options.perform === undefined) {
+      // Two positions without lists can share one runtime. Thus this tier compares only the results.
+      const [first, second] = plan.evaluateEach([context.self, context.self], context) as readonly [Result, Result];
+      const why = differs(first, undefined) ?? differs(second, undefined);
+      if (why !== undefined) return { ok: false, tier, plan: result, other: second, reason: why };
+      continue;
+    } else if (tier === "each") {
+      other = plan.evaluateEach([context.self], context, { effects: otherEffects, ...mock })[0] as Result;
     } else if (tier === "folds") {
       other = prepare(machine, doc, { ...declared, fold: !folds }).evaluate(context, { effects: otherEffects, ...mock });
       if (observe !== undefined) {
@@ -514,8 +524,8 @@ export async function agreeRun(machine: Machine, doc: unknown, context: Context 
   const replay = replayer(log);
 
   for (const tier of options.tiers ?? DEFAULT_TIERS) {
-    // A run has no tier with fixed names (PLAN.FIXED), and the stepper does no runs.
-    if (tier === "fixed" || tier === "stepper") continue;
+    // A run has no tier with fixed names (PLAN.FIXED) and no list of positions (PLAN.EACH), and the stepper does no runs.
+    if (tier === "fixed" || tier === "each" || tier === "stepper") continue;
     const tierReplay = watched(replay);
     const host = { perform: tierReplay.perform };
     let other: Result;
