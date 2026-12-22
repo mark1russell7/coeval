@@ -7792,7 +7792,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **Why.** The limit protects the caller: the host that starts evaluation 2 sets the limit of evaluation 2. JavaScript runs one evaluation at a time between two waits, thus one record is sufficient. The record replaces the count of the applications that run, because "no evaluation runs" is the same question.
 
-A plan of references, literals and choices has nothing to count, thus it does not write the record (WORK.QUIET). The first version wrote it for each plan. The speed gate then read a reference 1 to 5 percent slower, and a path from a fixed name 18 to 21 percent slower. The mark is internal, thus an evaluator of a user always opens a count.
+A plan of references, literals and choices has nothing to count, thus it does not write the record (WORK.QUIET). The first version wrote it for each plan. The speed gate then read a reference 1 to 5 percent slower, and a path from a fixed name 18 to 21 percent slower. A plan that can add work has its own class, thus each other plan keeps its code and its size. The mark is internal, thus an evaluator of a user always opens a count.
 
 **Alternatives.** An argument with the caller for each closure changes the signature that an operation of the host sees. A record that holds the runtime makes the runtime escape from the code of a plan, and D134 measured the cost of such an escape. Thus the record holds the machine and a number.
 

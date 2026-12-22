@@ -307,7 +307,7 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     for (const doc of [op("mark", read), list(read, sum), when(read, read, sum), bind({ f: same }, read), call(same, read)]) expect(opens(doc), JSON.stringify(doc)).toBe(true);
   });
 
-  it("[WORK.QUIET] a quiet plan in an operation of the host has its own count, and the evaluation around it keeps its count", () => {
+  it("[WORK.QUIET] a closure that a host thing applies in a quiet plan spends the work of the evaluation around the plan", () => {
     const made = prepare(machineOf(1), fn(["n"], name("n"))).evaluate(context());
     const f = (made as { readonly value: (n: number) => number }).value;
     let calls = 0;
@@ -329,14 +329,14 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
         result = read(count);
         return 1;
       };
-      // The outer evaluation has a limit of zero points, thus one point of the inner plan in its count fails it.
-      expect(prepare(formulaMachine({ ops: { inner } }, { maxWork: 0 }), op("inner")).evaluate(context())).toEqual(ok(1));
+      expect(prepare(formulaMachine({ ops: { inner } }, { maxWork: 5 }), op("inner")).evaluate(context())).toEqual(ok(1));
       return result;
     };
-    expect(hosted(3)).toEqual(ok(3));
-    expect(hosted(4)).toMatchObject({ ok: false });
+    // The limit is the limit of the outer evaluation, also when the machine of the quiet plan has a smaller one.
+    expect(hosted(5)).toEqual(ok(5));
+    expect(hosted(6)).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(5) } });
     // With no evaluation around the plan, each call of the closure is an entry from the host (WORK.AFTER).
-    expect(read(4)).toEqual(ok(4));
+    expect(read(6)).toEqual(ok(6));
     expect(RUNNING.machine).toBe(undefined);
   });
 

@@ -2985,7 +2985,8 @@ export function prepare(machine: Machine, doc: unknown, options: PrepareOptions 
   } catch (error) {
     root = broken(c, doc, [], options.declaredType, error);
   }
-  return new CompiledPlan(machine, c.traced, c.keeps === true ? endingCode(root.code) : root.code, root.run, c.counts === true);
+  const code = c.keeps === true ? endingCode(root.code) : root.code;
+  return c.counts === true ? new CountingPlan(machine, c.traced, code, root.run) : new CompiledPlan(machine, c.traced, code, root.run);
 }
 
 /**
@@ -3018,18 +3019,15 @@ class CompiledPlan implements Plan {
   declare readonly traced: boolean;
   /** The code of the root document. */
   declare readonly code: Code;
-  /** `true` when the evaluation can add work or apply a closure, thus it writes `RUNNING` (WORK.QUIET). */
-  declare readonly counts: boolean;
   /** The steps of a run of the root document. `undefined` gives `runOf(code)` at the first `run`. */
   declare private steps: RunCode | undefined;
   /** The compiled root, after the first read of `root`. */
   declare private part: CompiledPart | undefined;
 
-  constructor(machine: Machine, traced: boolean, code: Code, steps: RunCode | undefined, counts: boolean) {
+  constructor(machine: Machine, traced: boolean, code: Code, steps: RunCode | undefined) {
     this.machine = machine;
     this.traced = traced;
     this.code = code;
-    this.counts = counts;
     this.steps = steps;
     this.part = undefined;
   }
@@ -3047,20 +3045,7 @@ class CompiledPlan implements Plan {
     const machine = this.machine;
     const ctx = rootContext(machine, context);
     const s = new Session(machine, ctx.caps, false, this.traced, evalOptions?.perform, undefined, evalOptions?.effects, readingOf(evalOptions?.reads, ctx));
-    const outer = RUNNING.machine;
-    // WORK.QUIET: such a plan has nothing to count. In an operation of the host, another evaluation runs, thus the plan
-    // puts its own count there: a closure that a host thing applies does not add to the evaluation around the plan.
-    if (!this.counts && outer === undefined) return this.code(ctx, s);
-    // WORK.CALLER: the lines of `counting` without a closure, because this is the hot path of each plan.
-    const spent = RUNNING.work;
-    RUNNING.machine = machine;
-    RUNNING.work = 0;
-    try {
-      return this.code(ctx, s);
-    } finally {
-      RUNNING.machine = outer;
-      RUNNING.work = spent;
-    }
+    return this.code(ctx, s);
   }
 
   run(context: Context = makeContext(), runOptions: PlanRunOptions = {}): Promise<Result> {
@@ -3070,6 +3055,27 @@ class CompiledPlan implements Plan {
     return driveWaiting(s, this.runCode()(ctx, s), runOptions.signal).finally(() => {
       s.top = s;
     });
+  }
+}
+
+/**
+ * A plan with a document that can add work or apply a closure. Its evaluation has its own count in `RUNNING`
+ * (WORK.CALLER). It is a class and not a field, thus a plan without such a document has the same code and the same size
+ * as before the count (WORK.QUIET, PLAN.LEAN).
+ */
+class CountingPlan extends CompiledPlan {
+  // The lines of `counting` without a closure, because this is the hot path of a formula.
+  override evaluate(context?: Context, evalOptions?: EvalOptions): Result {
+    const outer = RUNNING.machine;
+    const spent = RUNNING.work;
+    RUNNING.machine = this.machine;
+    RUNNING.work = 0;
+    try {
+      return super.evaluate(context, evalOptions);
+    } finally {
+      RUNNING.machine = outer;
+      RUNNING.work = spent;
+    }
   }
 }
 
