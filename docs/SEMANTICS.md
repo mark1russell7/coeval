@@ -125,11 +125,10 @@ SPLIT-RECORD  [SHAPE.RECORD, SHAPE.REQUIRED, SHAPE.CLOSED, SHAPE.PROTO]
     ──────────────────────────────────
     σ ⊢ v ⇝ the parts of the fields, in the order of the own keys of v
 
-SPLIT-DEEP  [SHAPE.DEEP, SHAPE.DEEP-STACK]
-    σ = deep(of?)        v has each depth, because the split keeps its own stack
+SPLIT-DEEP  [SHAPE.DEEP]
+    σ = deep(of?)
     ──────────────────────────────────
     σ ⊢ v ⇝ a part for each envelope at each depth of v, and the rest is data
-    v holds itself at the path ℓ  ⇒  σ ⊢ v ⇝ bad(ℓ)
 
 SPLIT-FILL  [EVAL.FILL]
     σ ⊢ v ⇝ ok(p̄, δ, fill)
@@ -412,7 +411,7 @@ E-RUNNER  [RUN.WAIT, RUN.DRIVE-NESTED, MACHINE.RUNNER]
     ─────────────────────────────────────
     M, Γ ⊢ᵦ v : τd @ ρ, h ⇓ place(drive(S), ρ) ! ε
 
-E-THROW  [VALUE.THROW, VALUE.DEPTH, PLAN.FAIL-LATE, PLAN.FAIL-PART]
+E-THROW  [VALUE.THROW, VALUE.DEPTH, PLAN.FAIL-LATE]
     the code F or G throws x, when it compiles d or when it evaluates d
     ─────────────────────────────────────
     M, Γ ⊢ᵦ v : τd @ ρ, h ⇓ place(thrown(x), ρ) ! ε
@@ -514,10 +513,9 @@ F-FN  [FORMULA.FN, FORMULA.FN-PARAMS, FORMULA.CALL-DEPTH, CAP.LATENT]
     after that clock, each application of f adds one point to the count of work (see WORK)
     the closure keeps Γ, thus it keeps the capabilities of the document that made it
 
-WORK  [WORK.LIMIT, WORK.DEFAULT, WORK.OPTION, WORK.HOST, WORK.RUN, WORK.NODE, WORK.HIGHER, WORK.EQUATION, WORK.SHARED, WORK.AFTER, WORK.AFTER-EQUATION, WORK.PREPARE, WORK.CALLER]
+WORK  [WORK.LIMIT, WORK.DEFAULT, WORK.OPTION, WORK.HOST, WORK.RUN, WORK.NODE, WORK.HIGHER, WORK.EQUATION, WORK.SHARED, WORK.AFTER, WORK.AFTER-EQUATION, WORK.PREPARE]
     one evaluation or run has one count w, from 0. The equations of its trees add to the same count
     an application of a closure adds 1, a node that an equation makes adds 8, a second visit in the JSON of a tree adds 1
-    each point goes to the count of the evaluation that runs, not of the evaluation that made the closure (D276)
     w > maxWork ⇒ the point throws Failure(err(#WORK!)). The default of maxWork is 200000 (D134)
     after the end of the evaluation, each entry from the host starts from w = 0
     a fold stops at the first point, thus prepare adds no point
@@ -808,10 +806,8 @@ WAIT  [RUN.SEQ, RUN.EAGER]
     run(wait(p, k)) = run(k(a)) when p gives a, and run(k throws x) when p rejects with x
     the steps before the first wait happen in the call
 
-ABORT  [RUN.ABORT, RUN.UNWIND]
+ABORT  [RUN.ABORT]
     the signal of the host aborts the run        ⇒  err(#ABORT), and the steps stop
-    a stop ends each runner that waits, from the inner runner to the outer runner, and its finally code runs
-    a wait in that code gets no answer
 
 ALL  [RUN.ALL, RUN.FAIL-FAST, RUN.REPLAY]
     all(q̄, limit, failFast) starts the items in order, with at most limit items at one time
@@ -1006,14 +1002,13 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
-| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.WIDE, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS, WORK.QUIET | They tell when the plan compiles, what it keeps and how fast it is. SIM-PLAN gives its meaning. |
+| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS | They tell when the plan compiles, what it keeps and how fast it is. SIM-PLAN gives its meaning. |
 | PLAN.PATH, PLAN.PATH-EXPORT, PLAN.PATH-READS, PLAN.PATH-ROUTE, PLAN.PATH-STD, PLAN.PATH-STD-SAME, PLAN.PATH-STD-AGREES, PLAN.PATH-STD-NAV, PLAN.PATH-STD-CACHE, PLAN.PATH-STD-WRAP | They are the compiled form of a path. R-SAME gives its meaning. |
 | PLAN.GUARD, PLAN.GUARD-NONE, PLAN.GUARD-BOUNDARY | A guard tests a value against a type at a boundary, and this page has no types. |
 | PLAN.TRACE, TRACE.*, HOP.*, DEREF.HOPS, READS.*, REF.READS | They tell what the trace, the hops and the list of reads record beside the result. |
 | VERB.DEFAULT, VERB.FORMAT | They tell the default of an option, and that a merge can add a verb. L-KIND and L-DEFAULT serve each verb. |
 | REF.FORMULA, REF.TREE, REF.RESOLVE, REF.EFFECTS, REF.RUN, VERB.AGREE, STEPPER.* | They tell which code reads the rules of this page. |
 | AGREE.VALUES, AGREE.ERRORS, AGREE.TIER, AGREE.LEAN, AGREE.STEPPER, AGREE.MOCK, AGREE.MUTANT, AGREE.COMPLETE, AGREE.DIMENSIONS, AGREE.REGIONS, AGREE.FAILURES-NAMED, SPEC.SEEDS, RUN.AGREES, RUN.AGREES-READS, RUN.AGREES-ONE-REPLAYER, RUN.AGREES-EQUATIONS, WORK.AGREES, CONFORM.*, SEM.* | They are the tests of the rules and of the obligations. |
-| RUN.LISTENER, RUN.ALL-QUEUE | They tell how many listeners and reactions a run keeps in the host. ABORT and ALL give the results. |
 | RUN.RECORD, RUN.REPLAY-MISMATCH, RUN.REPLAY-RUNS, RUN.REPLAY-ORDER, RUN.REPLAY-JSON, RUN.REPLAY-CAUSES, RUN.REPLAY-HIDDEN, RUN.REPLAY-FIELDS, RUN.REPLAY-CAUSE-PARTS, RUN.REPLAY-CAUSE-ITEMS, RUN.REPLAY-SHARED, RUN.REPLAY-SHARED-VALUES, RUN.REPLAY-GOLDEN | A recorder and a replayer are one `perform` of the host. X-RUN and ALL give their part in a run. |
 | DURABLE.*, SCHED.* | They evaluate documents by the judgment 4 and keep the results (D30, D31, D135). |
 | EXT.ENCODE, EXT.DEEP, EXT.ROUNDTRIP, EXT.SPECIFIC, EXT.TIE | They write a value of the host as a document. F-EXT-DOMAIN reads such a document. |
