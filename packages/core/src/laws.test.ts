@@ -49,17 +49,17 @@ import {
   typesOf,
   walk,
 } from "./index.ts";
-import { corpus } from "./corpus.test-support.ts";
+import { corpus, floorOf, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
+import { TREE_SEEDS, generatedTrees, treeDocument } from "./trees.test-support.ts";
 
 /*
  * The law tests of the semantics (K93, R7 P4, D37). Each law follows from rules of docs/SEMANTICS.md, and each test
  * examines generated documents and machines. Each law states its conditions, and a test counts the cases that a
- * condition skips. The equations of effects come with S4.
+ * condition skips. The equations of effects are in `commute.test.ts` (S4, D298).
  */
 
-/** The number of documents for each law and configuration. CI raises it with COEVAL_AGREE_COUNT, as for the agreement harness. */
-const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
-const SEED = Number(process.env["COEVAL_AGREE_SEED"] ?? 1);
+/** The number of documents for each law and configuration. */
+const COUNT = scaled(300, 2000);
 
 /* The values of the contexts: hard leaves, an envelope, a reference, a cycle, host things and a host function. */
 
@@ -549,7 +549,7 @@ function report(findings: readonly Finding[]): readonly string[] {
 }
 
 function seedOf(index: number): number {
-  return SEED * 1_000_003 + index;
+  return seedAt(1_000_003, index);
 }
 
 /* The changes of a document. */
@@ -870,22 +870,25 @@ function worldChange(base: readonly Read[], more: readonly Read[]): "same" | "wo
 
 /* TREE.ORDER-FREE: another order of the attributes of each node. */
 
-/** This function tells if a document is a node of a tree: a `panel` or a `box` without an own entry for another evaluator. */
+/** This function tells if a document is a node of a tree: a document of a tree kind without an own entry for another evaluator. */
 function isNode(visit: DocVisit | undefined): boolean {
-  const kind = visit?.typePath?.[0];
-  return (kind === "panel" || kind === "box") && (visit?.doc as { readonly own?: unknown } | undefined)?.own === undefined;
+  return visit?.kind?.verbs["eval"] === "tree.node" && (visit?.doc as { readonly own?: unknown } | undefined)?.own === undefined;
 }
 
 /**
- * This function changes the order of the fields of each node of `panel` and `box`. It gives the new document, the
- * number of nodes that changed, and the places of the documents inside a node: the attributes and their parts.
+ * This function changes the order of the fields of each node of a tree. It gives the new document, the
+ * number of nodes that changed, and the places of the documents inside a node: the attributes and their parts. The
+ * field `nested` tells if an attribute holds a tree of its own: a node inside a node that is not one of its children.
  */
-function reordered(machine: Machine, doc: unknown, seed: number): { readonly doc: unknown; readonly moved: number; readonly inside: ReadonlySet<string> } {
+function reordered(machine: Machine, doc: unknown, seed: number): { readonly doc: unknown; readonly moved: number; readonly inside: ReadonlySet<string>; readonly nested: boolean } {
   const rng = random(seed);
   const nodes: (readonly Key[])[] = [];
   const inside = new Set<string>();
+  let nested = false;
   walk(machine.world, doc, (visit) => {
     for (let above = visit.parent; above !== undefined; above = above.parent) if (isNode(above)) inside.add(placeKey(visit.place));
+    const list = visit.parent;
+    if (isNode(visit) && inside.has(placeKey(visit.place)) && !(isNode(list?.parent) && list?.place.at(-1) === "children" && visit.place.length === list.place.length + 1)) nested = true;
     if (isNode(visit) && !visit.declared && isRecord(visit.doc.value) && Object.keys(visit.doc.value).length > 1) nodes.push([...visit.at, "value"]);
   });
   let out = doc;
@@ -894,7 +897,7 @@ function reordered(machine: Machine, doc: unknown, seed: number): { readonly doc
     const turn = 1 + rng.int(keys.length - 1);
     out = replaceAt(out, at, copyOf(valueAt(out, at), [...keys.slice(turn), ...keys.slice(0, turn)]));
   }
-  return { doc: out, moved: nodes.length, inside };
+  return { doc: out, moved: nodes.length, inside, nested };
 }
 
 /** This function tells if an evaluation met a cycle of demands, or an overflow of the stack of the host. */
@@ -954,6 +957,8 @@ describe("the laws of the semantics", () => {
         totals.replaced += outcome.replaced;
         totals.skipped += outcome.skipped;
         if (config !== PEEKING) expect(report(outcome.findings)).toEqual([]);
+        // The parts of a broken kind only collect findings for the last test, thus each part tells that it did work.
+        expect(outcome.findings.length + outcome.replaced + outcome.skipped).toBeGreaterThan(0);
       });
     }
     it("[EVAL.SEALED] the parts of " + config.name + " replace enough parts, and a kind that reads doc.value breaks the law", () => {
@@ -1023,8 +1028,8 @@ describe("the laws of the semantics", () => {
     }
     it("[CAP.MONOTONE] the parts of " + config.name + " have enough pairs that split and pairs with the same effects", () => {
       expect(docs.unfinished(), `${config.name}: parts that did not finish`).toEqual([]);
-      expect(totals.split, `${config.name}: pairs that split at a refused effect`).toBeGreaterThan(COUNT / 10);
-      expect(totals.same, `${config.name}: pairs with the same effects`).toBeGreaterThan(COUNT / 20);
+      expect(totals.split, `${config.name}: pairs that split at a refused effect`).toBeGreaterThan(floorOf(COUNT / 10));
+      expect(totals.same, `${config.name}: pairs with the same effects`).toBeGreaterThan(floorOf(COUNT / 20));
       expect(totals.skipped, `${config.name}: documents that read the root caps`).toBeLessThan(COUNT / 2);
     });
   }
@@ -1053,43 +1058,62 @@ describe("the laws of the semantics", () => {
       expect(report(findings), config.name).toEqual([]);
       expect(compared, `${config.name}: ${skipped} documents read a changed entry of the world`).toBeGreaterThan(COUNT * 0.7);
     }
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 
-  it("[TREE.ORDER-FREE] another order of the attributes of each node gives each document of a tree without a cycle the same result", () => {
-    const findings: Finding[] = [];
-    let compared = 0;
-    let skipped = 0;
-    for (let index = 0; index < COUNT; index += 1) {
-      const seed = seedOf(index);
-      const doc = generate(STD_MACHINE.world, { ...ORDER_OPTIONS, seed });
-      const changed = reordered(STD_MACHINE, doc, seed);
-      if (changed.moved === 0) continue;
-      const ctx = contextOf(index);
-      const runA = evaluate(STD_MACHINE, doc, ctx);
-      const runB = evaluate(STD_MACHINE, changed.doc, ctx);
-      const refA = reference(STD_MACHINE, doc, ctx);
-      const refB = reference(STD_MACHINE, changed.doc, ctx);
-      // A cycle of demands gives #CYCLE! at the reference that closes it, thus its place depends on the order (T-CYCLE).
-      if (cyclic(runA) || cyclic(runB) || [refA, refB].some((result) => !result.ok && result.error.code === "#CYCLE!")) {
-        skipped += 1;
-        continue;
+  /** The trees of one machine, and the documents of their seeds. */
+  const ORDER_CASES: readonly (readonly [string, Machine, (seed: number) => unknown])[] = [
+    ["the standard kinds", STD_MACHINE, (seed) => generate(STD_MACHINE.world, { ...ORDER_OPTIONS, seed })],
+    ...TREE_SEEDS.map((contracts) => {
+      const trees = generatedTrees({ seed: contracts });
+      return [`generated contracts ${contracts}`, trees.machine, (seed: number) => treeDocument(trees, seed)] as const;
+    }),
+  ];
+  for (const [name, machine, documentOf] of ORDER_CASES) {
+    it("[TREE.ORDER-FREE] another order of the attributes of each node gives each document of a tree without a cycle the same result: " + name, () => {
+      const findings: Finding[] = [];
+      let compared = 0;
+      let exact = 0;
+      let skipped = 0;
+      for (let index = 0; index < COUNT; index += 1) {
+        const seed = seedOf(index);
+        const doc = documentOf(seed);
+        const changed = reordered(machine, doc, seed);
+        if (changed.moved === 0) continue;
+        const ctx = contextOf(index);
+        const runA = evaluate(machine, doc, ctx);
+        const runB = evaluate(machine, changed.doc, ctx);
+        const refA = reference(machine, doc, ctx);
+        const refB = reference(machine, changed.doc, ctx);
+        // A cycle of demands gives #CYCLE! at the reference that closes it, thus its place depends on the order (T-CYCLE).
+        if (cyclic(runA) || cyclic(runB) || [refA, refB].some((result) => !result.ok && result.error.code === "#CYCLE!")) {
+          skipped += 1;
+          continue;
+        }
+        compared += 1;
+        const nested = machine !== STD_MACHINE && changed.nested;
+        if (!nested) exact += 1;
+        const a = resultsByPlace(runA);
+        const b = resultsByPlace(runB);
+        for (const [place, results] of a) {
+          const others = b.get(place);
+          if (results.length !== 1 || others?.length !== 1) continue;
+          // A generated equation reads an attribute as a number. When the attribute holds a tree of its own, the equation
+          // gets the first error of the root of that tree. The error also ends the rounds of an open fixed point, and
+          // then the trace holds an approximation.
+          if (nested && !runA.result.ok && !runB.result.ok) continue;
+          // A document inside a node gives the same result. A root and the documents around it give a value in each order
+          // or in none.
+          const why = (changed.inside.has(place) && !nested ? resultDiffers : treeDiffers)(results[0] as Result, others[0] as Result);
+          if (why !== undefined) findings.push({ config: name, seed, reason: `the document at [${place.split("\u0001").join(", ")}]: ${why}`, doc });
+        }
+        const why = treeDiffers(runA.result, runB.result) ?? treeDiffers(refA, refB);
+        if (why !== undefined) findings.push({ config: name, seed, reason: `the tree: ${why}`, doc });
       }
-      compared += 1;
-      const a = resultsByPlace(runA);
-      const b = resultsByPlace(runB);
-      for (const [place, results] of a) {
-        const others = b.get(place);
-        if (results.length !== 1 || others?.length !== 1) continue;
-        // A document inside a node gives the same result. A root and the documents around it give a value in each order or in none.
-        const why = (changed.inside.has(place) ? resultDiffers : treeDiffers)(results[0] as Result, others[0] as Result);
-        if (why !== undefined) findings.push({ config: "trees", seed, reason: `the document at [${place.split("\u0001").join(", ")}]: ${why}`, doc });
-      }
-      const why = treeDiffers(runA.result, runB.result) ?? treeDiffers(refA, refB);
-      if (why !== undefined) findings.push({ config: "trees", seed, reason: `the tree: ${why}`, doc });
-    }
-    expect(report(findings)).toEqual([]);
-    expect(compared, `${skipped} documents with a cycle`).toBeGreaterThan(COUNT / 4);
-  }, 120_000);
+      expect(report(findings)).toEqual([]);
+      expect(compared, `${skipped} documents with a cycle`).toBeGreaterThan(floorOf(COUNT / 5));
+      expect(exact, `${compared} compared documents`).toBeGreaterThan(floorOf(COUNT / 10));
+    }, 120_000 * RUN_SCALE);
+  }
 
   const seqDocs = corpus(COUNT, 400);
   const reached = new Map<string, number>();

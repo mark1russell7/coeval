@@ -1,5 +1,6 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { scopeAt } from "./check.ts";
+import { formulaInputs, isFormula } from "./formula.ts";
 import { type Catalog, type CatalogEntry, type ValueType, outputOfStep, procedureStep, typeAtPath, typeOfInput } from "./catalog.ts";
 import { outputTypeTable, outputTypesOfCatalog } from "./values.ts";
 
@@ -89,6 +90,8 @@ function renameRefs(value: unknown, from: string, to: string | undefined): unkno
   if (Array.isArray(value)) return value.map((item) => renameRefs(item, from, to));
   if (!isRecord(value)) return value;
   const record = value as Rec;
+  // The program of a formula is data of another language. Only its inputs hold references of the workflow.
+  if (isFormula(record)) return isRecord(record.value) && record.value["inputs"] !== undefined ? { ...(record as Rec), value: { ...record.value, inputs: renameRefs(record.value["inputs"], from, to) } } : record;
   if (record["type"] === "ref" && Array.isArray(record["value"])) {
     const path = record["value"];
     if (path[0] === "names" && (path[1] === "needs" || path[1] === "jobs") && path[2] === from && to !== undefined) return { type: "ref", value: [path[0], path[1], to, ...path.slice(3)] };
@@ -240,6 +243,7 @@ function procedureOfStep(step: unknown): string | undefined {
  */
 function knownStepReads(doc: unknown, out: Map<string, Set<string>> = new Map()): Map<string, Set<string>> {
   if (Array.isArray(doc)) for (const item of doc) knownStepReads(item, out);
+  else if (isFormula(doc)) knownStepReads(formulaInputs(doc), out);
   else if (isRecord(doc)) {
     const record = doc as Rec;
     const path = record["value"];

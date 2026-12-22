@@ -17,10 +17,10 @@ import {
   random,
   typeCheck,
 } from "./index.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 import { type Generic, expectedArgument, solveSignature } from "./generics.ts";
 
-const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
-const SEED = Number(process.env["COEVAL_AGREE_SEED"] ?? 1);
+const COUNT = scaled(300);
 
 const LIT = { declaredType: "lit" } as const;
 const op = (name: string, ...args: Json[]): Json => ({ type: ["ops", name], value: args });
@@ -174,7 +174,7 @@ describe("signatures with type variables (K30, D350)", () => {
   });
 
   it("[TYPE.GENERIC] a document with generic operations checks with no issue, and each value is a member of the type of its place", () => {
-    const next = random(SEED);
+    const next = random(seedAt(1));
     const pick = <T>(items: readonly T[]): T => next.pick(items);
     const value = (depth: number, names: readonly string[]): Json => {
       if (depth <= 0) return pick<() => Json>([() => pick([1, 2, "a", true, null]), () => (names.length === 0 ? 1 : ref("names", pick(names)))])();

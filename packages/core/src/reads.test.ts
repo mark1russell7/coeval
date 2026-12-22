@@ -30,12 +30,15 @@ import {
   refsOf,
   run,
   sameResult,
+  sameValue,
+  schedule,
   typesOf,
   verifyReads,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of documents for each configuration of the property tests. CI can raise it with COEVAL_READS_COUNT. */
-const COUNT = Number(process.env["COEVAL_READS_COUNT"] ?? 1000);
+/** The number of documents for each configuration of the property tests. */
+const COUNT = scaled(1000);
 
 /** The number of new contexts for each document. */
 const CHANGES = 3;
@@ -347,7 +350,7 @@ function harness(config: Config, keep: (read: Read) => boolean = () => true, tot
   const machine = config.machine;
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < total; index += 1) {
-    const seed = 9_000_011 + index;
+    const seed = seedAt(9_000_011, index);
     const doc = generate(machine.world, { ...config.options, seed });
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const facts = factsOf(machine, doc, declared);
@@ -439,7 +442,7 @@ describe("the reads of generated documents", () => {
     // A list without the reads of whole roots keeps stale results of trees, and the harness finds them. The root of a
     // tree reads the whole root self (TREE.SELF), and the kernel adds the kept reads.
     expect(harness(CONFIGS[1] as Config, (read) => read.path.length > 1).stale.length).toBeGreaterThan(0);
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 
   it("[READS.SUBSET] each free read of an evaluation has a static read of factsOf with its root and the start of its path", () => {
     for (const config of CONFIGS) {
@@ -447,19 +450,19 @@ describe("the reads of generated documents", () => {
       expect(outcome.uncovered.slice(0, 3), `${config.name}: ${show(outcome.counts)}`).toEqual([]);
       expect(outcome.counts["reads"] ?? 0, config.name).toBeGreaterThan(COUNT / 5);
     }
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 
   it("[PLAN.PATH-SAME] a plan with compiled paths gives the result and the reads of a traced evaluation, which resolves each path again", () => {
     // A node of a tree is a new thing in each evaluation, thus two host things compare by their labels.
     const same = (a: unknown, b: unknown): boolean | undefined =>
-      equal(a, b) ?? (isHostThing(a) && isHostThing(b) ? a.label === b.label && (a.label.startsWith("node") || Object.is(a.toJson(), b.toJson())) : undefined);
+      equal(a, b) ?? (isHostThing(a) && isHostThing(b) ? a.label === b.label && (a.label.startsWith("node") || sameValue(a.toJson(), b.toJson(), equal)) : undefined);
     const differences: string[] = [];
     let reads = 0;
     for (const config of CONFIGS) {
       const machine = config.machine;
       const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
       for (let index = 0; index < Math.ceil(COUNT / 2); index += 1) {
-        const seed = 9_100_003 + index;
+        const seed = seedAt(9_100_003, index);
         const doc = generate(machine.world, { ...config.options, seed });
         const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
         const compiled: Read[] = [];
@@ -485,7 +488,7 @@ describe("the reads of generated documents", () => {
     }
     expect(differences.slice(0, 3)).toEqual([]);
     expect(reads).toBeGreaterThan(COUNT);
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 });
 
 /* The rules on small documents. */
@@ -803,6 +806,36 @@ describe("the reads of an evaluation", () => {
     expect(factsOf(machine, ref("names", "hop")).reads.map((read) => read.keys)).toEqual([["hop"]]);
   });
 
+  it("[READS.BOUND-DATA] a bound value whose reference leads to a root of the host keeps each whole root, thus a change of the target is a changed read", () => {
+    const body = { type: "let", value: { bind: { v: ref("names", "box") }, body: ref("names", "v", "a") } };
+    const box = { a: ref("names", "b") };
+    const plan = prepare(machine, body);
+    const reads: Read[] = [];
+    expect(plan.evaluate(names({ box, b: 1 }), { reads })).toEqual(ok(1));
+    expect(reads.map((read) => [read.path, read.free, read.kept === true])).toEqual([
+      [["names", "box"], true, false],
+      ...["self", "names", "world", "event", "caps"].map((root) => [[root], true, true]),
+      [["names", "v", "a"], false, false],
+    ]);
+    expect(verifyReads(plan, reads, names({ box, b: 1 }))).toEqual({ same: true });
+    expect(verifyReads(plan, reads, names({ box, b: 2 }))).toMatchObject({ same: false, index: 2 });
+    // A failed read that followed a reference keeps the roots too, and a bound value without a reference keeps none.
+    const failed: Read[] = [];
+    expect(plan.evaluate(names({ box }), { reads: failed })).toMatchObject({ ok: false, error: { code: "#NAME?", place: ["body"], reason: "The context has no name b." } });
+    expect(verifyReads(plan, failed, names({ box, b: 1 }))).toMatchObject({ same: false });
+    const short: Read[] = [];
+    expect(plan.evaluate(names({ box: { a: 1 }, b: 1 }), { reads: short })).toEqual(ok(1));
+    expect(short).toHaveLength(2);
+    // In a schedule, a change of the node behind the reference gives the new value.
+    const nodes = schedule(machine, { declaredType: "lit" });
+    nodes.set("data", { type: "lit", value: { a: ref("world", "target") } });
+    nodes.set("target", 1);
+    nodes.set("reader", { type: "let", value: { bind: { v: ref("world", "data") }, body: ref("names", "v", "a") } });
+    expect(nodes.read("reader")).toEqual(ok(1));
+    nodes.set("target", 2);
+    expect(nodes.read("reader")).toEqual(ok(2));
+  });
+
   it("[READS.IN-PLACE] with the prints of printReads, verifyReads finds a host value that changed in place, and without them the change stays hidden", () => {
     const doc = { type: ["ops", "keys"], value: [ref("names", "box")] };
     const plan = prepare(machine, doc);
@@ -873,7 +906,7 @@ describe("the reads of an evaluation", () => {
     expect(printReads(readsOf(1)).prints).toEqual([undefined]);
     const missing: Read[] = [];
     plan.evaluate(names({}), { reads: missing });
-    expect(missing[0]?.reached.ok).toBe(false);
+    expect(missing[0]?.reached).toMatchObject({ ok: false, error: { code: "#NAME?", reason: "The context has no name v." } });
     expect(printReads(missing).prints).toEqual([undefined]);
 
     // A cycle ends, and a change inside the cycle is found.

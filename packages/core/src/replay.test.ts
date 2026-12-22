@@ -28,6 +28,7 @@ import {
   run,
   sameResult,
 } from "./index.ts";
+import { DEFAULT_RUN, scaled, seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const log = (text: string): Json => ({ type: "log", value: [text] });
@@ -436,7 +437,7 @@ describe("the JSON form of a log", () => {
   });
 
   it("[RUN.REPLAY-JSON] generated runs: each log that encodeLog writes replays from its JSON text with the same result and the same log", async () => {
-    const total = 300;
+    const total = scaled(300);
     const ctx = makeContext(NAMES, STD_CAPS);
     const bad: string[] = [];
     let written = 0;
@@ -452,7 +453,7 @@ describe("the JSON form of a log", () => {
     let special = 0;
     for (let seed = 1; seed <= total; seed += 1) {
       const doc = generate(dated.world, {
-        seed,
+        seed: seedAt(seed),
         names: Object.keys(NAMES),
         malformed: 0.01,
         types: ["par", "par", "fast", "seq", "log", "log", "write", "ref", "text", "number"].map((kind) => [kind]),
@@ -503,7 +504,7 @@ describe("the JSON form of a log", () => {
     expect(bad.slice(0, 3)).toEqual([]);
     expect(written + refused).toBe(total);
     // The corpus reaches each part of the form.
-    for (const [name, count] of Object.entries({ written, refused, reordered, exceptions, chains, hidden, parts, marks, records, shares, special })) expect(count, name).toBeGreaterThan(0);
+    for (const [name, count] of Object.entries({ written, refused, reordered, exceptions, chains, hidden, parts, marks, records, shares, special })) if (DEFAULT_RUN || total >= 3000) expect(count, name).toBeGreaterThan(0);
   });
 });
 

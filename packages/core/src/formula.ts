@@ -1,12 +1,12 @@
-import { type Json, type Key, docEquals, isKey, isRecord, typeName } from "./doc.ts";
-import { partsOf as docParts } from "./parts.ts";
+import { type Json, type Key, docEquals, isRecord } from "./doc.ts";
 import type { Kind, KindFacts, LazyRule, WorldEntry } from "./world.ts";
-import { type CompiledPath, type Context, type Resolution, type Root, compilePath, valueOfThing, walkerOf } from "./deref.ts";
+import { type CompiledPath, type Context, type Resolution, type Root, compilePath, valueOfThing } from "./deref.ts";
 import { type EvalError, type Failed, type Result, Failure, fail, ok, thrown } from "./errors.ts";
 import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart, type Evaluator, type Machine, type Runtime, resolveCompiled, totalCode } from "./evaluate.ts";
 import { type MachinePart, mergeMachines } from "./merge.ts";
 import { expectedArgument, hidingVar, isGeneric, isOptional, openSignature, paramAt, solveSignature, trialsOf, waits } from "./generics.ts";
-import { type Domain, type Proof, type ValueType, HEADER_KEYS, STD_DOMAINS, callable, fieldOf, fits, fnOf, holdsEnvelope, isPrecise, isUnknown, itemOf, join, stepType, typeIssues, typeText } from "./types.ts";
+import { type Domain, type Proof, type ValueType, STD_DOMAINS, callable, fieldTypeOf, fits, fnOf, isPrecise, isUnknown, join, typeIssues, typeText } from "./types.ts";
+import { LIST_RULE, REF_RULE, ifRule } from "./rules.ts";
 import type { Declared, PartType, Proven, TypeInput, TypeRule } from "./typing.ts";
 import { decodeDomain, domainTypeOf } from "./codec.ts";
 import { type StaticRead, factsOf } from "./facts.ts";
@@ -134,6 +134,19 @@ const CLOSURE: unique symbol = /* @__PURE__ */ Symbol.for("coeval.closure") as n
 /** A function that the construct `fn` made. It throws a `Failure` when its body fails. */
 export type Closure = ((...args: readonly unknown[]) => unknown) & { readonly [CLOSURE]: { readonly params: readonly string[] } };
 
+/** The start of the reason of the clock of `call` (FORMULA.CALL-DEPTH). A test finds the errors of the clock by it. */
+export const CALL_DEPTH_REASON = "The applications of functions nest deeper than";
+
+/**
+ * This function gives the error of the clock of `call` (FORMULA.CALL-DEPTH). Each tier uses it, thus the reasons agree.
+ *
+ * @param limit - The number of nested applications that the machine permits.
+ * @returns The error `#DEPTH!`, without a place.
+ */
+export function callTooDeep(limit: number): Failed {
+  return fail("#DEPTH!", `${CALL_DEPTH_REASON} ${limit} levels.`);
+}
+
 /**
  * This function tells if a value is a function that the construct `fn` made.
  *
@@ -179,7 +192,7 @@ function strictTruthy(value: unknown): boolean | undefined {
  * This function sets an own data property. Only the key `__proto__` needs `defineProperty`: an assignment to it
  * changes the prototype. An assignment is faster for each other key of a new plain object.
  */
-function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
+export function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
   if (key === "__proto__") Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
   else target[key] = value;
 }
@@ -321,11 +334,6 @@ function argumentsText(count: number): string {
   return `${count} argument${count === 1 ? "" : "s"}`;
 }
 
-/** This function gives the text of a list of names for a reason, for example `a, b and c`. */
-function listText(names: readonly string[]): string {
-  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1] as string}`;
-}
-
 /**
  * This function tells if a signature takes a count of arguments. A parameter at the end is optional when its type
  * holds `undefined`, because a missing argument is `undefined`. `unknown` and the base type `undefined` hold it.
@@ -359,29 +367,6 @@ function typedArguments(input: TypeInput, sig: Signature, index: number): readon
 function paramsOf(value: unknown): readonly string[] {
   const params = isRecord(value) ? value["params"] : undefined;
   return Array.isArray(params) ? params.filter((param): param is string => typeof param === "string") : [];
-}
-
-/** This function gives the text of a step of a path: a key, or the kind of a step document in parentheses. */
-function stepText(step: unknown): string {
-  if (isKey(step)) return String(step);
-  return isRecord(step) ? `(${typeName(step["type"] as Parameters<typeof typeName>[0])})` : "(step)";
-}
-
-/**
- * This function gives the type of what a step document reaches (TYPE.WALKER, D121). The type rule of its walker gives
- * it. A step document with parts gets its data in the run, thus its type is `unknown`, as for a walker without a rule.
- *
- * @param input - The input of the rule of the reference.
- * @param step - The step document.
- * @param here - The type before the step.
- * @returns The type of what the step reaches.
- */
-function walkType(input: TypeInput, step: unknown, here: ValueType): ValueType {
-  const rule = walkerOf(input.machine, step)?.type;
-  if (rule === undefined) return "unknown";
-  const read = docParts(input.machine.world, step);
-  if (!read.ok || !read.split.ok || read.split.parts.length > 0) return "unknown";
-  return input.contract(rule({ data: read.doc.value, here }), `type of the step ${typeName(read.doc.type)}`);
 }
 
 /**
@@ -480,55 +465,11 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
   return {
     "formula.lit": { synth: (input) => valueType(input.doc.value) },
 
-    "formula.ref": {
-      read: true,
-      reads: (input) => {
-        const path = input.doc.value;
-        if (input.address || !Array.isArray(path) || path.length === 0) return undefined;
-        return path.every((step): step is string => typeof step === "string") ? path : undefined;
-      },
-      synth: (input, report) => {
-        const path = input.doc.value;
-        // An address gives a thing, not a value. The check gives #VALUE! for a path that is not a list.
-        if (input.address || !Array.isArray(path) || path.length === 0) return "unknown";
-        const domains = input.machine.domains;
-        const plain = input.machine.plain === true;
-        let type: ValueType;
-        let start: number;
-        if (path[0] === "names") {
-          const name = path[1];
-          // The record of the names holds the error of a failed binding, thus the path ["names"] has no type. A record
-          // of names with only the keys of a header is an envelope, and a path into it asks the ladder.
-          if (!isKey(name) || (!plain && HEADER_KEYS.has(String(name)))) return "unknown";
-          type = input.nameType(String(name)) ?? "unknown";
-          start = 2;
-        } else {
-          type = input.rootType(String(path[0]));
-          start = 1;
-        }
-        for (let index = start; ; index += 1) {
-          // A path follows a reference document that it reaches, and it asks the ladder for a step into an envelope.
-          if (isUnknown(type, domains) || (!plain && holdsEnvelope(type, domains))) return "unknown";
-          if (index >= path.length) return type;
-          const step = path[index];
-          if (!isKey(step)) {
-            type = walkType(input, step, type);
-            continue;
-          }
-          const next = stepType(type, step, domains, input.contract);
-          if ("missing" in next) {
-            const fields = next.missing.length === 0 ? "" : ` Its fields are ${listText(next.missing)}.`;
-            report({ reason: `The value at ${path.slice(0, index).map(stepText).join(".")} has no field ${String(step)}.${fields}` });
-            return "unknown";
-          }
-          type = next.type;
-        }
-      },
-    },
+    "formula.ref": REF_RULE,
 
     "formula.record": {
       part: (input, path) => {
-        const want = fieldOf(input.expected, String(path[0]), input.machine.domains);
+        const want = fieldTypeOf(input.expected, String(path[0]), input.machine.domains);
         return want === undefined ? {} : { expect: want, what: `field ${String(path[0])} of the record` };
       },
       synth: (input) => {
@@ -540,13 +481,7 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
       },
     },
 
-    "formula.list": {
-      part: (input, path) => {
-        const want = itemOf(input.expected, input.machine.domains);
-        return want === undefined ? {} : { expect: want, what: `item ${Number(path[0]) + 1} of the list` };
-      },
-      synth: (input) => ({ list: input.paths.reduce<ValueType>((type, path) => join(type, input.typeOf(path), input.machine.domains), "never") }),
-    },
+    "formula.list": LIST_RULE,
 
     "formula.let": {
       part: (input, path) => {
@@ -605,23 +540,8 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
       },
     },
 
-    "formula.if": {
-      // The rule of if declares the truth type of the profile, thus one bad truth type gives one issue in checkWorld.
-      declared: () => (declared ? [{ at: ["truthType"], type: truth, what: "truth type of the profile" }] : []),
-      first: "test",
-      usesProofs: true,
-      part: (input, path) => {
-        if (path[0] === "test") return truthPart(input, "test of if");
-        const proven = input.provenBy(["test"]);
-        const narrow = path[0] === "then" ? proven.yes : proven.no;
-        return isUnknown(input.expected, input.machine.domains) ? { narrow } : { expect: input.expected, what: `${String(path[0])} branch of if`, narrow };
-      },
-      synth: (input) => {
-        const value = input.doc.value;
-        const other = isRecord(value) && Object.hasOwn(value, "else") ? input.typeOf(["else"]) : otherwise;
-        return join(input.typeOf(["then"]), other, input.machine.domains);
-      },
-    },
+    // The rule of if declares the truth type of the profile, thus one bad truth type gives one issue in checkWorld.
+    "formula.if": ifRule((input) => truthPart(input, "test of if"), otherwise, () => (declared ? [{ at: ["truthType"], type: truth, what: "truth type of the profile" }] : [])),
 
     "formula.and": logic("and"),
     "formula.or": logic("or"),
@@ -770,7 +690,7 @@ export function declaredTruthOf(code: unknown): DeclaredTruth | undefined {
   return (typeof code === "object" || typeof code === "function") && code !== null ? truthByCode.get(code) : undefined;
 }
 
-/** An evaluator of the kit that reads functions of a profile: its name, and the fields of the profile (D137). */
+/** An evaluator of the kit: its name, and the fields of its profile (D137). */
 export interface ProfileReader {
   readonly name: string;
   readonly profile: FormulaProfile;
@@ -779,8 +699,8 @@ export interface ProfileReader {
 /** The evaluators of the kit that `conforms` examines the functions of a profile with. */
 const PROFILE_READERS: readonly string[] = ["formula.op", "formula.ext", "formula.record", "formula.ref"];
 
-/** The profile of each evaluator of the kit that reads its functions, for `conforms` (D137). */
-const readerByCode = /* @__PURE__ */ new WeakMap<object, ProfileReader>();
+/** The name and the profile of each evaluator of the kit, for `conforms` (D137) and for the regions of a plan (PLAN.REGION). */
+const kitByCode = /* @__PURE__ */ new WeakMap<object, ProfileReader>();
 
 /**
  * This function gives the profile of an evaluator of the kit, when that evaluator reads functions of the profile
@@ -790,7 +710,32 @@ const readerByCode = /* @__PURE__ */ new WeakMap<object, ProfileReader>();
  * @returns The name of the evaluator and the profile, or `undefined`.
  */
 export function profileReaderOf(code: unknown): ProfileReader | undefined {
-  return (typeof code === "object" || typeof code === "function") && code !== null ? readerByCode.get(code) : undefined;
+  const kit = kitCodeOf(code);
+  return kit !== undefined && PROFILE_READERS.includes(kit.name) ? kit : undefined;
+}
+
+/**
+ * This function gives the name and the profile of an evaluator that the kit made (PLAN.REGION). A copy of an evaluator
+ * is not an evaluator of the kit. The kernel does not export the function.
+ *
+ * @param code - The evaluator or the runner.
+ * @returns The name of the evaluator and the profile, or `undefined`.
+ */
+export function kitCodeOf(code: unknown): ProfileReader | undefined {
+  return (typeof code === "object" || typeof code === "function") && code !== null ? kitByCode.get(code) : undefined;
+}
+
+/** This function gives the operation of a profile with a name, or `undefined`. The kernel does not export the function. */
+export function opOf(profile: FormulaProfile, name: string): OpFn | undefined {
+  const ops = profile.ops;
+  if (ops === undefined) return undefined;
+  if (typeof ops === "function") return ops(name);
+  return Object.hasOwn(ops, name) ? ops[name] : undefined;
+}
+
+/** This function gives the value of an `if` without `else`. The kernel does not export the function. */
+export function otherwiseOf(profile: FormulaProfile): unknown {
+  return Object.hasOwn(profile, "otherwise") ? profile.otherwise : null;
 }
 
 /** This function makes new evaluators of the formula kit for the fields of one profile. */
@@ -805,7 +750,7 @@ function makeEvaluators(profile: FormulaProfile): Readonly<Record<string, Evalua
     const type = Object.hasOwn(types, name) ? types[name] : undefined;
     const made = Object.freeze(type === undefined ? evaluator : { ...evaluator, type });
     if (truth !== undefined && TRUTH_READERS.includes(name)) truthByCode.set(made, truth);
-    if (PROFILE_READERS.includes(name)) readerByCode.set(made, { name, profile });
+    kitByCode.set(made, { name, profile });
     out[name] = made;
   }
   return Object.freeze(out);
@@ -909,17 +854,11 @@ function kitOf(profile: FormulaProfile): Kit {
 /** This function makes the code of the evaluators of the formula kit, without their type rules. */
 function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledEvaluator>> {
   const truthy = profile.truthy ?? strictTruthy;
-  const otherwise = ok(Object.hasOwn(profile, "otherwise") ? profile.otherwise : null);
+  const otherwise = ok(otherwiseOf(profile));
   const logicValue = profile.logic === "value";
   const omit = profile.omit;
   const missing = profile.missing;
   const check = profile.check;
-  const lookup = (name: string): OpFn | undefined => {
-    const ops = profile.ops;
-    if (ops === undefined) return undefined;
-    if (typeof ops === "function") return ops(name);
-    return Object.hasOwn(ops, name) ? ops[name] : undefined;
-  };
   const notTruth = (what: string): Failed => fail("#VALUE!", `The ${what} must give a truth value.`);
   const combine = profile.combine;
   /** This function evaluates each part. Without `combine`, the first error stops it. A field that `omit` skips is absent. */
@@ -1091,7 +1030,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
         const closure = (...args: readonly unknown[]): unknown => {
           // Each application counts one level on the runtime of its evaluation, and the count goes down after it (FORMULA.CALL-DEPTH).
           const level = (clock.applying ?? 0) + 1;
-          if (level > limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
+          if (level > limit) throw new Failure(callTooDeep(limit).error);
           // WORK.LIMIT: an application is a place where work can multiply, thus each one counts one point (D134).
           rt.spend?.(1);
           // WORK.AFTER: the runtime of the root counts the applications of each runtime of the evaluation. An equation of
@@ -1189,7 +1128,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
           }
         };
       }
-      const fn = lookup(name) as ((...args: unknown[]) => unknown) | undefined;
+      const fn = opOf(profile, name) as ((...args: unknown[]) => unknown) | undefined;
       if (fn === undefined) {
         const unknown = fail("#NAME?", `The language has no operation ${name}.`);
         return () => unknown;

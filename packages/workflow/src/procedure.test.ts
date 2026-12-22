@@ -57,7 +57,7 @@ describe("the procedure of a workflow", () => {
   });
 
   test("a document that is not a workflow, a workflow with no name and a bad path segment give problems", () => {
-    expect(procedureOfWorkflow({ type: "job", value: {} }, { id: "w" })).toMatchObject({ ok: false });
+    expect(procedureOfWorkflow({ type: "job", value: {} }, { id: "w" })).toMatchObject({ ok: false, problems: ["The document is not a workflow.", "The workflow has no name.", "The path segment \"\" is not 1 to 128 letters, digits, \"_\" or \"-\"."] });
     const unnamed = procedureOfWorkflow(doc({ name: "" }), { id: "w" });
     expect(unnamed.ok ? [] : unnamed.problems).toEqual(["The workflow has no name."]);
     const bad = procedureOfWorkflow(doc({ workspace: "a b" }), { id: "../x" });

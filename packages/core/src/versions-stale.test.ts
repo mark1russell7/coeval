@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type ChangeAlgebra, changeWords, decide, decideProblemText, rebaseOf } from "./versions.ts";
 import { docArb, records } from "./versions.test-support.ts";
+import { floorOf, scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
  * A proposal on an old base (D270). The three algebras have a different address of a change: a key, a position and an
@@ -76,22 +77,22 @@ function staleLaw<D, C, P>(algebra: ChangeAlgebra<D, C, P>, docs: fc.Arbitrary<D
         expect(rebased).toEqual(rebaseOf(algebra, head, { base: version, changes }));
       }
     }),
-    { seed: 20261221, numRuns: 400 },
+    { seed: seedAt(20261221), numRuns: scaled(400) },
   );
   return merged;
 }
 
 describe("a proposal on an old base", () => {
   it("[VER.STALE] a decide never gives another document than the replay on the base with no mark, for changes by key", () => {
-    expect(staleLaw(records, docArb)).toBeGreaterThan(50);
+    expect(staleLaw(records, docArb)).toBeGreaterThan(floorOf(50));
   });
 
   it("[VER.STALE] the law holds for changes by position, which can change the wrong item", () => {
-    expect(staleLaw(lists, listArb)).toBeGreaterThan(50);
+    expect(staleLaw(lists, listArb)).toBeGreaterThan(floorOf(50));
   });
 
   it("[VER.STALE] the law holds for the change algebra of a board", () => {
-    expect(staleLaw<Board, BoardChange, BoardProblem>(boardChanges, boardArb)).toBeGreaterThan(50);
+    expect(staleLaw<Board, BoardChange, BoardProblem>(boardChanges, boardArb)).toBeGreaterThan(floorOf(50));
   });
 
   it("shows the changes against the head document, so a person sees the item that a change now removes", () => {

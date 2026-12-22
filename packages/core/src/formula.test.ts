@@ -165,7 +165,7 @@ describe("the formula kit", () => {
     for (const limit of [Number.MAX_SAFE_INTEGER, 250]) {
       for (const result of tiers(machine, recursion(again), limit)) expect(result).toEqual(deep(250, ["bind", "f", "body", "then"]));
       for (const result of tiers(machine, recursion(viaMap), limit)) expect(result).toEqual(deep(250, ["bind", "f", "body", "then", 0, "body"]));
-      expect(agree(machine, recursion(again), context({ names: { limit } }), { definitions, strict: true })).toMatchObject({ ok: true, result: { ok: false } });
+      expect(agree(machine, recursion(again), context({ names: { limit } }), { definitions, strict: true })).toMatchObject({ ok: true, result: deep(250, ["bind", "f", "body", "then"]) });
     }
     // A deep recursion under the limit gives its value in each tier: 250 applications, and 248 through the host map.
     for (const result of tiers(machine, recursion(again), 249)) expect(result).toEqual(ok(249));

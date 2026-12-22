@@ -168,6 +168,16 @@ describe("the stages", () => {
     expect(text).toContain('{ $group: { _id: { part: "$orders.part", p_part: "$p.part", id: "$orders._id" } } }');
     expect(parsePipeline(text)).toMatchObject({ ok: true, query });
   });
+
+  it("keeps a column whose name starts with $ in a join on two pairs and in _id", () => {
+    const joins = [{ table: "parts", as: "p", on: [{ left: "orders.part", right: "p.name" }, { left: "orders.$tag", right: "p.$tag" }] }];
+    const query: QueryDocument = { format: QUERY_FORMAT, from, joins, group: { by: ["orders.$tag", "p.$tag"] }, select: [{ column: "p.$tag" }] };
+    const text = printPipeline(query);
+    expect(text).toContain('{ $eq: [{ $getField: { $literal: "$tag" } }, "$$v2"] }');
+    expect(text).toContain('{ $group: { _id: { tag: "$orders.$tag", p_tag: "$p.$tag" } } }');
+    expect(parsePipeline(text)).toMatchObject({ ok: true, query });
+    expect(parsePipeline(text.replace('{ $literal: "$tag" }', '"$tag"'))).toMatchObject({ ok: true, query });
+  });
 });
 
 describe("a fault of the text", () => {

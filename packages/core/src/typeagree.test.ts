@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Domain, type FormulaProfile, type Json, type Machine, type OpFn, type Signature, Failure, agreeTypes, context, fail, formulaMachine, mergeMachines, random, typeCheck } from "./index.ts";
+import { seedAt } from "./corpus.test-support.ts";
 
 const LIT = { declaredType: "lit" } as const;
 const op = (name: string, ...value: Json[]): Json => ({ type: ["ops", name], value });
@@ -110,7 +111,7 @@ describe("the agreement rule for types", () => {
   });
 
   it("[STATIC.TYPES-AGREE] does not throw for random values, and the check does not throw", () => {
-    const rng = random(17);
+    const rng = random(seedAt(17));
     const leaf = (): Json => [null, true, 1, "a", "type", "value", [], {}][rng.int(8)] as Json;
     const value = (depth: number): Json => {
       if (depth === 0 || rng.next() < 0.3) return leaf();

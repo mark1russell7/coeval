@@ -7,7 +7,8 @@ import { mountBuilder, type SavedWorkflow, type WorkflowStore } from "./index.ts
 import { SAMPLE_CATALOG } from "./catalog.ts";
 import { actionStep, githubJob, modeOfDoc, newGeneralWorkflow, newWorkflow, runStep } from "./model.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
-import { starterDoc, starterMode, WORKFLOW_STARTERS } from "./starters.ts";
+import { STARTERS } from "../starters.ts";
+import { starterDoc, starterMode } from "./starters.ts";
 
 // The mode of the builder comes from the steps of the document, not from the menu of the start.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -57,7 +58,7 @@ describe("modeOfDoc", () => {
       expect(result.ok, sample.id).toBe(true);
       if (result.ok) expect(modeOfDoc(result.doc), sample.id).toBe("github");
     }
-    for (const starter of WORKFLOW_STARTERS) expect(modeOfDoc(starterDoc(starter).doc) ?? starterMode(starter), starter.id).toBe(starterMode(starter));
+    for (const starter of STARTERS) expect(modeOfDoc(starterDoc(starter).doc) ?? starterMode(starter), starter.id).toBe(starterMode(starter));
   });
 });
 

@@ -10,6 +10,7 @@ import {
   decodeValue,
   formulaDefinitions,
   formulaMachine,
+  jsRegions,
   makeContext,
   ok,
   prepare,
@@ -128,7 +129,34 @@ describe("a document that holds one object at more than one place", () => {
     for (const type of ["here", "there"]) {
       const here = { type, value: [1] };
       expect(prepare(placing, list(here, here, list(here), here)).evaluate()).toEqual(ok(["0", "1", ["2/0"], "3"]));
+      // A document without parts can also show its place in the value of the shared part around it.
+      const leaf = list({ type, value: [] });
+      expect(prepare(placing, list(leaf, leaf, list(leaf), leaf)).evaluate()).toEqual(ok([["0/0"], ["1/0"], [["2/0/0"]], ["3/0"]]));
     }
+  });
+
+  it("[PLAN.SHARED-PART] [PLAN.REGION] a plan with regions shares a closed part, and each error keeps its own place", () => {
+    // Each level of the chain gives one constant, thus 200 levels end.
+    const long = prepare(machine, chain(200, add(1, 2)), { regions: jsRegions }).evaluate();
+    expect(shape(long).leaf).toBe(3);
+    // The operation `why` gives the place of the error of its argument as a value.
+    const profile: FormulaProfile = {
+      ...PROFILE,
+      lazy: {
+        why: ([arg]) => {
+          const result = (arg as () => ReturnType<typeof ok>)();
+          return result.ok ? result : ok((result.error as { readonly place?: readonly unknown[] }).place?.join("/"));
+        },
+      },
+    };
+    const telling = formulaMachine(profile);
+    // The argument reads a name of the part, thus it does not fold and it becomes a region.
+    const why = { type: "let", value: { bind: { x: 1 }, body: { type: ["ops", "why"], value: [add(1, { type: ["ops", "bad"], value: [ref("names", "x")] })] } } };
+    const doc = list(why, why, list(why), why);
+    const apart = prepare(telling, JSON.parse(JSON.stringify(doc))).evaluate();
+    expect(new Set((apart as { readonly value: readonly unknown[] }).value.map(String)).size).toBe(4);
+    expect(prepare(telling, doc, { regions: jsRegions }).evaluate()).toEqual(apart);
+    expect(prepare(telling, doc).evaluate()).toEqual(apart);
   });
 
   it("[PLAN.SHARED-PART] the limit of the depth reads the levels under a shared part", () => {

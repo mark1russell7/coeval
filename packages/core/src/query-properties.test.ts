@@ -11,11 +11,12 @@
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
 import { filters } from "./query-filters.test-support.ts";
 
-/** The seeds of the properties: `SEED=<n>` gives other seeds, and a failure prints its seed. */
-const SEEDS = seedsFrom(process.env["SEED"], [seedOf("query/1") | 0]);
+/** The seeds of the properties: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
+const SEEDS = seedsFrom(process.env["COEVAL_SEED"], [seedOf("query/1") | 0]);
 
 const FIELDS: readonly query1.QueryField[] = [{ name: "word", type: "text" }, { name: "size", type: "number" }, { name: "day", type: "date" }];
 const COLUMNS = ["t.word", "t.size", "t.day", "t._id"];
@@ -67,7 +68,7 @@ function compare(a: query1.QueryCell | null, b: query1.QueryCell | null): number
 }
 
 describe.each(SEEDS)("the evaluator of query/1, seed %i", (seed) => {
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>): void => fc.assert(property, { seed, numRuns: 300 });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>): void => fc.assert(property, { seed, numRuns: scaled(300) });
 
   it("[QUERY.FILTER] (a) keeps the rows that pass a filter, and only them", () => {
     holds(

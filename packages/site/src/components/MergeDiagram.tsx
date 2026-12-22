@@ -15,6 +15,7 @@ import {
   type Language,
   type MergeRow,
 } from "../lib/languages.ts";
+import { island } from "../glyphs/Island.tsx";
 
 /** One part of the merge, in the order of `mergeMachines`. The base has the index 0. */
 interface Column {
@@ -73,7 +74,7 @@ function callText(columns: readonly Column[], marks: Readonly<Record<string, rea
  * shows each path: the part that gives it, and what the merge does there. A conflict shows the `MergeError` with its
  * paths, and a mark in `replaces` resolves it. A reader can also remove entries with `restrictMachine`.
  */
-export default function MergeDiagram() {
+function MergeDiagram() {
   const [on, setOn] = useState<Readonly<Record<string, boolean>>>({ stats: true, text: true, rival: true });
   const [marks, setMarks] = useState<Readonly<Record<string, readonly string[]>>>({});
   const [removed, setRemoved] = useState<readonly string[]>([]);
@@ -324,3 +325,5 @@ export default function MergeDiagram() {
     </figure>
   );
 }
+
+export default island(MergeDiagram);

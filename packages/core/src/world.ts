@@ -111,6 +111,20 @@ export interface LazyRule {
 }
 
 /**
+ * An equation of an effect kind: the effects that commute with it (EFFECT.COMMUTE, D298). Two effects commute when both
+ * orders leave the host in the same state, and each effect gets the same answer. The relation has no direction, thus
+ * one of the two contracts can declare it.
+ *
+ * - `with`: the other effect, as a text with dots or as keys. It covers each kind under it, as a capability does.
+ * - `apart`: a path in the values of the two documents, for example `["key"]`. The effects commute only when the two
+ *   documents have different plain data there. A part has no plain data, because its result is not known before the run.
+ */
+export interface CommuteRule {
+  readonly with: Cap;
+  readonly apart?: readonly Key[];
+}
+
+/**
  * The static facts that a kind declares for its code (D24). The contract of a kind holds them, and the hook `facts`
  * of a machine can give them for a name under a fallback kind. The facts describe the code of `eval`, and of `step`
  * for a step document.
@@ -347,7 +361,7 @@ export function atArgsOf(params: readonly string[], args: unknown): AtArgs {
  * @returns The JSON text, or `undefined` for a value that is not JSON data: a number that is not finite, a host value or a cycle.
  */
 export function argsKey(value: unknown): string | undefined {
-  return keyOf(value, new Set());
+  return keyOf(value, true);
 }
 
 /**
@@ -359,23 +373,50 @@ export function argsKey(value: unknown): string | undefined {
  * @returns The JSON text, or `undefined` for a value that is not JSON data.
  */
 export function documentKey(doc: unknown): string | undefined {
-  return keyOf(doc, new Set(), false);
+  return keyOf(doc, false);
 }
 
-function keyOf(value: unknown, open: Set<object>, sorted = true): string | undefined {
-  if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
-  if (typeof value === "number") return !Number.isFinite(value) ? undefined : Object.is(value, -0) ? "-0" : JSON.stringify(value);
-  if (typeof value !== "object" || open.has(value) || (!Array.isArray(value) && !isRecord(value))) return undefined;
-  open.add(value);
-  try {
-    const list = Array.isArray(value);
-    const names = list ? [] : sorted ? Object.keys(value).sort() : Object.keys(value);
-    const items = list ? value.map((item) => keyOf(item, open, sorted)) : names.map((name) => keyOf(field(value as JsonRecord, name), open, sorted));
-    if (items.includes(undefined)) return undefined;
-    return list ? `[${items.join(",")}]` : `{${names.map((name, index) => `${JSON.stringify(name)}:${String(items[index])}`).join(",")}}`;
-  } finally {
-    open.delete(value);
+/** A step of the walk of `keyOf`: a value to write, or a text that is ready. The text after a container closes it. */
+type KeyStep = { readonly value: unknown } | { readonly text: string; readonly closes?: object };
+
+/** This function writes the text of a value with a list of steps of its own. Thus no depth uses the stack (TREE.DEEP). */
+function keyOf(value: unknown, sorted: boolean): string | undefined {
+  const open = new Set<object>();
+  const texts: string[] = [];
+  const steps: KeyStep[] = [{ value }];
+  for (let step = steps.pop(); step !== undefined; step = steps.pop()) {
+    if ("text" in step) {
+      texts.push(step.text);
+      if (step.closes !== undefined) open.delete(step.closes);
+      continue;
+    }
+    const item = step.value;
+    if (item === null || typeof item === "boolean" || typeof item === "string") texts.push(JSON.stringify(item));
+    else if (typeof item === "number") {
+      if (!Number.isFinite(item)) return undefined;
+      texts.push(Object.is(item, -0) ? "-0" : JSON.stringify(item));
+    } else if (Array.isArray(item)) {
+      if (open.has(item)) return undefined;
+      open.add(item);
+      texts.push("[");
+      steps.push({ text: "]", closes: item });
+      for (let index = item.length - 1; index >= 0; index -= 1) {
+        steps.push({ value: item[index] });
+        if (index > 0) steps.push({ text: "," });
+      }
+    } else if (isRecord(item)) {
+      if (open.has(item)) return undefined;
+      open.add(item);
+      texts.push("{");
+      steps.push({ text: "}", closes: item });
+      const names = sorted ? Object.keys(item).sort() : Object.keys(item);
+      for (let index = names.length - 1; index >= 0; index -= 1) {
+        const name = names[index] as string;
+        steps.push({ value: item[name] }, { text: `${index > 0 ? "," : ""}${JSON.stringify(name)}:` });
+      }
+    } else return undefined;
   }
+  return texts.join("");
 }
 
 /**
@@ -429,6 +470,23 @@ export interface Kind extends KindFacts {
    * entry `eval`.
    */
   readonly verbEffects?: VerbEffects;
+  /**
+   * The value type of the value of a document for the verb `eval` (TYPE.INPUT). The result of each part is in the
+   * place of the part. A check of types gives each part its need from this type, and it examines the full value. For a
+   * procedure entry, this is the type of the input of the procedure.
+   */
+  readonly input?: ValueType;
+  /**
+   * The effects that commute with the effect of this kind (EFFECT.COMMUTE, D298). `stepsCommute` reads it, thus a
+   * schedule can change the order of two such steps. Without this field, each effect keeps its written order. The
+   * kernel does not test the declaration: a wrong one gives a wrong order.
+   */
+  readonly commutes?: readonly CommuteRule[];
+  /**
+   * The parts that the code of a runner runs at the same time, with `all`, in the form of the lazy rules
+   * (EFFECT.CONFLICT, D298). `effectConflicts` reports the effects of such parts that do not commute.
+   */
+  readonly parallel?: readonly LazyRule[];
   /**
    * The value type of the result of the verb `eval`, when it is fixed (TYPE.SYNTH). A check of types gives it to each
    * document of the kind, in the place of the type that the rule of the evaluator synthesizes.

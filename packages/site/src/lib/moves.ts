@@ -17,6 +17,7 @@ import {
   type Resolution,
 } from "@mark1russell7/coeval";
 import { getAt } from "./edit.ts";
+import { pathKey } from "./path-key.ts";
 
 /** One move of the path of a reference: a hop from one place of the document to the next place. */
 export interface Move {
@@ -132,7 +133,7 @@ export function refTraces(doc: Json, names: Readonly<Record<string, Json>> = NO_
   const out: RefTrace[] = [];
   const done = new Set<string>();
   for (const item of seen) {
-    const key = item.place.join("/");
+    const key = pathKey(item.place);
     if (done.has(key)) continue;
     // An equation of a kind also holds references, but its places are not places of this document.
     const at = fromJson(getAt(doc, item.place));
@@ -149,7 +150,7 @@ export function refTraces(doc: Json, names: Readonly<Record<string, Json>> = NO_
         break;
       }
       before = to;
-      if (to.join("/") === from.join("/")) continue;
+      if (pathKey(to) === pathKey(from)) continue;
       moves.push({ ref: item.place, index: moves.length, step: stepText(hop.step), from, to });
       from = to;
     }

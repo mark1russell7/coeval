@@ -21,7 +21,7 @@ import {
 } from "./index.ts";
 // The kernel does not export falseCovers. `conforms` uses it too (D94). The check of types uses isPrecise.
 import { falseCovers, isPrecise } from "./types.ts";
-import { corpus } from "./corpus.test-support.ts";
+import { corpus, DEFAULT_RUN, floorOf, seedAt } from "./corpus.test-support.ts";
 
 /** The domains of a small language: refinements of numbers, a unit of length and a color. */
 const isColor = (value: unknown): boolean => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value);
@@ -122,7 +122,7 @@ function holdsUndefined(value: unknown): boolean {
 
 /** This function makes a list of random types, and adds a list, a union and a `one` of each, so that many pairs fit. */
 function poolOf(seed: number, count: number, withUnknown: boolean): readonly ValueType[] {
-  const rng = random(seed);
+  const rng = random(seedAt(seed));
   const out: ValueType[] = [];
   for (let index = 0; index < count; index += 1) {
     const type = typeOf(rng, 3, withUnknown);
@@ -216,7 +216,7 @@ function splitCorpus(domains: Readonly<Record<string, Domain>>): SplitCorpus {
     { union: [{ record: { x: "bool" } }, { record: { y: "number" } }] },
   ];
   const wide: readonly ValueType[] = [...leaves, "neg", "zero", "plus", "empty", "filled", { one: [true] }, { union: ["neg", "text"] }];
-  const rng = random(90);
+  const rng = random(seedAt(90));
   const shapeOf = (fields: Record<string, ValueType>, open: number): Rec => {
     const optional = Object.keys(fields).filter(() => rng.chance(0.2));
     return { record: fields, ...(optional.length > 0 ? { optional } : {}), ...(rng.chance(open) ? {} : { closed: true }) };
@@ -311,7 +311,7 @@ function coverCorpus(domains: Readonly<Record<string, Domain>>): { readonly type
   }
   const bases = ["number", "neg", "nonneg", "zero", "plus", "whole", "finite", "text", "empty", "filled", "bool", "null", "never"] as const;
   const children = [["neg", "nonneg"], ["neg", "zero", "plus"], ["empty", "filled"], ["zero", "plus"], ["neg", "zero"]] as const;
-  const rng = random(85);
+  const rng = random(seedAt(85));
   const typeAt = (depth: number): ValueType => {
     if (depth <= 0 || rng.chance(0.4)) return rng.chance(0.3) ? { union: [...rng.pick(children), ...(rng.chance(0.3) ? [rng.pick(bases)] : [])] } : rng.pick(bases);
     const next = (): ValueType => typeAt(depth - 1);
@@ -409,7 +409,7 @@ function nestedCorpus(): NestedCorpus {
     const optional = (type.optional ?? []).filter((name) => name !== key || rest.length > 0 || rng.chance(0.5));
     return { record: fields, ...(optional.length > 0 ? { optional } : {}), ...(type.closed === true && rng.chance(0.7) ? { closed: true } : {}) };
   };
-  const rng = random(89);
+  const rng = random(seedAt(89));
   const founds: Rec[] = Array.from({ length: 120 }, () => outerOf(rng, leaves));
   const unions: ValueType[] = Array.from({ length: 40 }, () => ({ union: Array.from({ length: 1 + rng.int(4) }, () => outerOf(rng, wide)) }));
   // The field at a path of a found record: a type with few members, or a record.
@@ -509,7 +509,7 @@ describe("value types and value domains", () => {
 
   it("[TYPE.MEMBER] a member of found is a member of each type that found fits, for generated types and samples without unknown", () => {
     const pool = poolOf(23, 90, false);
-    const rng = random(7);
+    const rng = random(seedAt(7));
     let checked = 0;
     for (const found of pool) {
       for (let round = 0; round < 3; round += 1) {
@@ -523,7 +523,7 @@ describe("value types and value domains", () => {
         }
       }
     }
-    expect(checked).toBeGreaterThan(2000);
+    expect(checked).toBeGreaterThan(floorOf(2000));
   });
 
   it("[TYPE.FITS] the rules of the terms: unions, one, lists, records with width and closed records, and functions", () => {
@@ -781,7 +781,7 @@ describe("value types and value domains", () => {
           return { union: Array.from({ length: 1 + rng.int(3) }, next) };
       }
     };
-    const rng = random(48);
+    const rng = random(seedAt(48));
     const pool: ValueType[] = [];
     for (let index = 0; index < 240; index += 1) {
       const type = typeAt(rng, 3);
@@ -810,9 +810,9 @@ describe("value types and value domains", () => {
     }
     // The corpus holds 320 types and 102400 pairs. The counts pin the corpus: a change to the generator shows here.
     expect(pool.length).toBe(320);
-    expect(pairs).toBeGreaterThan(10000);
-    expect(finite).toBeGreaterThan(350);
-    expect(checked).toBeGreaterThan(25000);
+    expect(pairs).toBeGreaterThan(floorOf(10000));
+    expect(finite).toBeGreaterThan(floorOf(350));
+    expect(checked).toBeGreaterThan(floorOf(25000));
   });
 
   it("[TYPE.FITS-SOUND] a sampled member of an open record with finite fields is a member of each union of records that it fits (D84)", () => {
@@ -832,7 +832,7 @@ describe("value types and value domains", () => {
       const optional = names.filter(() => rng.chance(0.25));
       return { record, ...(optional.length > 0 ? { optional } : {}), ...(rng.chance(open) ? {} : { closed: true }) };
     };
-    const rng = random(84);
+    const rng = random(seedAt(84));
     const founds: ValueType[] = Array.from({ length: 120 }, () => recordOf(rng, leaves, 0.75));
     const unions: ValueType[] = Array.from({ length: 100 }, () => ({ union: Array.from({ length: 1 + rng.int(4) }, () => recordOf(rng, wide, 0.7)) }));
     // A union of the split of a found record by one field, with a wider type for some fields, gives more pairs that fit.
@@ -867,10 +867,10 @@ describe("value types and value domains", () => {
       }
     }
     // The corpus holds 120 records, 159 unions and 19080 pairs. A split without the absent case of an optional field fails here.
-    expect(founds.length * unions.length).toBe(19080);
-    expect(pairs).toBeGreaterThan(2000);
-    expect(split).toBeGreaterThan(50);
-    expect(checked).toBeGreaterThan(15000);
+    if (DEFAULT_RUN) expect(founds.length * unions.length).toBe(19080);
+    expect(pairs).toBeGreaterThan(floorOf(2000));
+    expect(split).toBeGreaterThan(floorOf(50));
+    expect(checked).toBeGreaterThan(floorOf(15000));
   });
 
   // The corpus of nested records took 2.1 s on main, thus it has parts of 30 of its 120 found records (K207, D96). The
@@ -905,10 +905,10 @@ describe("value types and value domains", () => {
     expect(nestedRecords.unfinished(), "parts that did not finish").toEqual([]);
     expect(founds.length).toBe(nestedRecords.count);
     // The corpus holds 120 records, 274 unions and 32880 pairs. A split without the absent case at depth two fails here.
-    expect(founds.length * unions.length).toBe(32880);
-    expect(nestedTotals.pairs).toBeGreaterThan(450);
-    expect(nestedTotals.nested).toBeGreaterThan(100);
-    expect(nestedTotals.checked).toBeGreaterThan(4500);
+    if (DEFAULT_RUN) expect(founds.length * unions.length).toBe(32880);
+    expect(nestedTotals.pairs).toBeGreaterThan(floorOf(450));
+    expect(nestedTotals.nested).toBeGreaterThan(floorOf(100));
+    expect(nestedTotals.checked).toBeGreaterThan(floorOf(4500));
   });
 
   it("[TYPE.FITS-COVER] a base type fits a union that holds each domain of a cover of its line (D85)", () => {
@@ -1000,9 +1000,9 @@ describe("value types and value domains", () => {
     const run = coverCorpus(COVERED);
     // The corpus holds 160 types and 25600 pairs. The counts pin the corpus: a change to the generator shows here.
     expect(run.types).toBe(160);
-    expect(run.pairs).toBeGreaterThan(3000);
-    expect(run.cover).toBeGreaterThan(200);
-    expect(run.checked).toBeGreaterThan(15000);
+    expect(run.pairs).toBeGreaterThan(floorOf(3000));
+    expect(run.cover).toBeGreaterThan(floorOf(200));
+    expect(run.checked).toBeGreaterThan(floorOf(15000));
     expect(run.bad).toEqual([]);
     // A false cover: neg and zero do not hold NaN or 2. The helper finds it from the samples, and the corpus finds a counterexample.
     const wrong: Readonly<Record<string, Domain>> = { ...COVERED, number: { ...(COVERED["number"] as Domain), covers: [["neg", "zero"]] } };
@@ -1156,6 +1156,7 @@ describe("value types and value domains", () => {
         totals.cover += counts.cover;
         totals.checked += counts.checked;
         totals.bad.push(...counts.bad);
+        expect(counts.checked).toBeGreaterThan(0);
         if (domains === COVERED) expect(counts.bad).toEqual([]);
       });
     }
@@ -1168,11 +1169,9 @@ describe("value types and value domains", () => {
       }
       expect(falseCovers(COVERED, COVER_SAMPLES)).toEqual([]);
       // The corpus holds 120 records, 244 unions and 29280 pairs. The counts pin the corpus: a change to the generator shows here.
-      expect(corpusOf().total).toBe(29280);
-      expect(totals.pairs).toBe(1176);
-      expect(totals.split).toBe(374);
-      expect(totals.cover).toBe(144);
-      expect(totals.checked).toBe(11760);
+      const { pairs, split, cover, checked } = totals;
+      if (DEFAULT_RUN) expect({ total: corpusOf().total, pairs, split, cover, checked }).toEqual({ total: 29280, pairs: 1176, split: 374, cover: 144, checked: 11760 });
+      else expect(Math.min(pairs, split, cover, checked)).toBeGreaterThan(20);
     });
   }
 
@@ -1191,7 +1190,7 @@ describe("value types and value domains", () => {
         }
       }
     }
-    expect(chains).toBeGreaterThan(20000);
+    expect(chains).toBeGreaterThan(floorOf(20000));
     // With the gradual top, the relation is not transitive: a list of numbers fits a list of unknown, which fits a list of texts.
     expect(fits({ list: "number" }, { list: "unknown" }) && fits({ list: "unknown" }, { list: "text" })).toBe(true);
     expect(fits({ list: "number" }, { list: "text" })).toBe(false);
@@ -1232,7 +1231,7 @@ describe("value types and value domains", () => {
   });
 
   it("[TYPE.UNKNOWN] fits, member and typeIssues do not throw for random JSON", () => {
-    const rng = random(99);
+    const rng = random(seedAt(99));
     const junk = (depth: number): unknown => {
       const keys = ["list", "record", "fn", "to", "union", "one", "optional", "closed", "a"];
       if (depth <= 0 || rng.chance(0.3)) return rng.pick<unknown>([null, true, 0, "number", "text", "unknown", "never", "whole", "zz", [], {}]);
@@ -1378,7 +1377,7 @@ describe("value types and value domains", () => {
 
   it("[TYPE.JOIN] the join holds each member of both types, and both types fit it, for generated types without unknown", () => {
     const pool = poolOf(31, 50, false);
-    const rng = random(13);
+    const rng = random(seedAt(13));
     let checked = 0;
     for (const a of pool) {
       for (const b of pool) {
@@ -1393,7 +1392,7 @@ describe("value types and value domains", () => {
         }
       }
     }
-    expect(checked).toBeGreaterThan(5000);
+    expect(checked).toBeGreaterThan(floorOf(5000));
   });
 
   it("[TYPE.JOIN] unknown absorbs, never is the unit, and lists, records, one and unions join by their parts", () => {
@@ -1402,6 +1401,9 @@ describe("value types and value domains", () => {
       expect(join(type, "never", DOMAINS)).toBe(type);
       expect(join(type, type, DOMAINS)).toBe(type);
     }
+    // A union with `unknown` holds each value, thus a function type with such a parameter is one type with itself (D337).
+    const taker: ValueType = { fn: [{ union: ["whole", "unknown", "length"] }], to: "text" };
+    expect(join(taker, { fn: [{ union: ["whole", "unknown", "length"] }], to: "text" }, DOMAINS)).toEqual(taker);
     expect(join({ one: [1] }, { one: [2] })).toEqual({ one: [1, 2] });
     expect(join({ one: [1] }, { one: [2, 1] })).toEqual({ one: [2, 1] });
     expect(join("number", { one: [1] })).toBe("number");
