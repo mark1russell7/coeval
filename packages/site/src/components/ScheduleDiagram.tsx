@@ -153,7 +153,7 @@ function ScheduleDiagram() {
               const total = CELLS.reduce((sum, cell) => sum + column.counts[cell], 0);
               return (
                 <section key={schedule.id} className="cv-schedule" aria-label={schedule.title}>
-                  <h4 className="cv-schedule-title">{schedule.title}</h4>
+                  <h3 className="cv-schedule-title">{schedule.title}</h3>
                   <p className="cv-small cv-muted">{schedule.rule}</p>
                   {CELLS.map((cell) => (
                     <div

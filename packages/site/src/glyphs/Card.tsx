@@ -140,7 +140,7 @@ export default function Card({ doc, declared, path, rung, side = "derive", unkno
         }
       >
         {side === "run" && (
-          <span className="cv-run-mark" aria-label="run side">
+          <span className="cv-run-mark" role="img" aria-label="run side">
             ▸
           </span>
         )}
