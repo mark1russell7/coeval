@@ -115,6 +115,7 @@ for (const name of Object.keys(machine.evaluators)) {
 - A runner that uses `all` runs in up to six orders of its waits. A result that changes with the order is a finding of the check `parallel`. Its reason names the two orders and the two results.
 - A walker gets the checks `result`, `local`, `ladder`, `hops`, `typed` and `C4`. The option `things` adds things before the step. The code of a `deref` gets `result`, `local` and `has`.
 - The checks `typed` and `result` also call the functions of a formula profile. An operation keeps its signatures, and an extension keeps its entry in `extTypes`.
+- A parameter of a signature with no member gives the finding `samples`. Give a member in the option `results`, or in the list `samples` of its domain.
 
 `codecLaws` examines the codec of one domain. Start it in a test for each domain with a codec. An empty list means that each member keeps each law.
 

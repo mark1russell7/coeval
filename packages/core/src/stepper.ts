@@ -637,23 +637,56 @@ function forHost(p: Program, c: Configuration, value: unknown): unknown {
   return c.marked ? hostValue(p, value) : value;
 }
 
+/** A list or a record in the walk of `hostValue`. The copy `out` exists after the first item that changes. */
+interface HostFrame {
+  readonly source: object;
+  /** The keys of a record. A list has `undefined`, and the walk reads its indexes. */
+  readonly keys: readonly string[] | undefined;
+  readonly size: number;
+  at: number;
+  out: Record<string, unknown> | unknown[] | undefined;
+}
+
+/**
+ * This function gives a value with a function in the place of each closure. A list or a record is new only when it holds
+ * a closure. A container that holds itself stays as it is there. The walk keeps its own stack, thus a value of any
+ * depth reaches the host. It reads a shared container one time.
+ */
 function hostValue(p: Program, value: unknown): unknown {
-  if (Array.isArray(value)) {
-    const items = (value as readonly unknown[]).map((item) => hostValue(p, item));
-    return items.some((item, index) => item !== value[index]) ? items : value;
-  }
-  const closure = closureOf(value);
-  if (closure !== undefined) return hostClosure(p, value as StepClosure, closure);
-  if (!isRecord(value)) return value;
-  let out: Record<string, unknown> | undefined;
-  for (const key of Object.keys(value)) {
-    const item = hostValue(p, value[key]);
-    if (item !== value[key]) {
-      out ??= copyOf(value);
-      setField(out, key, item);
+  // The walk reads the value as the one item of a list.
+  const root: HostFrame = { source: [value], keys: undefined, size: 1, at: 0, out: undefined };
+  const stack = [root];
+  /** The value for the host of each container that the walk saw. An open container has itself. */
+  const known = new Map<object, unknown>();
+  for (;;) {
+    const top = stack[stack.length - 1] as HostFrame;
+    if (top.at === top.size) {
+      if (top === root) return (root.out as readonly unknown[] | undefined)?.[0] ?? value;
+      stack.pop();
+      known.set(top.source, top.out ?? top.source);
+      putHost(stack[stack.length - 1] as HostFrame, top.source, top.out ?? top.source);
+      continue;
+    }
+    const item = top.keys === undefined ? (top.source as readonly unknown[])[top.at] : (top.source as Readonly<Record<string, unknown>>)[top.keys[top.at] as string];
+    const closure = closureOf(item);
+    if (closure !== undefined) putHost(top, item, hostClosure(p, item as StepClosure, closure));
+    else if (!Array.isArray(item) && !isRecord(item)) putHost(top, item, item);
+    else if (known.has(item)) putHost(top, item, known.get(item));
+    else {
+      known.set(item, item);
+      const keys = Array.isArray(item) ? undefined : Object.keys(item);
+      stack.push({ source: item, keys, size: keys === undefined ? (item as readonly unknown[]).length : keys.length, at: 0, out: undefined });
     }
   }
-  return out ?? value;
+}
+
+/** This function puts the item at the index of a frame into the copy of the frame when it changed, and steps on. */
+function putHost(frame: HostFrame, before: unknown, item: unknown): void {
+  if (item !== before) {
+    if (frame.keys === undefined) ((frame.out ??= [...(frame.source as readonly unknown[])]) as unknown[])[frame.at] = item;
+    else setField((frame.out ??= copyOf(frame.source as Readonly<Record<string, unknown>>)) as Record<string, unknown>, frame.keys[frame.at] as string, item);
+  }
+  frame.at += 1;
 }
 
 function hostContext(p: Program, c: Configuration, ctx: Context): Context {
@@ -1191,23 +1224,37 @@ export function stepperNext(machine: Machine, configuration: Configuration, opti
  */
 export function encodeConfiguration(configuration: Configuration): Json {
   const done = new Map<object, unknown>();
+  const open: (() => void)[] = [];
+  // A container goes into its place empty, and its fields come later. Thus no depth uses the stack (STEPPER.HOST-DEEP).
   const encode = (value: unknown): unknown => {
     if (typeof value !== "object" || value === null) return value;
     const known = done.get(value);
     if (known !== undefined) return known;
     let out: unknown = value;
-    if (value instanceof StepClosure) out = { [CLOSURE_MARK]: encode(value.closure) };
-    else if (value instanceof Held) out = { [HELD_MARK]: encode(value.error) };
-    else if (Array.isArray(value)) out = (value as readonly unknown[]).map(encode);
-    else if (isRecord(value)) {
+    if (value instanceof StepClosure || value instanceof Held) {
+      const mark: Record<string, unknown> = {};
+      const [key, inner] = value instanceof StepClosure ? [CLOSURE_MARK, value.closure] : [HELD_MARK, value.error];
+      open.push(() => setField(mark, key, encode(inner)));
+      out = mark;
+    } else if (Array.isArray(value)) {
+      const items: unknown[] = [];
+      open.push(() => {
+        for (const item of value as readonly unknown[]) items.push(encode(item));
+      });
+      out = items;
+    } else if (isRecord(value)) {
       const fields: Record<string, unknown> = {};
-      for (const key of Object.keys(value)) setField(fields, key, encode(value[key]));
+      open.push(() => {
+        for (const key of Object.keys(value)) setField(fields, key, encode(value[key]));
+      });
       out = Object.keys(value).some((key) => MARKS.includes(key)) ? { [DATA_MARK]: fields } : fields;
     }
     done.set(value, out);
     return out;
   };
-  return encode(configuration) as Json;
+  const root = encode(configuration);
+  for (let fill = open.pop(); fill !== undefined; fill = open.pop()) fill();
+  return root as Json;
 }
 
 /**
@@ -1217,28 +1264,39 @@ export function encodeConfiguration(configuration: Configuration): Json {
  */
 export function decodeConfiguration(data: Json): Configuration {
   const done = new Map<object, unknown>();
-  const decode = (value: unknown, data: boolean): unknown => {
+  const open: (() => void)[] = [];
+  const fieldsOf = (source: Readonly<Record<string, unknown>>): Record<string, unknown> => {
+    const fields: Record<string, unknown> = {};
+    open.push(() => {
+      for (const key of Object.keys(source)) setField(fields, key, decode(source[key]));
+    });
+    return fields;
+  };
+  const decode = (value: unknown): unknown => {
     if (typeof value !== "object" || value === null) return value;
-    const known = data ? undefined : done.get(value);
+    const known = done.get(value);
     if (known !== undefined) return known;
     let out: unknown = value;
-    if (Array.isArray(value)) out = (value as readonly unknown[]).map((item) => decode(item, false));
-    else if (isRecord(value)) {
+    if (Array.isArray(value)) {
+      const items: unknown[] = [];
+      open.push(() => {
+        for (const item of value as readonly unknown[]) items.push(decode(item));
+      });
+      out = items;
+    } else if (isRecord(value)) {
       const keys = Object.keys(value);
-      const mark = !data && keys.length === 1 ? keys[0] : undefined;
-      if (mark === CLOSURE_MARK) out = new StepClosure(decode(value[mark], false) as Closure);
-      else if (mark === HELD_MARK) out = new Held(decode(value[mark], false) as EvalError);
-      else if (mark === DATA_MARK && isRecord(value[mark])) out = decode(value[mark], true);
-      else {
-        const fields: Record<string, unknown> = {};
-        for (const key of keys) setField(fields, key, decode(value[key], false));
-        out = fields;
-      }
+      const mark = keys.length === 1 ? keys[0] : undefined;
+      const inner = mark === undefined ? undefined : value[mark];
+      if (mark === CLOSURE_MARK && isRecord(inner)) out = new StepClosure(fieldsOf(inner) as unknown as Closure);
+      else if (mark === HELD_MARK && isRecord(inner)) out = new Held(fieldsOf(inner) as unknown as EvalError);
+      else out = fieldsOf(mark === DATA_MARK && isRecord(inner) ? inner : value);
     }
-    if (!data) done.set(value, out);
+    done.set(value, out);
     return out;
   };
-  return decode(data, false) as Configuration;
+  const root = decode(data);
+  for (let fill = open.pop(); fill !== undefined; fill = open.pop()) fill();
+  return root as Configuration;
 }
 
 /**

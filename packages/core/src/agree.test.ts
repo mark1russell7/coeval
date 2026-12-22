@@ -26,6 +26,8 @@ import {
   type Random,
   type Read,
   type Result,
+  type RunPart,
+  type Runner,
   type Runtime,
   type StaticRead,
   type Steps,
@@ -36,12 +38,14 @@ import {
   JOURNAL,
   STD_DEFINITIONS,
   STD_MACHINE,
+  STD_RUNNERS,
   THING,
   agree,
   agreeRun,
   attributeGraph,
   type AttributeGraph,
   attributeVertexId,
+  capKeys,
   check,
   context,
   docEquals,
@@ -79,6 +83,7 @@ import {
 } from "./index.ts";
 import { corpus, floorOf, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 import { CALL_DEPTH_REASON } from "./formula.ts";
+import { TREE_SEEDS, generatedTrees, sameNode, treeDocument } from "./trees.test-support.ts";
 
 /** The number of documents for each configuration. */
 const COUNT = scaled(300, 2000);
@@ -289,6 +294,34 @@ const WIDENING_OPTIONS: Omit<GenerateOptions, "seed"> = {
   hints: (type) => (WIDENING_KINDS.has(String(type[0])) ? [["log"], ["write"], ["shout"], ["seq"], ["ref"]] : undefined),
 };
 
+/*
+ * Handlers of effects (GEN.CLAUSES, D313). The kind `trace` causes an effect with two keys, thus a clause can name the
+ * kind above it. Most documents are handlers and effects.
+ */
+
+const handlers: Machine = {
+  ...waiting,
+  world: { ...waiting.world, kinds: { ...waiting.world.kinds, trace: { verbs: { eval: "test.trace" }, parts: { shape: "list", of: "text" }, side: "run", effects: ["log.trace"] } } },
+  runners: {
+    ...waiting.runners,
+    "test.trace": function* ({ parts, effect }): Steps {
+      const values: unknown[] = [];
+      for (const part of parts) {
+        const result = yield* part.evaluate();
+        if (!result.ok) return result;
+        values.push(result.value);
+      }
+      return yield* effect("log.trace", values);
+    },
+  },
+};
+
+const HANDLER_OPTIONS: Omit<GenerateOptions, "seed"> = {
+  ...STD_OPTIONS,
+  malformed: 0.01,
+  types: [...Array.from({ length: 10 }, () => "handle"), "log", "trace", "write", "seq", "pure", "if", "add", "ref", "number", "text", "text"].map((kind) => [kind]),
+};
+
 /* The formula kit, with test profiles. */
 
 const calls: unknown[] = [];
@@ -459,6 +492,8 @@ interface Config {
   readonly machine: Machine;
   readonly options: Omit<GenerateOptions, "seed">;
   readonly agree: AgreeOptions;
+  /** This function gives the document of a seed. The default is `generate` with the options. */
+  readonly document?: (seed: number) => unknown;
   /** The contexts of the documents, in turn. The default is `CONTEXTS`. */
   readonly contexts?: readonly Context[];
 }
@@ -518,11 +553,25 @@ function hostMock(effect: Effect): unknown {
   return effect.kind === "write" ? { stored: effect.address } : [effect.address, effect.payload];
 }
 
+/** Trees whose kinds have generated tree contracts (GEN.TREES). Each tier makes its own nodes, thus a value with nodes compares their places. */
+const TREE_CONFIGS: readonly Config[] = TREE_SEEDS.map((contracts) => {
+  const trees = generatedTrees({ seed: contracts });
+  return {
+    name: `trees, generated contracts ${contracts}`,
+    ...trees,
+    // One half of the documents has malformed choices, and the root of the other half is a node with children.
+    document: (seed) => (seed % 2 === 0 ? generate(trees.machine.world, { ...trees.options, seed }) : treeDocument(trees, seed)),
+    agree: { strict: true, equal: sameNode },
+  };
+});
+
 const CONFIGS: readonly Config[] = [
   { name: "standard", machine: waiting, options: STD_OPTIONS, agree: { strict: true } },
   { name: "standard, a mock of the host", machine: waiting, options: STD_OPTIONS, agree: { strict: true, perform: hostMock } },
   { name: "standard, compiled code that widens", machine: widening, options: WIDENING_OPTIONS, agree: { strict: true, definitions: WIDENING_DEFINITIONS } },
+  { name: "standard, handlers of effects", machine: handlers, options: HANDLER_OPTIONS, agree: { strict: true } },
   { name: "trees", machine: STD_MACHINE, options: TREE_OPTIONS, agree: { strict: true } },
+  ...TREE_CONFIGS,
   {
     name: "standard, depth 3 and a rule of the host",
     machine: { ...STD_MACHINE, maxDepth: 3, permits: (caps, kind) => kind[0] !== "write" && caps.length > 0 },
@@ -662,7 +711,7 @@ function harness(config: Config, total: number): Outcome {
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < total; index += 1) {
     const seed = seedAt(1_000_003, index);
-    const doc = generate(config.machine.world, { ...config.options, seed });
+    const doc = config.document?.(seed) ?? generate(config.machine.world, { ...config.options, seed });
     walk(config.machine.world, doc, (visit) => count(kinds, typeName(visit.doc.type)), declared);
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const outcome = agree(config.machine, doc, ctx, config.agree);
@@ -939,8 +988,9 @@ describe("one meaning at each limit", () => {
           if (code === "#DEPTH!") {
             if (reached) totals.depthErrors += 1;
             else if (limit === 0) totals.atDepth += 1;
-            // check knows the depth of the text, thus it gives an issue exactly when the text is deeper than the limit.
-            const found = check(machine, doc, { ...declared, names: Object.keys(ctx.names), caps: ctx.caps }).some((issue) => issue.code === "#DEPTH!");
+            // check knows the depth of the text, thus it gives an issue exactly when the text is deeper than the limit. The
+            // equations of a tree kind are texts of the machine: check names the equation in the reason, and it is not counted.
+            const found = check(machine, doc, { ...declared, names: Object.keys(ctx.names), caps: ctx.caps }).some((issue) => issue.code === "#DEPTH!" && !issue.reason.startsWith("In the equation "));
             if (found !== depth > (machine.maxDepth ?? 0)) faults.push(`${where}\n  check: the depth is ${depth}, and the limit is ${machine.maxDepth}`);
           } else {
             if (reached) totals.workErrors += 1;
@@ -1039,6 +1089,67 @@ describe("one meaning", () => {
     expect(trees.codes.get("#CYCLE!") ?? 0, show(Object.fromEntries(trees.codes))).toBeGreaterThan(0);
   });
 
+  it("[GEN.REACH] [GEN.CLAUSES] the clauses of the generated handlers answer effects in each tier, and each tier gives the same answers", async () => {
+    /** The answers of one tier: the clause, by its op and its place in the list, and the payload. */
+    let answers: string[] = [];
+    const reach = { do: 0, abort: 0, above: 0, each: 0, second: 0 };
+    const counting: Runner = function* (input): Steps {
+      const value = input.value as { readonly with: readonly { readonly op: Cap; readonly do?: unknown }[]; readonly body: RunPart };
+      const body: RunPart = {
+        ...value.body,
+        handled: (clauses) =>
+          (value.body.handled as NonNullable<RunPart["handled"]>)(
+            clauses.map((clause, index) => ({
+              ...clause,
+              answer: (payload) => {
+                const keys = capKeys(clause.op);
+                answers.push(show([clause.op, index, payload]));
+                reach[value.with[index]?.do === undefined ? "abort" : "do"] += 1;
+                if (keys.length === 0) reach.each += 1;
+                else if (keys.length === 1 && keys[0] === "log" && Array.isArray(payload)) reach.above += 1;
+                if (clauses.slice(index + 1).some((later) => permits([later.op], clause.op))) reach.second += 1;
+                return clause.answer(payload);
+              },
+            })),
+          ),
+      };
+      return yield* (STD_RUNNERS["control.handle"] as Extract<Runner, (...args: never[]) => unknown>)({ ...input, value: { ...value, body } });
+    };
+    const machine: Machine = { ...handlers, runners: { ...handlers.runners, "control.handle": counting } };
+    const tiers: Readonly<Record<string, (doc: unknown, ctx: Context) => unknown>> = {
+      plan: (doc, ctx) => prepare(machine, doc).evaluate(ctx),
+      "plan without folds": (doc, ctx) => prepare(machine, doc, { fold: false }).evaluate(ctx),
+      traced: (doc, ctx) => evaluate(machine, doc, ctx),
+      reference: (doc, ctx) => reference(machine, doc, ctx),
+      run: (doc, ctx) => prepare(machine, doc).run(ctx, { perform: hostMock }),
+      "traced run": (doc, ctx) => run(machine, doc, ctx, { perform: hostMock }),
+      "reference run": (doc, ctx) => referenceRun(machine, doc, ctx, { perform: hostMock }),
+    };
+    const answered = new Map<string, number>(Object.keys(tiers).map((tier) => [tier, 0]));
+    const differ: string[] = [];
+    for (let index = 0; index < COUNT; index += 1) {
+      const seed = seedAt(1_000_003, index);
+      const doc = generate(machine.world, { ...HANDLER_OPTIONS, seed });
+      const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
+      const wants = new Map<boolean, string>();
+      for (const [tier, evaluated] of Object.entries(tiers)) {
+        answers = [];
+        await evaluated(doc, ctx);
+        answered.set(tier, (answered.get(tier) ?? 0) + answers.length);
+        // An evaluation does not wait for the host, and a run does. Thus the tiers of each group have one list.
+        const group = tier.endsWith("run");
+        const got = answers.join("; ");
+        const want = wants.get(group);
+        if (want === undefined) wants.set(group, got);
+        else if (want !== got) differ.push(`seed ${seed}, ${tier}: ${got}, and not ${want}`);
+      }
+    }
+    expect(differ.slice(0, 3)).toEqual([]);
+    for (const [tier, count] of answered) expect(count, `${tier}: ${show([...answered])}`).toBeGreaterThan(COUNT / 10);
+    // The clauses of each form answer: do, abort, the kind above the effect, no keys, and the first of two clauses.
+    for (const [form, count] of Object.entries(reach)) expect(count, `${form}: ${show(reach)}`).toBeGreaterThan(0);
+  }, 300_000);
+
   // Few generated references reach a tree before an error, thus the harness takes more documents. The documents took
   // 13 s in CI at COUNT 2000, thus each test examines one part of 1000 documents (D96). The last test checks the totals.
   const graphTotal = COUNT * 4;
@@ -1053,6 +1164,28 @@ describe("one meaning", () => {
       graph.values += outcome.values;
       graph.cycles += outcome.cycles;
       graph.parts += 1;
+    });
+  }
+
+  // The documents of one contract took 3.3 s in CI at COUNT 2000, thus each test examines one part of 1000 documents.
+  const contractParts = Math.ceil(COUNT / 1000);
+  for (const config of TREE_CONFIGS) {
+    const totals = { reads: 0, values: 0, cycles: 0, equations: 0, parts: 0 };
+    for (let part = 0; part < contractParts; part += 1) {
+      it(`[TREE.GRAPH-AGREES] each read of a reference and of an equation along a static edge is an edge of the graph: ${config.name}, part ${part + 1} of ${contractParts}`, () => {
+        const outcome = graphHarness(config, part * 1000, Math.min(COUNT, (part + 1) * 1000));
+        expect(outcome.misses.slice(0, 5)).toEqual([]);
+        totals.reads += outcome.reads;
+        totals.values += outcome.values;
+        totals.cycles += outcome.cycles;
+        totals.equations += outcome.equations;
+        totals.parts += 1;
+      });
+    }
+    it(`[TREE.GRAPH-AGREES] the parts of the graph are not empty: ${config.name}`, () => {
+      const { parts, ...counts } = totals;
+      expect(parts, "parts that finished").toBe(contractParts);
+      for (const [name, total] of Object.entries(counts)) expect(total, `${name}: ${show(counts)}`).toBeGreaterThan(name === "cycles" ? 0 : COUNT / 10);
     });
   }
 
@@ -1073,17 +1206,8 @@ interface GraphOutcome {
   readonly values: number;
   /** The runs with #CYCLE! for which `check` found a cycle before the run. */
   readonly cycles: number;
-}
-
-/**
- * This function compares two nodes of a tree by their places. The spy machine and the plain machine have separate plans,
- * thus each one gives its own node things, and identity cannot compare them.
- */
-function sameNode(a: unknown, b: unknown): boolean | undefined {
-  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return undefined;
-  const from = placeOf(a as Thing);
-  const to = placeOf(b as Thing);
-  return from === undefined || to === undefined ? undefined : docEquals(from, to);
+  /** The reads of the equations of the kinds, each along an edge of the graph. */
+  readonly equations: number;
 }
 
 /**
@@ -1094,16 +1218,19 @@ function sameNode(a: unknown, b: unknown): boolean | undefined {
  */
 function graphHarness(config: Config, from: number, to: number): GraphOutcome {
   const plain = STD_DEFINITIONS.evaluators?.["ref.resolve"] as EvalFn;
-  const seen: { readonly place: readonly Key[]; readonly from: string }[] = [];
+  /** A read. The reads of an equation have the node of the equation, because the document has no place for them. */
+  const seen: { readonly place: readonly Key[]; readonly from: string; readonly node?: readonly Key[] }[] = [];
+  /** The documents of the document under test, by their places. */
+  const written = new Map<string, unknown>();
   const targets = new WeakMap<object, object>();
   /** This function wraps a thing that a static step reaches. A node is static when its place is the place that the step expects. */
-  const wrap = (thing: unknown, expect: readonly Key[] | undefined, place: readonly Key[]): unknown => {
+  const wrap = (thing: unknown, expect: readonly Key[] | undefined, reader: { readonly place: readonly Key[]; readonly node?: readonly Key[] }): unknown => {
     if (typeof thing !== "object" || thing === null) return thing;
     if (Array.isArray(thing)) {
       const proxy = new Proxy(thing, {
         get: (target, key, receiver) => {
           const item: unknown = Reflect.get(target, key, receiver);
-          return typeof key === "string" && /^\d+$/.test(key) ? wrap(item, expect === undefined ? undefined : [...expect, Number(key)], place) : item;
+          return typeof key === "string" && /^\d+$/.test(key) ? wrap(item, expect === undefined ? undefined : [...expect, Number(key)], reader) : item;
         },
       });
       targets.set(proxy, thing);
@@ -1117,16 +1244,16 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
         if (key === "deref") {
           return (step: Key): unknown => {
             const name = String(step);
-            if (name === "parent") return wrap(target.deref(step), undefined, place);
+            if (name === "parent") return wrap(target.deref(step), undefined, reader);
             if (name === "type") return target.deref(step);
-            seen.push({ place, from: attributeVertexId(at, name) });
-            return wrap(target.deref(step), [...at, name], place);
+            seen.push({ ...reader, from: attributeVertexId(at, name) });
+            return wrap(target.deref(step), [...at, name], reader);
           };
         }
         if (key === "toJson") {
           return (): unknown => {
             const json = target.toJson();
-            for (const name of Object.keys(json as object)) seen.push({ place, from: attributeVertexId(at, name) });
+            for (const name of Object.keys(json as object)) seen.push({ ...reader, from: attributeVertexId(at, name) });
             return json;
           };
         }
@@ -1138,8 +1265,14 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
     plain({
       ...input,
       resolve: (path, given) => {
-        const ctx = { ...input.context, self: wrap(input.context.self, undefined, input.place) as Thing };
-        const found = resolve(STD_MACHINE, ctx, path, given);
+        // The place of an equation starts at the equation, thus the document has another document there or none. An
+        // equal document there is not the reader when it is outside the node of the self, or when the self is generated.
+        const self = placeOf(input.context.self);
+        const generated = (input.context.self as { readonly type?: unknown } | undefined)?.type === "treeLeaf";
+        const inside = self === undefined || self.every((key, index) => key === input.place[index]);
+        const node = inside && !generated && docEquals(written.get(JSON.stringify(input.place)), input.doc) ? undefined : self;
+        const ctx = { ...input.context, self: wrap(input.context.self, undefined, { place: input.place, ...(node === undefined ? {} : { node }) }) as Thing };
+        const found = resolve(config.machine, ctx, path, given);
         if (!found.ok || typeof found.thing !== "object" || found.thing === null) return found;
         return { ...found, thing: (targets.get(found.thing) ?? found.thing) as Thing };
       },
@@ -1149,16 +1282,19 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
   let reads = 0;
   let values = 0;
   let cycles = 0;
+  let equations = 0;
   for (let index = from; index < to; index += 1) {
     const seed = seedAt(1_000_003, index);
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
-    const generated = generate(config.machine.world, { ...config.options, seed });
+    const generated = config.document?.(seed) ?? generate(config.machine.world, { ...config.options, seed });
     // A tree around three generated documents gives their references a tree to read. Few of these runs give a value.
     const part = (offset: number): Json => generate(config.machine.world, { ...config.options, seed: seed * 3 + offset }) as Json;
     const box = (width: Json): Json => ({ type: "box", value: { width, height: 2 } });
     const tree = { type: "panel", value: { children: { type: "list", value: [box(part(0)), box(part(1))] }, width: part(2), height: 3 } };
-    for (const doc of [generated, tree]) {
+    for (const doc of config.document === undefined ? [generated, tree] : [generated]) {
       seen.length = 0;
+      written.clear();
+      walk(config.machine.world, doc, (visit) => void written.set(JSON.stringify(visit.place), visit.doc));
       const result = evaluate(machine, doc, ctx).result;
       const expected = evaluate(config.machine, doc, ctx).result;
       if (!sameResult(result, expected, sameNode)) {
@@ -1170,7 +1306,17 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
       const reach = jsonReach(graph);
       const edges = new Set(graph.edges.flatMap((e) => (reach.get(e.from ?? "") ?? [e.from ?? "?"]).map((from) => `${from} ${JSON.stringify(e.place)}`)));
       const unknown = new Set(graph.unknown.map((e) => JSON.stringify(e.place)));
+      const froms = new Set(graph.edges.flatMap((e) => reach.get(e.from ?? "") ?? [e.from ?? "?"]));
+      const nodes = new Set([...graph.vertices.values()].map((vertex) => JSON.stringify(vertex.place)));
       for (const read of seen) {
+        if (read.node !== undefined) {
+          // The graph has no node of a generated subtree (TREE.HIGHER-CHECK). An unknown edge can demand an attribute
+          // that no known edge demands, thus the graph has no reads of its equation.
+          if (unknown.size > 0 || !nodes.has(JSON.stringify(read.node))) continue;
+          if (froms.has(read.from)) equations += 1;
+          else misses.push(`seed ${seed}: an equation of the node at [${read.node.join(", ")}] reads ${read.from}, and the graph has no such edge.`);
+          continue;
+        }
         if (unknown.has(JSON.stringify(read.place))) continue;
         if (edges.has(`${read.from} ${JSON.stringify(read.place)}`)) reads += 1;
         else misses.push(`seed ${seed}: the reference at [${read.place.join(", ")}] reads ${read.from}, and the graph has no such edge.`);
@@ -1184,7 +1330,7 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
       }
     }
   }
-  return { misses, reads, values, cycles };
+  return { misses, reads, values, cycles, equations };
 }
 
 /** This function gives the attributes that each JSON vertex of a graph reads, through the JSON vertices in their values. */
@@ -2157,17 +2303,17 @@ describe("agree", () => {
     const overflow = (): Result => fail("#DEPTH!", "The stack overflowed.", { cause: new RangeError("Maximum call stack size exceeded") });
     const doc = { type: "log", value: ["a"] };
     const ctx = context({ caps: ["log"] });
-    const all = ["reference", "traced", "again", "folds", "fixed"] as const;
+    const all = ["reference", "traced", "again", "folds", "fixed", "regions"] as const;
     expect(agree(STD_MACHINE, doc, ctx, { other: () => overflow() })).toMatchObject({ ok: true, compared: all, waived: ["other"], skipped: [] });
     expect(agree(STD_MACHINE, doc, ctx, { complete: true })).toMatchObject({ ok: true, compared: all, waived: [], skipped: [] });
     expect(agree(STD_MACHINE, doc, ctx, { complete: true, other: () => overflow() })).toMatchObject({ ok: false, tier: "other", reason: "The plan or the tier fills the stack of the host, thus the tier compares nothing." });
-    expect(await agreeRun(STD_MACHINE, doc, ctx)).toMatchObject({ ok: true, compared: ["reference", "traced", "again", "folds"], waived: [], skipped: [] });
+    expect(await agreeRun(STD_MACHINE, doc, ctx)).toMatchObject({ ok: true, compared: ["reference", "traced", "again", "folds", "regions"], waived: [], skipped: [] });
     expect(await agreeRun(STD_MACHINE, doc, ctx, { tiers: ["again", "fixed", "stepper"] })).toMatchObject({ ok: true, compared: ["again"], waived: [], skipped: ["fixed", "stepper"] });
     expect(await agreeRun(STD_MACHINE, doc, ctx, { tiers: ["again", "stepper"], complete: true })).toMatchObject({ ok: false, tier: "stepper", reason: "A run does not have the tier stepper." });
     // A plan that fills the stack compares no tier, also not the plan with fixed names.
     const full: Machine = { world: { defaults: {}, kinds: { full: { verbs: { eval: "full" } } } }, evaluators: { full: overflow }, runners: { full: function* (): Steps { return overflow(); } } };
     expect(agree(full, { type: "full", value: null })).toMatchObject({ ok: true, compared: [], waived: all });
-    expect(await agreeRun(full, { type: "full", value: null })).toMatchObject({ ok: true, compared: [], waived: ["reference", "traced", "again", "folds"] });
+    expect(await agreeRun(full, { type: "full", value: null })).toMatchObject({ ok: true, compared: [], waived: ["reference", "traced", "again", "folds", "regions"] });
     expect(agree(full, { type: "full", value: null }, context(), { tiers: ["fixed"], complete: true })).toMatchObject({ ok: false, tier: "fixed" });
     expect(await agreeRun(full, { type: "full", value: null }, context(), { complete: true })).toMatchObject({ ok: false, tier: "reference" });
   });
@@ -2381,6 +2527,32 @@ describe("the generator", () => {
     }
     // The other kinds still get own entries.
     expect(owned).toBeGreaterThan(0);
+  });
+
+  it("[GEN.CLAUSES] a clause names a declared effect kind or a kind above it, and has one part", () => {
+    const seen = { clauses: 0, text: 0, keys: 0, above: 0, each: 0, twice: 0, do: 0, abort: 0 };
+    for (let seed = 0; seed < 500; seed += 1) {
+      const doc = generate(handlers.world, { ...HANDLER_OPTIONS, seed, malformed: 0 });
+      walk(handlers.world, doc, (visit) => {
+        if (typeName(visit.doc.type) !== "handle") return undefined;
+        const clauses = (visit.doc.value as { readonly with: readonly { readonly op: Cap; readonly do?: Json; readonly abort?: Json }[] }).with;
+        const kinds = clauses.map((clause) => JSON.stringify(capKeys(clause.op)));
+        expect(clauses.length).toBeGreaterThan(0);
+        if (new Set(kinds).size < kinds.length) seen.twice += 1;
+        for (const clause of clauses) {
+          const keys = capKeys(clause.op);
+          expect(["log", "write", "log.trace"].some((kind) => permits([clause.op], kind)), show(clause.op)).toBe(true);
+          expect([clause.do, clause.abort].filter((part) => part !== undefined)).toHaveLength(1);
+          seen.clauses += 1;
+          seen[typeof clause.op === "string" ? "text" : "keys"] += 1;
+          seen[clause.do === undefined ? "abort" : "do"] += 1;
+          if (keys.length === 0) seen.each += 1;
+          if (keys.length === 1 && keys[0] === "log") seen.above += 1;
+        }
+        return undefined;
+      });
+    }
+    for (const [form, count] of Object.entries(seen)) expect(count, `${form}: ${show(seen)}`).toBeGreaterThan(10);
   });
 
   it("[GEN.MALFORMED] malformed choices give unknown kinds, unknown operations, bad shapes, values without a type and names that nothing binds", () => {

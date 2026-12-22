@@ -8293,3 +8293,159 @@ The accent stays on links, buttons, the focus ring and the marks of the key. Thu
 **Limits.** The probe is not a full accessibility check: the rules of `axe-core` are not in it, and it does not measure contrast. The probe runs in one theme at each width. The site check opens the pages in the two themes, and it fails on an error in the console.
 
 **SemVer.** The site is private. No export of a package changes.
+
+## D311 (2026-12-22): `conforms` changes each root and the capabilities, and each member of a parameter gets a test
+
+**Context.** From a review. The check C4 changed the names, `self` and `event`, and it kept the world and the capabilities. Thus code of a pure kind that read `context.world` or `context.caps` got no finding, and a schedule kept an old result. The check of a signature made no call when a parameter had no member. With more than 64 combinations it used the first 64, in which the first parameter changes fastest. Thus most members of the last parameter got no test. The seed of the orders was a local copy of FNV-1a.
+
+**Decision.**
+
+- The world changes as `self` and `event` do: when no resolution read it (CONFORM.PURE).
+- No path reads the capabilities, thus they change in each comparison. A context with capabilities gets none. A context without them gets the capabilities of the other probes, and `conform.other`, which no probe needs. The walkers get the same change (CONFORM.WALKER-PURE).
+- The new obligation `samples` tells that a parameter of a signature has no member (CONFORM.PROFILE-MEMBERS). `codecLaws` has the same law with the same name (D130).
+- Up to 64 combinations, a signature gets each of them, as before. Above that count, the lists come from `coveringArray` of `@mark1russell7/rigor-generators`, and random lists fill the rest up to 64 (CONFORM.PROFILE-ARGUMENTS). The strength is 2 when a full table of the two longest parameters fits in 64 lists, and 1 for longer parameters.
+- `deriveSeed` of `@mark1russell7/rigor-generators` gives the seed of the orders (D128) and the seed of the lists. The copy of FNV-1a goes away.
+
+**Alternatives.** Only a new capability in the list of the context. Code that asks for one capability of the probes then gets no finding. The obligation `typed` for a parameter with no member. A reader of the finding then looks for a wrong operation, and the fault is in the palette. All pairs of members at each size. Two parameters of 17 members then need 289 calls for each signature.
+
+**Limits.** Code that asks only for a capability of its host, for example `fs`, gets no finding without that capability in the option `caps`.
+
+**Changed expected values.** `deriveSeed` reads the seed as text before the document, thus the four seeded orders of D128 are other orders for the same seed. No test holds an order. The reason of C4 also names the capabilities.
+
+**SemVer.** MINOR: the type `Obligation` has the new member `samples`, and `conforms` gives findings for code that passed before.
+
+## D312 (2026-12-22): a rule counts only when its test ran, passed and asserted, and the kernel has a mutation lane
+
+**Context.** From a review. The gate of the specification read the titles of the tests as text. A test that returned early, or that did not run, thus counted as the test of its rule. AGREE.LEAN returned with no comparison when the variable of the model was absent. PLAN.LEAN examined its limit only in the job `measure`, and showed as passed in each other run. PLAN.TRACE examined only a plan with a trace. No run told which changes of the kernel the tests detect.
+
+**Decision.**
+
+- An assertion is necessary in each test, by the config of Vitest. Four tests had none: the parts of a corpus with a broken kind or a false cover only collected findings. Each of them asserts that its part did work.
+- The reporter `vitest.rules.ts` reads each test of a run. A run of all tests fails when a rule has no test that ran and passed, and when a test names an unknown rule. A run with a filter gives no verdict.
+- A half of a test that needs a variable is a test of its own with `it.skipIf`. The reporter prints each rule with a skipped test. The table `RUNS_IN` names a rule whose only test runs in another workflow, today only AGREE.LEAN. `spec.test.ts` makes sure that the workflow sets the variable. A rule of the table with no skipped test fails.
+- The tests of PLAN.TRACE, HANDLE.DEEP and STATIC.AGREES examine the full text of their rule.
+- `mutation.json` is the lane of `evaluate.ts`, `reference.ts` and `stdlib.ts`, with the shared workflow `reusable-mutation.yml`. It starts each week. A pull request starts the plan, or a dry run when it changes the lane.
+
+**Alternatives.** A floor for the coverage. A line that a test starts is not a line that a test examines, and a mutant tells the difference. The title gate alone, with a list of weak tests. The list gets old. A failure of each skipped test in CI. The limit of PLAN.LEAN then needs its measure on each runner, and D104 rejects that.
+
+**Limits.** An assertion can still examine too little. The mutation lane shows that, and a reader decides. The lane has no gate, because no full run gave a baseline. A plan on one computer estimates 57 minutes for `evaluate.ts`, with 2099 mutants. The runner starts the tests in a thread with a larger stack, thus SCHED.DEEP-CYCLE-BOUND shows as skipped in the lane.
+
+**SemVer.** No release: only tests and CI change.
+
+## D313 (2026-12-22): the generator gives a clause of a handler an effect kind of the world
+
+**Context.** From a review. The value at `op` of `handle` has no shape, thus `generate` gave it any JSON. Such a value names no effect kind, and only the empty list answers an effect. Most clauses also had both `do` and `abort`, or neither. The test GEN.REACH counted the kind `handle` as reached, but in the generated documents almost no clause answered an effect.
+
+**Decision.**
+
+- The rule `grant` of a kind names the path of the effect kinds of its clauses (CAP.GRANT). The generator reads that path, thus it needs no name of a kind.
+- An effect kind comes from the field `effects` of the types, or it is a kind above such a kind. It is a text or a list of keys (GEN.CLAUSES). The kind of an earlier clause can occur again, and then the first clause must answer.
+- The record around the effect kind is the clause. The clause gets one of its optional parts, because they are alternatives.
+- A part under the clauses prefers a kind that declares effects.
+- GEN.REACH counts the answers of the clauses in seven tiers: the plan, the plan without folds, the traced evaluation, the reference, and the three runs. Each tier of an evaluation gives one list of answers, and each tier of a run gives one list.
+
+**Alternatives.** An option of `generate` for the values at a path. Each caller then writes the same table for `handle`, and a new handler kind gets no clauses. A shape for effect kinds in the contract. A contract with the shape `none` permits each value on purpose, because the code gives `#VALUE!` for a bad one (HANDLE.VALUE).
+
+**Limits.** An effect that only the code of a runner causes, without a declaration in `effects`, gets no clause of its own kind.
+
+**SemVer.** PATCH: `generate` gives other documents for a world with a handler. The signature does not change.
+
+## D314 (2026-12-22): The property gates of trees use generated tree contracts
+
+**Context.** From a review. The gates TREE.ORDER-FREE, TREE.GRAPH-AGREES and PLAN.AGREES generated trees of the standard kinds `panel` and `box`. These kinds have no tree contract. Thus only written examples covered the circular attributes, the collections, the attributes with parameters, the generated subtrees and `forwards`. No test counted the evaluations in an open fixed point.
+
+**Decision.**
+
+- **One generator makes the kinds.** `generateTreeKinds` gives kinds with random contracts and the options of `generate` for their documents (GEN.TREES). The attributes have levels. An equation reads a lower level, an ancestor or an earlier sibling, thus the equations alone have no cycle of plain attributes.
+- **The circular equations are monotone.** They use `or`, `and`, a sum, the larger of two numbers and a comparison with a constant. Each of them has a finite number of values. One circular attribute counts to a small number with its own value, thus the plain attributes that read it change from round to round.
+- **A document prefers useful paths.** The new option `paths` of `generate` gives the full paths that the references of a part prefer. The parts `x` and `y` read each attribute. The other parts read only the ancestors, because an equation reads them.
+- **The three gates use four contracts.** Their seeds together use each table of a contract. A gate compares nodes by their places. A node of the reference has no place, thus its label compares it.
+- **Two metamorphic tests examine the rounds.** The first test puts a counter around each equation. An equation evaluates at most one time in a round, and the plan and the reference evaluate the same attributes in the same order. The second test gives the circular attributes the limits 1, 2, 3, 4, 100 and 1000. A larger limit changes no value.
+- **The rule TREE.ORDER-FREE is more exact.** An attribute can hold a tree of its own. An equation that reads the value of that tree gets the first error of its root, and the order of the fields decides that error. The generated contracts found this case.
+
+**Proof.** Three changes of the round memo of D213 each make the first test fail:
+
+- A memo that keeps nothing.
+- A memo that keeps the result of an earlier round.
+- A kept approximation that counts as final.
+
+The seeds 4, 5 and 13 are in the set because they find these changes.
+
+**Alternatives.**
+
+- *Contracts in the test files.* Each host that writes its own evaluators can use the generator, as it uses `generate` for its corpus.
+- *Random equations without levels.* Most documents then give `#CYCLE!`, and the gates compare few values.
+
+**Limits.**
+
+- An item of `children` can read a circular attribute that reads `children`. Then each round makes new nodes for the list, and a new node starts again. The fixed point does not become stable and gives `#CYCLE!`, also with equal values in each round. The generator makes no such document.
+- The error of an inner tree also ends the rounds of an open fixed point. Then the trace holds an approximation of a document that did not evaluate again. The gate compares no inner document of such a run.
+
+**SemVer.** PATCH: a new function and a new option of `generate`. The documents without the option stay the same.
+
+## D315 (2026-12-22): A walk of a host value keeps its own stack
+
+**Context.** From a review. D216 gave the walks of a fold their own stack. Other walks still called themselves for each level of a value. They were `encodeValue`, the JSON of a tree in each tier, the values of the stepper for host code, and the data of a language. A deep value of a host gave a `RangeError`, or a tier gave an error with the text of that exception.
+
+**Decision.**
+
+- **Each of these walks keeps a list of open containers.** The order of the visits, the result and the errors stay the same. A container of the result is new only where it was new before.
+- **Three more walks have the same change.** They are the codec of a configuration, the keys `argsKey` and `documentKey`, and the comparison of a merge. A search for functions that call themselves found them.
+- **A cycle has an answer.** The data half of a language gives the error of a value that is not JSON, with its path. Host code of the stepper gets a container that holds itself as it is. A merge compares two cycles as `docEquals` does. Each of them gave a `RangeError` before.
+- **The work count stays.** A second visit of a shared container still counts one point (WORK.SHARED).
+
+**Proof.** One test file gives each entry a value of 100,000 levels of lists and records. On the code before this change, 13 of its 16 tests fail. The other three compare small random values with a recursive walk, and they pass on both.
+
+**Alternatives.**
+
+- *A limit of the depth with a clear error.* The kernel already accepts a deep value in a `lit` (PLAN.DEEP). Then the same value fails only in some functions.
+- *One shared walk with functions for each case.* The walks differ in their errors, their work count and the time at which a copy starts. A general walk adds a call for each item of a hot path.
+
+**Limits.**
+
+- The walks of a document, for example the printer of a syntax and `check`, still use the stack. A document has the limit `maxDepth` (PLAN.DEPTH).
+- A deep value with a leaf that is not JSON becomes a term with one document for each level. Thus `decodeValue` gives `#DEPTH!` for it. A deep JSON value goes back.
+
+**SemVer.** PATCH: a call that gave a `RangeError` gives its result.
+
+## D316 (2026-12-22): Hot pure parts can run as generated JavaScript
+
+**Context.** The research of the staging tiers proposed a tier of generated JavaScript (R1, P5). A plan is a tree of closures. Each document costs one call, one result object and one test of the result. The proposal had a condition: a benchmark in CI shows a real gain first.
+
+**Decision.**
+
+- **`prepare` has the option `regions`, and the package exports `jsRegions`.** A region joins the documents of the formula kit that are next to each other into one function. The kinds are `lit`, `ref`, a strict operation, `if`, `and`, `or`, a list and a record.
+- **The host selects the plans.** A host gives the option for a plan that it evaluates many times. The kernel does not count evaluations, and a plan without the option stays the same.
+- **The closure stays the definition.** A region calls the closure of a document that it does not know. The quick read of a reference knows only plain data, and its closure takes each other case.
+- **The text of a region holds no data of a document.** Each text, key and function is an argument (PLAN.REGION-TEXT).
+- **One `try` and `catch` serves a region.** A local variable holds the site of the current host call, thus an exception gets the reason and the place of its closure.
+- **`agree` has the default tier `regions`.** Thus each corpus of generated documents compares the regions with the plan and the reference.
+- **A speed gate holds the gain.** `bench/regions.ts` compares the two plans for five hot parts, in each job of `bench.yml`. The limit of the ratio is 0.7 for a sum of two names, 0.55 for long paths and 0.4 for a price and a rule. It is 0.2 for a sum of 20 products. The two arms are in one run on one machine. The table of the gate also gives the number of evaluations that repay the compilation.
+
+**Proof.** Two CI jobs measured the ratio of the times of one evaluation, regions divided by closures, each with 8 rounds. Each cell gives the two jobs.
+
+| Hot part | Ratio | Evaluations that repay the compilation |
+| --- | --- | --- |
+| A sum of two names | 0.344, 0.358 | 53, 72 |
+| A price with a discount | 0.179, 0.174 | 175, 72 |
+| A rule with `and`, `or` and texts | 0.195, 0.200 | 95, 96 |
+| Paths of three and four steps | 0.275, 0.273 | 54, 46 |
+| A sum of 20 products | 0.088, 0.087 | 51, 54 |
+
+The compilation of a region took 2.0 to 4.4 times the time of the closures. Each limit of the gate is approximately two times the measured ratio.
+
+The tests compare each result, error, read and host call with the closures. Six wrong compilers, for example one that turns the branches of an `if`, each make a disagreement. The new tier found one fault: a table of operations that throws stopped the compilation. A test of the gate shows that it fails when the gain goes.
+
+**Alternatives.**
+
+- *A field `emit` for each kind of a host.* The interface of a region is then a public contract before a host needs it. A document of a host calls a region for each of its parts.
+- *A change of tier after a count of evaluations.* The count costs time at each evaluation, and the plan must keep its document. The rule PLAN.LEAN forbids that.
+- *Regions for each plan.* The compilation of a region is slower than the compilation of closures, and most plans of a reactive language evaluate only some times.
+
+**Limits.**
+
+- A list of reads makes each reference use its closure, thus a scheduler that records reads gets a smaller gain.
+- The kinds that bind names, a lazy operation, and a profile with `combine` or `omit` keep their closures.
+- A page with a content security policy without `unsafe-eval` gets no gain.
+
+**SemVer.** PATCH: a new option of `prepare`, new exports, and one more default tier of `agree`.

@@ -564,7 +564,7 @@ F-EXT-DOMAIN  [EXT.DOMAIN]
 The evaluator `tree.node` of the kinds `panel` and `box` gives the decorated tree of D16. Each node `ν` is a host thing, and each part `qa` is an attribute `a`. Each node keeps one cell `state(ν, a)` for each attribute, for one evaluation. The node reads `Γ.self` only through `resolve` (C4, D44). Thus the list of reads and the static facts hold the read of `self`.
 
 ```text
-T-NODE  [TREE.LAZY, TREE.RESULT, TREE.PURE, TREE.SELF]
+T-NODE  [TREE.LAZY, TREE.RESULT, TREE.DEEP, TREE.PURE, TREE.SELF]
     resolve(self) gives a node of an open tree  ⇒  F(tree.node) = ok(ν), and no attribute evaluates
     else                                    ⇒  ν is the root of a new tree, and F(tree.node) = json(ν)
     json(ν) gives each attribute in the order of the parts, with the JSON of each node in a value
@@ -859,7 +859,7 @@ The plan reads a profile when it compiles, and the reference reads it when it ev
 | C1 | Each context that the code gives a part or an effect has only the capabilities of the document. The check sees the context before the kernel narrows it. | CONFORM.NARROW |
 | C2 | Each effect is one that the contract declares. | CONFORM.EFFECTS |
 | C3 | A result that is a value comes after each eager part evaluates. Each lazy part that evaluates has some result that changes the result. | CONFORM.LAZY |
-| C4 | A pure kind causes no effect. Other values in the roots, with the same answers of `resolve`, give the same result. | CONFORM.PURE |
+| C4 | A pure kind causes no effect. Other values in the roots and other capabilities, with the same answers of `resolve`, give the same result. | CONFORM.PURE |
 | C5 | Two documents whose parts have other JSON and the same results give the same result. | CONFORM.SEALED |
 | C6 | An evaluator does not wait. A runner gives each wait of its parts to the host, and it gives back the answer of the host. | CONFORM.WAIT |
 | C7 | Each part gets the names of its scope rules and the names of its document, and no other name. | CONFORM.SCOPE |
@@ -877,7 +877,7 @@ The checks of a walker examine the rule R-WALKER (D137). The check `result` test
 
 The checks of the code of a `deref` are `result`, `local` and `has` (CONFORM.DEREF-RESULT, CONFORM.DEREF-LOCAL, CONFORM.DEREF-HAS). This code gets no context, thus C1 and the roots do not apply to it.
 
-The checks `typed` and `result` call the functions of a formula profile directly (CONFORM.PROFILE-SIGNATURE, CONFORM.PROFILE-EXT, CONFORM.PROFILE-FORM, D137). An operation keeps each signature, and an extension keeps its entry in `extTypes`. Each function gives the form of its type.
+The checks `typed` and `result` call the functions of a formula profile directly (CONFORM.PROFILE-SIGNATURE, CONFORM.PROFILE-EXT, CONFORM.PROFILE-FORM, D137). An operation keeps each signature, and an extension keeps its entry in `extTypes`. Each function gives the form of its type. The check `samples` gives a finding for a parameter of a signature with no member (CONFORM.PROFILE-MEMBERS, D311).
 
 ## Facts that SPEC did not state
 
@@ -1006,14 +1006,14 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
-| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.WIDE, FORMULA.SPEED, WORK.KEEPS, WORK.QUIET | They tell when the plan compiles, what it keeps and how fast it is. SIM-PLAN gives its meaning. |
+| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.WIDE, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS, WORK.QUIET | They tell when the plan compiles, what it keeps and how fast it is. SIM-PLAN gives its meaning. |
 | PLAN.PATH, PLAN.PATH-EXPORT, PLAN.PATH-READS, PLAN.PATH-ROUTE, PLAN.PATH-STD, PLAN.PATH-STD-SAME, PLAN.PATH-STD-AGREES, PLAN.PATH-STD-NAV, PLAN.PATH-STD-CACHE, PLAN.PATH-STD-WRAP | They are the compiled form of a path. R-SAME gives its meaning. |
 | PLAN.GUARD, PLAN.GUARD-NONE, PLAN.GUARD-BOUNDARY | A guard tests a value against a type at a boundary, and this page has no types. |
 | PLAN.TRACE, TRACE.*, HOP.*, DEREF.HOPS, READS.*, REF.READS | They tell what the trace, the hops and the list of reads record beside the result. |
 | VERB.DEFAULT, VERB.FORMAT | They tell the default of an option, and that a merge can add a verb. L-KIND and L-DEFAULT serve each verb. |
 | REF.FORMULA, REF.TREE, REF.RESOLVE, REF.EFFECTS, REF.RUN, VERB.AGREE, STEPPER.* | They tell which code reads the rules of this page. |
-| AGREE.VALUES, AGREE.ERRORS, AGREE.TIER, AGREE.LEAN, AGREE.STEPPER, AGREE.MOCK, AGREE.MUTANT, AGREE.COMPLETE, AGREE.DIMENSIONS, AGREE.FAILURES-NAMED, SPEC.SEEDS, RUN.AGREES, RUN.AGREES-READS, RUN.AGREES-ONE-REPLAYER, RUN.AGREES-EQUATIONS, WORK.AGREES, CONFORM.*, SEM.* | They are the tests of the rules and of the obligations. |
+| AGREE.VALUES, AGREE.ERRORS, AGREE.TIER, AGREE.LEAN, AGREE.STEPPER, AGREE.MOCK, AGREE.MUTANT, AGREE.COMPLETE, AGREE.DIMENSIONS, AGREE.REGIONS, AGREE.FAILURES-NAMED, SPEC.SEEDS, RUN.AGREES, RUN.AGREES-READS, RUN.AGREES-ONE-REPLAYER, RUN.AGREES-EQUATIONS, WORK.AGREES, CONFORM.*, SEM.* | They are the tests of the rules and of the obligations. |
 | RUN.LISTENER, RUN.ALL-QUEUE | They tell how many listeners and reactions a run keeps in the host. ABORT and ALL give the results. |
 | RUN.RECORD, RUN.REPLAY-MISMATCH, RUN.REPLAY-RUNS, RUN.REPLAY-ORDER, RUN.REPLAY-JSON, RUN.REPLAY-CAUSES, RUN.REPLAY-HIDDEN, RUN.REPLAY-FIELDS, RUN.REPLAY-CAUSE-PARTS, RUN.REPLAY-CAUSE-ITEMS, RUN.REPLAY-SHARED, RUN.REPLAY-SHARED-VALUES, RUN.REPLAY-GOLDEN | A recorder and a replayer are one `perform` of the host. X-RUN and ALL give their part in a run. |
 | DURABLE.*, SCHED.* | They evaluate documents by the judgment 4 and keep the results (D30, D31, D135). |
-| EXT.ENCODE, EXT.ROUNDTRIP, EXT.SPECIFIC, EXT.TIE | They write a value of the host as a document. F-EXT-DOMAIN reads such a document. |
+| EXT.ENCODE, EXT.DEEP, EXT.ROUNDTRIP, EXT.SPECIFIC, EXT.TIE | They write a value of the host as a document. F-EXT-DOMAIN reads such a document. |
