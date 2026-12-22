@@ -169,14 +169,17 @@ describe("a document that holds one object at more than one place", () => {
     expect(prepare(shallow, deep).evaluate()).toEqual(prepare(shallow, JSON.parse(JSON.stringify(deep))).evaluate());
   });
 
+  // A maxWork under the default does not make the limit of the compilation smaller.
+  const limited = formulaMachine(PROFILE, { maxWork: 1 });
+  const ctx: Context = makeContext({ x: 1 });
+
   it("[PLAN.SHARED-WORK] a shared part that is not closed counts each compilation again, and past the limit the plan gives #WORK!", () => {
     const open = (levels: number): unknown => chain(levels, add(ref("names", "x"), 1));
-    // A maxWork under the default does not make the limit of the compilation smaller.
-    const limited = formulaMachine(PROFILE, { maxWork: 1 });
-    const ctx: Context = makeContext({ x: 1 });
     expect(prepare(limited, open(10)).evaluate(ctx).ok).toBe(true);
     expect(errorOf(prepare(limited, open(60)).evaluate(ctx))).toBe("#WORK!");
-    // A trace has a node for each place, thus it shares no code.
+  });
+
+  it("[PLAN.SHARED-WORK] a trace has a node for each place, thus it shares no code, and past the limit it gives #WORK!", () => {
     expect(errorOf(prepare(limited, chain(60, 1), { trace: true }).evaluate(ctx))).toBe("#WORK!");
   });
 

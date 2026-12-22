@@ -1,8 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
 /** The patch of the workflow files that waits for a person with the right to change them. It goes away when the patch is in. */
-const PATCH = new URL("../../../notes/workflow-changes.patch", import.meta.url);
-const WORKFLOWS = new URL("../../../.github/workflows/", import.meta.url);
+const PATCH = join(ROOT, "notes", "workflow-changes.patch");
+const WORKFLOWS = join(ROOT, ".github", "workflows");
 
 /**
  * This function gives the text of a file after the hunks of its patch. A hunk that the file already has changes nothing.
@@ -28,6 +32,6 @@ export function patched(text: string, patch: string, path: string): string {
 
 /** This function gives the text of a workflow of this repository, with the patch that waits under `notes/`. */
 export function workflowText(name: string): string {
-  const text = readFileSync(new URL(name, WORKFLOWS), "utf8");
+  const text = readFileSync(join(WORKFLOWS, name), "utf8");
   return existsSync(PATCH) ? patched(text, readFileSync(PATCH, "utf8"), `.github/workflows/${name}`) : text;
 }
