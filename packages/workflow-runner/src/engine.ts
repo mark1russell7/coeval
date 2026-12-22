@@ -7,8 +7,10 @@ import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type FormulaEngine, type ProcedureInfo, checkWorkflow, formulaLanguage, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts";
-import { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
-import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, inSpan, isError, jobSpan, runSpan, stepSpan } from "./telemetry.ts";
+import { type RunDoubt, doubtsOf, reopening } from "./doubt.ts";
+import { type ReconcileMoment, observeReconcile } from "./doubt-telemetry.ts";
+import { type EndEntry, type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, endOf, isReopen } from "./record.ts";
+import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, inSpan, isError, jobSpan, runSpan, settleSpan, stepSpan } from "./telemetry.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
 export interface RunnerProcedure extends ProcedureInfo {
@@ -29,6 +31,8 @@ export interface ProcedureCall {
   readonly key: string;
   /** The number of the try, from 1. */
   readonly try: number;
+  /** The number of the call in its try, from 1. Only the answer `not-happened` with `again` gives a second call in one try. */
+  readonly call: number;
   /** The workspace that runs the workflow. */
   readonly workspace: string;
   /**
@@ -61,7 +65,7 @@ export interface WorkflowOfCall {
 
 /**
  * One question to the `reconcile` port: did the call of an open effect happen? The record holds the start of the call
- * and no outcome. The host finds the call by the key and the try, as the `call` port got them.
+ * and no outcome. The host finds the call by the key, the try and the number `call`, as the `call` port got them.
  */
 export interface ReconcileRequest {
   /** The run id. */
@@ -74,9 +78,16 @@ export interface ReconcileRequest {
   readonly key: string;
   /** The number of the try of the call, from 1. */
   readonly try: number;
+  /** The number of the call in its try, from 1. */
+  readonly call: number;
+  /**
+   * The moment of the question. `resume`: a resume found the open call. `limit`: the time limit of the step ended during the call, and
+   * the call can still run. `settle`: the host called `settle` for a run in doubt.
+   */
+  readonly moment: ReconcileMoment;
   /** The path of the procedure, for example `["repo", "write"]`. */
   readonly procedure: readonly string[];
-  /** The inputs of the call, as the `call` port got them. */
+  /** The inputs of the call, as the `call` port got them. At the moment `settle` they come from the record, after the redaction. */
   readonly inputs: Readonly<Record<string, unknown>>;
   /** The workspace that runs the workflow. */
   readonly workspace: string;
@@ -91,16 +102,20 @@ export interface ReconcileRequest {
  *
  * - `happened`: the call happened, and `outcome` is its outcome. The runner records it and does not call again.
  * - `not-happened`: the call did not happen, and it cannot happen later. The try fails, and the retry rule of the step applies.
- * - `unknown`: the host does not know. The step and the run end as `in-doubt`.
+ *   With `again: true`, the runner calls again in the same try. The new call has the same key and try, and the next number `call`.
+ * - `running`: the call still runs. The runner waits `after` milliseconds and asks again. The default wait grows from 1 second.
+ *   Only the time limit of the step or the loss of the lease ends these questions.
+ * - `unknown`: the host does not know. The step and the run end as `in-doubt`. A later `settle` can end the doubt.
  *
- * The host finds the call by the key and the try. Each try of an effect has the same key, thus the key alone does not
+ * The host finds the call by the key, the try and the number `call`. Each call of an effect has the same key, thus the key alone does not
  * name one call. The host gives
  * `not-happened` only when it can stop a late arrival of the call. It gives `happened` with `ok: true` only with the full
  * value of the call. Each question on one call gets the same answer.
  */
 export type ReconcileAnswer =
   | { readonly kind: "happened"; readonly outcome: Outcome }
-  | { readonly kind: "not-happened"; readonly why: string }
+  | { readonly kind: "not-happened"; readonly why: string; readonly again?: boolean }
+  | { readonly kind: "running"; readonly why: string; readonly after?: number }
   | { readonly kind: "unknown"; readonly why: string };
 
 /** One question to the grant check. */
@@ -147,8 +162,16 @@ export interface RunnerLimits {
   readonly loops?: number;
   /** The most runs in the trace of the origin of a run. The runner refuses a run with more. The default is 64. */
   readonly origin?: number;
-  /** The most time of one question to the `reconcile` port, in milliseconds. With no answer in this time, the effect stays in doubt. The default is 30000. */
+  /**
+   * The most time to an answer of the `reconcile` port, in milliseconds. After a throw, the runner waits and asks again in this time.
+   * With no answer in this time, the effect stays in doubt. An answer `running` starts the time again. The default is 30000.
+   */
   readonly reconcile?: number;
+  /**
+   * The grace time after the time limit of a step, in milliseconds. A call without an outcome gets a question to the `reconcile` port in it, and
+   * the call itself can still give its outcome. The first of the two ends the doubt. The default is 5000. The value 0 asks nothing.
+   */
+  readonly reconcileGrace?: number;
   /**
    * The shortest wait that releases the lease of a run, in milliseconds. When each running job of a run waits, and each
    * wait has this time or more left, the runner releases the lease. It takes the lease again at the end of the first wait.
@@ -217,9 +240,10 @@ export interface RunnerOptions {
   /** The store of the records. */
   readonly store: RunStore;
   /**
-   * The reconcile port. At a resume, the runner asks it about an open effect of a procedure that is not idempotent,
-   * after the grant check. These give `in-doubt`: no port, an unknown answer, a throw, an answer of a wrong shape, and
-   * no answer in the limit `reconcile`. An effect with other inputs than its recorded start gets no question.
+   * The reconcile port. The runner asks it about an open effect of a procedure that is not idempotent. The moments are a resume
+   * after the grant check, the time limit of a step, and a call of `settle`. These give `in-doubt`: no port, an unknown answer, an
+   * answer of a wrong shape, and no answer in the limit `reconcile`. After a throw, the runner asks again in that limit.
+   * An effect with other inputs than its recorded start gets no question.
    */
   readonly reconcile?: (request: ReconcileRequest) => ReconcileAnswer | Promise<ReconcileAnswer>;
   /** The clock of the time limits and the retry waits. */
@@ -281,6 +305,21 @@ export interface RunResult {
   readonly entries: readonly RunEntry[];
   /** The outputs of the workflow, from its field `outputs`, with the names `inputs` and `jobs`. Only a run that succeeded has them. */
   readonly outputs?: Readonly<Record<string, unknown>>;
+  /** Only from `settle`: the calls of the run that are still in doubt, with the reason. The run is not open again then. */
+  readonly doubts?: readonly (RunDoubt & { readonly why: string })[];
+}
+
+/** A request to end the doubt of a run. */
+export interface SettleRequest {
+  /** The run id. */
+  readonly run: string;
+  /**
+   * The answers of a person or of the host, by the address `at` of the call. `doubtsOf` gives the calls. The runner asks the `reconcile` port
+   * about each call with no answer here.
+   */
+  readonly answers?: readonly { readonly at: string; readonly answer: ReconcileAnswer }[];
+  /** The person or the system that gives the answers. The record keeps it in the outcome of each call, after the redaction. */
+  readonly by?: string;
 }
 
 /** The runner of a workflow. */
@@ -299,6 +338,13 @@ export interface WorkflowRunner {
    * A run that this runner runs at the time is not in the report.
    */
   readonly recover: (options?: RecoverOptions) => Promise<RecoverReport>;
+  /**
+   * This function ends the doubt of a run that ended as `in-doubt` (D323). It takes the answers of the request, and it asks the
+   * `reconcile` port about the other calls. With an answer for each call, the run is open again and goes on from its record.
+   * Else the record does not change, and the result has the open calls in `doubts`. An open run resumes, and another end stays.
+   * The first answer about a call wins. The host checks that the caller can settle the run.
+   */
+  readonly settle: (request: SettleRequest) => Promise<RunResult>;
 }
 
 /** The options of a recovery. */
@@ -369,6 +415,12 @@ class Parked extends Error {
 /** The prior record of a run, as maps for a resume. */
 interface Prior {
   readonly ends: ReadonlyMap<string, Outcome>;
+  /** The addresses of the calls that did not happen, with a next call in the same try. */
+  readonly again: ReadonlySet<string>;
+  /** The first refusal or doubt of a step that holds, with its reason. It stops the run also after a resume. */
+  readonly halt?: { readonly status: "refused" | "in-doubt"; readonly why: string };
+  /** The times between an end in doubt and its `settle`. They do not count for a time limit of a job or a loop. */
+  readonly pauses: readonly { readonly from: number; readonly to: number }[];
   readonly starts: ReadonlyMap<string, RunEntry & { readonly type: "effect-start" }>;
   readonly steps: ReadonlyMap<string, RunEntry & { readonly type: "step-end" }>;
   readonly jobs: ReadonlyMap<string, RunEntry & { readonly type: "job-end" }>;
@@ -380,7 +432,7 @@ interface Prior {
   readonly passes: ReadonlyMap<string, ReadonlyMap<number, PassEntry>>;
   /** The entry `child` of each call of a workflow, by the idempotency key of the call. */
   readonly children: ReadonlyMap<string, ChildEntry>;
-  readonly end?: RunEntry & { readonly type: "end" };
+  readonly end?: EndEntry;
 }
 
 /** The entry that names the run of a call of a workflow. */
@@ -397,8 +449,19 @@ function jobOfInstance(instance: string): string {
   return /^[^/[]*/.exec(instance)?.[0] ?? instance;
 }
 
+/** The reason of the end of a step whose record stops after its last transition. */
+const LATE_END = "The record ended after the last transition of the step.";
+
+/** This function gives the time in doubt after the time `since`, in milliseconds. */
+function pausedAfter(prior: Prior, since: number): number {
+  return prior.pauses.reduce((sum, { from, to }) => sum + (from >= since ? Math.max(0, to - from) : 0), 0);
+}
+
 function priorOf(entries: readonly RunEntry[]): Prior {
   const ends = new Map<string, Outcome>();
+  const again = new Set<string>();
+  const halts = new Map<string, "refused" | "in-doubt">();
+  const pauses: { from: number; to: number }[] = [];
   const starts = new Map<string, RunEntry & { readonly type: "effect-start" }>();
   const steps = new Map<string, RunEntry & { readonly type: "step-end" }>();
   const jobs = new Map<string, RunEntry & { readonly type: "job-end" }>();
@@ -411,23 +474,42 @@ function priorOf(entries: readonly RunEntry[]): Prior {
   };
   const passes = new Map<string, Map<number, PassEntry>>();
   const children = new Map<string, ChildEntry>();
-  let end: (RunEntry & { readonly type: "end" }) | undefined;
+  let end: EndEntry | undefined;
   for (const entry of entries) {
     if (entry.type === "rows") begin(entry.job, entry.time);
     else if (entry.type === "transition" && entry.machine === "workflow.step") begin(jobOfInstance(entry.instance), entry.time);
     if (entry.type === "effect-start") starts.set(entry.at, entry);
-    else if (entry.type === "effect-end") ends.set(entry.at, entry.outcome);
-    else if (entry.type === "child") children.set(entry.key, entry);
+    else if (entry.type === "effect-end") {
+      ends.set(entry.at, entry.outcome);
+      if (entry.again === true) again.add(entry.at);
+    } else if (entry.type === "child") children.set(entry.key, entry);
     else if (entry.type === "step-end") steps.set(entry.instance, entry);
     else if (entry.type === "job-end") jobs.set(entry.instance, entry);
     else if (entry.type === "rows") rows.set(entry.job, entry.rows);
     else if (entry.type === "pass") passes.set(entry.instance, (passes.get(entry.instance) ?? new Map<number, PassEntry>()).set(entry.pass, entry));
     else if (entry.type === "transition" && entry.machine === "workflow.step") {
       const was = states.get(entry.instance) ?? { state: "pending", runs: 0 };
-      states.set(entry.instance, { state: entry.to, runs: was.runs + (entry.to === "running" ? 1 : 0), ...(entry.due === undefined ? {} : { due: entry.due }) });
+      const settles = entry.on === "settle";
+      states.set(entry.instance, { state: entry.to, runs: was.runs + (entry.to === "running" && !settles ? 1 : 0), ...(entry.due === undefined ? {} : { due: entry.due }) });
+      if (entry.to === "refused" || entry.to === "in-doubt") halts.set(entry.instance, entry.to);
+      if (settles) {
+        // The step goes on in the same try, so its end, the end of its loop and the end of its job hold no more.
+        halts.delete(entry.instance);
+        steps.delete(entry.instance);
+        steps.delete(entry.instance.replace(/#\d+$/, ""));
+        jobs.delete(jobOfInstance(entry.instance));
+      }
     } else if (entry.type === "end") end = entry;
+    else if (isReopen(entry)) {
+      for (const [job, was] of jobs) if (was.status === "in-doubt" || was.status === "cancelled") jobs.delete(job);
+      if (end !== undefined) pauses.push({ from: end.time, to: entry.time });
+      end = undefined;
+    }
   }
-  return { ends, starts, steps, jobs, rows, states, jobStarts, passes, children, ...(end === undefined ? {} : { end }) };
+  const [first] = halts;
+  const why = first === undefined ? undefined : readRecord(steps.get(first[0])?.value)?.["why"];
+  const halt = first === undefined ? undefined : { status: first[1], why: typeof why === "string" ? why : LATE_END };
+  return { ends, again, starts, steps, jobs, rows, states, jobStarts, passes, children, pauses, ...(halt === undefined ? {} : { halt }), ...(end === undefined ? {} : { end }) };
 }
 
 /** The short hash of a matrix row. The address of a row does not change when the order of the rows changes. */
@@ -572,25 +654,34 @@ function runsText(runs: readonly RunOrigin[]): string {
   return runs.length > 5 ? `${shown} and ${String(runs.length - 5)} more` : shown;
 }
 
+/** An answer of the reconcile port after its check: an outcome to record, or the reason of a doubt. */
+type Answer =
+  | { readonly kind: "happened" | "not-happened"; readonly outcome: Outcome; readonly again?: boolean }
+  | { readonly kind: "running" | "unknown" | "invalid"; readonly doubt: string; readonly after?: number };
+
 /**
  * This function reads an answer of the reconcile port. It gives the outcome to record, or the reason of a doubt. The
  * outcome gets the redaction and the size limit of a call. An answer of a wrong shape gives a doubt.
  */
-function readAnswer(given: unknown, redact: (value: unknown) => unknown, outcomeBytes: number): { readonly outcome: Outcome } | { readonly doubt: string } {
+function readAnswer(given: unknown, redact: (value: unknown) => unknown, outcomeBytes: number): Answer {
   const answer = readRecord(given);
   const reason = (value: unknown): string => String(redact(typeof value === "string" ? value : ""));
-  if (answer?.["kind"] === "unknown") return { doubt: `The host does not know if the call happened: ${reason(answer["why"])}` };
-  if (answer?.["kind"] === "not-happened") return { outcome: { ok: false, code: "#LOST!", why: `The host tells that the call did not happen: ${reason(answer["why"])}` } };
+  if (answer?.["kind"] === "running") {
+    const after = answer["after"];
+    return { kind: "running", doubt: `The host tells that the call still runs: ${reason(answer["why"])}`, ...(typeof after === "number" && Number.isFinite(after) && after > 0 ? { after } : {}) };
+  }
+  if (answer?.["kind"] === "unknown") return { kind: "unknown", doubt: `The host does not know if the call happened: ${reason(answer["why"])}` };
+  if (answer?.["kind"] === "not-happened") return { kind: "not-happened", ...(answer["again"] === true ? { again: true } : {}), outcome: { ok: false, code: "#LOST!", why: `The host tells that the call did not happen: ${reason(answer["why"])}` } };
   const outcome = answer?.["kind"] === "happened" ? readRecord(answer["outcome"]) : undefined;
   if (outcome?.["ok"] === true && "value" in outcome) {
     const value = redact(outcome["value"]) ?? null;
     const bytes = JSON.stringify(value).length;
-    return { outcome: bytes > outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(outcomeBytes)}.` } : { ok: true, value } };
+    return { kind: "happened", outcome: bytes > outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(outcomeBytes)}.` } : { ok: true, value } };
   }
   if (outcome?.["ok"] === false && typeof outcome["code"] === "string" && outcome["code"].startsWith("#") && !RUNNER_CODES.has(outcome["code"])) {
-    return { outcome: { ok: false, code: outcome["code"], why: reason(outcome["why"]) } };
+    return { kind: "happened", outcome: { ok: false, code: outcome["code"], why: reason(outcome["why"]) } };
   }
-  return { doubt: "The reconcile port gave an answer of a wrong shape." };
+  return { kind: "invalid", doubt: "The reconcile port gave an answer of a wrong shape." };
 }
 
 /** The codes that only the runner gives. An answer of the reconcile port with one of them has a wrong shape. */
@@ -634,10 +725,43 @@ interface RunWait {
   readonly children?: readonly string[];
 }
 
+/** The end of one try of a step. */
+type TryEnd =
+  | { readonly kind: "ok"; readonly value: unknown }
+  | { readonly kind: "fail" | "expired"; readonly code: string; readonly why: string }
+  | { readonly kind: "halt"; readonly code: string; readonly status: "refused" | "in-doubt"; readonly why: string };
+
+/** The question for an open effect, with no moment and no signal, and the name of its procedure. */
+interface Question {
+  readonly request: Omit<ReconcileRequest, "moment" | "signal">;
+  readonly name: string;
+}
+
+/** This function gives the address of an effect in its scope, from the kernel. */
+function kernelAddress(effect: Effect): string {
+  return effect.address ?? `#${String(effect.index)}`;
+}
+
+/** This function gives the address of one call in the record. A second call in the same try adds its number, for example `~2`. */
+function addressOf(instance: string, attempt: number, effect: Effect, number: number): string {
+  return `${instance}@${String(attempt)}/${kernelAddress(effect)}${number === 1 ? "" : `~${String(number)}`}`;
+}
+
+/** This function gives the result of a run from its recorded end. */
+function resultOf(run: string, end: EndEntry, entries: readonly RunEntry[]): RunResult {
+  return { run, status: end.status, why: end.why, entries, ...(end.outputs === undefined ? {} : { outputs: end.outputs }) };
+}
+
+/** The most times that `settle` reads the record of a run again after a conflict. */
+const SETTLE_TRIES = 3;
+
+/** The wait before a second question to the reconcile port: 1 second, then twice the last wait. */
+const ASK_AGAIN = { base: 1000, factor: 2 } as const;
+
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, releaseWait: 60_000, repeatPasses: 100 };
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, reconcileGrace: 5000, releaseWait: 60_000, repeatPasses: 100 };
 
 /** The most bytes of the value `carry` of one pass of a repeated step, as JSON text (D254). */
 const CARRY_BYTES = 10_000;
@@ -749,6 +873,152 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     return { run: id, span };
   }
 
+  /** This function tells if the runner itself starts the workflow of a procedure. The record names the run, thus a second call gives the same run. */
+  function startsWorkflow(info: RunnerProcedure): boolean {
+    return info.workflow === true && options.workflow !== undefined;
+  }
+
+  /** This function tells if a second call of a procedure is safe. A call with no outcome of another procedure is in doubt. */
+  function repeats(info: RunnerProcedure): boolean {
+    return info.idempotent === true || startsWorkflow(info);
+  }
+
+  /** This function gives the facts of a procedure by its name with dots. An own key only: a path as `constructor` names no procedure. */
+  function factsOf(name: string): RunnerProcedure | undefined {
+    return Object.hasOwn(options.procedures, name) ? options.procedures[name] : undefined;
+  }
+
+  /** This function asks the grant port. A throw and an answer of a wrong shape are a refusal. */
+  async function grantOf(from: string, access: "read" | "write", target: unknown): Promise<AccessAnswer> {
+    if (typeof target !== "string" || target === "") return { ok: false, why: "The target workspace is not a text." };
+    try {
+      const given = await options.access({ from, access, target });
+      return isRecord(given) && given["ok"] === true ? { ok: true, why: String(given["why"] ?? "") } : { ok: false, why: String(fieldsOrEmpty(given)["why"] ?? "The grant check gave no grant.") };
+    } catch (error) {
+      return { ok: false, why: `The grant check failed: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+
+  /**
+   * This function asks the reconcile port one time, with its own timer of `left` milliseconds. Thus a port that does not read the signal
+   * cannot keep the run. `within` is the whole time for the text of a missing answer.
+   */
+  async function askHost(request: ReconcileRequest, left: number, within: number, span: WorkflowSpan | undefined): Promise<Answer | { readonly kind: "error" | "none"; readonly doubt: string }> {
+    const late = new AbortController();
+    let cancel: (() => void) | undefined;
+    const timer = new Promise<typeof LATE>((resolve) => {
+      cancel = options.clock.after(left, () => {
+        late.abort(new Error("The time limit of the reconcile port ended."));
+        resolve(LATE);
+      });
+    });
+    const answered = (answer: Answer | { readonly kind: "error" | "none"; readonly doubt: string }): typeof answer => {
+      observeReconcile(answer.kind, request.moment, span);
+      return answer;
+    };
+    try {
+      const given: unknown = await Promise.race([Promise.resolve(options.reconcile?.({ ...request, signal: AbortSignal.any([request.signal, late.signal]) })), timer]);
+      return answered(given === LATE ? { kind: "none", doubt: `The reconcile port gave no answer in ${String(within / 1000)} seconds.` } : readAnswer(given, options.redact, limits.outcomeBytes));
+    } catch (error) {
+      return answered({ kind: "error", doubt: `The reconcile port failed: ${String(options.redact(error instanceof Error ? error.message : String(error)))}` });
+    } finally {
+      cancel?.();
+    }
+  }
+
+  async function settle(request: SettleRequest): Promise<RunResult> {
+    const from = activeContext();
+    // A run of this process can be at its end in doubt.
+    await active.get(request.run)?.catch(() => undefined);
+    const first = (await options.store.read(request.run))[0];
+    if (first?.type !== "start") throw new Error(`The run ${request.run} has no record.`);
+    const span = settleSpan(first, valueOf(first.doc)["name"], from, options.redact);
+    return inSpan(span, () => settleRun(first, request, span), (end) => end);
+  }
+
+  /** The body of `settle`. The appends go one by one through the fence of the store: after a conflict, the function reads the record again. */
+  async function settleRun(start: RunEntry & { readonly type: "start" }, request: SettleRequest, span: WorkflowSpan): Promise<RunResult> {
+    const id = start.run;
+    const answers = new Map((request.answers ?? []).map(({ at, answer }) => [at, answer]));
+    for (let tries = 1; ; tries += 1) {
+      const entries = await options.store.read(id);
+      const end = endOf(entries);
+      if (end === undefined) return resume(id);
+      if (end.status !== "in-doubt") return resultOf(id, end, entries);
+      const unknown = [...answers.keys()].find((at) => !entries.some((entry) => entry.type === "effect-start" && entry.at === at));
+      if (unknown !== undefined) throw new Error(`The run ${id} has no call at the address ${unknown}.`);
+      const doubts = doubtsOf(entries, (name) => {
+        const info = factsOf(name);
+        return info === undefined || !repeats(info);
+      });
+      span.set({ [WORKFLOW_ATTRIBUTES.doubts]: doubts.length });
+      const open: (RunDoubt & { why: string })[] = [];
+      const writes: RunEntry[] = [];
+      for (const doubt of doubts) {
+        const given = await answerOf(start, doubt, answers.get(doubt.at), writes, span);
+        if ("doubt" in given) open.push({ ...doubt, why: given.doubt });
+        else {
+          const again = given.again === true && doubt.call < limits.tries;
+          const by = answers.has(doubt.at) && request.by !== undefined ? { by: String(options.redact(request.by)) } : {};
+          writes.push({ type: "effect-end", at: doubt.at, outcome: given.outcome, time: wall(), reconciled: true, ...(again ? { again } : {}), ...by });
+        }
+      }
+      if (open.length > 0) return { ...resultOf(id, end, entries), doubts: open };
+      let seq = entries.length;
+      try {
+        for (const entry of [...writes, ...reopening(entries, wall())]) {
+          await options.store.append(id, seq, entry);
+          seq += 1;
+        }
+      } catch (error) {
+        // Another answer came first. Its outcomes are in the record now, and this function looks at the rest.
+        if (error instanceof RecordConflict && tries < SETTLE_TRIES) continue;
+        throw error;
+      }
+      return resume(id);
+    }
+  }
+
+  /**
+   * This function gives the answer for a call at `settle`: the given answer, or the answer of the reconcile port. The port gets the
+   * question only after the grant check, so a workspace with no grant gets no fact about the call. The grants go to `writes`.
+   */
+  async function answerOf(start: RunEntry & { readonly type: "start" }, doubt: RunDoubt, given: ReconcileAnswer | undefined, writes: RunEntry[], span: WorkflowSpan): Promise<Answer | { readonly doubt: string }> {
+    if (given !== undefined) {
+      const answer = readAnswer(given, options.redact, limits.outcomeBytes);
+      observeReconcile(answer.kind, "settle", span);
+      return answer.kind === "invalid" ? { doubt: "The answer has a wrong shape." } : answer;
+    }
+    if (options.reconcile === undefined) return { doubt: "The request has no answer about the call, and the host has no reconcile port." };
+    const info = factsOf(doubt.procedure);
+    if (info === undefined) return { doubt: `No procedure ${doubt.procedure} is known, thus no grant covers it.` };
+    const inputs = fieldsOrEmpty(doubt.payload);
+    for (const access of ["read", "write"] as const) {
+      for (const input of info.workspaces?.[access] ?? []) {
+        for (const target of inputTargets(inputs, input, undefined, workspaceDefaultOf(info.workspaces, input, start.owner))) {
+          const answer = await grantOf(start.owner, access, target.value);
+          if (!answer.ok) return { doubt: `The workspace ${start.owner} cannot ${access} the input ${target.at.join(".")} of ${doubt.procedure}: ${answer.why}` };
+          writes.push({ type: "grant", at: doubt.at, from: start.owner, access, target: String(target.value), ok: true, why: answer.why, time: wall() });
+        }
+      }
+    }
+    const question: ReconcileRequest = {
+      run: start.run,
+      step: doubt.step,
+      at: doubt.at,
+      key: doubt.key,
+      try: doubt.try,
+      call: doubt.call,
+      moment: "settle",
+      procedure: doubt.procedure.split("."),
+      inputs,
+      workspace: start.owner,
+      started: doubt.started,
+      signal: new AbortController().signal,
+    };
+    return askHost(question, limits.reconcile, limits.reconcile, span);
+  }
+
   /** This function resumes a run one time. `begun` is the span of a new run. */
   function resume(id: string, recovery = false, begun?: WorkflowSpan): Promise<RunResult> {
     const running = active.get(id);
@@ -784,7 +1054,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
   /** This function gives the last lease of a record with no end. */
   function leaseOf(entries: readonly RunEntry[]): LeaseEntry | undefined {
-    return entries.some((entry) => entry.type === "end") ? undefined : entries.findLast((entry) => entry.type === "lease");
+    if (endOf(entries) !== undefined) return undefined;
+    // The end of a run ends its lease. Thus a lease from before a `settle` is not the lease of the open run.
+    const last = entries.findLast((entry) => entry.type === "lease" || isReopen(entry));
+    return last?.type === "lease" ? last : undefined;
   }
 
   /** A release ends the lease at once, also for a reader with another wall clock. */
@@ -802,7 +1075,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     let free = lease.due === undefined ? Infinity : lease.due + limits.lease;
     for (const child of lease.children ?? []) {
       const entries = await options.store.read(child);
-      const end = entries.findLast((entry) => entry.type === "end");
+      const end = endOf(entries);
       // A host can remove the record of a run that ended. Then the wait has no end in the store, and the resume decides.
       if (entries.length === 0) return 0;
       if (end !== undefined) free = Math.min(free, lease.holder === holder ? 0 : end.time + limits.lease);
@@ -831,8 +1104,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     const first = entries[0];
     if (first?.type !== "start") throw new Error(`The run ${id} has no record.`);
     const prior = priorOf(entries);
-    if (prior.end !== undefined) return { end: { run: id, status: prior.end.status, why: prior.end.why, entries, ...(prior.end.outputs === undefined ? {} : { outputs: prior.end.outputs }) } };
-    const lease = entries.findLast((entry) => entry.type === "lease");
+    if (prior.end !== undefined) return { end: resultOf(id, prior.end, entries) };
+    const lease = leaseOf(entries);
     const released = lease !== undefined && isRelease(lease);
     if (released && recovery) {
       const free = await freeAt(lease);
@@ -913,6 +1186,18 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private readonly document: string;
     private readonly entries: RunEntry[];
     private readonly prior: Prior;
+    /** The outcome of each effect in the record, also of the effects of this process. */
+    private readonly ends: Map<string, Outcome>;
+    /** The addresses of the calls that did not happen, with a next call in the same try. */
+    private readonly again: Set<string>;
+    /** The write of each outcome of this process. The first outcome of a call wins, and a later one waits for the same write. */
+    private readonly outcomes = new Map<string, Promise<void>>();
+    /** The question about each open effect of a procedure that is not idempotent, for the time limit of its step. */
+    private readonly questions = new Map<string, Question>();
+    /** The span of each step instance that runs in this process, for the events of the questions. */
+    private readonly spans = new Map<string, WorkflowSpan>();
+    /** The grace time of a step waits here for the outcome of the call itself, by the address of the call. */
+    private readonly arrivals = new Map<string, () => void>();
     /** The span of the run. The spans of its jobs are below it. */
     private readonly span: WorkflowSpan;
 
@@ -928,6 +1213,9 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       for (const entry of entries) if (entry.type === "transition" && entry.machine === "workflow.run") state = entry.to;
       this.runState = state;
       this.event = eventValueOf(first.trigger);
+      this.halt = prior.halt;
+      this.ends = new Map(prior.ends);
+      this.again = new Set(prior.again);
       // A job id and a step id have no `#`, thus only the instance of a pass has one.
       this.passCount = [...prior.states.keys()].filter((instance) => instance.includes("#")).length;
     }
@@ -974,16 +1262,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
 
     private async ask(at: string, access: "read" | "write", target: unknown, from = this.first.owner): Promise<AccessAnswer> {
-      let answer: AccessAnswer;
-      if (typeof target !== "string" || target === "") answer = { ok: false, why: "The target workspace is not a text." };
-      else {
-        try {
-          const given = await options.access({ from, access, target });
-          answer = isRecord(given) && given["ok"] === true ? { ok: true, why: String(given["why"] ?? "") } : { ok: false, why: String(fieldsOrEmpty(given)["why"] ?? "The grant check gave no grant.") };
-        } catch (error) {
-          answer = { ok: false, why: `The grant check failed: ${error instanceof Error ? error.message : String(error)}` };
-        }
-      }
+      const answer = await grantOf(from, access, target);
       await this.write({ type: "grant", at, from, access, target: typeof target === "string" ? target : JSON.stringify(target ?? null), ok: answer.ok, why: answer.why, time: wall() });
       return answer;
     }
@@ -1250,7 +1529,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     /** One job in its span. A job with a recorded end does no work, so it gets no span. */
     private job(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<{ status: StepStatus; outputs: unknown }> {
       const recorded = this.prior.jobs.get(id);
-      if (recorded !== undefined) return Promise.resolve({ status: recorded.status, outputs: recorded.outputs ?? {} });
+      if (recorded !== undefined) {
+        // A job that did not succeed fails the run also when an earlier process recorded its end.
+        if (isError(recorded.status)) this.failed = true;
+        return Promise.resolve({ status: recorded.status, outputs: recorded.outputs ?? {} });
+      }
       const span = jobSpan(this.span, this.id, id);
       return inSpan(span, () => this.jobBody(id, job, needs, done, span), ({ status }) => ({ status }));
     }
@@ -1293,7 +1576,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         // The time limit of the job counts from its recorded start, also across a resume. Each step of the job ends by it.
         // The record keeps wall times, and the deadline is on the clock of the timers: the rest of the limit joins the two.
         const started = this.prior.jobStarts.get(id) ?? wall();
-        const deadline = typeof j["timeout"] === "number" ? options.clock.now() + Math.max(0, started + j["timeout"] * 1000 - wall()) : undefined;
+        const deadline = typeof j["timeout"] === "number" ? options.clock.now() + Math.max(0, started + pausedAfter(this.prior, started) + j["timeout"] * 1000 - wall()) : undefined;
         for (const instance of instances) {
           const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline, { job: id, span });
           if (ended.status !== "succeeded") status = ended.status;
@@ -1345,9 +1628,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
     /** This function writes the end of a step whose record stops after its last transition. The old process did not export its span, so the error goes to this span. */
     private lateEnd(instance: string, status: StepStatus, span: WorkflowSpan): Promise<StepStatus> {
-      const why = "The record ended after the last transition of the step.";
-      if (isError(status)) span.error(status, why);
-      return this.stepEnd(instance, status, { why });
+      if (isError(status)) span.error(status, LATE_END);
+      return this.stepEnd(instance, status, { why: LATE_END });
     }
 
     /** One step: its condition, its tries, its time limit, and the grant check at each effect. */
@@ -1369,9 +1651,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private async stepBody(instance: string, s: Rec, names: Rec, failedBefore: boolean, keep: (value: unknown) => void, deadline: number | undefined, span: WorkflowSpan): Promise<StepStatus> {
       const was = this.prior.states.get(instance);
       const state = { value: was?.state ?? "pending" };
+      this.spans.set(instance, span);
       const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], names)) };
       const scope = { ...names, env };
-      if (this.halt !== undefined || (state.value === "pending" && deadline !== undefined && options.clock.now() >= deadline)) {
+      // A step in the state running can have an open call, so it goes on after a refusal or a doubt of another step.
+      if ((this.halt !== undefined && (state.value === "pending" || state.value === "waiting")) || (state.value === "pending" && deadline !== undefined && options.clock.now() >= deadline)) {
         await this.stepMove(instance, state, "cancel");
         return this.stepEnd(instance, "cancelled");
       }
@@ -1475,7 +1759,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       const withinEnd = (): number | undefined => {
         if (within === undefined) return undefined;
         const begun = this.entries.find((entry) => entry.type === "transition" && entry.instance === `${instance}#1`);
-        return (begun?.time ?? wall()) + within;
+        const from = begun?.time ?? wall();
+        return from + pausedAfter(this.prior, from) + within;
       };
       let carry: unknown = null;
       for (let n = 1; ; n += 1) {
@@ -1565,7 +1850,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
 
     /** One try of a step. */
-    private async attempt(instance: string, s: Rec, scope: Rec, attempt: number, deadline?: number): Promise<{ kind: "ok"; value: unknown } | { kind: "fail" | "expired"; code: string; why: string } | { kind: "halt"; code: string; status: "refused" | "in-doubt"; why: string }> {
+    private async attempt(instance: string, s: Rec, scope: Rec, attempt: number, deadline?: number): Promise<TryEnd> {
       const controller = new AbortController();
       const stop = (): void => controller.abort(this.lost.signal.reason);
       if (this.lost.signal.aborted) stop();
@@ -1603,7 +1888,9 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         await this.settle(effects);
         if (halt !== undefined) return { kind: "halt", code: halt.status, status: halt.status, why: halt.message };
         if (expired) {
-          const doubt = [...open].find((at) => !this.idempotent(at));
+          const doubts = [...open].filter((at) => !this.idempotent(at));
+          const [doubt] = doubts;
+          if (doubt !== undefined && options.reconcile !== undefined && limits.reconcileGrace > 0) return await this.grace(instance, attempt, s, scope, doubts);
           if (doubt !== undefined) return { kind: "halt", code: "in-doubt", status: "in-doubt", why: `The time limit ended while the effect ${doubt} ran. Its procedure does not remove a second call.` };
           return { kind: "expired", code: "timed-out", why: "The time limit of the step ended." };
         }
@@ -1615,17 +1902,59 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
     }
 
+    /**
+     * The grace time of a try whose time limit ended during a call that a second call repeats (D323). The runner asks the reconcile port,
+     * and the call itself can still give its outcome: the first of the two wins. With an outcome for each call, the
+     * try gives its result from the record and calls nothing more. Else the step is in doubt.
+     */
+    private async grace(instance: string, attempt: number, s: Rec, scope: Rec, open: readonly string[]): Promise<TryEnd> {
+      const doubts = await Promise.all(open.map(async (at): Promise<Halt | undefined> => {
+        const question = this.questions.get(at);
+        if (question === undefined) return new Halt("in-doubt", `The time limit ended while the effect ${at} ran, and the runner has no question for the host.`);
+        const arrived = new Promise<void>((resolve) => {
+          if (this.ends.has(at)) resolve();
+          else this.arrivals.set(at, resolve);
+        });
+        const stop = new AbortController();
+        const ask: ReconcileRequest = { ...question.request, moment: "limit", signal: AbortSignal.any([this.lost.signal, stop.signal]) };
+        try {
+          await Promise.race([arrived, this.reconcile(ask, question.name, limits.reconcileGrace)]);
+          return undefined;
+        } catch (error) {
+          if (!(error instanceof Halt)) throw error;
+          return this.ends.has(at) ? undefined : error;
+        } finally {
+          this.arrivals.delete(at);
+          stop.abort(new Error("The question to the reconcile port ended."));
+        }
+      }));
+      const doubt = doubts.find((one) => one !== undefined);
+      if (doubt !== undefined) return { kind: "halt", code: "in-doubt", status: "in-doubt", why: `The time limit of the step ended. ${doubt.message}` };
+      // The replay reads the outcomes of the record. An effect with no outcome did not start before the time limit, or a second call is safe.
+      let missing = false;
+      let lost = false;
+      const perform = (effect: Effect): unknown => {
+        let at = addressOf(instance, attempt, effect, 1);
+        for (let number = 2; this.again.has(at); number += 1) at = addressOf(instance, attempt, effect, number);
+        const ended = this.ends.get(at);
+        if (ended?.ok === true) return ended.value;
+        if (ended === undefined) missing = true;
+        else if (ended.code === "#LOST!") lost = true;
+        throw new Failure({ code: (ended?.code ?? "#LOST!") as `#${string}`, reason: ended?.why ?? "The time limit of the step ended before this call." });
+      };
+      const ran = await run(machine, s["do"], context({ names: scope, event: this.event, caps: callCaps }), { perform });
+      if (ran.result.ok && !missing) return { kind: "ok", value: ran.result.value };
+      // A call that did not happen before the time limit gives the end of the time limit, as a call that a second call can repeat.
+      if (missing || lost || ran.result.ok) return { kind: "expired", code: "timed-out", why: "The time limit of the step ended." };
+      return { kind: "fail", code: ran.result.error.code, why: `${ran.result.error.code} ${String(options.redact(ran.result.error.reason))}` };
+    }
+
     private readonly procedureAt = new Map<string, string>();
 
     private idempotent(at: string): boolean {
       const name = this.procedureAt.get(at);
-      const info = name !== undefined && Object.hasOwn(options.procedures, name) ? options.procedures[name] : undefined;
-      return info !== undefined && (info.idempotent === true || this.calls(info));
-    }
-
-    /** This function tells if the runner itself starts the workflow of a procedure. The record names the run, thus a second call gives the same run. */
-    private calls(info: RunnerProcedure): boolean {
-      return info.workflow === true && options.workflow !== undefined;
+      const info = name === undefined ? undefined : factsOf(name);
+      return info !== undefined && repeats(info);
     }
 
     /**
@@ -1701,7 +2030,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private async follow(id: string, signal: AbortSignal): Promise<RunEntry & { readonly type: "end" }> {
       for (;;) {
         try {
-          const end = (await options.store.read(id)).findLast((entry) => entry.type === "end");
+          const end = endOf(await options.store.read(id));
           if (end !== undefined) return end;
           await untilAbort(signal, resume(id, true));
           continue;
@@ -1722,58 +2051,85 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
     /**
      * This function asks the reconcile port about an open effect of a procedure that is not idempotent. It records the
-     * outcome of the answer and gives it. With no answer, it throws a doubt and records nothing.
+     * outcome of the answer and gives it. With no answer, it throws a doubt and records nothing. After a throw of the port it
+     * waits and asks again in the time `within`. After an answer `running` it waits and asks again, and the time starts again.
      */
-    private async reconcile(request: ReconcileRequest, name: string): Promise<Outcome> {
+    private async reconcile(request: ReconcileRequest, name: string, within: number): Promise<Outcome> {
       const doubt = (why: string): Halt =>
         new Halt("in-doubt", `The effect ${request.at} started before and has no outcome. The procedure ${name} does not remove a second call.${why === "" ? "" : ` ${why}`}`);
       if (options.reconcile === undefined) throw doubt("");
-      // The limit of the question has its own timer, so a port that does not read the signal cannot keep the run.
-      const late = new AbortController();
-      const ask: ReconcileRequest = { ...request, signal: AbortSignal.any([request.signal, late.signal]) };
-      let cancel: (() => void) | undefined;
-      const timer = new Promise<typeof LATE>((resolve) => {
-        cancel = options.clock.after(limits.reconcile, () => {
-          late.abort(new Error("The time limit of the reconcile port ended."));
-          resolve(LATE);
-        });
-      });
-      let given: unknown;
-      try {
-        given = await Promise.race([Promise.resolve(options.reconcile(ask)), timer]);
-      } catch (error) {
-        throw doubt(`The reconcile port failed: ${String(options.redact(error instanceof Error ? error.message : String(error)))}`);
-      } finally {
-        cancel?.();
+      let until = options.clock.now() + within;
+      let failures = 0;
+      for (let waits = 1; ; ) {
+        const given = await askHost(request, until - options.clock.now(), within, this.spans.get(request.step));
+        const ended = (): boolean => request.signal.aborted;
+        let delay: number;
+        if (given.kind === "none") throw doubt(given.doubt);
+        if (given.kind === "error") {
+          failures += 1;
+          delay = backoffDelay(ASK_AGAIN, failures);
+          if (ended() || options.clock.now() + delay >= until) throw doubt(given.doubt);
+        } else if (ended()) throw doubt("The reconcile port answered after the time limit of the step or after the loss of the lease.");
+        else if (given.kind === "running") {
+          failures = 0;
+          // The lease stays during the wait. The default wait keeps a look at the call in each third of the lease time.
+          delay = given.after ?? Math.min(backoffDelay(ASK_AGAIN, waits), Math.max(1, Math.floor(limits.lease / 3)));
+          waits += 1;
+          if (request.moment === "limit") {
+            if (options.clock.now() + delay >= until) throw doubt(given.doubt);
+          } else until = options.clock.now() + delay + within;
+        } else if ("doubt" in given) throw doubt(given.doubt);
+        else {
+          // The limit of tries also bounds the calls in one try. After the time limit of a step, no second call starts.
+          const again = given.again === true && request.moment !== "limit" && request.call < limits.tries;
+          await this.outcome({ type: "effect-end", at: request.at, outcome: given.outcome, time: wall(), reconciled: true, ...(again ? { again } : {}) });
+          return this.ends.get(request.at) ?? given.outcome;
+        }
+        let cancel: (() => void) | undefined;
+        try {
+          await untilAbort(request.signal, new Promise<void>((resolve) => {
+            cancel = options.clock.after(delay, resolve);
+          }));
+        } catch {
+          throw doubt(given.doubt);
+        } finally {
+          cancel?.();
+        }
       }
-      if (given === LATE) throw doubt(`The reconcile port gave no answer in ${String(limits.reconcile / 1000)} seconds.`);
-      if (ask.signal.aborted) throw doubt("The reconcile port answered after the time limit of the step or after the loss of the lease.");
-      const answer = readAnswer(given, options.redact, limits.outcomeBytes);
-      if ("doubt" in answer) throw doubt(answer.doubt);
-      await this.outcome({ type: "effect-end", at: request.at, outcome: answer.outcome, time: wall(), reconciled: true });
-      return answer.outcome;
     }
 
     /**
      * This function records the outcome of an effect. A failure of the store gives a doubt, not a failed try: a retry
-     * after it can call the procedure a second time.
+     * after it can call the procedure a second time. A call has one outcome in the record: the first one.
      */
-    private async outcome(entry: RunEntry & { readonly type: "effect-end" }): Promise<void> {
-      try {
-        await this.write(entry);
-      } catch (error) {
-        throw new Halt("in-doubt", `The store did not record the outcome of the effect ${entry.at}: ${error instanceof Error ? error.message : String(error)}`);
-      }
+    private outcome(entry: RunEntry & { readonly type: "effect-end" }): Promise<void> {
+      const known = this.outcomes.get(entry.at);
+      if (known !== undefined) return known;
+      const writing = this.write(entry).then(
+        () => {
+          this.ends.set(entry.at, entry.outcome);
+          if (entry.again === true) this.again.add(entry.at);
+          this.arrivals.get(entry.at)?.();
+        },
+        (error: unknown) => {
+          this.outcomes.delete(entry.at);
+          throw new Halt("in-doubt", `The store did not record the outcome of the effect ${entry.at}: ${error instanceof Error ? error.message : String(error)}`);
+        },
+      );
+      this.outcomes.set(entry.at, writing);
+      return writing;
     }
 
     /** One effect: the replay of its record, or the grant check and the live call. */
-    private async effect(instance: string, attempt: number, effect: Effect, signal: AbortSignal, open: Set<string>, mode: "call" | "start", effects: OpenEffects): Promise<unknown> {
-      const address = effect.address ?? `#${String(effect.index)}`;
-      const at = `${instance}@${String(attempt)}/${address}`;
-      const key = `${this.id}/${instance}/${address}`;
-      const ended = this.prior.ends.get(at);
+    private async effect(instance: string, attempt: number, effect: Effect, signal: AbortSignal, open: Set<string>, mode: "call" | "start", effects: OpenEffects, number = 1): Promise<unknown> {
+      const at = addressOf(instance, attempt, effect, number);
+      const key = `${this.id}/${instance}/${kernelAddress(effect)}`;
+      const ended = this.ends.get(at);
       if (ended !== undefined) {
+        if (this.again.has(at)) return this.effect(instance, attempt, effect, signal, open, mode, effects, number + 1);
         if (ended.ok) return ended.value;
+        // A refused grant with no start is a refusal of the runner. A call that gives this code has a start.
+        if (ended.code === "#GRANT!" && !this.prior.starts.has(at)) throw new Halt("refused", ended.why);
         throw new Failure({ code: ended.code as `#${string}`, reason: ended.why });
       }
       const refuse = async (why: string): Promise<never> => {
@@ -1786,8 +2142,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       if (!namespaces.includes(namespace)) return refuse(`The effect ${effect.kind} is not a call.`);
       const name = (namespace === "procedure" ? effect.path.slice(1) : effect.path).map(String).join(".");
       this.procedureAt.set(at, name);
-      // An own key only: a path such as `constructor` names no procedure.
-      const info = Object.hasOwn(options.procedures, name) ? options.procedures[name] : undefined;
+      const info = factsOf(name);
       if (info === undefined) return refuse(`No procedure ${name} is known, thus no grant covers it.`);
       if (!isRecord(effect.payload)) return refuse(`The inputs of ${name} are not a record.`);
       const payload = effect.payload;
@@ -1814,28 +2169,31 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         }
       }
       const before = this.prior.starts.get(at);
-      const calls = this.calls(info);
-      if (before !== undefined && info.idempotent !== true && !calls) {
+      const calls = startsWorkflow(info);
+      const question: Omit<ReconcileRequest, "moment" | "signal"> = { run: this.id, step: instance, at, key, try: attempt, call: number, procedure: name.split("."), inputs: payload, workspace: this.first.owner, started: before?.time ?? wall() };
+      if (before !== undefined && !repeats(info)) {
         // The effect stays open during the question, so a time limit that ends in it gives a doubt, not a retry.
         open.add(at);
         // The inputs of the replay must be the inputs of the recorded start. Else an answer can be about another call.
         const same = before.procedure === name && canonicalHash(before.payload) === canonicalHash(JSON.parse(JSON.stringify(options.redact(payload) ?? null)) as unknown);
         if (!same) throw new Halt("in-doubt", `The effect ${at} started before with other inputs or another procedure. Its outcome is not known, and the runner does not ask the host.`);
-        const request: ReconcileRequest = { run: this.id, step: instance, at, key, try: attempt, procedure: name.split("."), inputs: payload, workspace: this.first.owner, started: before.time, signal };
-        const outcome = await this.reconcile(request, name);
+        this.questions.set(at, { request: question, name });
+        const outcome = await this.reconcile({ ...question, moment: "resume", signal }, name, limits.reconcile);
         open.delete(at);
+        if (this.again.has(at)) return this.effect(instance, attempt, effect, signal, open, mode, effects, number + 1);
         if (outcome.ok) return outcome.value;
         throw new Failure({ code: outcome.code as `#${string}`, reason: outcome.why });
       }
-      const started = before?.time ?? wall();
+      const started = question.started;
       if (before === undefined) {
-        await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: started });
+        await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: started, ...(number === 1 ? {} : { call: number }) });
       }
+      if (!repeats(info)) this.questions.set(at, { request: question, name });
       open.add(at);
       let outcome: Outcome;
       let facts: Pick<WorkflowCallFacts, "outcome" | "run"> = { outcome: "error" };
       try {
-        const call: ProcedureCall = { procedure: name.split("."), inputs: payload, key, try: attempt, workspace: this.first.owner, depth: this.first.trigger.depth ?? 0, origin: this.callOrigin(), signal };
+        const call: ProcedureCall = { procedure: name.split("."), inputs: payload, key, try: attempt, call: number, workspace: this.first.owner, depth: this.first.trigger.depth ?? 0, origin: this.callOrigin(), signal };
         let answer: unknown;
         if (calls) {
           const { run: child, end } = await this.child(at, name, call, mode, effects);
@@ -1861,6 +2219,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
       const time = wall();
       await this.outcome({ type: "effect-end", at, outcome, time });
+      // An answer of the reconcile port can come first, after the time limit of the step.
+      outcome = this.ends.get(at) ?? outcome;
       if (calls) observeWorkflowCall({ mode, ...facts, started, ended: time });
       open.delete(at);
       if (outcome.ok) return outcome.value;
@@ -1868,5 +2228,5 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
   }
 
-  return { runIdOf, start, resume: (run: string) => resume(run), recover };
+  return { runIdOf, start, resume: (run: string) => resume(run), recover, settle };
 }

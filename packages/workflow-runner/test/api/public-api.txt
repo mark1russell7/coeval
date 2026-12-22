@@ -14,11 +14,16 @@ BlobMissing: build/index.d.ts#BlobMissing
 type BlobRecordOptions: build/index.d.ts#BlobRecordOptions
 type BlobRef: build/index.d.ts#BlobRef
 type BlobRunStore: build/index.d.ts#BlobRunStore
+type EndEntry: build/record.chunk.d.ts#EndEntry
 type JobFacts: build/graph.d.ts#JobFacts
 type Outcome: build/record.chunk.d.ts#Outcome
 type ProcedureCall: build/engine.chunk.d.ts#ProcedureCall
+RECONCILE_ANSWERS: build/engine.chunk.d.ts#RECONCILE_ANSWERS
+RECONCILE_ATTRIBUTES: build/engine.chunk.d.ts#RECONCILE_ATTRIBUTES
 RUN_MACHINE: build/index.d.ts#RUN_MACHINE
 type ReconcileAnswer: build/engine.chunk.d.ts#ReconcileAnswer
+type ReconcileKind: build/engine.chunk.d.ts#ReconcileKind
+type ReconcileMoment: build/engine.chunk.d.ts#ReconcileMoment
 type ReconcileRequest: build/engine.chunk.d.ts#ReconcileRequest
 RecordConflict: build/record.chunk.d.ts#RecordConflict
 type RecoverOptions: build/engine.chunk.d.ts#RecoverOptions
@@ -28,6 +33,7 @@ type RetentionPlan: build/index.d.ts#RetentionPlan
 type RetentionRule: build/index.d.ts#RetentionRule
 type RunBlobs: build/index.d.ts#RunBlobs
 type RunBudget: build/engine.chunk.d.ts#RunBudget
+type RunDoubt: build/engine.chunk.d.ts#RunDoubt
 type RunEffect: build/graph.d.ts#RunEffect
 type RunEntry: build/record.chunk.d.ts#RunEntry
 type RunFacts: build/index.d.ts#RunFacts
@@ -47,25 +53,29 @@ type RunnerOptions: build/engine.chunk.d.ts#RunnerOptions
 type RunnerProcedure: build/engine.chunk.d.ts#RunnerProcedure
 type RunnerWarning: build/engine.chunk.d.ts#RunnerWarning
 STEP_MACHINE: build/index.d.ts#STEP_MACHINE
+type SettleRequest: build/engine.chunk.d.ts#SettleRequest
 type StartRequest: build/engine.chunk.d.ts#StartRequest
 type StepRun: build/graph.d.ts#StepRun
 type StepStatus: build/record.chunk.d.ts#StepStatus
 type TriggerEvent: build/record.chunk.d.ts#TriggerEvent
 type TriggerInputs: build/engine.chunk.d.ts#TriggerInputs
-WORKFLOW_ATTRIBUTES: build/index.d.ts#WORKFLOW_ATTRIBUTES
+WORKFLOW_ATTRIBUTES: build/engine.chunk.d.ts#WORKFLOW_ATTRIBUTES
 WORKFLOW_CALL_ATTRIBUTES: build/index.d.ts#WORKFLOW_CALL_ATTRIBUTES
 WORKFLOW_CALL_DURATION: build/index.d.ts#WORKFLOW_CALL_DURATION
 WORKFLOW_CALL_FAILURE_EVENT: build/index.d.ts#WORKFLOW_CALL_FAILURE_EVENT
 WORKFLOW_CALL_SPAN: build/index.d.ts#WORKFLOW_CALL_SPAN
-WORKFLOW_SPANS: build/index.d.ts#WORKFLOW_SPANS
+WORKFLOW_SPANS: build/engine.chunk.d.ts#WORKFLOW_SPANS
 type WorkflowCallOutcome: build/index.d.ts#WorkflowCallOutcome
 type WorkflowOfCall: build/engine.chunk.d.ts#WorkflowOfCall
 type WorkflowRunner: build/engine.chunk.d.ts#WorkflowRunner
 blobIdsOf: build/index.d.ts#blobIdsOf
 blobRecords: build/index.d.ts#blobRecords
 blobsToRelease: build/index.d.ts#blobsToRelease
+doubtsOf: build/engine.chunk.d.ts#doubtsOf
+endOf: build/record.chunk.d.ts#endOf
 foldRunEntry: build/graph.d.ts#foldRunEntry
 foldRunRecord: build/graph.d.ts#foldRunRecord
+isOpenRun: build/record.chunk.d.ts#isOpenRun
 memoryStore: build/record.chunk.d.ts#memoryStore
 retentionPlan: build/index.d.ts#retentionPlan
 retentionProblems: build/index.d.ts#retentionProblems
@@ -119,11 +129,21 @@ interface ProcedureCall {
   readonly inputs: Readonly<Record<string, unknown>>;
   readonly key: string;
   readonly try: number;
+  readonly call: number;
   readonly workspace: string;
   readonly depth: number;
   readonly origin: readonly RunOrigin[];
   readonly signal: AbortSignal;
 }
+
+### build/engine.chunk.d.ts#RECONCILE_ANSWERS
+declare const RECONCILE_ANSWERS = "coeval.workflow.reconcile.answers";
+
+### build/engine.chunk.d.ts#RECONCILE_ATTRIBUTES
+declare const RECONCILE_ATTRIBUTES: {
+  readonly answer: "coeval.workflow.reconcile.answer";
+  readonly moment: "coeval.workflow.reconcile.moment";
+};
 
 ### build/engine.chunk.d.ts#ReconcileAnswer
 type ReconcileAnswer = {
@@ -132,10 +152,21 @@ type ReconcileAnswer = {
 } | {
   readonly kind: "not-happened";
   readonly why: string;
+  readonly again?: boolean;
+} | {
+  readonly kind: "running";
+  readonly why: string;
+  readonly after?: number;
 } | {
   readonly kind: "unknown";
   readonly why: string;
 };
+
+### build/engine.chunk.d.ts#ReconcileKind
+type ReconcileKind = "happened" | "not-happened" | "running" | "unknown" | "error" | "none" | "invalid";
+
+### build/engine.chunk.d.ts#ReconcileMoment
+type ReconcileMoment = "resume" | "limit" | "settle";
 
 ### build/engine.chunk.d.ts#ReconcileRequest
 interface ReconcileRequest {
@@ -144,6 +175,8 @@ interface ReconcileRequest {
   readonly at: string;
   readonly key: string;
   readonly try: number;
+  readonly call: number;
+  readonly moment: ReconcileMoment;
   readonly procedure: readonly string[];
   readonly inputs: Readonly<Record<string, unknown>>;
   readonly workspace: string;
@@ -187,6 +220,18 @@ interface RunBudget {
   readonly share?: number;
 }
 
+### build/engine.chunk.d.ts#RunDoubt
+interface RunDoubt {
+  readonly at: string;
+  readonly step: string;
+  readonly key: string;
+  readonly try: number;
+  readonly call: number;
+  readonly procedure: string;
+  readonly payload: unknown;
+  readonly started: number;
+}
+
 ### build/engine.chunk.d.ts#RunResult
 interface RunResult {
   readonly run: string;
@@ -194,6 +239,9 @@ interface RunResult {
   readonly why: string;
   readonly entries: readonly RunEntry[];
   readonly outputs?: Readonly<Record<string, unknown>>;
+  readonly doubts?: readonly (RunDoubt & {
+    readonly why: string;
+  })[];
 }
 
 ### build/engine.chunk.d.ts#RunnerLimits
@@ -210,6 +258,7 @@ interface RunnerLimits {
   readonly loops?: number;
   readonly origin?: number;
   readonly reconcile?: number;
+  readonly reconcileGrace?: number;
   readonly releaseWait?: number;
   readonly repeatPasses?: number;
 }
@@ -248,6 +297,16 @@ interface RunnerWarning {
   readonly message: string;
 }
 
+### build/engine.chunk.d.ts#SettleRequest
+interface SettleRequest {
+  readonly run: string;
+  readonly answers?: readonly {
+    readonly at: string;
+    readonly answer: ReconcileAnswer;
+  }[];
+  readonly by?: string;
+}
+
 ### build/engine.chunk.d.ts#StartRequest
 interface StartRequest {
   readonly doc: unknown;
@@ -266,6 +325,35 @@ type TriggerInputs = {
   readonly why: string;
 };
 
+### build/engine.chunk.d.ts#WORKFLOW_ATTRIBUTES
+declare const WORKFLOW_ATTRIBUTES: {
+  readonly name: "cicd.pipeline.name";
+  readonly run: "cicd.pipeline.run.id";
+  readonly result: "cicd.pipeline.result";
+  readonly job: "cicd.pipeline.task.name";
+  readonly jobResult: "cicd.pipeline.task.run.result";
+  readonly workspace: "workflow.workspace";
+  readonly document: "workflow.document.id";
+  readonly trigger: "workflow.trigger.kind";
+  readonly resumed: "workflow.run.resumed";
+  readonly status: "workflow.status";
+  readonly step: "workflow.step.id";
+  readonly instance: "workflow.step.instance";
+  readonly tries: "workflow.step.tries";
+  readonly pass: "workflow.step.pass";
+  readonly doubts: "workflow.settle.doubts";
+  readonly attempt: "workflow.step.try";
+  readonly error: "error.type";
+};
+
+### build/engine.chunk.d.ts#WORKFLOW_SPANS
+declare const WORKFLOW_SPANS: {
+  readonly run: "workflow.run";
+  readonly job: "workflow.job";
+  readonly step: "workflow.step";
+  readonly settle: "workflow.settle";
+};
+
 ### build/engine.chunk.d.ts#WorkflowOfCall
 interface WorkflowOfCall {
   readonly doc: unknown;
@@ -281,7 +369,11 @@ interface WorkflowRunner {
   readonly start: (request: StartRequest) => Promise<RunResult>;
   readonly resume: (run: string) => Promise<RunResult>;
   readonly recover: (options?: RecoverOptions) => Promise<RecoverReport>;
+  readonly settle: (request: SettleRequest) => Promise<RunResult>;
 }
+
+### build/engine.chunk.d.ts#doubtsOf
+declare function doubtsOf(entries: readonly RunEntry[], needsAnswer?: (procedure: string) => boolean): readonly RunDoubt[];
 
 ### build/engine.chunk.d.ts#triggerInputs
 declare function triggerInputs(doc: unknown, triggerId: string, event: TriggerEvent, options?: {
@@ -310,6 +402,9 @@ export interface RunEffect {
   readonly started?: number;
   readonly ended?: number;
   readonly reconciled?: boolean;
+  readonly again?: boolean;
+  readonly call?: number;
+  readonly by?: string;
 }
 
 ### build/graph.d.ts#RunFold
@@ -469,26 +564,6 @@ interface RunFacts {
 ### build/index.d.ts#STEP_MACHINE
 export declare const STEP_MACHINE: Machine;
 
-### build/index.d.ts#WORKFLOW_ATTRIBUTES
-export declare const WORKFLOW_ATTRIBUTES: {
-  readonly name: "cicd.pipeline.name";
-  readonly run: "cicd.pipeline.run.id";
-  readonly result: "cicd.pipeline.result";
-  readonly job: "cicd.pipeline.task.name";
-  readonly jobResult: "cicd.pipeline.task.run.result";
-  readonly workspace: "workflow.workspace";
-  readonly document: "workflow.document.id";
-  readonly trigger: "workflow.trigger.kind";
-  readonly resumed: "workflow.run.resumed";
-  readonly status: "workflow.status";
-  readonly step: "workflow.step.id";
-  readonly instance: "workflow.step.instance";
-  readonly tries: "workflow.step.tries";
-  readonly pass: "workflow.step.pass";
-  readonly attempt: "workflow.step.try";
-  readonly error: "error.type";
-};
-
 ### build/index.d.ts#WORKFLOW_CALL_ATTRIBUTES
 export declare const WORKFLOW_CALL_ATTRIBUTES: {
   readonly mode: "coeval.workflow.call.mode";
@@ -504,13 +579,6 @@ export declare const WORKFLOW_CALL_FAILURE_EVENT = "coeval.workflow.call.failure
 
 ### build/index.d.ts#WORKFLOW_CALL_SPAN
 export declare const WORKFLOW_CALL_SPAN = "coeval.workflow.call";
-
-### build/index.d.ts#WORKFLOW_SPANS
-export declare const WORKFLOW_SPANS: {
-  readonly run: "workflow.run";
-  readonly job: "workflow.job";
-  readonly step: "workflow.step";
-};
 
 ### build/index.d.ts#WorkflowCallOutcome
 type WorkflowCallOutcome = RunStatus | "started" | "error";
@@ -532,6 +600,11 @@ export declare function retentionProblems(value: unknown): string[];
 
 ### build/index.d.ts#runFactsOf
 export declare function runFactsOf(entries: readonly RunEntry[]): RunFacts | undefined;
+
+### build/record.chunk.d.ts#EndEntry
+type EndEntry = RunEntry & {
+  readonly type: "end";
+};
 
 ### build/record.chunk.d.ts#Outcome
 type Outcome = {
@@ -593,12 +666,15 @@ type RunEntry = {
   readonly procedure: string;
   readonly payload: unknown;
   readonly time: number;
+    readonly call?: number;
 } | {
   readonly type: "effect-end";
   readonly at: string;
   readonly outcome: Outcome;
   readonly time: number;
   readonly reconciled?: boolean;
+  readonly again?: boolean;
+  readonly by?: string;
 } | {
   readonly type: "child";
   readonly at: string;
@@ -690,6 +766,12 @@ interface TriggerEvent {
   readonly depth?: number;
   readonly origin?: readonly RunOrigin[];
 }
+
+### build/record.chunk.d.ts#endOf
+declare function endOf(entries: readonly RunEntry[]): EndEntry | undefined;
+
+### build/record.chunk.d.ts#isOpenRun
+declare function isOpenRun(entries: readonly RunEntry[]): boolean;
 
 ### build/record.chunk.d.ts#memoryStore
 declare function memoryStore(): RunStore & {

@@ -226,7 +226,8 @@ The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one c
 - The record is also the log of a resume. A resume answers each recorded effect from the record, then it runs live.
 - The address of an effect is the job, the hash of the matrix row, the step id, the try and the address of the kernel.
 - Each call gets an idempotency key: the run id, the step and the address. The key has no try number.
-- A call with a start and no end is in doubt. Only a procedure with `idempotent: true` gets a second call. Else the run ends as `in-doubt`.
+- A call with a start and no end is in doubt. Only a procedure with `idempotent: true` gets a second call. Else the runner asks the `reconcile` port of the host, and with no answer the run ends as `in-doubt`.
+- A later answer of the host or of a person ends the doubt. `settle` opens the run again, and the step goes on in the same try (D323).
 - The workspace of a run comes from the host. Each effect asks the grant check for each workspace input of its procedure, and the record holds each answer.
 - An unknown procedure or a refused grant makes no call, and the run ends as `refused`.
 - A feed trigger asks for a read of its source workspace before the first effect. Example: a join workspace reads one workspace and writes in a second workspace. It can copy a record and send a notice. It can do nothing more. A test of the runner holds this case.
@@ -245,7 +246,7 @@ The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one c
 | `failed` | A step failed or timed out, and no `continue` covered it. |
 | `refused` | The owner, a trigger or a grant refused the run. |
 | `invalid` | The document has an error. No effect happened. |
-| `in-doubt` | A call has no outcome, and its procedure does not remove a second call. |
+| `in-doubt` | A call has no outcome, and its procedure does not remove a second call. An answer to `settle` opens the run again. |
 
 ## The run graph (W29)
 

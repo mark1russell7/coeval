@@ -7829,3 +7829,44 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The builder shows a formula but does not edit it (row W62). The export to GitHub has no text for a formula.
 
 **SemVer.** PATCH for `@mark1russell7/workflow` and `@mark1russell7/workflow-runner`: new exports and an optional option before 1.0.0.
+
+## D323 (2026-12-22): an answer opens a run in doubt again, and the runner asks the host at more moments
+
+**Context.** D235 made `in-doubt` a final status. A late answer of the host or of a person then had no use, and the critic of D235 named four more gaps. Row W38 holds them.
+
+**The decision.**
+
+- The runner has the function `settle`. It takes the answers of a person, and it asks the port `reconcile` about the other open calls. `doubtsOf` gives the open calls to a view.
+- The answers are `effect-end` entries with `reconciled`. The new event `settle` of the two state machines opens each step and then the run. There is no new type of entry.
+- The transition of the run is the last write, and it is the one point at which the run is open again. A stop before it leaves the run in doubt, and a second `settle` goes on from the record.
+- The states `in-doubt` and `cancelled` of a step, and `in-doubt` of a run, are no longer final states of the machines.
+- All open calls need an answer. Else nothing is written, and the result gives the open calls with the reasons.
+- The step goes on in the same try. The steps that the doubt cancelled start, and the jobs that it cancelled are evaluated.
+- At the time limit of a step, a call without an outcome gets a question. The limit `reconcileGrace` (default 5 seconds) bounds it. The call itself can give its outcome in the same time, and the first of the two wins.
+- After a throw of the port, the runner waits 1 second, then 2, then 4, and asks again in the limit `reconcile`.
+- The answer `running` makes the runner wait and ask again. Only the time limit of the step or the loss of the lease ends these questions.
+- The answer `not-happened` with `again: true` gives a second call in the same try. Its address ends with `~2`, and the call and each question have the number `call`. The limit `tries` bounds the calls of one try.
+
+**A fault that the work found.** A resume from a record that stops after the end of a failed, refused or doubtful job ended the run as `succeeded`. The runner kept the failure in memory only. With this change, it reads the failure, the refusal and the doubt from the record. A test resumes each prefix of such a run.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A record with an end is closed. Each reader looks for the last `end` entry, and that entry can be out of date. | Accepted as the cost, and the change is MINOR. `endOf` and `isOpenRun` are the one reading of a record, and each reader of this repository uses them. |
+| A new run with the old outcomes keeps each record closed. | Rejected. The new run has another run id and thus other idempotency keys. An idempotent call then runs a second time. |
+| A person can give a wrong answer, and the runner then calls a second time or not at all. | Accepted. Only the host knows who can answer. The record keeps the field `by` for each such outcome. |
+| The runner can write the answers that it has, also when a call is still open. | Rejected at this time. The port gives the same answer again, and a view can keep the answers of a person. A record that changes only with the full answer is easier to read. |
+| At the time limit, the late outcome of the call and the answer of the host can disagree. | Accepted. The first one goes into the record, and the runner drops the other one. A test holds the two orders. |
+| A question at the time limit makes the step longer than its limit. | Accepted. The grace time is short and has a limit of its own. The value 0 turns it off. |
+| An answer `running` can keep a run for ever. | Accepted for a step with no time limit. A live call also keeps such a run for ever. |
+| `not-happened` can always call again in the same try. | Rejected. A host of D235 then gets a second call that it does not expect. The field `again` is its choice. |
+
+**Limits.**
+
+- A run that called the run in doubt gets its failure and keeps it. `settle` does not open the caller again. A retry of the step in the caller finds the new end.
+- A step of another job that failed after the doubt got no retry. It stays failed.
+- A stop in the grace time after a `not-happened` gives a failed try at the resume, not a time limit. The retry rule is the same.
+- A store with its own list of open runs must change its function `open`. Else a run that stops just after the answer waits for the next `settle`.
+
+**SemVer.** MINOR for `@mark1russell7/workflow-runner`. The function `open` of a store has a new rule, and a run can leave the status `in-doubt`. A throw of the port is not final. `WorkflowRunner` has the new function `settle`.

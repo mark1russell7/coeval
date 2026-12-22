@@ -68,7 +68,7 @@ export type RunEntry =
   | { readonly type: "grant"; readonly at: string; readonly from: string; readonly access: "read" | "write"; readonly target: string; readonly ok: boolean; readonly why: string; readonly time: number }
   | { readonly type: "transition"; readonly machine: "workflow.run" | "workflow.step"; readonly instance: string; readonly from: string; readonly on: string; readonly to: string; readonly time: number; readonly due?: number }
   | { readonly type: "rows"; readonly job: string; readonly rows: readonly unknown[]; readonly time: number }
-  | { readonly type: "effect-start"; readonly at: string; readonly key: string; readonly try: number; readonly procedure: string; readonly payload: unknown; readonly time: number }
+  | { readonly type: "effect-start"; readonly at: string; readonly key: string; readonly try: number; readonly procedure: string; readonly payload: unknown; readonly time: number; /** The number of the call in its try, from 2. The first call has no field. */ readonly call?: number }
   | {
       readonly type: "effect-end";
       readonly at: string;
@@ -76,6 +76,10 @@ export type RunEntry =
       readonly time: number;
       /** `true` when the outcome comes from the `reconcile` port of the host, not from a call of this runner. */
       readonly reconciled?: boolean;
+      /** `true` when the call did not happen and the runner calls again in the same try. The address of the next call ends with its number, for example `~2`. */
+      readonly again?: boolean;
+      /** The person or the system that gave the outcome to `settle`. */
+      readonly by?: string;
     }
   | {
       /**
@@ -172,7 +176,10 @@ export interface RunStore {
   readonly append: (run: string, seq: number, entry: RunEntry) => Promise<void> | void;
   /** This function gives the entries of a run in their order. A run with no record gives an empty list. */
   readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
-  /** This function gives the ids of the runs with no `end` entry. The recovery of a runner reads it. */
+  /**
+   * This function gives the ids of the open runs, as `isOpenRun` tells. An open run has no `end` entry, or `settle`
+   * opened it again after its end. The recovery of a runner reads it.
+   */
   readonly open?: () => Promise<readonly string[]> | readonly string[];
   /**
    * This function gives the runs of a workspace with a `start` entry at the wall time `since` or later, and with no end as `refused`.
@@ -213,6 +220,25 @@ export class RunHeld extends Error {
   }
 }
 
+/** The entry that ends a run. */
+export type EndEntry = RunEntry & { readonly type: "end" };
+
+/** This function tells if an entry opens a run again after its end: the answers settled each doubt of the run (D323). */
+export function isReopen(entry: RunEntry): boolean {
+  return entry.type === "transition" && entry.machine === "workflow.run" && entry.on === "settle";
+}
+
+/** This function gives the end of a run: its last `end` entry, or `undefined` for an open run. An `end` before a `settle` of the run is not its end. */
+export function endOf(entries: readonly RunEntry[]): EndEntry | undefined {
+  const last = entries.findLast((entry) => entry.type === "end" || isReopen(entry));
+  return last?.type === "end" ? last : undefined;
+}
+
+/** This function tells if a record is the record of an open run. A store uses it for its function `open`. */
+export function isOpenRun(entries: readonly RunEntry[]): boolean {
+  return entries.length > 0 && endOf(entries) === undefined;
+}
+
 /** A store in memory, for tests and for a host with no durable store. Each entry is a copy as JSON. */
 export function memoryStore(): RunStore & { readonly runs: () => readonly string[] } {
   const records = new Map<string, RunEntry[]>();
@@ -224,7 +250,7 @@ export function memoryStore(): RunStore & { readonly runs: () => readonly string
       records.set(run, list);
     },
     read: (run) => [...(records.get(run) ?? [])],
-    open: () => [...records].filter(([, list]) => !list.some((entry) => entry.type === "end")).map(([run]) => run),
+    open: () => [...records].filter(([, list]) => isOpenRun(list)).map(([run]) => run),
     starts: (owner, since) =>
       [...records.values()].flatMap((list) => {
         const first = list[0];

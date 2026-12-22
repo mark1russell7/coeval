@@ -1,6 +1,6 @@
 import { isEnvelope, isRecord } from "@mark1russell7/coeval";
 import { type WorkflowEdge, type WorkflowGraph, type WorkflowNode, workflowGraph } from "@mark1russell7/workflow";
-import type { Outcome, RunEntry, RunStatus, StepStatus, TriggerEvent } from "./record.ts";
+import { type Outcome, type RunEntry, type RunStatus, type StepStatus, type TriggerEvent, isReopen } from "./record.ts";
 
 /**
  * The state of a node of a run graph. The field `status` of the node keeps the exact status of the record.
@@ -26,8 +26,14 @@ export interface RunEffect {
   readonly started?: number;
   /** The wall time of the outcome, in milliseconds. */
   readonly ended?: number;
-  /** `true` when the outcome comes from the `reconcile` port of the host, not from a call. */
+  /** `true` when the outcome comes from the `reconcile` port of the host or from `settle`, not from a call. */
   readonly reconciled?: boolean;
+  /** `true` when the call did not happen and the runner called again in the same try. */
+  readonly again?: boolean;
+  /** The number of the call in its try, from 2. The first call has no number. */
+  readonly call?: number;
+  /** The person or the system that gave the outcome to `settle`. */
+  readonly by?: string;
 }
 
 /** One run of a step: the step in one job instance. A job with a matrix has one instance for each row. */
@@ -88,6 +94,21 @@ export interface RunFold {
   readonly steps: Readonly<Record<string, StepRun>>;
   /** The facts of each job, by its id. */
   readonly jobs: Readonly<Record<string, JobFacts>>;
+}
+
+/**
+ * This function opens a run again in a fold (D323). The run has no end, and each job that a doubt ended has no end. A step
+ * with a transition on `settle` opened its own job before.
+ */
+function reopened(fold: RunFold, runState: string): RunFold {
+  const { end: _end, ...rest } = fold;
+  const jobs = Object.fromEntries(Object.entries(fold.jobs).map(([id, facts]) => [id, facts.status === "in-doubt" || facts.status === "cancelled" ? openJob(facts) : facts]));
+  return { ...rest, runState, jobs };
+}
+
+/** This function gives the facts of a job with no end. */
+function openJob({ status: _status, ended: _ended, outputs: _outputs, ...facts }: JobFacts): JobFacts {
+  return facts;
 }
 
 /** One node of a run graph: a node of the graph of the document, with its state, its time and its outcome. */
@@ -207,14 +228,21 @@ export function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold {
     case "end":
       return { ...next, end: entry };
     case "transition": {
+      if (isReopen(entry)) return reopened(next, entry.to);
       if (entry.machine === "workflow.run") return { ...next, runState: entry.to };
       const parts = partsOf(entry.instance);
       if (parts === undefined) return next;
       const run = runOf(next, parts);
-      const starts = entry.to === "running";
-      const { due: _due, ...rest } = run;
-      return withRun(next, {
+      // An answer that settles a doubt goes on with the same try: it is not a new try, and the step and its job have no end.
+      const settles = entry.on === "settle";
+      const starts = entry.to === "running" && !settles;
+      const { due: _due, status, ended, value, ...rest } = run;
+      const job = next.jobs[parts.job];
+      const place = settles && job !== undefined ? { ...next, jobs: { ...next.jobs, [parts.job]: openJob(job) } } : next;
+      const last = settles ? {} : { ...(status === undefined ? {} : { status }), ...(ended === undefined ? {} : { ended }), ...(value === undefined ? {} : { value }) };
+      return withRun(place, {
         ...rest,
+        ...last,
         // The end of a pass is not the end of its step: the step runs until its own entry step-end.
         state: parts.pass === undefined ? stateOfMachine(entry.to) : "running",
         ...(starts ? { tries: run.tries + 1, started: run.started ?? entry.time } : {}),
@@ -242,7 +270,7 @@ export function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold {
       const parts = partsOf(instanceOfEffect(entry.at));
       if (parts === undefined) return next;
       const run = runOf(next, parts);
-      const effect: RunEffect = { at: entry.at, procedure: entry.procedure, try: entry.try, payload: entry.payload, started: entry.time };
+      const effect: RunEffect = { at: entry.at, procedure: entry.procedure, try: entry.try, payload: entry.payload, started: entry.time, ...(entry.call === undefined ? {} : { call: entry.call }) };
       return withRun(next, { ...run, effects: [...run.effects, effect] });
     }
     case "effect-end": {
@@ -250,7 +278,7 @@ export function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold {
       if (parts === undefined) return next;
       const run = runOf(next, parts);
       const open = run.effects.findLastIndex((effect) => effect.at === entry.at && effect.outcome === undefined);
-      const reconciled = entry.reconciled === true ? { reconciled: true } : {};
+      const reconciled = { ...(entry.reconciled === true ? { reconciled: true } : {}), ...(entry.again === true ? { again: true } : {}), ...(entry.by === undefined ? {} : { by: entry.by }) };
       const effects =
         open < 0
           ? [...run.effects, { at: entry.at, outcome: entry.outcome, ended: entry.time, ...reconciled }]
