@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { dataEdges, effectEdges, isAllowedOrder, layers, type Edge, type StepSpec } from "@mark1russell7/coeval";
+import { dataEdges, effectEdges, layers, type Edge, type StepSpec } from "@mark1russell7/coeval";
+import { countOrders, permutations } from "../lib/orders.ts";
 
 const BASE = [
   { id: "a", text: "Load the prices", reads: [] },
@@ -9,14 +10,7 @@ const BASE = [
   { id: "e", text: "Save c", reads: ["c"] },
 ] as const;
 
-function permutations(items: readonly string[]): string[][] {
-  if (items.length <= 1) return [[...items]];
-  return items.flatMap((item, index) =>
-    permutations([...items.slice(0, index), ...items.slice(index + 1)]).map((rest) => [item, ...rest]),
-  );
-}
-
-function randomOrder(items: readonly string[]): string[] {
+function randomOrder(items: readonly string[]): readonly string[] {
   const all = permutations(items);
   return all[Math.floor(Math.random() * all.length)] ?? [...items];
 }
@@ -37,7 +31,7 @@ export default function OrderDiagram() {
   const data = dataEdges(steps);
   const ordered = effectEdges(steps);
   const columns = layers(steps);
-  const allowed = permutations(ids).filter((order) => isAllowedOrder(steps, order)).length;
+  const count = countOrders(steps);
 
   const position = new Map<string, { x: number; y: number }>();
   columns.forEach((column, layer) => {
@@ -71,7 +65,7 @@ export default function OrderDiagram() {
           Try a random order
         </button>
         <span aria-live="polite">
-          <strong>{allowed}</strong> of 120 orders give the same result.
+          <strong>{count.allowed}</strong> of {count.total} orders give the same result.
         </span>
       </div>
       <div className="ce-stage">

@@ -209,3 +209,27 @@ export function namesAt(world: World, root: Json, path: readonly string[]): read
   });
   return found;
 }
+
+/** The names of a sequence at one step: the names that the step can read, and the names that a later step binds. */
+export interface StepNames {
+  readonly before: readonly string[];
+  readonly after: readonly string[];
+}
+
+/**
+ * This function gives the names of a sequence at one of its steps. The scope rules of the kernel give each name. An empty
+ * step at the end sees each name, thus the names after a step are the names that the next step does not see.
+ *
+ * @param world - The world.
+ * @param steps - The document of each step of a `seq`.
+ * @param step - The index of the step.
+ * @returns The names that the step can read, and the names that it cannot read.
+ */
+export function stepNames(world: World, steps: readonly Json[], step: number): StepNames {
+  const root: Json = { type: "seq", value: [...steps, { type: HOLE_KIND, value: null }] };
+  const next = new Set(namesAt(world, root, [String(step + 1)]));
+  return {
+    before: namesAt(world, root, [String(step)]),
+    after: namesAt(world, root, [String(steps.length)]).filter((name) => !next.has(name)),
+  };
+}
