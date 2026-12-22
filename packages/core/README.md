@@ -283,6 +283,8 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - A query has inner, left, right and full joins, and `distinct` (D268).
 - `sets` joins the result with other queries: `union`, `union-all`, `intersect` and `except`, from left to right.
 - A total is `count`, `sum`, `min`, `max`, `mean`, `median` or `percentile`. `percentile` has a `percent` from 0 to 100.
+- `with` gives names to queries, and the other parts read them as tables (D341). A recursive part walks a tree. It has a limit on its steps.
+- `from`, a join, `$in` and `$nin` take a query in the place of a table or of a list.
 - The pipeline form does not have each part. The SQL form has each part.
 
 ```ts

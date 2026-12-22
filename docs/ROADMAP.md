@@ -347,6 +347,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K318 | The mark `rebased` names each change that meets a later edit of the same part of the document. Found by K317 (D270 Limits): the mark tells only that the head moved. | later | K317 |
 | K319 | A wrapper of the replay, the decide and the checkpoints of `/versions` as procedures, in the client repository. Each call has a span. | later | K317 |
 | K320 | A replay starts at the nearest checkpoint (D271), so it applies at most 99 diffs. The checkpoint document has its checks, and `checkpointDrift` compares it with the versions. A speed gate in the bench has three rungs: 10, 1,000 and 100,000 versions. Tests: VER.CHECKPOINT, VER.CHECKPOINT-DRIFT. | in progress | K305 |
+| K321 | `query/1` has queries in a query (D341): the named parts of `with`, a query in the place of a table, and a query in `$in` and `$nin`. A recursive part walks a tree, with a limit on its steps. The evaluator, SQLite and the SQL form give the same rows. Tests: QUERY.PARTS, QUERY.SUBQUERY, QUERY.RECURSIVE, QUERY.STEPS, QUERY.PARTS-SAME, QUERY.PARTS-TEXT, QUERY.PARTS-NAMES. | in progress | K306 |
 
 ## The kits
 

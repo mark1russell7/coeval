@@ -847,7 +847,15 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.JOIN | A join gives the pairs of two nested loops over the two tables. A cell with no value has no match. |
 | QUERY.OUTER-JOIN | A right join also gives the rows of the new table with no match, and a full join those of the two sides. These rows of the new table come at the end. SQLite gives the same rows. |
 | QUERY.DISTINCT | `distinct` gives one row for equal rows of the result of its query, in the order of the first ones. SQLite gives the same rows. |
-| QUERY.SETS | The operations of `sets` go from left to right, and give the rows of SQLite. Each query gives columns of the types of the first one. `order` reads a column of the result. |
+| QUERY.SETS | The operations of `sets` go from left to right, and give the rows of SQLite. Each query gives columns of the types of the first one. An id and a `ref` column of one table are of one type here. `order` reads a column of the result. |
+| QUERY.PARTS | Each query after a named part reads the rows of the part as a table, by its name. The name hides a table of the store. A query before the part cannot read it. |
+| QUERY.SUBQUERY | A query in the place of a table gives its rows to the query around it. `$in` and `$nin` with a query compare with its cells that have a value. |
+| QUERY.RECURSIVE | A recursive part has the rows of its first query and of each step. With `union`, a row that the part has is not new, so a cycle in the data ends. |
+| QUERY.STEPS | A recursive part with more steps than its limit gives one problem with `stopped: "steps"`. The text of `compileSqlite` gives an error when a part has more rows than its limit, and `sqliteStopOf` gives the limit of that error. |
+| QUERY.PARTS-CHECK | Each problem of a query in a query has the JSON Pointer of its place in the full document. |
+| QUERY.PARTS-SAME | A document with queries in a query gives the same rows in the evaluator, in SQLite and through the SQL form. The data has trees and cycles. |
+| QUERY.PARTS-TEXT | The SQL form prints and reads `WITH`, `WITH RECURSIVE`, a SELECT in the place of a table, and `IN (SELECT …)`. |
+| QUERY.PARTS-NAMES | A change to ids and back also changes the names in each query in a query. |
 | QUERY.QUANTILE | `median` and `percentile` give the quantile of the linear method over the cells with a value, and SQLite gives the same value. With no such cell, they give no value. |
 | QUERY.PIPELINE-PARTS | The pipeline form has `union-all`, `median` and `percentile`. `printPipeline` refuses a document with another new part. |
 | QUERY.GROUP | The counts and the sums of the groups add to the totals of the full table. Each group has its own values of the columns of `by`. |
@@ -864,7 +872,7 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.SQLITE-SUM | SQLite adds a sum and a mean with compensation. Thus the last bits of a sum with a fraction can differ. |
 | QUERY.SQLITE-EMPTY | A total of no cell is `null`, and `count` of no cell is 0, as in the evaluator. |
 | QUERY.SQLITE-CELLS | SQLite reads a stored cell of a wrong type, and the evaluator drops it. `sqliteCellOf` gives the stored form of each cell. |
-| QUERY.SQLITE-LIMITS | The text has no limit on rows or time. The host sets its limits on the connection. |
+| QUERY.SQLITE-LIMITS | The text has a limit only on the rows of each recursive part, and no limit on time. The host sets its limits on the connection. |
 | QUERY.REF-JOIN | A join of a `ref` column with the `_id` of its table gives the rows of a nested loop over the rows, no more and no less. A ref to a row that does not exist has no match. SQLite gives the same rows for the text of `compileSqlite`. The checks refuse a ref join to another table, and a ref with no table. |
 | QUERY.IDS-ROUND | A change of a query to ids and back gives the same query. Each reference of the stored form to a table, a column or a link is an id. |
 | QUERY.IDS-RENAME | After a rename of tables, columns and links, a stored query gives the same rows, with its new names and with its ids. Its text of `compileSqlite` does not change. |
@@ -881,7 +889,7 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.CYPHER-REFUSE | A part of openCypher that the form does not have gives one problem with its place, and the problem names the part. A pattern has 8 steps at most. |
 | QUERY.CYPHER-NAMES | `checkCypher` gives a link, a column or a label that the catalog does not have, with its place in the text. A name that does not exist gets the near names. |
 | QUERY.CYPHER-TELEMETRY | Each check of a Cypher text makes one span and one point of the histogram of the names, with counts only. The span of its expand is a child of its span. |
-| QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. The span has no name of a table or a column, and no value. |
+| QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. A query with a recursive part also has the count of its steps. The span has no name of a table or a column, and no value. |
 
 ## The package
 

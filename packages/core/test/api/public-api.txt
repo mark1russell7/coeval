@@ -486,8 +486,10 @@ type JoinKind: build/query.d.ts#JoinKind
 LINK_SIDES: build/query.d.ts#LINK_SIDES
 type LinkSide: build/query.d.ts#LinkSide
 MAX_QUERY_DEPTH: build/query.d.ts#MAX_QUERY_DEPTH
+MAX_QUERY_PARTS: build/query.d.ts#MAX_QUERY_PARTS
 MAX_QUERY_ROWS: build/query.d.ts#MAX_QUERY_ROWS
 MAX_QUERY_SETS: build/query.d.ts#MAX_QUERY_SETS
+MAX_QUERY_STEPS: build/query.d.ts#MAX_QUERY_STEPS
 MAX_QUERY_TEXT: build/query.d.ts#MAX_QUERY_TEXT
 NAMED_QUERY_SCHEMA: build/query.d.ts#NAMED_QUERY_SCHEMA
 type NamedQuery: build/query.d.ts#NamedQuery
@@ -524,9 +526,12 @@ type QueryJoin: build/query.d.ts#QueryJoin
 type QueryLimits: build/query.d.ts#QueryLimits
 type QueryLink: build/query.d.ts#QueryLink
 type QueryNameOperation: build/query.d.ts#QueryNameOperation
+type QueryOperand: build/query.d.ts#QueryOperand
 type QueryOrder: build/query.d.ts#QueryOrder
 type QueryOutcome: build/query.d.ts#QueryOutcome
+type QueryPart: build/query.d.ts#QueryPart
 type QueryProblem: build/query.d.ts#QueryProblem
+type QueryRecursion: build/query.d.ts#QueryRecursion
 type QueryResult: build/query.d.ts#QueryResult
 type QueryRow: build/query.d.ts#QueryRow
 type QuerySelect: build/query.d.ts#QuerySelect
@@ -541,12 +546,15 @@ type QueryTextPlaces: build/query.d.ts#QueryTextPlaces
 type QueryTextProblem: build/query.d.ts#QueryTextProblem
 type QueryTextProblemKind: build/query.d.ts#QueryTextProblemKind
 type QueryTotal: build/query.d.ts#QueryTotal
+RECURSIVE_OPERATIONS: build/query.d.ts#RECURSIVE_OPERATIONS
 ROW_ID_COLUMN: build/query.d.ts#ROW_ID_COLUMN
+type RecursiveOperation: build/query.d.ts#RecursiveOperation
 type RespelledProgram: build/query.d.ts#RespelledProgram
 type RespelledQuery: build/query.d.ts#RespelledQuery
 SET_OPERATIONS: build/query.d.ts#SET_OPERATIONS
 STORED_QUERY_SCHEMA: build/query.d.ts#STORED_QUERY_SCHEMA
 type SetOperation: build/query.d.ts#SetOperation
+type SqliteLimits: build/query.d.ts#SqliteLimits
 type SqliteNames: build/query.d.ts#SqliteNames
 type SqliteParameter: build/query.d.ts#SqliteParameter
 type SqliteQuery: build/query.d.ts#SqliteQuery
@@ -581,6 +589,7 @@ printSql: build/query.d.ts#printSql
 problemsInText: build/query.d.ts#problemsInText
 readSqliteRows: build/query.d.ts#readSqliteRows
 sqliteCellOf: build/query.d.ts#sqliteCellOf
+sqliteStopOf: build/query.d.ts#sqliteStopOf
 tablesOfCatalog: build/query.d.ts#tablesOfCatalog
 tablesOfQuery: build/query.d.ts#tablesOfQuery
 
@@ -3422,11 +3431,17 @@ type LinkSide = (typeof LINK_SIDES)[number];
 ### build/query.d.ts#MAX_QUERY_DEPTH
 export declare const MAX_QUERY_DEPTH: number;
 
+### build/query.d.ts#MAX_QUERY_PARTS
+export declare const MAX_QUERY_PARTS: number;
+
 ### build/query.d.ts#MAX_QUERY_ROWS
 export declare const MAX_QUERY_ROWS: number;
 
 ### build/query.d.ts#MAX_QUERY_SETS
 export declare const MAX_QUERY_SETS: number;
+
+### build/query.d.ts#MAX_QUERY_STEPS
+export declare const MAX_QUERY_STEPS: number;
 
 ### build/query.d.ts#MAX_QUERY_TEXT
 export declare const MAX_QUERY_TEXT: number;
@@ -3487,6 +3502,7 @@ export declare const QUERY_ATTRIBUTES: {
   readonly tables: "coeval.query.tables";
   readonly rowsRead: "coeval.query.rows_read";
   readonly rows: "coeval.query.rows";
+  readonly recursiveSteps: "coeval.query.recursive_steps";
   readonly operation: "coeval.query.operation";
   readonly steps: "coeval.query.steps";
   readonly parameters: "coeval.query.parameters";
@@ -3590,6 +3606,7 @@ interface QueryCompute {
 ### build/query.d.ts#QueryDocument
 interface QueryDocument extends QueryBody {
   readonly format: typeof QUERY_FORMAT;
+  readonly with?: readonly QueryPart[] | undefined;
   readonly sets?: readonly QuerySet[] | undefined;
   readonly order?: readonly QueryOrder[] | undefined;
   readonly limit?: number | undefined;
@@ -3640,6 +3657,7 @@ interface QueryJoin extends QueryTable {
 ### build/query.d.ts#QueryLimits
 interface QueryLimits {
   readonly rows?: number | undefined;
+  readonly steps?: number | undefined;
   readonly expired?: (() => boolean) | undefined;
 }
 
@@ -3653,6 +3671,11 @@ interface QueryLink {
 ### build/query.d.ts#QueryNameOperation
 type QueryNameOperation = "bind" | "name" | "expand" | "bind_program" | "name_program" | "check_cypher";
 
+### build/query.d.ts#QueryOperand
+interface QueryOperand {
+  readonly query: QueryBody;
+}
+
 ### build/query.d.ts#QueryOrder
 interface QueryOrder {
   readonly column: string;
@@ -3662,10 +3685,23 @@ interface QueryOrder {
 ### build/query.d.ts#QueryOutcome
 type QueryOutcome = "done" | "problems" | "stopped" | "error";
 
+### build/query.d.ts#QueryPart
+interface QueryPart {
+  readonly as: string;
+  readonly query: QueryBody;
+  readonly recursive?: QueryRecursion | undefined;
+}
+
 ### build/query.d.ts#QueryProblem
 interface QueryProblem {
   readonly path: string;
   readonly problem: string;
+}
+
+### build/query.d.ts#QueryRecursion
+interface QueryRecursion {
+  readonly op: RecursiveOperation;
+  readonly query: QueryBody;
 }
 
 ### build/query.d.ts#QueryResult
@@ -3710,12 +3746,13 @@ interface QueryStep {
 }
 
 ### build/query.d.ts#QueryStop
-type QueryStop = "rows" | "time";
+type QueryStop = "rows" | "time" | "steps";
 
 ### build/query.d.ts#QueryTable
 interface QueryTable {
   readonly table: string;
   readonly as?: string | undefined;
+  readonly query?: QueryBody | undefined;
 }
 
 ### build/query.d.ts#QueryTableData
@@ -3749,8 +3786,14 @@ interface QueryTotal {
   readonly percent?: number | undefined;
 }
 
+### build/query.d.ts#RECURSIVE_OPERATIONS
+export declare const RECURSIVE_OPERATIONS: readonly ["union", "union-all"];
+
 ### build/query.d.ts#ROW_ID_COLUMN
 export declare const ROW_ID_COLUMN = "_id";
+
+### build/query.d.ts#RecursiveOperation
+type RecursiveOperation = (typeof RECURSIVE_OPERATIONS)[number];
 
 ### build/query.d.ts#RespelledProgram
 type RespelledProgram = {
@@ -3778,6 +3821,11 @@ export declare const STORED_QUERY_SCHEMA: Readonly<Record<string, unknown>>;
 
 ### build/query.d.ts#SetOperation
 type SetOperation = (typeof SET_OPERATIONS)[number];
+
+### build/query.d.ts#SqliteLimits
+interface SqliteLimits {
+  readonly rows?: number | undefined;
+}
 
 ### build/query.d.ts#SqliteNames
 type SqliteNames = ReadonlyMap<string, SqliteTableNames>;
@@ -3845,7 +3893,7 @@ export declare function checkCypher(text: string, catalog: QueryCatalog): Checke
 export declare function checkQuery(value: unknown, tables: QueryTables, filters: FilterLanguage): CheckedQuery;
 
 ### build/query.d.ts#compileSqlite
-export declare function compileSqlite(value: unknown, tables: QueryTables, names: SqliteNames, filters: FilterLanguage): CompiledSqlite;
+export declare function compileSqlite(value: unknown, tables: QueryTables, names: SqliteNames, filters: FilterLanguage, limits?: SqliteLimits): CompiledSqlite;
 
 ### build/query.d.ts#evaluateQuery
 export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits?: QueryLimits): QueryResult;
@@ -3903,6 +3951,9 @@ export declare function readSqliteRows(columns: readonly QueryColumn[], rows: re
 
 ### build/query.d.ts#sqliteCellOf
 export declare function sqliteCellOf(type: QueryColumnType, value: unknown): SqliteParameter | null;
+
+### build/query.d.ts#sqliteStopOf
+export declare function sqliteStopOf(error: unknown): QueryStop | undefined;
 
 ### build/query.d.ts#tablesOfCatalog
 export declare function tablesOfCatalog(catalog: QueryCatalog, spelling: QuerySpelling): QueryTables;

@@ -6,6 +6,10 @@
  *
  * - The steps go in this order: `from`, `joins`, `compute`, `where`, `group` (its totals, its `compute`, its `having`), `order`, `limit`, `select`.
  *   With `distinct` or `sets`, the order is: the rows of each query, its `select` and its `distinct`, then `sets`, `order` and `limit`.
+ * - The named parts of `with` come first, in their order. A query in a query reads no row of the query around it, so it is evaluated one time.
+ * - A recursive part keeps the rows of its first query. Then its step reads only the rows of the step before it, again and again, and the part keeps the new rows.
+ *   With `union`, a row that the part has is not new. The part ends when a step gives no new row. The steps with new rows have a limit.
+ * - `$in` with a query passes a cell that the query has. A cell with no value does not pass it, and passes `$nin`. The query has no cell without a value.
  * - The rows keep the order of the caller. A join gives the matches of the first row first. A group has the place of its first row.
  *   `order` is stable: rows with equal values keep their order.
  * - A `right` or `full` join gives the rows of the new table with no match at the end, in their order.
@@ -34,8 +38,11 @@ import {
   FILTER_POLICY,
   isCellOf,
   MAX_QUERY_ROWS,
+  MAX_QUERY_STEPS,
+  plainFilter,
   ROW_ID_COLUMN,
   tablesOfQuery,
+  type CheckedBody,
   type FilterLanguage,
   type QueryBody,
   type QueryCell,
@@ -48,6 +55,7 @@ import {
   type QueryGroup,
   type QueryJoin,
   type QueryOrder,
+  type QueryPart,
   type QueryResult,
   type QueryStop,
   type QueryTable,
@@ -72,6 +80,8 @@ export interface QueryTableData {
 export interface QueryLimits {
   /** The most rows that a step reads or makes. The default is `MAX_QUERY_ROWS`. */
   readonly rows?: number | undefined;
+  /** The most steps of a recursive part. A step that gives no new row does not count. The default is `MAX_QUERY_STEPS`. */
+  readonly steps?: number | undefined;
   /** This function tells if the time of the query is at its end. The caller has the clock, so the result does not depend on a clock here. The default has no time limit. */
   readonly expired?: (() => boolean) | undefined;
 }
@@ -90,6 +100,12 @@ class Stopped extends Error {
 
 /** The cells of one row of a result, in the order of its columns. */
 type Tuple = readonly (QueryCell | undefined)[];
+
+/** The rows of a named part or of a query in a query, with the names of the columns. */
+interface NamedRows {
+  readonly names: readonly string[];
+  readonly rows: readonly Tuple[];
+}
 
 /** This function gives one text for equal rows of a result. */
 const tupleKey = (row: Tuple): string => JSON.stringify(row.map((cell) => cell ?? null));
@@ -173,13 +189,24 @@ class Evaluation {
   private readonly tables: ReadonlyMap<string, QueryTableData>;
   private readonly filters: FilterLanguage;
   private readonly limits: QueryLimits;
+  private readonly bodies: ReadonlyMap<QueryBody, CheckedBody>;
+  /** The named parts of the document. */
+  private readonly named: ReadonlyMap<string, QueryPart>;
+  /** The rows of each named part that a query read, below the names of its columns. */
+  private readonly parts = new Map<string, NamedRows>();
+  /** The rows of each query in a query. */
+  private readonly nested = new Map<QueryBody, NamedRows>();
+  /** The count of the steps of the recursive parts that gave new rows. */
+  recursiveSteps = 0;
   /** The count of the rows that the query read from its tables. A table that it reads two times counts two times. */
   rowsRead = 0;
 
-  constructor(tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits: QueryLimits) {
+  constructor(tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits: QueryLimits, bodies: ReadonlyMap<QueryBody, CheckedBody>, named: readonly QueryPart[]) {
+    this.named = new Map(named.map((part) => [part.as, part]));
     this.tables = tables;
     this.filters = filters;
     this.limits = limits;
+    this.bodies = bodies;
   }
 
   /** This function stops the query when its time is at its end, or when a step has too many rows. */
@@ -188,8 +215,63 @@ class Evaluation {
     if (this.limits.expired?.() === true) throw new Stopped("time");
   }
 
-  /** This function gives the rows of a table, with the cells below the short name of the table. */
+  /** This function gives the rows of a query in a query. */
+  private rowsOf(query: QueryBody): NamedRows {
+    let found = this.nested.get(query);
+    if (found === undefined) {
+      found = { names: this.bodies.get(query)!.columns.map((column) => column.name), rows: this.result(query) };
+      this.nested.set(query, found);
+    }
+    return found;
+  }
+
+  /** This function gives the rows of a named part. It evaluates the part when a query reads it for the first time, so a part that no query reads has no cost. */
+  private part({ as, query, recursive }: QueryPart): NamedRows {
+    const own = this.parts.get(as);
+    if (own !== undefined) return own;
+    const names = this.bodies.get(query)!.columns.map((column) => column.name);
+    const first = this.result(query);
+    if (recursive === undefined) return this.keep(as, { names, rows: first });
+    const seen = new Set<string>();
+    const isNew = (row: Tuple): boolean => {
+      if (recursive.op === "union-all") return true;
+      const key = tupleKey(row);
+      const added = !seen.has(key);
+      seen.add(key);
+      return added;
+    };
+    const limit = this.limits.steps ?? MAX_QUERY_STEPS;
+    let fresh = first.filter(isNew);
+    const all = [...fresh];
+    for (let steps = 1; ; steps += 1) {
+      this.keep(as, { names, rows: fresh });
+      fresh = this.result(recursive.query).filter(isNew);
+      if (fresh.length === 0) break;
+      if (steps > limit) throw new Stopped("steps");
+      this.recursiveSteps += 1;
+      for (const row of fresh) all.push(row);
+      this.guard(all.length);
+    }
+    return this.keep(as, { names, rows: all });
+  }
+
+  /** This function keeps the rows of a named part for the queries that read it. A recursive step reads only the rows of the step before it. */
+  private keep(as: string, rows: NamedRows): NamedRows {
+    this.parts.set(as, rows);
+    return rows;
+  }
+
+  /** This function gives the rows of a table, of a part or of a query, with the cells below the short name. */
   read(ref: QueryTable): Cells[] {
+    const part = ref.query === undefined ? this.named.get(ref.table) : undefined;
+    const own = ref.query !== undefined ? this.rowsOf(ref.query) : part && this.part(part);
+    if (own !== undefined) {
+      this.guard(own.rows.length);
+      return own.rows.map((row) => {
+        this.guard();
+        return { [aliasOf(ref)]: Object.fromEntries(own.names.map((name, i) => [name, row[i]] as const).filter(([, cell]) => cell !== undefined)) };
+      });
+    }
     const { fields, rows } = this.tables.get(ref.table)!;
     const columns = columnsOfTable(fields);
     this.guard(rows.length);
@@ -234,10 +316,12 @@ class Evaluation {
 
   filter(rows: readonly Cells[], filter: QueryFilter | undefined): readonly Cells[] {
     if (filter === undefined) return rows;
-    const passes = this.filters.compileSelector(filter, FILTER_POLICY);
+    const { filter: plain, members } = plainFilter(filter);
+    const passes = this.filters.compileSelector(plain, FILTER_POLICY);
+    const cells = members.map(({ column, query, as }) => ({ column, as, cells: new Set(this.rowsOf(query).rows.map(([cell]) => cell).filter((cell) => cell !== undefined)) }));
     return rows.filter((row) => {
       this.guard();
-      return passes(row);
+      return passes(cells.reduce<Cells>((all, { column, as, cells: own }) => withCell(all, as, own.has(cellAt(row, column)!)), row));
     });
   }
 
@@ -273,8 +357,9 @@ class Evaluation {
     return query.group === undefined ? rows : this.group(rows, query.group);
   }
 
-  /** This function gives the rows of the result of one query: the cells of the columns `sources`, one time for equal rows with `distinct`. */
-  result(query: QueryBody, sources: readonly string[]): Tuple[] {
+  /** This function gives the rows of the result of one query: the cells of its columns, one time for equal rows with `distinct`. */
+  result(query: QueryBody): Tuple[] {
+    const { sources } = this.bodies.get(query)!;
     const rows = this.rows(query).map((row) => sources.map((column) => cellAt(row, column)));
     return query.distinct === true ? unique(rows) : rows;
   }
@@ -307,10 +392,17 @@ export function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryT
       span.end({ outcome: "problems", tables: 0, rowsRead: 0, rows: 0 });
       return checked;
     }
-    const { query, columns, sources } = checked;
-    const steps = new Evaluation(tables, filters, limits);
-    const result = resultOf(query, columns, sources, steps, limits);
-    span.end({ outcome: result.ok ? "done" : "stopped", tables: tablesOfQuery(query).length, rowsRead: steps.rowsRead, rows: result.ok ? result.rows.length : 0 });
+    const { query, columns, bodies } = checked;
+    const steps = new Evaluation(tables, filters, limits, bodies, query.with ?? []);
+    const result = resultOf(query, columns, bodies.get(query)!.sources, steps, limits);
+    const recursive = query.with?.some((part) => part.recursive !== undefined) === true;
+    span.end({
+      outcome: result.ok ? "done" : "stopped",
+      tables: tablesOfQuery(query).length,
+      rowsRead: steps.rowsRead,
+      rows: result.ok ? result.rows.length : 0,
+      recursiveSteps: recursive ? steps.recursiveSteps : undefined,
+    });
     return result;
   } catch (error) {
     span.fail(error);
@@ -318,28 +410,31 @@ export function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryT
   }
 }
 
-/** This function gives the rows of the result of a good document, each with the cells of its columns. */
-function tuplesOf(query: QueryDocument, sources: readonly (readonly string[])[], steps: Evaluation): readonly Tuple[] {
-  const own = sources[0]!;
+/** This function gives the rows of the result of a good document, each with the cells of its columns. `own` has the source of each column. */
+function tuplesOf(query: QueryDocument, own: readonly string[], steps: Evaluation): readonly Tuple[] {
   const order = query.order ?? [];
   if (query.distinct !== true && query.sets === undefined) {
     // The order can read a column that the result does not have, so it comes before the columns of the result.
     const rows = steps.order(steps.rows(query), order, cellAt).slice(0, query.limit);
     return rows.map((row) => own.map((column) => cellAt(row, column)));
   }
-  let rows = steps.result(query, own);
-  for (const [i, set] of (query.sets ?? []).entries()) rows = steps.combine(rows, set.op, steps.result(set.query, sources[i + 1]!));
+  let rows = steps.result(query);
+  for (const set of query.sets ?? []) rows = steps.combine(rows, set.op, steps.result(set.query));
   return steps.order(rows, order, (row, column) => row[own.indexOf(column)]).slice(0, query.limit);
 }
 
 /** This function does the steps of a good document. A limit that stops a step gives a problem. */
-function resultOf(query: QueryDocument, columns: readonly QueryColumn[], sources: readonly (readonly string[])[], steps: Evaluation, limits: QueryLimits): QueryResult {
+function resultOf(query: QueryDocument, columns: readonly QueryColumn[], sources: readonly string[], steps: Evaluation, limits: QueryLimits): QueryResult {
   try {
     const rows = tuplesOf(query, sources, steps);
     return { ok: true, columns, rows: rows.map((row) => Object.fromEntries(columns.map((column, i) => [column.name, row[i] ?? null]))) };
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;
-    const problem = error.limit === "rows" ? `a step of the query has more than ${limits.rows ?? MAX_QUERY_ROWS} rows. Join on a column with different values, or read a smaller table.` : "the query used all of its time. Make it smaller.";
+    const problem = {
+      rows: `a step of the query has more than ${limits.rows ?? MAX_QUERY_ROWS} rows. Join on a column with different values, or read a smaller table.`,
+      time: "the query used all of its time. Make it smaller.",
+      steps: `a recursive part has more than ${limits.steps ?? MAX_QUERY_STEPS} steps. Use the operation "union" when the data has a cycle, or give the step a filter that ends it.`,
+    }[error.limit];
     return { ok: false, problems: [{ path: "", problem }], stopped: error.limit };
   }
 }

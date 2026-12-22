@@ -44,6 +44,13 @@
  * - A `select` with each column of the groups, in their order and with no new name, goes. The result has these columns with no `select` too.
  * - A fixed value has no effect in an order, or in `by` next to another column. Thus it goes from the two.
  *
+ * The queries in a query:
+ * - `with` is `WITH`, and a recursive part is `WITH RECURSIVE` with `UNION` or `UNION ALL` between its first SELECT and its step.
+ * - A query in the place of a table is `(SELECT …) AS late`, and `$in` with a query is `IN (SELECT …)`.
+ * - A SELECT in a query names its columns, thus it has no `*`. The name of `o.part` is `part` in a part of WITH and in the place of a table, as in SQL.
+ * - The parser reads `x NOT IN (SELECT …)` as a test against the cells with a value. SQL passes no row when the SELECT gives a cell with no value.
+ *   Thus the printer writes `(x IN (SELECT …)) IS NOT TRUE`, which has one meaning in the two.
+ *
  * The parts of more than one row set:
  * - `distinct` is `SELECT DISTINCT`, and `sets` is `UNION`, `UNION ALL`, `INTERSECT` and `EXCEPT`. ORDER BY and LIMIT come after the last SELECT.
  * - The set operations go from left to right, as SQLite reads them. Some other databases do `INTERSECT` before `UNION` and `EXCEPT`.
@@ -55,6 +62,7 @@
 
 import { isRecord } from "@mark1russell7/optional/read";
 import {
+  isQueryOperand,
   QUERY_FORMAT,
   type ComputeOperation,
   type QueryCell,
@@ -66,6 +74,7 @@ import {
   type QueryGroup,
   type QueryJoin,
   type QueryOrder,
+  type QueryPart,
   type QuerySelect,
   type QuerySet,
   type QueryTable,
@@ -139,8 +148,11 @@ class SqlMeaning {
 
   /** The parts of ORDER BY that this SELECT reads. Only the first SELECT of a text has them. */
   private readonly orderBy: SqlSelect["orderBy"];
+  /** True when another query reads the rows by the names of the columns. Then each column has the name that SQL gives it. */
+  private readonly rows: boolean;
 
-  constructor(sql: SqlCore, marks: Marks, orderBy: SqlSelect["orderBy"] = [], more: readonly string[] = []) {
+  constructor(sql: SqlCore, marks: Marks, orderBy: SqlSelect["orderBy"] = [], more: readonly string[] = [], rows = false) {
+    this.rows = rows;
     this.sql = sql;
     this.marks = marks;
     this.orderBy = orderBy;
@@ -192,7 +204,8 @@ class SqlMeaning {
 
   // The tables
 
-  private table({ table, as }: SqlTable): QueryTable {
+  private table({ table, as, query }: SqlTable): QueryTable {
+    if (query !== undefined) return this.marks.set({ table: tableName(table), query: innerBody(query, this.marks, true) }, { table, query });
     return this.marks.set({ table: tableName(table), ...(as !== undefined && { as: tableName(as) }) }, { table, as });
   }
 
@@ -427,6 +440,10 @@ class SqlMeaning {
         // "x NOT IN ()" is true for each cell, also for one with no value.
         return [this.test(node.left, reader, answer ? { $in: list } : { $nin: list, ...(list.length > 0 && { $exists: true }) }, node)];
       }
+      case "in-query": {
+        const operand = this.marks.set({ query: innerBody(node.query, this.marks, false) }, { query: node.query });
+        return [this.test(node.left, reader, answer ? { $in: operand } : { $nin: operand, $exists: true }, node)];
+      }
       case "compare":
         return [this.compare(node, reader, answer)];
       default:
@@ -530,7 +547,7 @@ class SqlMeaning {
       const { table, name } = node as SqlColumn;
       const column = this.column(node as SqlColumn, "rows");
       // The name of the result is the name in the text. The id of a row has no such name, because a name starts with a letter.
-      const short = as?.text ?? (table === undefined && !name.text.startsWith("_") ? name.text : undefined);
+      const short = as?.text ?? ((table === undefined || this.rows) && !name.text.startsWith("_") ? name.text : undefined);
       return this.marks.set({ column, ...(short !== undefined && { as: short }) }, { column: node, as: as ?? node });
     });
     const all = [...this.by, ...this.totals.map((one) => one.as), ...this.groupCompute.map((one) => one.as)];
@@ -565,8 +582,18 @@ export function bodyOfSql(sql: SqlCore, marks: Marks, orderBy: SqlSelect["orderB
   return new SqlMeaning(sql, marks, orderBy, more).body();
 }
 
+/** This function gives the parts of the document that a SELECT in a query gives. `rows` tells that the query reads its columns by their names. */
+function innerBody(sql: SqlCore, marks: Marks, rows: boolean): QueryBody {
+  if (sql.star !== undefined) throw unsupported(sql.star, "* in a SELECT in a query", "Name the columns.");
+  return new SqlMeaning(sql, marks, [], [], rows).body().body;
+}
+
 /** This function makes the document of the clauses of a text. */
 function documentOf(sql: SqlSelect, marks: Marks): QueryDocument {
+  const parts = sql.parts.map(({ name, query, step }): QueryPart => {
+    const recursive = step === undefined ? undefined : marks.set({ op: step.op, query: innerBody(step.query, marks, true) }, { op: step, query: step.query });
+    return marks.set({ as: tableName(name), query: innerBody(query, marks, true), ...(recursive !== undefined && { recursive }) }, { as: name, query, recursive: step?.query });
+  });
   const first = new SqlMeaning(sql, marks, sql.orderBy);
   const { body, order } = first.body();
   const sets = sql.sets.map(({ op, select, start, end }): QuerySet => {
@@ -575,6 +602,7 @@ function documentOf(sql: SqlSelect, marks: Marks): QueryDocument {
   });
   const query: QueryDocument = {
     format: QUERY_FORMAT,
+    ...(parts.length > 0 && { with: marks.set(parts, Object.fromEntries(sql.parts.map((one, i) => [String(i), one]))) }),
     ...body,
     ...(sets.length > 0 && { sets: marks.set(sets, Object.fromEntries(sql.sets.map((one, i) => [String(i), one]))) }),
     ...(order.length > 0 && { order }),
@@ -618,7 +646,10 @@ function cellText(value: unknown): string {
   throw new TypeError("a value of the query is not a text, a number, true or false. Check the document with checkQuery first.");
 }
 
-const tableText = (ref: QueryTable): string => `${nameText(ref.table)}${ref.as === undefined ? "" : ` AS ${nameText(ref.as)}`}`;
+const tableText = (ref: QueryTable): string => (ref.query !== undefined ? `${innerText(ref.query)} AS ${nameText(ref.table)}` : `${nameText(ref.table)}${ref.as === undefined ? "" : ` AS ${nameText(ref.as)}`}`);
+
+/** This function gives the text of a query in a query, on one line. */
+const innerText = (query: QueryBody): string => `(${selectText(query, [], false).lines.join(" ")})`;
 
 /** The text of a value: a column, a fixed value, an operation or a total. */
 interface ValueText {
@@ -680,6 +711,8 @@ export interface ConditionWords {
   readonly notTrue: (condition: string) => string;
   /** This function gives the condition that the cell of a column is not in a list. A cell with no value does not pass it. */
   readonly notIn: (column: string, list: string) => string;
+  /** This function gives the text of the cells of a query for IN. A form with no such query throws. */
+  readonly query: (query: QueryBody) => string;
 }
 
 /** The words of the conditions of SQL. */
@@ -691,6 +724,7 @@ const SQL_WORDS: ConditionWords = {
   distinct: (column, cell) => `${column} IS DISTINCT FROM ${cell}`,
   notTrue: (condition) => `(${condition}) IS NOT TRUE`,
   notIn: (column, list) => `${column} NOT IN ${list}`,
+  query: (query) => innerText(query),
 };
 
 /** A condition as text. `loose` tells that the text has an AND or an OR with no parentheses around it. */
@@ -726,6 +760,10 @@ function operatorText(column: string, operator: string, operand: unknown, exists
       return tight(operand === true ? `${column} IS NOT NULL` : `${column} IS NULL`);
     case "$in":
     case "$nin": {
+      if (isQueryOperand(operand)) {
+        const text = `${column} IN ${words.query(operand.query)}`;
+        return tight(operator === "$in" ? text : words.notTrue(text));
+      }
       const values = operand as readonly unknown[];
       const cells = values.filter((one) => one !== null);
       const none = cells.length < values.length;
@@ -841,8 +879,14 @@ function selectText(query: QueryBody, order: readonly QueryOrder[], compound: bo
 export function printSql(query: QueryDocument): string {
   const { sets = [], order = [], limit } = query;
   const first = selectText(query, order, sets.length > 0);
+  const parts = (query.with ?? []).map(({ as, query: body, recursive }) => {
+    const lines = [...selectText(body, [], false).lines, ...(recursive === undefined ? [] : [SET_WORDS[recursive.op], ...selectText(recursive.query, [], false).lines])];
+    return [`${nameText(as)} AS (`, ...lines.map((line) => `  ${line}`), ")"].join("\n");
+  });
+  const word = query.with?.some((part) => part.recursive !== undefined) === true ? "WITH RECURSIVE" : "WITH";
   return short(
     [
+      ...(parts.length > 0 ? [`${word} ${parts.join(",\n")}`] : []),
       ...first.lines,
       ...sets.flatMap(({ op, query: body }) => [SET_WORDS[op], ...selectText(body, [], true).lines]),
       ...(first.orders.length > 0 ? [`ORDER BY ${first.orders.join(", ")}`] : []),

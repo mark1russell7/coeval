@@ -46,6 +46,7 @@ import {
   QUERY_FORMAT,
   ROW_ID_COLUMN,
   type ComputeOperation,
+  queriesIn,
   type QueryBody,
   type QueryCompute,
   type QueryDocument,
@@ -753,6 +754,7 @@ function absentPart(part: string): RangeError {
 function bodyStages(query: QueryBody): { readonly stages: unknown[]; readonly paths: Paths; readonly by: Paths } {
   const { from, joins = [], compute = [], where, group } = query;
   if (query.distinct === true) throw absentPart("distinct");
+  if (queriesIn(query).length > 0) throw absentPart("a query in a query");
   const none: Paths = new Map();
   const by = groupPaths(group?.by ?? []);
   const paths: Paths = group === undefined ? none : by;
@@ -828,6 +830,7 @@ function queryStages(query: QueryDocument): unknown[] {
  */
 export function printPipeline(query: QueryDocument): string {
   const { from } = query;
+  if (query.with !== undefined) throw absentPart('the named parts of "with"');
   const stages = query.sets === undefined ? queryStages(query) : unionStages(query, query.sets);
   const table = /^[a-z][a-z0-9]*$/.test(from.table) ? `db.${from.table}` : `db.getCollection(${JSON.stringify(from.table)})`;
   // Each stage has its own line.

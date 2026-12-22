@@ -5,7 +5,7 @@
  * - The tracer comes from the global provider of `@opentelemetry/api`. A host starts the provider, for example with `@mark1russell7/otel-ts`.
  *   With no provider, the span does nothing. This module registers nothing.
  * - The span is a child of the active span of the host, for example the span of a procedure call.
- * - The span has the outcome and three counts. It has no name of a table or a column, no value and no message of an error.
+ * - The span has the outcome and three counts, and the count of the steps for a recursive query. It has no name of a table or a column, no value and no message of an error.
  *   Thus the data of a person stays out of the traces. The points and the log records keep the same rule.
  */
 
@@ -27,6 +27,8 @@ export const QUERY_ATTRIBUTES = {
   rowsRead: "coeval.query.rows_read",
   /** The count of the rows of the result. */
   rows: "coeval.query.rows",
+  /** The count of the steps of the recursive parts that gave new rows. Only a query with a recursive part has it. */
+  recursiveSteps: "coeval.query.recursive_steps",
   /** The operation between names and ids, a `QueryNameOperation`. */
   operation: "coeval.query.operation",
   /** The count of the steps along links of a document. */
@@ -58,7 +60,7 @@ export const QUERY_NAMES_FAILURE_EVENT = "coeval.query.names.failure";
  * The outcome of an evaluation.
  * - `done`: the query has a result.
  * - `problems`: the document has problems, and the query read no row.
- * - `stopped`: the limit on rows or on time stopped the query.
+ * - `stopped`: the limit on rows, on time or on the steps of a recursive part stopped the query.
  * - `error`: the code threw. Only this outcome gives the span an error status.
  */
 export type QueryOutcome = "done" | "problems" | "stopped" | "error";
@@ -69,6 +71,7 @@ interface EvaluationFacts {
   readonly tables: number;
   readonly rowsRead: number;
   readonly rows: number;
+  readonly recursiveSteps?: number | undefined;
 }
 
 /** The open span of one evaluation. One of the two functions ends it. */
@@ -81,8 +84,9 @@ interface EvaluationSpan {
 export function evaluationSpan(): EvaluationSpan {
   const span = trace.getTracer(SCOPE).startSpan(QUERY_SPAN);
   return {
-    end: ({ outcome, tables, rowsRead, rows }) => {
+    end: ({ outcome, tables, rowsRead, rows, recursiveSteps }) => {
       span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: outcome, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.rowsRead]: rowsRead, [QUERY_ATTRIBUTES.rows]: rows });
+      if (recursiveSteps !== undefined) span.setAttribute(QUERY_ATTRIBUTES.recursiveSteps, recursiveSteps);
       span.end();
     },
     fail: (error) => {

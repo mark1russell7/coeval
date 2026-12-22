@@ -3,10 +3,11 @@
  *
  * The grammar has one SELECT or more, with the clauses FROM, JOIN, WHERE, GROUP BY and HAVING. `UNION`, `UNION ALL`, `INTERSECT` and `EXCEPT`
  * join two of them. ORDER BY and LIMIT come after the last one. Each node has its place in the text.
- * A part of SQL that `query/1` does not have gives a fault that names the part, for example `OFFSET` or a subquery.
+ * The parts of `WITH` come before the first SELECT. A SELECT in parentheses can be a table, or the list of `IN`. It has the clauses up to HAVING.
+ * A part of SQL that `query/1` does not have gives a fault that names the part, for example `OFFSET` or a subquery as a value.
  */
 
-import type { JoinKind, QueryCell, SetOperation, TotalFunction } from "./query-document.ts";
+import type { JoinKind, QueryCell, RecursiveOperation, SetOperation, TotalFunction } from "./query-document.ts";
 import { MAX_TEXT_DEPTH, MAX_TEXT_PARTS, TextFault, unsupported, type Span } from "./query-text.ts";
 
 /** The words that cannot be a name with no quotes. The printer puts quotes around them. */
@@ -54,6 +55,7 @@ export type SqlNode =
   | (Span & { readonly kind: "not"; readonly value: SqlNode })
   | (Span & { readonly kind: "compare"; readonly op: SqlCompare; readonly left: SqlNode; readonly right: SqlNode })
   | (Span & { readonly kind: "in"; readonly left: SqlNode; readonly list: readonly SqlNode[] })
+  | (Span & { readonly kind: "in-query"; readonly left: SqlNode; readonly query: SqlCore })
   | (Span & { readonly kind: "is-null"; readonly value: SqlNode })
   /** `IS TRUE` and `IS FALSE`. A condition with no answer is not true and not false. */
   | (Span & { readonly kind: "is"; readonly value: SqlNode; readonly answer: boolean });
@@ -67,10 +69,11 @@ export interface SqlItem {
   readonly as?: SqlName | undefined;
 }
 
-/** A table with its short name. */
+/** A table with its short name. With `query`, the rows of a SELECT in parentheses, and `table` is their name. */
 export interface SqlTable {
   readonly table: SqlName;
   readonly as?: SqlName | undefined;
+  readonly query?: SqlCore | undefined;
 }
 
 /** The clauses of one SELECT. */
@@ -86,8 +89,16 @@ export interface SqlCore extends Span {
   readonly having?: SqlNode | undefined;
 }
 
+/** One part of WITH. A recursive part has a second SELECT, which reads the part. */
+export interface SqlPart extends Span {
+  readonly name: SqlName;
+  readonly query: SqlCore;
+  readonly step?: (Span & { readonly op: RecursiveOperation; readonly query: SqlCore }) | undefined;
+}
+
 /** The clauses of a text: its first SELECT, the SELECT after each set operation, and the order and the limit of the full result. */
 export interface SqlSelect extends SqlCore {
+  readonly parts: readonly SqlPart[];
   readonly sets: readonly (Span & { readonly op: SetOperation; readonly select: SqlCore })[];
   readonly orderBy: readonly { readonly value: SqlNode; readonly direction?: "asc" | "desc" | undefined }[];
   readonly limit?: (Span & { readonly value: number }) | undefined;
@@ -104,6 +115,9 @@ export function partsOf(node: SqlNode): readonly SqlNode[] {
     case "is":
     case "is-null":
       return [node.value];
+    // The SELECT of the node is a query of its own, so its nodes are not below this node.
+    case "in-query":
+      return [node.left];
     case "total":
       return node.value === undefined ? [] : [node.value];
     case "compare":
@@ -265,7 +279,7 @@ class SqlReader {
 
   /** This function reads one full text. */
   select(): SqlSelect {
-    this.refuse(["WITH"], "Write the value at each place that reads it, for example SUM(o.count * p.price).");
+    const parts = this.take("WITH") ? this.withParts() : [];
     if (this.next.kind === "word" && !this.is("SELECT")) this.refuse(["INSERT", "UPDATE", "DELETE", "CREATE", "DROP", "ALTER", "VALUES", "REPLACE", "MERGE"], "A query only reads. Start it with SELECT.");
     const first = this.core();
     const sets: SqlSelect["sets"][number][] = [];
@@ -281,7 +295,49 @@ class SqlReader {
     const orderBy = this.take("ORDER", "BY") ? this.list(() => this.order()) : [];
     const limit = this.take("LIMIT") ? this.limit() : undefined;
     this.end();
-    return { ...first, sets, orderBy, limit };
+    return { ...first, parts, sets, orderBy, limit };
+  }
+
+  /** This function reads the parts after WITH. */
+  private withParts(): SqlPart[] {
+    // RECURSIVE can also be the name of a part. A part that reads itself is recursive with no such word too, as in SQLite.
+    if (!this.is("RECURSIVE", "AS")) this.take("RECURSIVE");
+    return this.list(() => this.part());
+  }
+
+  private part(): SqlPart {
+    const name = this.name("the name of a part");
+    if (this.is("(")) throw unsupported(this.next, "a list of columns after the name of a part", "Give each column its name with AS in the SELECT of the part.");
+    this.need("AS");
+    this.refuse(["MATERIALIZED", "NOT MATERIALIZED"], "Remove it.");
+    this.need("(", "( and a SELECT");
+    const query = this.deeper(() => this.core());
+    const start = this.next;
+    const op = this.setOperation();
+    const word = spanOf(start, this.last);
+    let step: SqlPart["step"];
+    if (op !== undefined) {
+      const next = this.deeper(() => this.core());
+      const own = (ref: SqlTable): boolean => ref.query === undefined && ref.table.text.toLowerCase() === name.text.toLowerCase();
+      if ((op !== "union" && op !== "union-all") || ![next.from, ...next.joins].some(own)) throw unsupported(word, "a set operation in a part that does not read itself", "Make one part for each SELECT, and write the set operation after WITH.");
+      step = { op, query: next, ...word };
+    }
+    return { name, query, step, ...spanOf(name, this.closeQuery()) };
+  }
+
+  /** This function reads the SELECT in parentheses. Its first parenthesis is read already. */
+  private inner(): SqlCore {
+    if (this.is("WITH")) throw unsupported(this.next, "WITH in a subquery", "Write WITH at the start of the text.");
+    const query = this.deeper(() => this.core());
+    this.closeQuery();
+    return query;
+  }
+
+  /** This function reads the end of a SELECT in parentheses. */
+  private closeQuery(): Span {
+    this.refuse(["ORDER BY", "LIMIT"], "Write it one time, at the end of the text.");
+    this.refuse(["UNION", "INTERSECT", "EXCEPT"], "Make one part of WITH for each SELECT.");
+    return this.need(")", "a clause of SELECT or )");
   }
 
   /** This function reads the words of a set operation, when they are the next tokens. */
@@ -317,7 +373,12 @@ class SqlReader {
   }
 
   private table(): SqlTable {
-    if (this.is("(")) throw unsupported(this.next, "a subquery", "Name a table here.");
+    if (this.take("(")) {
+      if (!this.is("SELECT") && !this.is("WITH")) throw this.fault("a SELECT");
+      const query = this.inner();
+      this.take("AS");
+      return { table: this.name("a name for the rows of the subquery"), query };
+    }
     const table = this.name("the name of a table");
     if (this.is(".")) throw unsupported(spanOf(table, this.next), "a table of another place", "Write only the name of the table.");
     return { table, as: this.alias() };
@@ -438,7 +499,10 @@ class SqlReader {
 
   private inList(left: SqlNode): SqlNode {
     this.need("(", "( and a list of values");
-    if (this.is("SELECT")) throw unsupported(this.next, "a subquery", "Write the values in the list.");
+    if (this.is("SELECT") || this.is("WITH")) {
+      const query = this.inner();
+      return { kind: "in-query", left, query, ...spanOf(left, this.last) };
+    }
     const list = this.is(")") ? [] : this.list(() => this.value(), Number.POSITIVE_INFINITY);
     const end = this.need(")", "a comma or )");
     return { kind: "in", left, list, ...spanOf(left, end) };
@@ -522,7 +586,7 @@ class SqlReader {
     if (this.take("TRUE") || this.take("FALSE")) return { kind: "value", value: text.toUpperCase() === "TRUE", start, end };
     if (this.take("NULL")) return { kind: "null", start, end };
     if (this.take("(")) {
-      if (this.is("SELECT") || this.is("WITH")) throw unsupported(this.next, "a subquery", "Join the table, or make two queries.");
+      if (this.is("SELECT") || this.is("WITH")) throw unsupported(this.next, "a subquery as a value", "Join the rows of the subquery, or compare a column with them with IN (SELECT …).");
       const inner = this.condition();
       // The place of the node keeps its parentheses, and math() does not join the node with the row around it.
       return this.made({ ...inner, start, end: this.need(")").end });

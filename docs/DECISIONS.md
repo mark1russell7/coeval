@@ -7755,3 +7755,32 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D341 (2026-12-22): a query reads the rows of other queries, and a recursive part has a limit on its steps
+
+**Context.** A document of `query/1` read only the tables of the store. For example, the question "each task below this task" needs the rows of a query as a table, one time for each level. The caller made these steps by hand, with one evaluation for each level.
+
+**The decision.**
+
+- `with` is a list of named parts. Each part is a query, and each query after it reads the part as a table. A part can have a `recursive` step with the operation `union` or `union-all`.
+- `from` and a join take a `query` in the place of a table. `$in` and `$nin` take `{ "query": … }` in the place of a list.
+- The step of a recursive part reads the rows of the step before it, and not all rows. This is the rule of SQL, and SQLite gives the same rows.
+- With `union`, a row that the part has is not new. A cycle in the data thus ends.
+- The evaluator stops a part after 1,000 steps with the typed problem `stopped: "steps"`. The caller can set another limit in `limits.steps`.
+- The text of `compileSqlite` has a limit on the rows of each recursive part, because SQL cannot count the steps. A part over that limit gives an error, and not a shorter list. `sqliteStopOf` tells this error from the other ones.
+- A column of a part has a name with no dot. A column with the ids of a table is a `ref` column of that table there, so a join can follow it.
+- `$nin` compares only with the cells that have a value. SQL passes no row when the list has a `NULL`, so the printer writes `(x IN (SELECT …)) IS NOT TRUE`.
+- A query in a query has no `order`, no `limit` and no `sets`. It reads no column of the query around it.
+- The evaluator computes a part when a query reads it for the first time. A part that no query reads has no cost, as in SQLite.
+- The span of an evaluation has the count of the recursive steps. The pipeline form and the Cypher form refuse these parts.
+
+**Alternatives.**
+
+- A step that reads all rows of the part. Rejected. SQLite does not have this form, and each step then does the work of the steps before it again.
+- A `LIMIT` in the text with no error. Rejected. The result then has too few rows, and nothing tells it.
+- A hidden column with the level in the SQL text, as a count of the steps. Rejected. With `union`, the level makes equal rows different, so a cycle does not end.
+- A query that reads the columns of the query around it. Rejected. A join on a grouped query gives the same rows, and its cost is clear.
+
+**Limits.** SQLite does not read a part whose rows can change nothing. The evaluator can thus stop a query that SQLite completes. The printed SQL text has no limit on a recursive part.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document, new exports and one optional parameter of `compileSqlite`. Before 1.0.0, a feature is a PATCH.

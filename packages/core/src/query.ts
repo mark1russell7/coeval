@@ -17,12 +17,15 @@ export {
   FILTER_POLICY,
   JOIN_KINDS,
   MAX_QUERY_DEPTH,
+  MAX_QUERY_PARTS,
   MAX_QUERY_ROWS,
   MAX_QUERY_SETS,
+  MAX_QUERY_STEPS,
   parseQuery,
   QUERY_COLUMN_TYPES,
   QUERY_FORMAT,
   QUERY_SCHEMA,
+  RECURSIVE_OPERATIONS,
   SET_OPERATIONS,
   isCellOf,
   joinOfLink,
@@ -51,8 +54,11 @@ export type {
   QueryGroup,
   QueryJoin,
   QueryLink,
+  QueryOperand,
   QueryOrder,
+  QueryPart,
   QueryProblem,
+  QueryRecursion,
   QueryResult,
   QuerySelect,
   QuerySet,
@@ -60,6 +66,7 @@ export type {
   QueryTable,
   QueryTables,
   QueryTotal,
+  RecursiveOperation,
   SetOperation,
   TotalFunction,
 } from "./query-document.ts";
@@ -86,6 +93,6 @@ export type {
 } from "./query-names.ts";
 export { parsePipeline, printPipeline } from "./query-pipeline.ts";
 export { parseSql, printSql } from "./query-sql.ts";
-export { compileSqlite, readSqliteRows, sqliteCellOf, type CompiledSqlite, type SqliteNames, type SqliteParameter, type SqliteQuery, type SqliteTableNames } from "./query-sqlite.ts";
+export { compileSqlite, readSqliteRows, sqliteCellOf, sqliteStopOf, type CompiledSqlite, type SqliteLimits, type SqliteNames, type SqliteParameter, type SqliteQuery, type SqliteTableNames } from "./query-sqlite.ts";
 export { QUERY_ATTRIBUTES, QUERY_COMPILE_SPAN, QUERY_NAMES_DURATION, QUERY_NAMES_FAILURE_EVENT, QUERY_SPAN, type QueryNameOperation, type QueryOutcome } from "./query-telemetry.ts";
 export { MAX_QUERY_TEXT, problemsInText, type ParsedQueryText, type ParsedText, type QueryTextPlaces, type QueryTextProblem, type QueryTextProblemKind, type TextPlace } from "./query-text.ts";
