@@ -7864,3 +7864,21 @@ The accent stays on links, buttons, the focus ring and the marks of the key. Thu
 **Limits.** In a picture with no selection, the cards are a list and the box takes the focus. No screen reader read the pages for this decision.
 
 **SemVer.** The site is private. No export of a package changes.
+
+## D283 (2026-12-22): one probe selects each button of each guide page
+
+**Context.** K276. The site check opened 3 of the 16 pages of the guide, and it opened no figure on them. No unit test rendered a component. Thus a figure that stops after one button reached the readers.
+
+**Decision.**
+
+- `guide-probe.ts` runs on each page of the guide, at two widths. For each figure it waits for the start, and it selects each button one time.
+- The probe fails when a figure is not there, stops after an error, or shows `undefined`, `NaN` or `[object Object]`.
+- The probe also fails on a control with no name, a control inside a button, and a box that no key can scroll.
+- `guide-probe.test.tsx` runs the same probe on each component in a DOM with no browser. It also gives the probe four bad figures, and the probe finds each one.
+- `guide.test.ts` compares the pages of the guide with the site config, thus a new page cannot miss the check.
+
+**Alternatives.** A probe for each page, with the text of each figure. The tests of `GUIDE` read those texts with no browser. A browser test of our own. The site check has a browser, the widths and the themes.
+
+**Limits.** The probe is not a full accessibility check: the rules of `axe-core` are not in it, and it does not measure contrast. The probe runs in one theme at each width. The site check opens the pages in the two themes, and it fails on an error in the console.
+
+**SemVer.** The site is private. No export of a package changes.
