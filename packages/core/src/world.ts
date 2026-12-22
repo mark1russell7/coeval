@@ -347,18 +347,26 @@ export function atArgsOf(params: readonly string[], args: unknown): AtArgs {
   for (const name of params) {
     if (!Object.hasOwn(args, name)) return { ok: false, reason: `The step gives no argument ${name}.` };
     const value = field(args, name);
-    if (argsKey(value) === undefined) return { ok: false, reason: `The argument ${name} is not JSON data.` };
+    if (argsKey(value) === undefined) return { ok: false, reason: `The argument ${name} is not JSON data, or its key has more than ${MAX_KEY_LENGTH} characters.` };
     Object.defineProperty(names, name, { value, enumerable: true, writable: true, configurable: true });
   }
   return { ok: true, names, key: argsKey(names) as string };
 }
 
 /**
+ * The most characters of a key of `argsKey` and `documentKey` (D207). A value that shares its parts has a text for each
+ * way to a part, thus its key can double at each level. The table of documents of D126 holds as many characters.
+ */
+export const MAX_KEY_LENGTH = 16_000_000;
+
+/**
  * This function gives the key of a JSON value (D124). The fields of a record are in the order of their names. Two
  * values have the same key only when they are equal by DOC.EQUALS, thus `-0` and `0` have different keys.
  *
  * @param value - The value.
- * @returns The JSON text, or `undefined` for a value that is not JSON data: a number that is not finite, a host value or a cycle.
+ * @returns The JSON text, or `undefined` for a value that is not JSON data: a number that is not finite, a host value or
+ *   a cycle. A key with more than 16000000 characters also gives `undefined` (D207). The walk reads each distinct part
+ *   one time, and it stops at that count.
  */
 export function argsKey(value: unknown): string | undefined {
   return keyOf(value, true);
@@ -370,53 +378,92 @@ export function argsKey(value: unknown): string | undefined {
  * document, and the two documents are equal by DOC.EQUALS.
  *
  * @param doc - The document.
- * @returns The JSON text, or `undefined` for a value that is not JSON data.
+ * @returns The JSON text, or `undefined` for a value that is not JSON data. A key with more than 16000000 characters
+ *   also gives `undefined` (D207). The walk reads each distinct part one time, and it stops at that count.
  */
 export function documentKey(doc: unknown): string | undefined {
   return keyOf(doc, false);
 }
 
-/** A step of the walk of `keyOf`: a value to write, or a text that is ready. The text after a container closes it. */
-type KeyStep = { readonly value: unknown } | { readonly text: string; readonly closes?: object };
+/** A list or a record in the walk of `keyOf`. It holds the index of the item that the walk reads, and the text so far. */
+interface KeyFrame {
+  readonly source: Readonly<Record<string, unknown>> | readonly unknown[];
+  /** The names of a record in the order of the key. A list has `undefined`, and the walk reads its indexes. */
+  readonly names: readonly string[] | undefined;
+  readonly size: number;
+  at: number;
+  text: string;
+}
 
-/** This function writes the text of a value with a list of steps of its own. Thus no depth uses the stack (TREE.DEEP). */
+/**
+ * This function gives the key of a value. The walk keeps its own stack, thus no depth uses the stack of the host
+ * (TREE.DEEP). Each text takes its characters from `left`, and a key past that room stops the walk (D207). A container
+ * at two places has its text one time. The texts join with `+`, thus the engine does not copy a shared text.
+ */
 function keyOf(value: unknown, sorted: boolean): string | undefined {
-  const open = new Set<object>();
-  const texts: string[] = [];
-  const steps: KeyStep[] = [{ value }];
-  for (let step = steps.pop(); step !== undefined; step = steps.pop()) {
-    if ("text" in step) {
-      texts.push(step.text);
-      if (step.closes !== undefined) open.delete(step.closes);
-      continue;
-    }
-    const item = step.value;
-    if (item === null || typeof item === "boolean" || typeof item === "string") texts.push(JSON.stringify(item));
+  // The text of each container that the walk read. The empty text marks a container on the way from the root.
+  const texts = new Map<object, string>();
+  const stack: KeyFrame[] = [];
+  let left = MAX_KEY_LENGTH;
+  let item = value;
+  for (;;) {
+    let text: string;
+    if (item === null || typeof item === "boolean" || typeof item === "string") text = JSON.stringify(item);
     else if (typeof item === "number") {
       if (!Number.isFinite(item)) return undefined;
-      texts.push(Object.is(item, -0) ? "-0" : JSON.stringify(item));
-    } else if (Array.isArray(item)) {
-      if (open.has(item)) return undefined;
-      open.add(item);
-      texts.push("[");
-      steps.push({ text: "]", closes: item });
-      for (let index = item.length - 1; index >= 0; index -= 1) {
-        steps.push({ value: item[index] });
-        if (index > 0) steps.push({ text: "," });
-      }
-    } else if (isRecord(item)) {
-      if (open.has(item)) return undefined;
-      open.add(item);
-      texts.push("{");
-      steps.push({ text: "}", closes: item });
-      const names = sorted ? Object.keys(item).sort() : Object.keys(item);
-      for (let index = names.length - 1; index >= 0; index -= 1) {
-        const name = names[index] as string;
-        steps.push({ value: item[name] }, { text: `${index > 0 ? "," : ""}${JSON.stringify(name)}:` });
-      }
+      text = Object.is(item, -0) ? "-0" : JSON.stringify(item);
+    } else if (Array.isArray(item) || isRecord(item)) {
+      const known = texts.get(item);
+      // A container on the way again is a cycle.
+      if (known === "") return undefined;
+      if (known === undefined) {
+        const names = Array.isArray(item) ? undefined : sorted ? Object.keys(item).sort() : Object.keys(item);
+        const size = names === undefined ? (item as readonly unknown[]).length : names.length;
+        if (size > 0) {
+          // The two brackets and the commas.
+          left -= size + 1;
+          if (left < 0) return undefined;
+          texts.set(item, "");
+          const frame: KeyFrame = { source: item, names, size, at: 0, text: names === undefined ? "[" : "{" };
+          stack.push(frame);
+          const head = headAt(frame);
+          left -= head.length;
+          frame.text += head;
+          item = partAt(frame);
+          continue;
+        }
+        text = names === undefined ? "[]" : "{}";
+      } else text = known;
     } else return undefined;
+    left -= text.length;
+    if (left < 0) return undefined;
+    for (;;) {
+      const top = stack[stack.length - 1];
+      if (top === undefined) return text;
+      top.text += text;
+      top.at += 1;
+      if (top.at < top.size) {
+        const head = headAt(top);
+        left -= head.length;
+        top.text += `,${head}`;
+        item = partAt(top);
+        break;
+      }
+      text = top.text + (top.names === undefined ? "]" : "}");
+      texts.set(top.source, text);
+      stack.pop();
+    }
   }
-  return texts.join("");
+}
+
+/** This function gives the text before the item at the index of a frame: the name of the field, or no text in a list. */
+function headAt(frame: KeyFrame): string {
+  return frame.names === undefined ? "" : `${JSON.stringify(frame.names[frame.at])}:`;
+}
+
+/** This function gives the item at the index of a frame. A hole of a sparse list is `undefined`. */
+function partAt(frame: KeyFrame): unknown {
+  return frame.names === undefined ? (frame.source as readonly unknown[])[frame.at] : (frame.source as Readonly<Record<string, unknown>>)[frame.names[frame.at] as string];
 }
 
 /**

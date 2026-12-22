@@ -1,5 +1,6 @@
 import { type Json, type Key, isRecord } from "./doc.ts";
-import { type PairMemo, type TypeIssue, type ValueType, isUnknown, join, keep, member, recall } from "./types.ts";
+import { WORK_LIMIT } from "./errors.ts";
+import { type PairMemo, type TypeIssue, type ValueType, isUnknown, join, keep, member, recall, spendTypeWork, typeWorkSpent, withTypeWork } from "./types.ts";
 
 /*
  * Type providers (R5 P4, D28). A provider makes a value type from data that a host already has: a JSON Schema or
@@ -244,6 +245,8 @@ class SchemaReader {
    * holds each value that the schema accepts. The parts of `allOf` add their keywords too.
    */
   parts(schema: unknown, at: readonly Key[], depth: number, types: ValueType[], conditions: Condition[]): void {
+    // Each schema costs one point of the count of the reading (TYPE.WORK, D207).
+    spendTypeWork();
     if (depth > MAX_SCHEMA_DEPTH) {
       this.issue(at, `The schema is deeper than ${MAX_SCHEMA_DEPTH} levels. The type reads it as unknown.`);
       return;
@@ -455,18 +458,31 @@ class SchemaReader {
  * `unknown`, and the issues name it. Examples are `minimum` and `pattern`. A schema with `nullable` or `$dynamicRef`
  * reads as `unknown`, because these keywords can permit more values. The function does not throw.
  *
+ * The reading is a pass of types with the limit `WORK_LIMIT` (TYPE.WORK, D207). A schema that shares a part reads it
+ * at each place, and a definition reads one time. Past the limit, the type is `unknown`, and an issue tells the limit.
+ *
  * @param schema - The schema, as JSON.
  * @returns The type, and the problems of the reading with their keys in the schema.
  */
 export function typeFromSchema(schema: unknown): TypeReading {
   const reader = new SchemaReader(schema);
-  try {
-    return { type: reader.read(schema, [], 0), issues: reader.issues };
-  } catch (error) {
-    // A getter of a host value can throw. The reading then gives the top.
-    reader.issue([], `The schema cannot be read: ${error instanceof Error ? error.message : String(error)}`);
-    return { type: "unknown", issues: reader.issues };
-  }
+  return withTypeWork(
+    WORK_LIMIT,
+    () => {
+      try {
+        return { type: reader.read(schema, [], 0), issues: reader.issues };
+      } catch (error) {
+        if (typeWorkSpent()) throw error;
+        // A getter of a host value can throw. The reading then gives the top.
+        reader.issue([], `The schema cannot be read: ${error instanceof Error ? error.message : String(error)}`);
+        return { type: "unknown", issues: reader.issues };
+      }
+    },
+    () => {
+      reader.issue([], `The work of the reading is more than ${WORK_LIMIT} points (#WORK!). The type reads the schema as unknown.`);
+      return { type: "unknown", issues: reader.issues };
+    },
+  );
 }
 
 /** The options of `typeFromSamples`. */
@@ -485,11 +501,18 @@ const MAX_SAMPLE_DEPTH = 256;
  */
 const MAX_SAMPLE_REPEATS = 100_000;
 
+/** The first reading of a list or a record. When the object was alone in its group, it holds the type and the depth. */
+interface FirstReading {
+  readonly id: number;
+  depth: number;
+  type: ValueType | undefined;
+}
+
 /** The state of one reading of samples (TYPE.SAMPLES-SHARED). */
 class SampleReader {
   readonly closed: boolean;
-  /** The number of each list and each record that the reading saw. */
-  readonly #ids = new Map<object, number>();
+  /** The first reading of each list and each record. */
+  readonly #first = new Map<object, FirstReading>();
   /** The type of each group that holds a repeated object, by its depth and the numbers of its objects. */
   readonly #groups = new Map<string, ValueType>();
   #repeats = 0;
@@ -524,17 +547,28 @@ class SampleReader {
 
   /**
    * This method gives the type of a group of objects. A memo keeps the type of each group with an object that the
-   * reading saw before. The first reading of a group makes no memo, thus JSON samples cost no memo.
+   * reading saw before. The first reading of a group makes no memo, thus JSON samples cost no memo. The first reading
+   * of one object alone keeps its type with the object, thus each place of a shared object has one type (D207).
    */
   #shared(group: ReadonlySet<object>, depth: number, read: () => ValueType): ValueType {
-    const before = this.#ids.size;
+    const before = this.#first.size;
     const ids: number[] = [];
+    let last: FirstReading | undefined;
     for (const item of group) {
-      let id = this.#ids.get(item);
-      if (id === undefined) this.#ids.set(item, (id = this.#ids.size));
-      ids.push(id);
+      last = this.#first.get(item);
+      if (last === undefined) this.#first.set(item, (last = { id: this.#first.size, depth: -1, type: undefined }));
+      ids.push(last.id);
     }
-    if (this.#ids.size - before === ids.length) return read();
+    const alone = ids.length === 1 ? last : undefined;
+    if (this.#first.size - before === ids.length) {
+      const type = read();
+      if (alone !== undefined) {
+        alone.depth = depth;
+        alone.type = type;
+      }
+      return type;
+    }
+    if (alone?.type !== undefined && alone.depth === depth) return alone.type;
     const key = `${depth}:${ids.join(",")}`;
     const known = this.#groups.get(key);
     if (known !== undefined) return known;

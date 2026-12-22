@@ -77,6 +77,8 @@ interface Encoder {
   readonly json: WeakMap<object, boolean>;
   /** The containers on the way from the root to the value. A container on the way again is a cycle. */
   readonly open: Set<object>;
+  /** The document of each container that the call wrote. A value that shares its parts writes each part one time (D207). */
+  readonly done: Map<object, Json>;
 }
 
 /** A list or a record in a walk of `encodeValue`: its keys, and the index of the item that the walk reads. */
@@ -167,17 +169,20 @@ function encodeTerm(value: unknown, encoder: Encoder): Json {
     encoder.open.delete(top.source);
     stack.pop();
     const out: Json = { type: top.keys === undefined ? "list" : "record", value: top.out };
+    encoder.done.set(top.source, out);
     const parent = stack[stack.length - 1];
     if (parent === undefined) return out;
     putTerm(parent, out);
   }
 }
 
-/** This function gives the document of a value without a walk, or `undefined` for a container that is not JSON. */
+/** This function gives the document of a value without a walk, or `undefined` for a container that the walk must write. */
 function encodeLeaf(value: unknown, encoder: Encoder): Json | undefined {
   if (isJson(value, encoder)) return isEnvelope(value) ? { type: "lit", value: value as Json } : (value as Json);
   if (value === undefined) return { type: ["ext", "undefined"], value: null };
   if (typeof value === "number") return { type: ["ext", "number"], value: numberText(value) };
+  const known = typeof value === "object" && value !== null ? encoder.done.get(value) : undefined;
+  if (known !== undefined) return known;
   for (const [name, codec] of encoder.codecs) {
     if (member(value, name, encoder.domains)) return { type: ["ext", "domain"], value: { domain: name, data: codec.encode(value) } };
   }
@@ -210,6 +215,9 @@ function putTerm(frame: TermFrame, item: Json): void {
  *   (EXT.SPECIFIC, D109). The order of the names decides between unrelated domains.
  * - A list or a plain record with such a value becomes the construct `list` or `record`.
  *
+ * A container at two places of the value gives one document at both places (D207). Thus a value that shares its parts
+ * gives a document that shares its parts, and the work grows with the count of distinct containers.
+ *
  * @param machine - The machine, or only its domains.
  * @param value - The host value.
  * @returns The document. `decodeValue` gives the value again (EXT.ROUNDTRIP).
@@ -217,7 +225,7 @@ function putTerm(frame: TermFrame, item: Json): void {
  */
 export function encodeValue(machine: Pick<Machine, "domains">, value: unknown): Json {
   const domains = machine.domains;
-  return encodeTerm(value, { domains, codecs: codecOrder(domains), json: new WeakMap(), open: new Set() });
+  return encodeTerm(value, { domains, codecs: codecOrder(domains), json: new WeakMap(), open: new Set(), done: new Map() });
 }
 
 /**

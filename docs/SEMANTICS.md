@@ -993,7 +993,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 
 | Rows | Why no rule names them |
 | --- | --- |
-| DOC.STORED, DOC.EQUALS, DOC.RECORD, DOC.HOST-EQUALS, RESULT.* | They tell when two documents or two results are the same. The rules use DOC.EQUALS as a relation. |
+| DOC.STORED, DOC.EQUALS, DOC.SHARED, DOC.RECORD, DOC.HOST-EQUALS, RESULT.* | They tell when two documents or two results are the same. The rules use DOC.EQUALS as a relation. |
 | WORLD.MERGE, WORLD.CONFLICT, WORLD.REPLACE, WORLD.LAWS, WORLD.RESTRICT, MACHINE.MERGE, MACHINE.KNOWN, MACHINE.AGREES, MACHINE.RESTRICT, LANG.* | They make a machine from parts before an evaluation starts. Each rule reads the machine that they give. |
 | COMPOSE.EXTEND, COMPOSE.RESTRICT, COMPOSE.UNIFY, COMPOSE.EXTEND-UNIFY, COMPOSE.INCREMENTAL, COMPOSE.CONFLICT, COMPOSE.EXTEND-VERB, COMPOSE.PIRACY, FORMULA.EXTEND | They are recipes and conflicts of the merge (D35). |
 | COMPOSE.BOUNDARY, CAP.PURE-ONE, RUN.IF-TRUTH, STDOPS.* | They tell what one evaluator or one runner of a language does. That code is host code, the function F or G of the rules. |
@@ -1005,7 +1005,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
-| TREE.PLAN, TREE.HIGHER-PLAN, TREE.LONG-CHAIN, PLAN.SHARED-PART, PLAN.SHARED-WORK, EXT.SHARED, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.CACHE-OVERFLOW, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS | They tell when the plan compiles, what it keeps, how fast it is, and how much of the stack and the work of the host it takes. SIM-PLAN gives its meaning. |
+| TREE.PLAN, TREE.HIGHER-PLAN, TREE.KEY-ROOM, TREE.LONG-CHAIN, PLAN.SHARED-PART, PLAN.SHARED-WORK, EXT.SHARED, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.CACHE-OVERFLOW, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS | They tell when the plan compiles, what it keeps, how fast it is, and how much of the stack and the work of the host it takes. SIM-PLAN gives its meaning. |
 | PLAN.PATH, PLAN.PATH-EXPORT, PLAN.PATH-READS, PLAN.PATH-ROUTE, PLAN.PATH-STD, PLAN.PATH-STD-SAME, PLAN.PATH-STD-AGREES, PLAN.PATH-STD-NAV, PLAN.PATH-STD-CACHE, PLAN.PATH-STD-WRAP | They are the compiled form of a path. R-SAME gives its meaning. |
 | PLAN.GUARD, PLAN.GUARD-NONE, PLAN.GUARD-BOUNDARY | A guard tests a value against a type at a boundary, and this page has no types. |
 | PLAN.TRACE, TRACE.*, HOP.*, DEREF.HOPS, READS.*, REF.READS | They tell what the trace, the hops and the list of reads record beside the result. |

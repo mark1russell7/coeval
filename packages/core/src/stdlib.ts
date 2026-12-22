@@ -32,6 +32,7 @@ import {
   type CircularRule,
   type TreeContract,
   GENERATION_LIMIT,
+  MAX_KEY_LENGTH,
   atArgsOf,
   atRuleOf,
   circularOf,
@@ -1417,7 +1418,7 @@ function generated(n: NodeState, key: string, term: Json): Result {
   if (!value.ok) return value;
   const doc = internedDocument(value.value);
   const text = attributeText(key, n.type, n.place);
-  if (doc === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data.`);
+  if (doc === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data, or a value with a key of more than ${MAX_KEY_LENGTH} characters.`);
   if (n.generation >= GENERATION_LIMIT) return fail("#DEPTH!", `The higher-order attribute ${text} is under more than ${GENERATION_LIMIT} generated documents.`);
   const root = n.equation(doc, NO_NAMES);
   if (!root.ok) return root;
