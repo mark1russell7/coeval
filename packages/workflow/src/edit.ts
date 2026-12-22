@@ -316,7 +316,29 @@ export function refChoices(doc: unknown, at: readonly Key[], host: readonly RefC
   // The rule of a group reads the results of its own jobs only.
   const read = Object.entries(jobs).filter(([id]) => scope.jobs?.has(id) !== false);
   if (scope.names.has("jobs")) for (const [id, job] of read) for (const name of Object.keys(recordOr(getIn(job, ["value", "outputs"])))) out.push(typed(outputType(id, name), "jobs", "jobs", id, "outputs", name));
+  if (scope.names.has("pass")) out.push(...passChoices(doc, at, scope.pass ?? new Set(), catalog));
   return [...out, ...host];
+}
+
+/**
+ * This function gives the reads of a pass (D254, D361): its number, the carried value, and after the pass its value. With a
+ * catalog, the value of the pass has the fields of the output of the step.
+ */
+function passChoices(doc: unknown, at: readonly Key[], fields: ReadonlySet<string>, catalog: Catalog | undefined): RefChoice[] {
+  const out: RefChoice[] = [];
+  for (const field of ["number", "carry", "value"]) {
+    if (!fields.has(field)) continue;
+    if (field !== "value") {
+      out.push(typed(field === "number" ? { kind: "number" } : undefined, "pass", "pass", field));
+      continue;
+    }
+    const step = at[1] === "jobs" && at[4] === "steps" && typeof at[2] === "string" && typeof at[5] === "number" ? getIn(doc, ["value", "jobs", at[2], "value", "steps", at[5]]) : undefined;
+    const procedure = procedureOfStep(step);
+    const output = procedure === undefined ? undefined : outputOfStep(step, catalog?.entries.find((entry) => entry.key === procedure)?.output);
+    out.push(typed(output, "pass", "pass", "value"));
+    if (output !== undefined) for (const read of readsOfType(output)) out.push(typed(read.type, "pass", "pass", "value", ...read.path));
+  }
+  return out;
 }
 
 /** This function gives the output type of each step of the job at the path, by its id, from the catalog. */

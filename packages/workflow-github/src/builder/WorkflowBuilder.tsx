@@ -32,6 +32,7 @@ import { canRedo, canUndo, type EditHistory, historyOf, isDirty, mapHistory, mar
 import { GITHUB_OPERATIONS, checkGitHub, fromGitHub, readText, toGitHub } from "../index.ts";
 import {
   GITHUB_STARTS,
+  NEW_REPEAT,
   NEW_RETRY,
   PALETTE,
   TIME_UNITS,
@@ -40,7 +41,10 @@ import {
   blockOf,
   matrixAxes,
   matrixRuns,
+  jobGroups,
+  repeatText,
   retryText,
+  withGroupJobs,
   timeText,
   unitOf,
   type AxisValue,
@@ -766,6 +770,130 @@ function RetryEditor({ at }: { readonly at: Path }) {
   );
 }
 
+/**
+ * The repeat rule of a step (D254) or of a group of jobs (D361): the condition, the limits, the wait between two passes and
+ * the value that the next pass reads. A workflow of GitHub Actions cannot repeat. The part tells it before and during the edit.
+ */
+function RepeatEditor({ at, what, name }: { readonly at: Path; readonly what: string; readonly name: string }) {
+  const { doc, put, select, mode } = useBuilder();
+  const repeat = getIn(doc, at);
+  const until = `End the loop of ${name} when`;
+  if (repeat === undefined) {
+    return (
+      <button
+        type="button"
+        className="wfb-add"
+        onClick={() => {
+          put(at, { ...NEW_REPEAT });
+          select({ at: [...at, "until"], label: until });
+        }}
+      >
+        + Repeat until a condition
+      </button>
+    );
+  }
+  const passes = getIn(repeat, ["passes"]);
+  const carry = [...at, "carry"];
+  const carryLabel = `The value of ${name} for the next pass`;
+  return (
+    <div className="wfb-retry wfb-repeat" role="group" aria-label={`Repeat ${name}`}>
+      <div className="wfb-row">
+        <span className="wfb-place-label">Repeat</span>
+        <label className="wfb-time">
+          <span className="wfb-place-label">Most passes</span>
+          <input
+            className="wfb-lit wfb-amount"
+            type="number"
+            min={1}
+            step={1}
+            placeholder="none"
+            value={typeof passes === "number" ? passes : ""}
+            onChange={(event) => put([...at, "passes"], event.target.value === "" ? undefined : Number(event.target.value))}
+          />
+        </label>
+        <button type="button" className="wfb-mini" aria-label={`Do not repeat ${name}`} onClick={() => put(at, undefined)}>
+          ×
+        </button>
+      </div>
+      <Place at={[...at, "until"]} label={until} />
+      <TimeLimit at={[...at, "every"]} label="Time between two passes" />
+      <TimeLimit at={[...at, "within"]} label="Time limit of all the passes" />
+      {getIn(repeat, ["carry"]) === undefined ? (
+        <button
+          type="button"
+          className="wfb-add"
+          onClick={() => {
+            put(carry, { type: "ref", value: ["names", "pass", "number"] });
+            select({ at: carry, label: carryLabel });
+          }}
+        >
+          + Give a value to the next pass
+        </button>
+      ) : (
+        <Place at={carry} label={carryLabel} onRemove={() => put(carry, undefined)} />
+      )}
+      <p className="wfb-note">{repeatText(repeat, what)}</p>
+      {mode === "general" ? <p className="wfb-note">A workflow of GitHub Actions cannot have this rule, because GitHub Actions has no loop.</p> : null}
+      <Problems at={at} exact />
+      <Problems at={[...at, "passes"]} />
+    </div>
+  );
+}
+
+/** The groups of jobs that repeat as one unit (D361). Each group has its jobs as buttons, and its repeat rule. */
+function JobGroups({ jobs }: { readonly jobs: readonly string[] }) {
+  const { doc, put, select } = useBuilder();
+  const groups = jobGroups(doc);
+  const at: Path = ["value", "groups"];
+  const grouped = new Map(groups.flatMap((group) => group.jobs.map((job) => [job, group.id] as const)));
+  const add = (): void => {
+    let count = 1;
+    while (groups.some((group) => group.id === `loop${String(count)}`)) count += 1;
+    const id = `loop${String(count)}`;
+    const free = jobs.find((job) => !grouped.has(job));
+    if (free === undefined) return;
+    put(at, withGroupJobs(doc, id, [free]));
+    select({ at: [...at, id, "repeat", "until"], label: `End the loop of the group ${id} when` });
+  };
+  return (
+    <>
+      {groups.map((group) => (
+        <div key={group.id} className="wfb-values wfb-group" role="group" aria-label={`The group ${group.id}`}>
+          <div className="wfb-row wfb-needs">
+            <span className="wfb-place-label">The group {group.id} repeats</span>
+            {jobs.map((job) => {
+              const on = group.jobs.includes(job);
+              const other = grouped.get(job);
+              return (
+                <button
+                  key={job}
+                  type="button"
+                  className="wfb-need"
+                  aria-pressed={on}
+                  disabled={!on && other !== undefined}
+                  title={!on && other !== undefined ? `The job ${job} is in the group ${other}.` : undefined}
+                  onClick={() => put(at, withGroupJobs(doc, group.id, on ? group.jobs.filter((one) => one !== job) : [...group.jobs, job]))}
+                >
+                  {job}
+                </button>
+              );
+            })}
+            <button type="button" className="wfb-mini" aria-label={`Remove the group ${group.id}`} onClick={() => put(at, withGroupJobs(doc, group.id, undefined))}>
+              ×
+            </button>
+          </div>
+          <Problems at={[...at, group.id, "jobs"]} />
+          <Problems at={[...at, group.id]} exact />
+          <RepeatEditor at={[...at, group.id, "repeat"]} what="The group" name={`the group ${group.id}`} />
+        </div>
+      ))}
+      <button type="button" className="wfb-add" disabled={jobs.every((job) => grouped.has(job))} onClick={add}>
+        + Repeat a group of jobs
+      </button>
+    </>
+  );
+}
+
 /** The words of the run rules of a job or a step that are set, for the summary of their part. */
 function rulesText(rules: readonly (string | undefined)[]): string {
   const set = rules.filter((rule): rule is string => rule !== undefined);
@@ -780,14 +908,17 @@ function StepRules({ at, step, mode }: { readonly at: Path; readonly step: unkno
   const { put, issues } = useBuilder();
   const timeout = getIn(step, ["value", "timeout"]);
   const retry = getIn(step, ["value", "retry"]);
+  const repeat = getIn(step, ["value", "repeat"]);
+  const passes = getIn(repeat, ["passes"]);
   const goOn = getIn(step, ["value", "continue"]) === true;
   const tries = getIn(retry, ["tries"]);
   const summary = rulesText([
     typeof timeout === "number" ? `time limit ${timeText(timeout)}` : undefined,
     retry === undefined ? undefined : `${typeof tries === "number" ? String(tries) : "?"} tries`,
+    repeat === undefined ? undefined : typeof passes === "number" ? `repeats, at most ${String(passes)} ${passes === 1 ? "pass" : "passes"}` : "repeats",
     goOn ? "the job continues after a failure" : undefined,
   ]);
-  const problem = (["timeout", "retry", "continue"] as const).some((key) => issuesUnder(issues, [...at, "value", key]).length > 0);
+  const problem = (["timeout", "retry", "repeat", "continue"] as const).some((key) => issuesUnder(issues, [...at, "value", key]).length > 0);
   return (
     <details className="wfb-rules" open={problem || undefined}>
       <summary>
@@ -795,6 +926,7 @@ function StepRules({ at, step, mode }: { readonly at: Path; readonly step: unkno
       </summary>
       <TimeLimit at={[...at, "value", "timeout"]} label="Time limit" units={mode === "github" ? MINUTES_ONLY : TIME_UNITS} />
       {mode === "general" || retry !== undefined ? <RetryEditor at={[...at, "value", "retry"]} /> : null}
+      {mode === "general" || repeat !== undefined ? <RepeatEditor at={[...at, "value", "repeat"]} what="The step" name={`the step ${workflowStepTitle(step)}`} /> : null}
       <label className="wfb-check">
         <input type="checkbox" checked={goOn} onChange={(event) => put([...at, "value", "continue"], event.target.checked ? true : undefined)} />
         The job continues after a failure of this step
@@ -2752,6 +2884,11 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             >
               + Add a job
             </button>
+            {(mode === "general" && jobs.length > 0) || jobGroups(doc).length > 0 ? (
+              <Fold title="Loops of jobs" count={jobGroups(doc).length} start={jobGroups(doc).length > 0}>
+                <JobGroups jobs={jobs} />
+              </Fold>
+            ) : null}
             {mode === "general" ? (
               <Fold title="Inputs and outputs" count={ioCount} start={ioCount + ioProblems > 0}>
                 <WorkflowInputs />

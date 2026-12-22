@@ -1356,6 +1356,14 @@
   list-style: none;
 }
 
+.wfb-run-passes {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+
 .wfb-run-step {
   display: flex;
   flex-wrap: wrap;

@@ -1,5 +1,5 @@
 import { isRecord } from "@mark1russell7/coeval";
-import { type Catalog, getIn, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, groupsOf, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
 import { githubChoicesAt } from "../contexts.ts";
 import { GITHUB_CONTEXT_CHOICES } from "../language.ts";
@@ -364,6 +364,51 @@ export function retryText(retry: unknown): string {
   parts[1] += grow === 1 ? ", and each next wait is the same" : `, and each next wait is ${String(grow)} times longer`;
   parts[1] += typeof cap === "number" ? `, up to ${timeText(cap)}.` : ".";
   return parts.join(" ");
+}
+
+/** The first repeat rule of a step or of a group. Its condition is true, thus the loop ends after one pass until a person writes the condition. */
+export const NEW_REPEAT = { until: true, passes: 10 } as const;
+
+/**
+ * This function gives the words of a repeat rule (D254): its limits, and the time between two passes.
+ *
+ * @param repeat - The rule `{ until, passes, every, within, carry }`.
+ * @param what - The thing that repeats, for example `The step`.
+ * @returns The words, as sentences.
+ */
+export function repeatText(repeat: unknown, what: string): string {
+  const passes = getIn(repeat, ["passes"]);
+  const every = getIn(repeat, ["every"]);
+  const within = getIn(repeat, ["within"]);
+  const parts = [`${what} runs again until the condition is true.`];
+  parts.push(typeof passes === "number" ? `It fails when the condition is false after ${String(passes)} ${passes === 1 ? "pass" : "passes"}.` : "It has no limit of passes, thus only the limit of the runner stops it.");
+  if (typeof every === "number" && every > 0) parts.push(`The next pass starts ${timeText(every)} after the end of the last one.`);
+  if (typeof within === "number") parts.push(`All the passes together have ${timeText(within)}.`);
+  return parts.join(" ");
+}
+
+/** A group of jobs that repeats, as the builder shows it: its id and its jobs. */
+export interface GroupView {
+  readonly id: string;
+  readonly jobs: readonly string[];
+}
+
+/** This function gives the groups of jobs of a workflow document (D361). */
+export function jobGroups(doc: unknown): readonly GroupView[] {
+  return groupsOf(doc).map(({ id, jobs }) => ({ id, jobs }));
+}
+
+/**
+ * This function gives the map `groups` of a workflow with one changed group. The jobs `undefined` remove the group. A map
+ * with no group is `undefined`, thus the document has no empty field.
+ */
+export function withGroupJobs(doc: unknown, id: string, jobs: readonly string[] | undefined): Readonly<Record<string, unknown>> | undefined {
+  const groups = getIn(doc, ["value", "groups"]);
+  const known = groups !== null && typeof groups === "object" && !Array.isArray(groups) ? (groups as Readonly<Record<string, unknown>>) : {};
+  const { [id]: was, ...rest } = known;
+  if (jobs === undefined) return Object.keys(rest).length === 0 ? undefined : rest;
+  const group = was !== null && typeof was === "object" ? was : { repeat: { ...NEW_REPEAT } };
+  return { ...known, [id]: { ...group, jobs } };
 }
 
 /** The core gives a new general workflow. The builder exports it again, for the callers of this package. */

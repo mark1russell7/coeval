@@ -446,7 +446,7 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W15 | Vex formulas in steps, conditions and inputs | later | W14 |
 | W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | done (2026-12-07, D243: the starter "Answer from your documents" calls `text.load`, `text.search` and `llm.complete`, and the builder shows it) | W4, W14 |
 | W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | done (D254: the field `repeat` of a step. D361: the repeat of a group of jobs) | W4 |
-| W48 | The builder edits the field `repeat` of a step and shows the error `github-repeat` during an edit. The run view shows each pass | later | W17 |
+| W48 | The builder edits the field `repeat` of a step and shows the error `github-repeat` during an edit. The run view shows each pass | done (the editor of `repeat`, the groups of jobs in the builder, the reads of a pass in the picker, and the passes of the run view) | W17 |
 | W49 | A named group of jobs repeats until a condition. The group has no edge to an earlier job, thus the graph keeps no cycle | done (D361: the field `groups`, the check, the runner, the spans and the run graph) | W17 |
 | W50 | A byte limit for the record of each run, with a clear reason when a run meets it | later | W17 |
 | W51 | Bug: the time limit of a job counts from its start in each process, thus a resume gives a new full limit. It counts from the recorded start | done (2026-12-07: the runner reads the start of each job from the record, and a test resumes a job after its limit) | W4 |
