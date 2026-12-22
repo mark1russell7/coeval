@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { floorOf, seedAt } from "./corpus.test-support.ts";
 import { type Json, type Random, type SyntaxProfile, type SyntaxSpan, checkSyntax, docEquals, parse, parseSpans, print, random, spanAt } from "./index.ts";
 
 /** This profile is the syntax of a formula language of tables: Unicode names, `[Unit price]`, `row(-1).cost` and words without case (D382). */
@@ -104,8 +105,8 @@ describe("the syntax of a formula language of tables", () => {
     expect([doc(".5"), doc("007"), doc("1.50e2"), doc("0.5")]).toEqual([0.5, 7, 150, 0.5]);
     expect(doc("a+.5")).toEqual(op("add", name("a"), 0.5));
     expect(text(0.5)).toBe("0.5");
-    expect(parse({}, ".5")).toMatchObject({ ok: false });
-    expect(parse({}, "007")).toMatchObject({ ok: false });
+    expect(parse({}, ".5")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 1 }] });
+    expect(parse({}, "007")).toMatchObject({ ok: false, issues: [{ offset: 1, length: 2 }] });
     // An exact decimal keeps the text of the user.
     const exact: SyntaxProfile = { literals: { decimal: "dec", numbers: "loose" } };
     expect(doc(".50 ", exact)).toEqual({ type: "dec", value: ".50" });
@@ -217,11 +218,11 @@ describe("the syntax of a formula language of tables", () => {
       };
       visit(made, result.spans);
     }
-    expect(parts).toBeGreaterThan(400);
+    expect(parts).toBeGreaterThan(floorOf(400));
   });
 
   it("[SYNTAX.SPAN] each span of a cut or a damaged formula of tables is inside the text", () => {
-    const rng = random(7);
+    const rng = random(seedAt(7));
     for (const made of build(300)) {
       const source = text(made);
       const at = rng.int(source.length + 1);
@@ -253,5 +254,5 @@ function build(count: number): Json[] {
     if (choice === 4) return op("at", op("row", sub()), pick(rng, ["cost", "Unit price", "größe"]));
     return op("step", sub(), op(pick(rng, ["row", "table"]), sub()));
   };
-  return Array.from({ length: count }, (_, seed) => make(random(seed + 1), 0));
+  return Array.from({ length: count }, (_, index) => make(random(seedAt(1, index)), 0));
 }
