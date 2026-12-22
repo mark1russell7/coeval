@@ -1,6 +1,6 @@
 import type { PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
-import { familyLines, gateLines, gateRead, mixedLine, mixedPair, outcomeOf, roundsAsCases, verdictOf, type BenchCase, type BenchRun } from "./merge.ts";
+import { familyLines, gateCases, gateLines, gateRead, mixedLine, mixedPair, outcomeOf, roundsAsCases, verdictOf, type BenchCase, type BenchRun } from "./merge.ts";
 
 /** A small fixed spread of the ratios of the rounds: from -0.4 % to +0.4 %. */
 const jitter = (round: number): number => 1 + 0.002 * ((round % 5) - 2);
@@ -101,6 +101,23 @@ describe("the gate of the claim not slower is report only (K225, D163)", () => {
     const block = gateLines(gateRead([benchRun("1", benchCase(1.1)), benchRun("2", benchCase(1.1))]));
     expect(block[0]).toBe("Gate (report only, D163): block. 0 not slower, 1 slower, 0 no read.");
     expect(block).toHaveLength(2);
+  });
+
+  it("gives the gate record the ratio of the slowest job and the margin as a ratio", () => {
+    const [block] = gateCases(gateRead([benchRun("1", benchCase(1.1)), benchRun("2", benchCase(1.2))]));
+    expect(block).toMatchObject({ case: "x", outcome: "beyond", unit: "ratio" });
+    expect(block?.value).toBeCloseTo(1.2, 2);
+    expect(block?.limit).toBeGreaterThan(1);
+    expect(block?.limit).toBeLessThan(1.1);
+    const [pass] = gateCases(gateRead([benchRun("1", benchCase(1)), benchRun("2", benchCase(1))]));
+    expect(pass?.outcome).toBe("within");
+    expect(pass?.value).toBeLessThan(pass?.limit ?? 0);
+  });
+
+  it("gives the gate record no value for a case without paired times", () => {
+    const old: BenchCase = { name: "x", baseNs: 1, headNs: 1, change: 0, noise: 0 };
+    for (const item of gateCases(gateRead([benchRun("1", old), benchRun("2", old)]))) expect([item.outcome, "value" in item]).toEqual(["cannot decide", false]);
+    expect(gateCases(gateRead([undefined, undefined]))).toEqual([]);
   });
 });
 
