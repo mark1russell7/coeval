@@ -1,8 +1,8 @@
-import { type Envelope, type Key, isRecord, typeName } from "./doc.ts";
+import { type Envelope, type Json, type Key, isRecord, typeName } from "./doc.ts";
 import type { Machine } from "./evaluate.ts";
 import type { NameCount, ScopeLayer } from "./parts.ts";
 import type { DocVisit, Issue, WorldIssue } from "./static.ts";
-import { type Domain, type Proof, type ValueType, domainOf, fits, isPrecise, isUnknown, narrowType, typeIssues, typeText } from "./types.ts";
+import { type Domain, type Proof, type ValueType, domainOf, fieldOf, fits, isPrecise, isUnknown, itemOf, join, narrowType, typeIssues, typeText } from "./types.ts";
 import { type Kind, type Shape, eachKind, kindAt } from "./world.ts";
 
 /*
@@ -88,8 +88,11 @@ export interface PartType {
   readonly expect?: ValueType;
   /** What the part is, for the reason of an issue, for example "argument 2 of ops.add". */
   readonly what?: string;
-  /** The types of the names that the scope rules of the kind bind for the part. Each other name of the rules gets `unknown`. */
-  readonly names?: Readonly<Record<string, ValueType>>;
+  /**
+   * The types of the names that the scope rules of the kind bind for the part. Each other name of the rules gets
+   * `unknown`. A rule with many names gives a function, and the check asks it only for a name that a document reads.
+   */
+  readonly names?: Readonly<Record<string, ValueType>> | ((name: string) => ValueType | undefined);
   /**
    * The types of the roots that the evaluator changes for the part, for example `self` for the attributes of a node.
    * Each other root keeps its type. The parts of an evaluator without a rule get `unknown` for each of these roots.
@@ -137,9 +140,9 @@ export interface TypeProblem {
 }
 
 /**
- * The type rule of an evaluator: what a check of types knows about the values that the evaluator gives. An evaluator
- * object holds its rule in its field `type`. Thus the rule follows the evaluator that the ladder gives a document
- * (TYPE.RULE).
+ * The type rule of an evaluator or of a runner: what a check of types knows about the values that the code gives. The
+ * code holds its rule in its field `type`. Thus the rule follows the code that the ladder gives a document (TYPE.RULE,
+ * TYPE.RUNNER).
  */
 export interface TypeRule {
   /** `true` when the document reads a value from outside the document. The check then has no proof of its type (PLAN.GUARD-BOUNDARY). */
@@ -220,7 +223,10 @@ export interface Typed {
   readonly type: ValueType;
   /** The type that the position of the document needs, when it needs one. */
   readonly expected?: ValueType;
-  /** `true` when the rule of the document tells a read of a value that comes from outside the document. */
+  /**
+   * `true` when the rule of the document tells a read of a value that comes from outside the document. Also `true` for
+   * a kind with an effect and a `result`, because the host gives that value (TYPE.INPUT).
+   */
   readonly read?: true;
 }
 
@@ -276,6 +282,9 @@ export interface TypePass {
   readonly places: readonly Typed[];
 }
 
+/** The types that a rule gives the names of a part. */
+type NameTypes = PartType["names"];
+
 /** A type that a position needs, and what the position is. */
 interface Need {
   readonly type: ValueType;
@@ -302,10 +311,11 @@ const UNKNOWN_ROOTS: Roots = { self: "unknown", world: "unknown", event: "unknow
 type NameChain =
   | { readonly t: "host"; readonly types: ReadonlyMap<string, ValueType> }
   | { readonly t: "narrow"; readonly up: NameChain; readonly own: ReadonlyMap<string, ValueType> }
-  | { readonly t: "bind"; readonly up: NameChain; readonly layer: ScopeLayer; readonly index: number; readonly types: Readonly<Record<string, ValueType>> | undefined };
+  | { readonly t: "bind"; readonly up: NameChain; readonly layer: ScopeLayer; readonly index: number; readonly types: NameTypes };
 
 /** This function gives the type of a name that a scope rule binds. A name without a type from the rule gets `unknown`. */
-function boundType(types: Readonly<Record<string, ValueType>> | undefined, name: string): ValueType {
+function boundType(types: NameTypes, name: string): ValueType {
+  if (typeof types === "function") return types(name) ?? "unknown";
   return types !== undefined && Object.hasOwn(types, name) ? (types[name] as ValueType) : "unknown";
 }
 
@@ -342,7 +352,7 @@ interface Frame {
   /** The layer of the scope rules of the document, the index of the current part, and the types that the rule gives the part. */
   layer: ScopeLayer | undefined;
   at: number;
-  bound: Readonly<Record<string, ValueType>> | undefined;
+  bound: NameTypes;
   /** The count of the reasons for which this frame gives a type to each name, and the function that changes it. */
   counts: Map<string, number> | undefined;
   count: NameCount | undefined;
@@ -352,12 +362,65 @@ function pathKey(path: readonly Key[]): string {
   return JSON.stringify(path.map(String));
 }
 
-/** This function gives the type rule of an evaluator name. A runner hides the evaluator of its name, and a runner has no rule yet (K29). */
+/** This function gives the type rule of a code name. A runner hides the evaluator of its name, thus also its rule (TYPE.RUNNER). */
 export function ruleOf(machine: Machine, name: string | undefined): TypeRule | undefined {
-  if (name === undefined || (machine.runners !== undefined && Object.hasOwn(machine.runners, name))) return undefined;
-  const evaluator = Object.hasOwn(machine.evaluators, name) ? machine.evaluators[name] : undefined;
-  const rule = (typeof evaluator === "object" && evaluator !== null) || typeof evaluator === "function" ? (evaluator as { readonly type?: unknown }).type : undefined;
+  if (name === undefined) return undefined;
+  const runners = machine.runners;
+  const code: unknown = runners !== undefined && Object.hasOwn(runners, name) ? runners[name] : Object.hasOwn(machine.evaluators, name) ? machine.evaluators[name] : undefined;
+  const rule = (typeof code === "object" && code !== null) || typeof code === "function" ? (code as { readonly type?: unknown }).type : undefined;
   return typeof rule === "object" && rule !== null && typeof (rule as TypeRule).synth === "function" ? (rule as TypeRule) : undefined;
+}
+
+/** The parts of a value as a tree of their keys. A leaf has the type of its part. */
+interface PartTree {
+  type?: ValueType;
+  readonly under: Map<string, PartTree>;
+}
+
+/** This function gives the type that a part needs from the input of its kind, or `undefined` when the input does not tell it. */
+function inputAt(input: ValueType, path: readonly Key[], value: unknown, domains: Machine["domains"]): ValueType | undefined {
+  let type: ValueType | undefined = input;
+  let here = value;
+  for (const key of path) {
+    type = Array.isArray(here) ? itemOf(type, domains) : fieldOf(type, String(key), domains);
+    if (type === undefined) return undefined;
+    here = (here as Readonly<Record<Key, unknown>> | undefined)?.[key];
+  }
+  return type;
+}
+
+/**
+ * This function gives the type of the value of a document, with the type of each part in its place (TYPE.INPUT). Data
+ * without a part gives `one`. A list with a part gives a list of the join of its items.
+ */
+function composedType(value: unknown, input: TypeInput): ValueType {
+  const root: PartTree = { under: new Map() };
+  for (const path of input.paths) {
+    let here = root;
+    for (const key of path.map(String)) {
+      let next = here.under.get(key);
+      if (next === undefined) here.under.set(key, (next = { under: new Map() }));
+      here = next;
+    }
+    here.type = input.typeOf(path);
+  }
+  const domains = input.machine.domains;
+  const compose = (item: unknown, tree: PartTree | undefined): ValueType => {
+    if (tree?.type !== undefined) return tree.type;
+    if (tree === undefined || typeof item !== "object" || item === null) return { one: [item as Json] };
+    if (Array.isArray(item)) {
+      const data: Json[] = [];
+      let type: ValueType = "never";
+      item.forEach((each: unknown, index) => {
+        const own = tree.under.get(String(index));
+        if (own === undefined) data.push(each as Json);
+        else type = join(type, compose(each, own), domains);
+      });
+      return { list: data.length === 0 ? type : join(type, { one: data }, domains) };
+    }
+    return { record: Object.fromEntries(Object.entries(item).map(([key, each]) => [key, compose(each, tree.under.get(key))])), closed: true };
+  };
+  return compose(value, root.type === undefined && root.under.size === 0 ? undefined : root);
 }
 
 /** This function gives the order of the parts of a document. The part `first` of the rule comes first, or else the parts that give the names of a rule `keysAt`. */
@@ -389,6 +452,7 @@ function message(error: unknown): string {
  * @param verb - The verb of the check. The value types of a contract describe the verb `eval` only.
  * @param expect - The type that the root must have.
  * @param rootTypes - The types of the roots and of the names of the host.
+ * @param hasEffect - The function that tells if the contract of a document declares an effect for the verb.
  * @returns The type of the root, the type issues in the order of the document, and the type of each document.
  */
 export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: string, expect: ValueType | undefined, rootTypes: RootTypes = {}, hasEffect: (node: TypeNode) => boolean = () => false): TypePass {
@@ -570,6 +634,13 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
         if (!isUnknown(type, domains)) needs.push({ type, what: text });
       };
       if (contracts && node.expect !== undefined) need(contract(child, node.expect, `expected type of the ${what}`), what);
+      const above = nodes[frame.index] as TypeNode;
+      const wanted = contracts && !above.marked ? above.visit.kind?.input : undefined;
+      if (wanted !== undefined) {
+        const kindText = typeName(above.visit.doc.type);
+        const type = inputAt(contract(frame.index, wanted, `input of the kind ${kindText}`), slot, above.visit.doc.value, domains);
+        if (type !== undefined) need(type, slot.length === 0 ? `input of ${kindText}` : `part ${slot.join(".")} of the input of ${kindText}`);
+      }
       if (part.expect !== undefined) need(part.expect, part.what ?? what);
       let names = frame.kept;
       let kept = frame.roots;
@@ -636,6 +707,16 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
       }
       const result = contracts ? node.visit.kind?.result : undefined;
       type = result === undefined ? synthesized : contract(frame.index, result, `result of the kind ${typeName(node.visit.doc.type)}`);
+      const wanted = contracts ? node.visit.kind?.input : undefined;
+      if (wanted !== undefined) {
+        const kindText = typeName(node.visit.doc.type);
+        const needs = contract(frame.index, wanted, `input of the kind ${kindText}`);
+        const given = isUnknown(needs, domains) ? "unknown" : composedType(node.visit.doc.value, frame.input);
+        if (!fits(given, needs, domains)) {
+          issueAt(frame.index, { reason: `The value of ${kindText} has the type ${typeText(given)}. The input of ${kindText} must have the type ${typeText(needs)}.`, expected: needs, found: given });
+          type = "unknown";
+        }
+      }
     }
     for (const need of frame.needs) {
       if (fits(type, need.type, domains)) continue;
@@ -664,7 +745,8 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
 
   const places = nodes.map((node, index) => {
     const want = needed[index];
-    const read = !node.marked && ruleOf(machine, node.evaluator)?.read === true;
+    // The host gives the result of an effect, thus the contract of the kind is a promise of the host (TYPE.INPUT).
+    const read = !node.marked && (ruleOf(machine, node.evaluator)?.read === true || (contracts && node.visit.kind?.result !== undefined && hasEffect(node)));
     const entry = { type: types[index] ?? "unknown", ...(want === undefined ? {} : { expected: want }), ...(read ? { read } : {}) } as Typed;
     // The keys of a place are made only when a reader asks for them, as a visit does.
     Object.defineProperty(entry, "place", { enumerable: true, get: () => node.visit.place });
@@ -680,8 +762,8 @@ type Owner = Pick<WorldIssue, "kind" | "fallback" | "domain" | "evaluator">;
 
 /**
  * This function examines each value type of a machine before a document exists (TYPE.WORLD, D110). It reads the
- * `result` and each `expect` of each kind, the parents and the steps of each domain, and the declarations of each type
- * rule. Each problem of `typeIssues` gives one issue with the keys of the bad term.
+ * `input`, the `result` and each `expect` of each kind. It also reads the parents and the steps of each domain, and the
+ * declarations of each type rule. Each problem of `typeIssues` gives one issue with the keys of the bad term.
  *
  * A term shape with `kinds` and `expect` also gets an issue for each kind of its list whose `result` does not fit
  * `expect`. A check of types gives `#TYPE!` at each document of that kind there.
@@ -720,6 +802,7 @@ export function machineTypeIssues(machine: Machine): readonly WorldIssue[] {
   eachKind(world, (kind, path, fallback) => {
     const owner: Owner = fallback ? { kind: path, fallback: true } : { kind: path };
     const name = fallback ? (path.length === 0 ? "fallback kind of the world" : `fallback kind of ${path.join(".")}`) : `kind ${path.join(".")}`;
+    if (kind.input !== undefined) examine(owner, ["input"], kind.input, `input of the ${name}`);
     if (kind.result !== undefined) examine(owner, ["result"], kind.result, `result of the ${name}`);
     // The set holds the shapes on the way, thus a shape that holds itself does not loop.
     const way = new Set<Shape>();
@@ -767,7 +850,7 @@ export function machineTypeIssues(machine: Machine): readonly WorldIssue[] {
     }
   }
 
-  for (const name of Object.keys(machine.evaluators)) {
+  for (const name of new Set([...Object.keys(machine.evaluators), ...Object.keys(machine.runners ?? {})])) {
     const declared = ruleOf(machine, name)?.declared;
     if (typeof declared !== "function") continue;
     const owner: Owner = { kind: [], evaluator: name };

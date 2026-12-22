@@ -390,7 +390,7 @@ R5 also asks three open questions. Does a type rule live in the contract or in t
 
 - A type rule is code with two functions. `part` gives the type that a part must have, and the types of the names of the part. `synth` gives the type of the document from the types of its parts.
 - An evaluator object holds its rule in its field `type`. The rule of a document is the rule of the evaluator that the ladder gives for the verb of the check (TYPE.RULE). Thus an own entry gets the rule of its own evaluator.
-- A runner has no rule yet. The types of the run side wait for K29.
+- A runner had no rule here. D292 gives a runner its rule.
 - The contract holds value types as data. `Kind.result` gives the type of each document of a kind. The `expect` of a shape gives the type that a part must have. They describe the verb `eval`, as `side` and `effects` do.
 - A formula profile gives a signature, or a list of overloads, for each operation (`sigs`). One signature gives the types of the arguments before their check, thus an issue goes to the wrong argument.
 - Overloads select after the check of the arguments, and the first overload that fits gives the result. When an argument has `unknown` in it and two results differ, the result is `unknown`.
@@ -7895,3 +7895,29 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 
 - An error for a repeated ID. Rejected, because `checkSteps` gives findings as data.
 - `criticalPath` of `collections` for the layers. Rejected. It has times and finds cycles, and a written sequence has no cycle.
+
+## D292 (2026-12-22): The run side has types: a procedure has an input and a result, and a sequence gives each step its type
+
+**Context.** A check of types gave `unknown` to each document with a runner (D25). Thus a step that read a wrong field of an earlier call failed only in the run, after the first effects.
+
+**The decision.**
+
+- A runner holds a type rule in its field `type`, as an evaluator does (TYPE.RUNNER). It hides the evaluator of its name, thus also the rule of that evaluator. A runner without a rule gives `unknown`, as before.
+- The rule of `seq` gives each step the types of the earlier steps by name, and `last` (TYPE.SEQ). `PartType.names` can be a function, thus a sequence keeps no record of names for each step.
+- `Kind.input` is the type of the value of a document, with the result of each part in its place (TYPE.INPUT). `Kind.result` was there, and it is the output. A host makes both from a JSON Schema with `typeFromSchema`.
+- A part gets its need from the input. Then the check compares the full value, thus a missing field and wrong data are issues too.
+- The host gives the result of an effect. Thus a kind with an effect and a `result` is a boundary, and a plan with guards tests the answer (PLAN.GUARD).
+- `checkProcedure` compares the body of a procedure with the `input`, the `result` and the `effects` of its entry (TYPE.PROCEDURE).
+- The standard evaluators have rules too. The rules of a reference, of `if` and of a list are one code for the formula kit and the standard world.
+
+**Limits.**
+
+- The payload of an effect in a clause of `handle` has the type `unknown`, because no contract tells it.
+- A clause `do` answers an effect in the place of the host. The check trusts the `result` of the kind there, and only a guard tests the answer.
+- A list type has one type for its items. Thus an input cannot tell the type of one position of a list.
+- The nodes of the decorated tree have no rule yet.
+
+**Alternatives.**
+
+- A separate table of types for runners. Rejected, because a rule must follow the code that the ladder gives.
+- A new kind of entry for procedures. Rejected. A procedure entry is a kind with effects (CAP.LATENT), and one contract serves the check, the run and the facts.

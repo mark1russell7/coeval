@@ -1,5 +1,6 @@
 import { type Json, type Key, docEquals, field, isKey, isRecord } from "./doc.ts";
 import {
+  type EvalFn,
   type EvalInput,
   type Evaluator,
   type Clause,
@@ -7,6 +8,7 @@ import {
   type Machine,
   type Plan,
   type Result,
+  type RunInput,
   type RunPart,
   type Runner,
   type Runtime,
@@ -35,7 +37,8 @@ import {
   equationType,
   lookupKind,
 } from "./world.ts";
-import { STD_DOMAINS } from "./types.ts";
+import { DATA_RULE, EFFECT_RULE, HANDLE_RULE, LIST_RULE, ONLY_RULE, REF_RULE, SEQ_RULE, ifRule, numbersRule, withType } from "./rules.ts";
+import { type ValueType, STD_DOMAINS } from "./types.ts";
 import type { SyntaxProfile } from "./syntax.ts";
 
 /**
@@ -267,7 +270,7 @@ function numbers(values: readonly unknown[], kind: string): readonly number[] | 
   return values.filter(isNumber);
 }
 
-function dataOf(type: "number" | "string" | "boolean"): Evaluator {
+function dataOf(type: "number" | "string" | "boolean"): EvalFn {
   return ({ data }) =>
     typeof data === type && (type !== "number" || isNumber(data))
       ? ok(data)
@@ -276,23 +279,23 @@ function dataOf(type: "number" | "string" | "boolean"): Evaluator {
 
 /** The code of the evaluators of the standard world, by name. */
 export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
-  "data.number": /* @__PURE__ */ dataOf("number"),
-  "data.text": /* @__PURE__ */ dataOf("string"),
-  "data.bool": /* @__PURE__ */ dataOf("boolean"),
-  "data.quote": ({ data }) => ok(data ?? null),
-  "math.add": ({ parts }) => {
+  "data.number": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("number"), DATA_RULE),
+  "data.text": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("string"), DATA_RULE),
+  "data.bool": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("boolean"), DATA_RULE),
+  "data.quote": /* @__PURE__ */ withType(({ data }: EvalInput) => ok(data ?? null), DATA_RULE),
+  "math.add": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
     const values = numbers(all.values, "add");
     return Array.isArray(values) ? ok(values.reduce((sum, value) => sum + value, 0)) : (values as Result);
-  },
-  "math.multiply": ({ parts }) => {
+  }, /* @__PURE__ */ numbersRule("number")),
+  "math.multiply": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
     const values = numbers(all.values, "multiply");
     return Array.isArray(values) ? ok(values.reduce((product, value) => product * value, 1)) : (values as Result);
-  },
-  "math.greater": ({ parts }) => {
+  }, /* @__PURE__ */ numbersRule("number")),
+  "math.greater": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     if (parts.length !== 2) return fail("#VALUE!", "greater needs exactly two parts.");
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
@@ -300,9 +303,10 @@ export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
     if (!Array.isArray(values)) return values as Result;
     const [a, b] = values as readonly number[];
     return ok((a ?? 0) > (b ?? 0));
-  },
+  }, /* @__PURE__ */ numbersRule("bool")),
   // The path is data of the document, thus it compiles one time for the machine of the plan (PLAN.PATH-STD, D133).
   "ref.resolve": {
+    type: REF_RULE,
     compile: ({ data, machine }) => {
       if (!Array.isArray(data) || data.length === 0) {
         const bad = fail("#VALUE!", "The value of ref is a path: a list that starts with a root, for example [\"names\", \"a\"].");
@@ -1598,11 +1602,17 @@ function isOp(value: unknown): value is Cap {
  * language with the function `truthy` of a profile does not need a copy of `if`. A missing test and a test without a
  * truth give `#VALUE!`, a failed test gives its failure, and a missing branch gives `null`.
  *
+ * The runner has the type rule of an `if` (TYPE.RUNNER).
+ *
  * @param truth - The function that gives the truth of a value, or `undefined` for a value without a truth.
+ * @param truthType - The value type of a truth, for a check of types. Without it, the check accepts each test.
  * @returns The runner.
  */
-export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner {
-  return function* ({ parts }) {
+export function ifRunner(truth: (value: unknown) => boolean | undefined, truthType?: ValueType): Runner {
+  const rule = ifRule((input) => (truthType === undefined ? {} : { expect: input.contract(truthType, "truth type of the runner"), what: "test of if" }), "null", () =>
+    truthType === undefined ? [] : [{ at: ["truthType"], type: truthType, what: "truth type of the runner" }],
+  );
+  return withType(function* ({ parts }: RunInput): Steps {
     const test = parts.find((part) => part.key === "test");
     if (test === undefined) return fail("#VALUE!", "if needs a test.");
     const chosen = yield* test.evaluate();
@@ -1611,7 +1621,7 @@ export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner
     if (held === undefined) return fail("#VALUE!", "The test of if must give a truth value.");
     const branch = parts.find((part) => part.key === (held ? "then" : "else"));
     return branch === undefined ? ok(null) : yield* branch.evaluate();
-  };
+  }, rule);
 }
 
 /**
@@ -1619,7 +1629,7 @@ export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner
  * order. In a run, an effect ends before the next step starts.
  */
 export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
-  "control.seq": function* ({ parts, context }): Steps {
+  "control.seq": /* @__PURE__ */ withType(function* ({ parts, context }: RunInput): Steps {
     let names: Record<string, unknown> = { ...context.names };
     let last: unknown = null;
     for (const part of parts) {
@@ -1630,15 +1640,15 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
       last = result.value;
     }
     return ok(last);
-  },
+  }, SEQ_RULE),
   // The contract of pure masks the capabilities of its part, and the kernel applies it. Thus the runner does not.
-  "control.pure": function* ({ parts }) {
+  "control.pure": /* @__PURE__ */ withType(function* ({ parts }: RunInput): Steps {
     const only = parts[0];
     if (only === undefined || parts.length > 1) return fail("#VALUE!", "pure needs exactly one part.");
     return yield* only.evaluate();
-  },
+  }, ONLY_RULE),
   // A clause gets the context of the handle document, thus it has no more authority than its parent (HANDLE.CLAUSE).
-  "control.handle": function* ({ value, context }) {
+  "control.handle": /* @__PURE__ */ withType(function* ({ value, context }: RunInput): Steps {
     const { with: list, return: after, body } = value as HandleValue;
     if (body?.handled === undefined) return fail("#VALUE!", "handle needs a body.");
     let stopped: Result | undefined;
@@ -1662,18 +1672,18 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
     if (stopped !== undefined) return stopped;
     if (!result.ok || after === undefined) return result;
     return yield* after.evaluate({ ...context, names: { ...context.names, result: result.value } });
-  },
-  "control.if": /* @__PURE__ */ ifRunner((value) => (typeof value === "boolean" ? value : undefined)),
-  "list.all": function* ({ parts }) {
+  }, HANDLE_RULE),
+  "control.if": /* @__PURE__ */ ifRunner((value) => (typeof value === "boolean" ? value : undefined), "bool"),
+  "list.all": /* @__PURE__ */ withType(function* ({ parts }: RunInput): Steps {
     const all = yield* inOrder(parts);
     return "error" in all ? all.error : ok(all.values);
-  },
-  "effect.log": function* ({ parts, effect }) {
+  }, LIST_RULE),
+  "effect.log": /* @__PURE__ */ withType(function* ({ parts, effect }: RunInput): Steps {
     const all = yield* inOrder(parts);
     if ("error" in all) return all.error;
     return yield* effect("log", all.values.length === 1 ? (all.values[0] ?? null) : all.values);
-  },
-  "effect.write": function* ({ parts, data, effect }) {
+  }, EFFECT_RULE),
+  "effect.write": /* @__PURE__ */ withType(function* ({ parts, data, effect }: RunInput): Steps {
     const key = isRecord(data) ? field(data, "key") : undefined;
     if (typeof key !== "string") return fail("#VALUE!", "write needs a text key.");
     const value = parts.find((part) => part.key === "value");
@@ -1681,7 +1691,7 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
     const result = yield* value.evaluate();
     if (!result.ok) return result;
     return yield* effect("write", { key, value: result.value });
-  },
+  }, EFFECT_RULE),
 };
 
 /** The machine of the examples: the standard world, its evaluators, its runners, its walkers and the domains of the kernel. */

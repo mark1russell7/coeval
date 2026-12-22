@@ -105,7 +105,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K26 | The agreement rule for types: in a traced evaluation of a document that checks, each value is in the type of its place (R5 P5) | done (2026-11-07, D148) | K9, K24 |
 | K27 | Narrowing in `if`, `and` and `or`: a test with `proves` narrows the type of a path in its branch (R5 P6) | done (2026-11-08, D147) | K25 |
 | K28 | Casts at the boundaries of `unknown`: with the option `guards`, `prepare` adds a membership test that gives `#VALUE!` at the boundary (R5 P7) | done (2026-11-08, D149) | K25 |
-| K29 | Types of the run side: a procedure gets an input type, an output type and its effects, and `seq` gives each step its type (R5 P8) | later | K25, L1 |
+| K29 | Types of the run side: a procedure gets an input type, an output type and its effects, and `seq` gives each step its type (R5 P8) | done (2026-12-22, D292) | K25, L1 |
 | K30 | Generic signatures with type variables, thus `check` finds the parameter types of a function argument, as for `map` (R5 P9) | later | K24 |
 | K31 | Intervals of numbers that widen in a cycle, and type rules as documents that the tree kit evaluates (R5 P10) | later (low value today) | K24, L2a |
 | K32 | One merge function for worlds and machines, with conflict rules. Equal entries merge, namespaces merge key by key, and each other conflict is an error without a mark `replaces` (R6 P2). | done (2026-10-24, version 0.6.0, D17: `mergeWorlds`, `mergeMachines` and `MergeError`) | K2 |

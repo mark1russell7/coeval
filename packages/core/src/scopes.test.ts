@@ -332,6 +332,22 @@ function textOf(value: unknown): string {
   });
 }
 
+/** This function gives a machine without the type rules of its code. The code stays the same. */
+function untyped(machine: Machine): Machine {
+  const strip = <T extends object>(table: Readonly<Record<string, T>> | undefined): Record<string, T> =>
+    Object.fromEntries(
+      Object.entries(table ?? {}).map(([name, code]) => {
+        if (typeof code === "function") return [name, (code as unknown as (...args: unknown[]) => unknown).bind(undefined) as unknown as T];
+        const { type: _type, ...rest } = code as T & { readonly type?: unknown };
+        return [name, rest as unknown as T];
+      }),
+    );
+  return { ...machine, evaluators: strip(machine.evaluators), runners: strip(machine.runners) };
+}
+
+/** The corpora of the golden file. The standard code had no type rule before D292, thus its answers come without them. */
+const GOLDEN_CORPORA: readonly Corpus[] = [{ ...SEQUENCES, machine: untyped(STD_MACHINE) }, BINDERS];
+
 /** The answers of the check, the references, the type check and three plans for one document, as one text. */
 function answersOf(corpus: Corpus, doc: unknown): string {
   const declared = corpus.options.declaredType === undefined ? {} : { declaredType: corpus.options.declaredType };
@@ -353,7 +369,7 @@ const digestOf = (text: string): string => createHash("sha256").update(text).dig
 describe("the answers on generated documents", () => {
   it("[STATIC.LINEAR] [STATIC.REFS] the issues, the references, the types and the values equal those of main before K257", () => {
     const digests: Record<string, string[]> = {};
-    for (const corpus of [SEQUENCES, BINDERS]) {
+    for (const corpus of GOLDEN_CORPORA) {
       const list: string[] = [];
       for (let seed = 1; seed <= COUNT; seed += 1) list.push(digestOf(answersOf(corpus, generate(corpus.machine.world, { ...corpus.options, seed }))));
       digests[corpus.name] = list;
@@ -361,7 +377,7 @@ describe("the answers on generated documents", () => {
     if (process.env["COEVAL_GOLDEN"] === "write") writeFileSync(GOLDEN, `${JSON.stringify({ version: 1, count: COUNT, digests }, null, 2)}\n`);
     const golden = JSON.parse(readFileSync(GOLDEN, "utf8")) as { readonly count: number; readonly digests: Readonly<Record<string, readonly string[]>> };
     expect(golden.count).toBe(COUNT);
-    for (const corpus of [SEQUENCES, BINDERS]) {
+    for (const corpus of GOLDEN_CORPORA) {
       const differ = (digests[corpus.name] ?? []).flatMap((digest, index) => (digest === golden.digests[corpus.name]?.[index] ? [] : [index + 1]));
       // The first seed that differs, with its answers, for a reader of a failure.
       const first = differ[0];

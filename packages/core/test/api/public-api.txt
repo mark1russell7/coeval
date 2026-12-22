@@ -154,6 +154,7 @@ type Plan: build/index.d.ts#Plan
 type PlanRunOptions: build/index.d.ts#PlanRunOptions
 type PrepareOptions: build/index.d.ts#PrepareOptions
 type PrintOptions: build/index.d.ts#PrintOptions
+type ProcedureOptions: build/index.d.ts#ProcedureOptions
 type Proof: build/index.d.ts#Proof
 type Proven: build/index.d.ts#Proven
 ROOTS: build/index.d.ts#ROOTS
@@ -301,6 +302,7 @@ capKeys: build/index.d.ts#capKeys
 check: build/index.d.ts#check
 checkCycles: build/index.d.ts#checkCycles
 checkLatent: build/index.d.ts#checkLatent
+checkProcedure: build/index.d.ts#checkProcedure
 checkStep: build/index.d.ts#checkStep
 checkSteps: build/index.d.ts#checkSteps
 checkSyntax: build/index.d.ts#checkSyntax
@@ -1003,6 +1005,7 @@ interface CompiledPath {
 ### build/index.d.ts#CompiledRunner
 interface CompiledRunner {
   readonly compileRun: (input: CompileInput) => RunCode;
+  readonly type?: TypeRule;
 }
 
 ### build/index.d.ts#Configuration
@@ -1252,7 +1255,10 @@ interface EvalError {
 }
 
 ### build/index.d.ts#EvalFn
-type EvalFn = (input: EvalInput) => Result;
+interface EvalFn {
+  (input: EvalInput): Result;
+  readonly type?: TypeRule;
+}
 
 ### build/index.d.ts#EvalInput
 interface EvalInput {
@@ -1490,6 +1496,7 @@ interface Kind extends KindFacts {
   readonly side?: Side;
   readonly effects?: "type" | readonly string[];
   readonly verbEffects?: VerbEffects;
+  readonly input?: ValueType;
   readonly result?: ValueType;
   readonly tree?: TreeContract;
   readonly summary?: string;
@@ -1716,7 +1723,7 @@ interface PartSlot {
 interface PartType {
   readonly expect?: ValueType;
   readonly what?: string;
-  readonly names?: Readonly<Record<string, ValueType>>;
+  readonly names?: Readonly<Record<string, ValueType>> | ((name: string) => ValueType | undefined);
   readonly roots?: Omit<RootTypes, "names">;
   readonly narrow?: readonly Proof[];
   readonly keep?: boolean;
@@ -1760,6 +1767,12 @@ interface PrepareOptions {
 interface PrintOptions {
   readonly limit?: number;
   readonly stamp?: (value: object) => unknown;
+}
+
+### build/index.d.ts#ProcedureOptions
+interface ProcedureOptions {
+  readonly declaredType?: string;
+  readonly as?: string;
 }
 
 ### build/index.d.ts#Proof
@@ -2005,7 +2018,10 @@ interface Run {
 type RunCode = (ctx: Context, rt: Runtime) => Steps;
 
 ### build/index.d.ts#RunFn
-type RunFn = (input: RunInput) => Steps;
+interface RunFn {
+  (input: RunInput): Steps;
+  readonly type?: TypeRule;
+}
 
 ### build/index.d.ts#RunInput
 interface RunInput {
@@ -2808,6 +2824,9 @@ export declare function checkCycles(target: {
 ### build/index.d.ts#checkLatent
 export declare function checkLatent(machine: Machine, declared: readonly Cap[], body: unknown, options?: Omit<EffectsOptions, "caps">): readonly Issue[];
 
+### build/index.d.ts#checkProcedure
+export declare function checkProcedure(machine: Machine, entry: Pick<Kind, "input" | "result" | "effects">, body: unknown, options?: ProcedureOptions): Typing;
+
 ### build/index.d.ts#checkStep
 export declare function checkStep<N, S extends string>(ladder: StepLadder<S>, need: StepNeed<N, S>, maxStep: S): StepRefusal<N, S> | undefined;
 
@@ -2977,7 +2996,7 @@ export declare function generate(world: World, options: GenerateOptions): unknow
 export declare function heights<Id>(graph: NodeGraph<Id>, options?: GraphOptions): ReadonlyMap<Id, number>;
 
 ### build/index.d.ts#ifRunner
-export declare function ifRunner(truth: (value: unknown) => boolean | undefined): Runner;
+export declare function ifRunner(truth: (value: unknown) => boolean | undefined, truthType?: ValueType): Runner;
 
 ### build/index.d.ts#intersectCaps
 export declare function intersectCaps(a: readonly Cap[], b: readonly Cap[]): readonly Cap[];

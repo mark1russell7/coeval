@@ -887,7 +887,11 @@ export interface RunInput {
 }
 
 /** An evaluator that is a function of its input. The kernel calls it for each evaluation. */
-export type EvalFn = (input: EvalInput) => Result;
+export interface EvalFn {
+  (input: EvalInput): Result;
+  /** The type rule of the evaluator (TYPE.RULE). Only a check reads it. */
+  readonly type?: TypeRule;
+}
 
 /** An evaluator that compiles a document one time into code. The code then evaluates it many times. */
 export interface CompiledEvaluator {
@@ -914,7 +918,11 @@ export interface CompiledEvaluator {
 export type Evaluator = EvalFn | CompiledEvaluator;
 
 /** A runner that is a generator function of its input. */
-export type RunFn = (input: RunInput) => Steps;
+export interface RunFn {
+  (input: RunInput): Steps;
+  /** The type rule of the runner (TYPE.RUNNER). Only a check reads it. A runner without a rule gives `unknown`. */
+  readonly type?: TypeRule;
+}
 
 /** A runner that compiles a document one time into code that can wait. */
 export interface CompiledRunner {
@@ -925,6 +933,8 @@ export interface CompiledRunner {
    * @returns The code that runs the document.
    */
   readonly compileRun: (input: CompileInput) => RunCode;
+  /** The type rule of the runner (TYPE.RUNNER). Only a check reads it. A runner without a rule gives `unknown`. */
+  readonly type?: TypeRule;
 }
 
 /**
