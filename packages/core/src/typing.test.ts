@@ -34,11 +34,15 @@ import {
   evaluate,
   extendDomain,
   fail,
+  fieldTypeOf,
   fits,
+  fnOf,
   formulaEvaluators,
   formulaMachine,
   generate,
   isRecord,
+  isUnknown,
+  itemOf,
   jsTruthy,
   member,
   mergeMachines,
@@ -52,11 +56,10 @@ import {
   typesOf,
   type Result,
 } from "./index.ts";
-import { corpus, inOrder } from "./corpus.test-support.ts";
+import { corpus, inOrder, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of documents for each property. CI and a nightly run can raise it with COEVAL_AGREE_COUNT. */
-const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
-const SEED = Number(process.env["COEVAL_AGREE_SEED"] ?? 1);
+/** The number of documents for each property. */
+const COUNT = scaled(300, 2000);
 
 const LIT = { declaredType: "lit" } as const;
 const op = (name: string, ...args: Json[]): Json => ({ type: ["ops", ...name.split(".")], value: args });
@@ -383,7 +386,7 @@ describe("signatures and the check of types", () => {
     const machines = [typed, formulaMachine({ ops: LOOSE_OPS, sigs }), formulaMachine({ ops: LOOSE_OPS })];
     let issues = 0;
     for (let index = 0; index < COUNT; index += 1) {
-      const doc = generate(typed.world, { ...OPTIONS, seed: SEED * 1_000_003 + index });
+      const doc = generate(typed.world, { ...OPTIONS, seed: seedAt(1_000_003, index) });
       const counts = machines.map((machine) => typeIssuesOf(machine, doc).length);
       issues += counts[0] ?? 0;
       expect(counts[1] ?? 0, JSON.stringify(doc)).toBeLessThanOrEqual(counts[0] ?? 0);
@@ -414,9 +417,9 @@ describe("signatures and the check of types", () => {
     const machine = formulaMachine(profile);
     // The odd documents share one stream of random numbers. docAt makes each document one time, in the order of the
     // indexes, thus a part that starts later gets the same documents as one loop.
-    const rng = random(SEED);
+    const rng = random(seedAt(1));
     // The even documents come from the contracts (generate), and the odd documents from the signatures.
-    const docAt = inOrder((index): unknown => (index % 2 === 0 ? generate(machine.world, { ...OPTIONS, seed: SEED * 1_000_003 + index }) : typedDoc(rng, "any", 4, [])));
+    const docAt = inOrder((index): unknown => (index % 2 === 0 ? generate(machine.world, { ...OPTIONS, seed: seedAt(1_000_003, index) }) : typedDoc(rng, "any", 4, [])));
     const docs = corpus(2 * COUNT, 1000);
     const totals = { accepted: 0, precise: 0, nodes: 0 };
     for (const part of docs.parts) {
@@ -950,7 +953,7 @@ describe("the types of the roots, of the names and of the paths", () => {
   });
 
   it("[TYPE.SCHEMA] each value that a generated schema accepts is a member of the type of the schema", () => {
-    const rng = random(SEED * 11 + 5);
+    const rng = random(seedAt(16));
     let values = 0;
     for (let index = 0; index < COUNT; index += 1) {
       // Half of the schemas hold a definition, and a leaf can refer to it, also from inside the definition.
@@ -983,7 +986,7 @@ describe("the types of the roots, of the names and of the paths", () => {
     expect(typeIssuesOf(rooted, ref("event", "targt"), { ...LIT, rootTypes: { event: typeFromSamples(events, { closed: true }) } })).toHaveLength(1);
     expect(typeCheck(rooted, ref("event", "at"), { ...LIT, rootTypes: { event: typeFromSamples(events) } }).type).toBe("number");
     // Each sample is a member of the type, also for generated samples.
-    const rng = random(SEED * 13 + 1);
+    const rng = random(seedAt(14));
     for (let index = 0; index < COUNT; index += 1) {
       const samples = Array.from({ length: 1 + rng.int(4) }, () => jsonValue(rng, 3));
       for (const closed of [false, true]) {
@@ -991,6 +994,96 @@ describe("the types of the roots, of the names and of the paths", () => {
         for (const sample of samples) expect(member(sample, type), `${JSON.stringify(sample)} is not a member of ${typeText(type)}`).toBe(true);
       }
     }
+  });
+
+  it("[TYPE.SAMPLES-SHARED] the samples of a wide record take linear time", () => {
+    const count = 100_000;
+    const wide = Object.fromEntries(Array.from({ length: count }, (_, index) => [`k${index}`, index]));
+    const type = typeFromSamples([wide, { ...wide, more: "x" }, { k0: "text" }]) as { readonly record: Readonly<Record<string, ValueType>>; readonly optional: readonly string[] };
+    expect(Object.keys(type.record)).toHaveLength(count + 1);
+    expect(type.record["k0"]).toEqual({ union: ["number", "text"] });
+    expect(type.optional).toHaveLength(count);
+    const rows = Array.from({ length: count }, (_, index) => ({ [`r${index}`]: index }));
+    expect(typeFromSamples(rows)).toMatchObject({ record: { r0: "number", [`r${count - 1}`]: "number" } });
+  }, 20_000 * RUN_SCALE);
+
+  it("[TYPE.SAMPLES-SHARED] a host object at many places has one reading for each group", () => {
+    let shared: unknown = 1;
+    let pair: unknown = { a: 1 };
+    let type: ValueType = "number";
+    for (let index = 0; index < 200; index += 1) {
+      shared = index % 2 === 0 ? { a: shared, b: shared } : [shared, shared];
+      pair = { a: pair, b: pair };
+      type = index % 2 === 0 ? { record: { a: type, b: type } } : { list: type };
+    }
+    const found = typeFromSamples([shared]);
+    expect(fits(found, type) && fits(type, found)).toBe(true);
+    expect(member(shared, found)).toBe(true);
+    const two = typeFromSamples([pair, pair, { a: 1 }]);
+    expect(two).toMatchObject({ record: { a: { union: ["number", { record: {} }] } }, optional: ["b"] });
+    expect(member(pair, two)).toBe(true);
+  });
+
+  it("[TYPE.SAMPLES-SHARED] past the limit of repeated readings, a part is unknown", () => {
+    // Each path of the steps a and b reaches its own group of nodes, thus the count of the groups doubles at each level.
+    const nodes: Record<string, unknown>[] = Array.from({ length: 40 }, () => ({}));
+    for (const [index, node] of nodes.entries()) {
+      node["a"] = index === 0 ? [nodes[0], nodes[1]] : [nodes[index + 1] ?? null];
+      node["b"] = [index === 0 ? nodes[0] : (nodes[index + 1] ?? null)];
+    }
+    const type = typeFromSamples([nodes[0]]);
+    expect(type).toMatchObject({ record: { a: { list: { record: {} } }, b: "unknown" } });
+    expect(member(nodes[0], type)).toBe(true);
+  }, 20_000 * RUN_SCALE);
+
+  it("[TYPE.SAMPLES] a field that one record hides from its keys is still a part of the type", () => {
+    const hidden = Object.defineProperty({ b: 1 }, "a", { value: "text", enumerable: false });
+    const type = typeFromSamples([{ a: 1 }, hidden]);
+    expect(type).toEqual({ record: { a: { union: ["number", "text"] }, b: "number" }, optional: ["b"] });
+    expect(member(hidden, type)).toBe(true);
+  });
+
+  it("[TYPE.SCHEMA-ZERO] a zero of const and enum holds 0 and -0, as JSON Schema compares numbers", () => {
+    expect(typeFromSchema({ const: 0 })).toEqual({ type: { one: [0, -0] }, issues: [] });
+    expect(typeFromSchema({ const: -0 }).type).toEqual({ one: [-0, 0] });
+    expect(typeText({ one: [0, -0] })).toBe("0");
+    const deep = typeFromSchema({ enum: ["a", { x: [0, 1], y: 0 }] });
+    expect(deep.issues).toEqual([]);
+    for (const x of [0, -0]) for (const y of [0, -0]) expect(member({ x: [x, 1], y }, deep.type)).toBe(true);
+    expect(member({ x: [1, 0], y: 0 }, deep.type)).toBe(false);
+    expect(member(-0, typeFromSchema({ enum: [0, 1], const: -0 }).type)).toBe(true);
+    expect(member(1, typeFromSchema({ enum: [0, 1], const: -0 }).type)).toBe(false);
+    // A value with many zeros has too many forms. The type then reads the types of its parts, and an issue tells it.
+    const many = typeFromSchema({ const: Array.from({ length: 9 }, () => 0) });
+    expect(many).toEqual({ type: { list: "number" }, issues: [{ at: ["const"], reason: expect.stringContaining("more than 6 numbers 0") }] });
+    // A value that shares its parts reads each part one time.
+    let shared: Json = { zero: 1 };
+    for (let index = 0; index < 100; index += 1) shared = [shared, shared];
+    expect(typeFromSchema({ const: [shared, 0] })).toMatchObject({ issues: [] });
+  });
+
+  it("[TYPE.READERS] a type rule of a host reads a type with the readers of the kit", () => {
+    // The rule gives the type of the items of a list, or of the field `first` of a record.
+    const rule: TypeRule = {
+      synth: (input) => {
+        const { domains } = input.machine;
+        const of = input.typeOf([]);
+        return isUnknown(of, domains) ? "unknown" : (itemOf(of, domains) ?? fieldTypeOf(of, "first", domains) ?? fnOf(of, domains)?.to ?? "never");
+      },
+    };
+    const machine = formulaMachine(TYPED, {
+      world: { kinds: { head: { verbs: { eval: "test.head" }, parts: { shape: "term" } } }, defaults: {} },
+      evaluators: { "test.head": { compile: () => () => ok(null), type: rule } },
+    });
+    const headOf = (value: Json): ValueType => typeCheck(machine, { type: "head", value }, { names: ["x"] }).type;
+    expect(headOf({ type: "list", value: [{ type: "lit", value: "a" }] })).toEqual({ one: ["a"] });
+    expect(headOf({ type: "ref", value: ["names", "x"] })).toBe("unknown");
+    expect(itemOf({ list: "text" })).toBe("text");
+    expect(itemOf({ record: {} })).toBeUndefined();
+    expect(fieldTypeOf({ record: { first: "number" } }, "first")).toBe("number");
+    expect(fieldTypeOf({ record: { first: "number" } }, "constructor")).toBeUndefined();
+    expect(fnOf({ fn: ["number"], to: "text" })).toEqual({ params: ["number"], to: "text" });
+    expect([isUnknown("unknown"), isUnknown("point"), isUnknown("point", { point }), isUnknown({ list: "unknown" })]).toEqual([true, true, false, false]);
   });
 
   it("[TYPE.STEPS] a domain gives the types of the steps into its members, and a domain under it reads them too", () => {
@@ -1064,7 +1157,7 @@ describe("the types of the roots, of the names and of the paths", () => {
 
   it("[TYPE.ROOTS-SOUND] for generated root types and contexts of their members, a document that checks evaluates to members of its types", () => {
     const machine = swapMachine({ ops: GUARDED, sigs: SIGS });
-    const rng = random(SEED * 7 + 3);
+    const rng = random(seedAt(10));
     let checked = 0;
     let accepted = 0;
     let precise = 0;
@@ -1249,6 +1342,8 @@ function genSchema(rng: Random, depth: number): unknown {
       { type: "string", maxLength: 3 },
       { enum: [1, "a", null] },
       { const: { a: 1 } },
+      { const: 0 },
+      { enum: [{ a: 0, b: [-0] }, "a", 0] },
       true,
       { $ref: "#/$defs/d" },
     ]);
@@ -1262,6 +1357,13 @@ function genSchema(rng: Random, depth: number): unknown {
   for (const key of ["a", "b", "c"]) if (rng.chance(0.6)) properties[key] = genSchema(rng, depth - 1);
   const required = Object.keys(properties).filter(() => rng.chance(0.5));
   return { type: "object", properties, required, ...(rng.chance(0.5) ? { additionalProperties: false } : {}) };
+}
+
+/** This function gives a JSON value with 0 or -0 at the place of each zero. JSON Schema accepts both. */
+function zeros(rng: Random, value: Json): Json {
+  if (value === 0) return rng.pick([0, -0]);
+  if (Array.isArray(value)) return value.map((item) => zeros(rng, item));
+  return isRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, zeros(rng, item)])) : value;
 }
 
 /** This function gives the definition of a generated reference, or `false` without it. */
@@ -1284,8 +1386,8 @@ function valueOfSchema(schema: unknown, rng: Random, root: unknown, level = 0): 
     const records = parts.every((part) => isRecord(part));
     return records ? Object.assign({}, ...(parts as Json[])) : (parts[0] as Json);
   }
-  if (Array.isArray(s["enum"])) return rng.pick(s["enum"] as Json[]);
-  if (Object.hasOwn(s, "const")) return s["const"] as Json;
+  if (Array.isArray(s["enum"])) return zeros(rng, rng.pick(s["enum"] as Json[]));
+  if (Object.hasOwn(s, "const")) return zeros(rng, s["const"] as Json);
   for (const key of ["anyOf", "oneOf"]) if (Array.isArray(s[key])) return valueOfSchema(rng.pick(s[key] as unknown[]), rng, root, level + 1);
   const type = Array.isArray(s["type"]) ? rng.pick(s["type"] as string[]) : (s["type"] as string);
   if (type === "null") return null;

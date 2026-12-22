@@ -15,6 +15,9 @@ import {
   STD_CAPS,
   STD_MACHINE,
   THING,
+  agree,
+  check,
+  context,
   evaluate,
   fail,
   failures,
@@ -29,6 +32,7 @@ import {
   planner,
   prepare,
   run,
+  stepper,
 } from "./index.ts";
 
 /**
@@ -206,6 +210,32 @@ describe("plans", () => {
     const machine: Machine = { ...STD_MACHINE, maxDepth: 10 };
     expect(prepare(machine, doc).evaluate()).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
     expect(prepare(STD_MACHINE, doc).evaluate()).toEqual({ ok: true, value: 1 });
+  });
+
+  it("[PLAN.DEPTH] each tier permits exactly maxDepth levels of documents, and one more level gives #DEPTH!", () => {
+    // The root has the depth 0, thus a chain of `depth` lists around a number has the depth `depth`.
+    const chain = (depth: number): unknown => {
+      let doc: unknown = { type: "number", value: 7 };
+      for (let index = 0; index < depth; index += 1) doc = { type: "list", value: [doc] };
+      return doc;
+    };
+    const limits = [[10, { ...STD_MACHINE, maxDepth: 10 }], [1000, STD_MACHINE]] as const;
+    for (const [limit, machine] of limits) {
+      // The reference and the trace can fill the stack of the host at 1000 levels, thus only the small limit needs each tier.
+      const options = { strict: true, complete: limit === 10 };
+      const inside = agree(machine, chain(limit), context(), options);
+      expect(inside.ok && inside.result.ok, inside.ok ? "" : inside.reason).toBe(true);
+      expect(check(machine, chain(limit))).toEqual([]);
+      const error = { code: "#DEPTH!", reason: `The nesting is deeper than ${limit} documents.`, place: Array.from({ length: limit + 1 }, () => 0) };
+      const outside = agree(machine, chain(limit + 1), context(), options);
+      expect(outside, outside.ok ? "" : outside.reason).toMatchObject({ ok: true, result: { ok: false, error } });
+      // The stepper runs the formula kit, thus its chain is the same lists of that kit.
+      const kit = formulaMachine({ ops: {} }, { maxDepth: limit });
+      const lists = (depth: number): unknown => JSON.parse(JSON.stringify(chain(depth)).replace('"number"', '"lit"'));
+      expect(stepper(kit, lists(limit + 1), context())).toMatchObject({ ok: false, error });
+      expect(stepper(kit, lists(limit), context())).toMatchObject({ ok: true });
+      expect(check(machine, chain(limit + 1)).map(({ code, place }) => ({ code, place }))).toEqual([{ code: "#DEPTH!", place: error.place }]);
+    }
   });
 
   it("[VALUE.FAILURES] failures lists the errors where they started", () => {
@@ -641,6 +671,6 @@ describe("the run side", () => {
     const result = prepare(STD_MACHINE, { type: "log", value: ["x"] }).evaluate(makeContext({}, STD_CAPS), { effects });
     expect(result).toEqual({ ok: true, value: "x" });
     expect(effects.map((effect) => effect.kind)).toEqual(["log"]);
-    expect(fail("#CAP!", "x").ok).toBe(false);
+    expect(fail("#CAP!", "x")).toMatchObject({ ok: false, error: { code: "#CAP!", reason: "x" } });
   });
 });

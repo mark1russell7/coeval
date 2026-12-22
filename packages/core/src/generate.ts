@@ -29,6 +29,18 @@ export function random(seed: number): Random {
   return { next, int, chance: (p) => next() < p, pick: (items) => items[int(items.length)] as never };
 }
 
+/** The texts and numbers that `generate` draws from. A list that is absent or empty has the default. */
+export interface GenerateAlphabet {
+  /** The names that a scope rule binds, and the headers of parts. */
+  readonly names?: readonly string[];
+  /** The keys of maps and of JSON records. */
+  readonly fields?: readonly string[];
+  /** The texts of labels and of JSON values. */
+  readonly texts?: readonly string[];
+  /** The numbers of JSON values. */
+  readonly numbers?: readonly number[];
+}
+
 /** The options of `generate`. */
 export interface GenerateOptions {
   /** The seed. The same seed and the same options give the same document. */
@@ -43,6 +55,10 @@ export interface GenerateOptions {
   readonly maxDepth?: number;
   /** The most documents in one document. The default is 24. */
   readonly maxSize?: number;
+  /** The most parts of a list or a map: a whole number, 0 or more. The default is 3. */
+  readonly maxWidth?: number;
+  /** The texts and numbers of the document. */
+  readonly alphabet?: GenerateAlphabet;
   /** The chance of a malformed choice at each document. The default is 0.05. */
   readonly malformed?: number;
   /**
@@ -93,6 +109,9 @@ export function typesOf(world: World): readonly (readonly Key[])[] {
 
 const NAMES = ["a", "b", "x", "n", "last", "__proto__"] as const;
 const FIELDS = ["a", "b", "c", "1", "__proto__"] as const;
+const TEXTS = ["", "a", "text", "0"] as const;
+const LABELS = ["", "a", "label"] as const;
+const NUMBERS = [0, 1, 2, -1, 0.5, 1e21] as const;
 const KEYS: readonly Key[] = ["a", "b", "x", 0, 1, "0", "length", "type", "value", "parent"];
 
 /** This function tells if a kind can be a leaf: it needs no part. */
@@ -137,6 +156,14 @@ export function generate(world: World, options: GenerateOptions): unknown {
   const types = options.types ?? typesOf(world);
   const maxDepth = options.maxDepth ?? 4;
   const maxSize = options.maxSize ?? 24;
+  const maxWidth = options.maxWidth ?? 3;
+  const { alphabet = {} } = options;
+  const some = <T>(items: readonly T[] | undefined, usual: readonly T[]): readonly T[] => (items === undefined || items.length === 0 ? usual : items);
+  const nameList = some(alphabet.names, NAMES);
+  const fieldList = some(alphabet.fields, FIELDS);
+  const textList = some(alphabet.texts, TEXTS);
+  const labelList = some(alphabet.texts, LABELS);
+  const numberList = some(alphabet.numbers, NUMBERS);
   const malformed = options.malformed ?? 0.05;
   const keys = options.keys ?? KEYS;
   const steps = options.steps ?? 2;
@@ -165,13 +192,13 @@ export function generate(world: World, options: GenerateOptions): unknown {
     const roll = rng.int(depth > 1 ? 6 : 8);
     if (roll === 0) return null;
     if (roll === 1) return rng.chance(0.5);
-    if (roll === 2) return rng.pick([0, 1, 2, -1, 0.5, 1e21]);
-    if (roll === 3) return rng.pick(["", "a", "text", "0"]);
+    if (roll === 2) return rng.pick(numberList);
+    if (roll === 3) return rng.pick(textList);
     if (roll === 4) return rng.int(10);
-    if (roll === 5) return rng.pick(NAMES);
+    if (roll === 5) return rng.pick(nameList);
     if (roll === 6) return Array.from({ length: rng.int(3) }, () => anyJson(depth + 1));
     const out: Record<string, Json> = {};
-    for (let index = rng.int(3); index > 0; index -= 1) Object.defineProperty(out, rng.pick(FIELDS), { value: anyJson(depth + 1), enumerable: true, writable: true, configurable: true });
+    for (let index = rng.int(3); index > 0; index -= 1) Object.defineProperty(out, rng.pick(fieldList), { value: anyJson(depth + 1), enumerable: true, writable: true, configurable: true });
     return out;
   };
 
@@ -191,7 +218,7 @@ export function generate(world: World, options: GenerateOptions): unknown {
 
   const someNames = (): string[] => {
     const out = new Set<string>();
-    for (let index = 1 + rng.int(2); index > 0; index -= 1) out.add(rng.pick(NAMES));
+    for (let index = 1 + rng.int(2); index > 0; index -= 1) out.add(rng.pick(nameList));
     return [...out];
   };
 
@@ -250,7 +277,7 @@ export function generate(world: World, options: GenerateOptions): unknown {
         names = someNames();
         scope.sources.set(source.listAt.join("."), { list: rng.chance(malformed) ? [...names, ...names] : names });
       } else if ("textAt" in source) {
-        names = [rng.pick(NAMES)];
+        names = [rng.pick(nameList)];
         scope.sources.set(source.textAt.join("."), { text: names[0] as string });
       }
       scope.names.push(names);
@@ -283,7 +310,7 @@ export function generate(world: World, options: GenerateOptions): unknown {
 
   const partAt = (pos: Position, scope: Scope, path: readonly Key[], spec: Extract<Shape, { readonly shape: "term" }> | { readonly shape: "term"; readonly of?: string }, parentType: readonly Key[] | undefined): Json => {
     const seen = seenBy(scope, path);
-    const header = seen.headers && rng.chance(0.5) ? rng.pick(NAMES) : undefined;
+    const header = seen.headers && rng.chance(0.5) ? rng.pick(nameList) : undefined;
     const part = docAt(
       {
         declared: spec.of,
@@ -304,7 +331,7 @@ export function generate(world: World, options: GenerateOptions): unknown {
     if (source !== undefined && "list" in source) return [...source.list];
     if (source !== undefined && "text" in source) return source.text;
     const term = (of: string | undefined): { readonly shape: "term"; readonly of?: string } => (of === undefined ? { shape: "term" } : { shape: "term", of });
-    const small = (): number => (pos.depth >= maxDepth ? 0 : size >= maxSize ? rng.int(2) : rng.int(4));
+    const small = (): number => (pos.depth >= maxDepth ? 0 : size >= maxSize ? rng.int(Math.min(2, maxWidth + 1)) : rng.int(maxWidth + 1));
     if (shape === undefined || shape.shape === "none") return path.length === 0 && type !== undefined ? dataOf(type) : anyJson();
     switch (shape.shape) {
       case "term":
@@ -316,7 +343,7 @@ export function generate(world: World, options: GenerateOptions): unknown {
       }
       case "map": {
         const out: Record<string, Json> = {};
-        const names = source !== undefined && "keys" in source ? source.keys : Array.from({ length: small() }, () => rng.pick(FIELDS));
+        const names = source !== undefined && "keys" in source ? source.keys : Array.from({ length: small() }, () => rng.pick(fieldList));
         for (const key of names) Object.defineProperty(out, key, { value: valueOf(shape.item ?? term(shape.of), [...path, key], pos, scope, type), enumerable: true, writable: true, configurable: true });
         return out;
       }
@@ -341,7 +368,7 @@ export function generate(world: World, options: GenerateOptions): unknown {
           ? [partAt(pos, scope, [...path, 0], term(shape.of), type), anyJson()]
           : { at: partAt(pos, scope, [...path, "at"], term(shape.of), type), data: anyJson() };
       case "text":
-        return rng.chance(malformed) ? 1 : rng.pick(["", "a", "label"]);
+        return rng.chance(malformed) ? 1 : rng.pick(labelList);
       case "number": {
         if (rng.chance(malformed)) return "1";
         const low = shape.min ?? -2;

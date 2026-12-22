@@ -1,3 +1,4 @@
+import { type InputFamily, type Point, familyPoints, latinHypercube, random as randomDraws } from "@mark1russell7/rigor-generators";
 import { describe, expect, it } from "vitest";
 import {
   type AgreeOptions,
@@ -13,6 +14,7 @@ import {
   type EvalFn,
   type Evaluator,
   type FormulaProfile,
+  type GenerateAlphabet,
   type GenerateOptions,
   type HostThing,
   type Json,
@@ -75,11 +77,11 @@ import {
   verifyReads,
   walk,
 } from "./index.ts";
-import { corpus } from "./corpus.test-support.ts";
+import { corpus, floorOf, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
+import { CALL_DEPTH_REASON } from "./formula.ts";
 
-/** The number of documents for each configuration. CI and a nightly run can raise it with COEVAL_AGREE_COUNT. */
-const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
-const SEED = Number(process.env["COEVAL_AGREE_SEED"] ?? 1);
+/** The number of documents for each configuration. */
+const COUNT = scaled(300, 2000);
 
 /* The values of the contexts: hard leaves, an envelope, a reference, a cycle, and host things with and without resolve. */
 
@@ -564,6 +566,10 @@ interface Outcome {
   readonly findings: readonly Finding[];
   /** The documents that `check` passed, and that gave an error that `check` finds (STATIC.AGREES). */
   readonly unchecked: readonly Finding[];
+  /** The errors of runs that `check` gives with the same code and place. */
+  readonly checked: number;
+  /** The tiers that compared nothing, for each document (AGREE.COMPLETE). */
+  readonly waived: number;
   readonly kinds: ReadonlyMap<string, number>;
   readonly codes: ReadonlyMap<string, number>;
 }
@@ -573,9 +579,6 @@ let unknownReads = 0;
 
 /** The codes that `check` finds before a run. A document that `check` passes does not give them (STATIC.AGREES). */
 const STATIC_CODES = new Set(["#KIND?", "#PART?", "#NOEVAL", "#CAP!", "#DEPTH!"]);
-
-/** The reason of the clock of `call`. A run finds it, and `check` does not (FORMULA.CALL-DEPTH, D125). */
-const CALL_DEPTH = /^The applications of functions nest deeper than d+ levels.$/;
 
 /**
  * This function tells if `check` must give the error of a run at the same place (STATIC.AGREES). An unknown
@@ -652,11 +655,13 @@ function count(map: Map<string, number>, key: string): void {
 function harness(config: Config, total: number): Outcome {
   const findings: Finding[] = [];
   const unchecked: Finding[] = [];
+  let checked = 0;
+  let waived = 0;
   const kinds = new Map<string, number>();
   const codes = new Map<string, number>();
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < total; index += 1) {
-    const seed = SEED * 1_000_003 + index;
+    const seed = seedAt(1_000_003, index);
     const doc = generate(config.machine.world, { ...config.options, seed });
     walk(config.machine.world, doc, (visit) => count(kinds, typeName(visit.doc.type)), declared);
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
@@ -666,24 +671,23 @@ function harness(config: Config, total: number): Outcome {
       continue;
     }
     const result = outcome.result;
+    waived += outcome.waived.length;
     count(codes, result.ok ? "value" : result.error.code);
     // check asks the rule of the host for effects too (CAP.PERMITS), thus a machine with the hook permits takes this test.
     if (result.ok) continue;
     const error = result.error;
     const same = sameInCheck(config.machine, doc, error, declared);
     // An overflow of the stack of the host and the clock of call give #DEPTH! too, but check finds only a nesting deeper than the limit.
-    const staticCode = STATIC_CODES.has(error.code) && !(error.code === "#DEPTH!" && (isStackOverflow(error.cause) || CALL_DEPTH.test(error.reason)));
+    // A run finds the clock of call, and check does not (FORMULA.CALL-DEPTH, D125).
+    const staticCode = STATIC_CODES.has(error.code) && !(error.code === "#DEPTH!" && (isStackOverflow(error.cause) || error.reason.startsWith(CALL_DEPTH_REASON)));
     if (!staticCode && same === undefined) continue;
     const issues = check(config.machine, doc, { ...declared, names: Object.keys(ctx.names), caps: ctx.caps });
-    if (staticCode && issues.length === 0) {
-      unchecked.push({ seed, reason: `check passed the document, and the plan gives ${error.code}.`, doc, plan: result, tier: "check" });
-    }
+    // Each static code of a run has an issue of check with the same code at the same place, and not only some issue.
     const place = error.place ?? [];
-    if (same !== undefined && !issues.some((issue) => issue.code === error.code && docEquals(issue.place, place) && (same === "place" || issue.reason === error.reason))) {
-      unchecked.push({ seed, reason: `the plan gives ${error.code} at [${place.join(", ")}] ("${error.reason}"), and check does not give it there.`, doc, plan: result, tier: "check" });
-    }
+    if (issues.some((issue) => issue.code === error.code && docEquals(issue.place, place) && (same !== "reason" || issue.reason === error.reason))) checked += 1;
+    else unchecked.push({ seed, reason: `the plan gives ${error.code} at [${place.join(", ")}] ("${error.reason}"), and check does not give it there.`, doc, plan: result, tier: "check" });
   }
-  return { findings, unchecked, kinds, codes };
+  return { findings, unchecked, checked, waived, kinds, codes };
 }
 
 /**
@@ -774,7 +778,7 @@ async function harnessRun(config: Config, total: number): Promise<RunOutcome> {
   let reordered = 0;
   let reads = 0;
   for (let index = 0; index < total; index += 1) {
-    const seed = SEED * 1_000_003 + index;
+    const seed = seedAt(1_000_003, index);
     const doc = generate(config.machine.world, { ...config.options, seed });
     const contexts = config.contexts ?? CONTEXTS;
     const ctx = contexts[index % contexts.length] as Context;
@@ -797,7 +801,7 @@ describe.each(CONFIGS.filter((config) => config.agree.profile !== undefined).map
   it("[AGREE.STEPPER] the stepper gives the result of the plan for each generated document", () => {
     const findings: unknown[] = [];
     for (let index = 0; index < COUNT; index += 1) {
-      const seed = SEED * 1_000_003 + index;
+      const seed = seedAt(1_000_003, index);
       const doc = generate(config.machine.world, { ...config.options, seed });
       const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
       const outcome = agree(config.machine, doc, ctx, { ...config.agree, tiers: ["stepper"] });
@@ -822,12 +826,154 @@ function report(findings: readonly Finding[]): readonly string[] {
   return findings.slice(0, 3).map((item) => `${item.tier}, seed ${item.seed}: ${item.reason}\n  doc ${show(item.doc)}\n  plan ${show(item.plan)}\n  other ${show(item.other)}`);
 }
 
+/* The dimensions of the documents and of the limits (AGREE.DIMENSIONS). */
+
+/** The alphabets of the generated documents: the default, one name, names that are hard for an object, and many names. */
+const ALPHABETS: readonly GenerateAlphabet[] = [
+  {},
+  { names: ["a"], fields: ["a"], texts: [""], numbers: [0] },
+  { names: ["constructor", "toString", "é", "a b", "0"], fields: ["constructor", "é", "a.b", ""], texts: ["\u0000", "é", "😀", "\n"], numbers: [2 ** 53, 1e308, -1e308, 5e-324] },
+  { names: Array.from({ length: 40 }, (_, index) => `n${index}`), fields: Array.from({ length: 40 }, (_, index) => `f${index}`) },
+];
+
+/** The dimensions that the generator draws for each document. `limit` is the place of a limit: below, at or above the document. */
+const DIMENSIONS: InputFamily = {
+  name: "documents",
+  dimensions: [
+    { name: "maxDepth", min: 1, max: 9, integer: true },
+    { name: "maxSize", min: 4, max: 80, integer: true, scale: "log" },
+    { name: "maxWidth", min: 0, max: 6, integer: true },
+    { name: "steps", min: 0, max: 4, integer: true },
+    { name: "alphabet", min: 0, max: ALPHABETS.length - 1, integer: true },
+    { name: "limit", min: -1, max: 1, integer: true },
+  ],
+};
+
+/** This function gives the options of `generate` at a point of the family. */
+function optionsAt(options: Omit<GenerateOptions, "seed">, point: Point): Omit<GenerateOptions, "seed"> {
+  const { maxDepth = 4, maxSize = 24, maxWidth = 3, steps = 2, alphabet = 0 } = point;
+  return { ...options, maxDepth, maxSize, maxWidth, steps, alphabet: ALPHABETS[alphabet] ?? {} };
+}
+
+/** A configuration of the limits. `wrap` puts each generated document in another one. */
+interface LimitConfig extends Config {
+  readonly wrap?: (doc: unknown) => unknown;
+}
+
+/** Formulas in the body of a closure that `map` applies to three items, thus each one does counted work (WORK.LIMIT). */
+const APPLYING: LimitConfig = (() => {
+  const config = formulaConfig("formula, applied closures", STRICT);
+  return {
+    ...config,
+    wrap: (doc) => ({ type: ["ops", "map"], value: [{ type: "fn", value: { params: ["a"], body: doc } }, { type: "lit", value: [1, 2, 3] }] }),
+    options: {
+      ...config.options,
+      malformed: 0.01,
+      types: [["call"], ["call"], ["ops", "map"], ["ops", "apply"], ["ops", "apply"], ["fn"], ["list"], ["ref"], ["if"]],
+      hints: (type, path) => (type[0] === "call" ? (path[0] === "fn" ? [["fn"]] : [["call"], ["ops", "apply"]]) : type[0] === "ops" && path[0] === 0 ? [["fn"]] : type[0] === "fn" ? [["call"], ["ops", "apply"]] : undefined),
+    },
+  };
+})();
+
+const LIMIT_CONFIGS: readonly LimitConfig[] = [...CONFIGS, APPLYING];
+
+/** This function gives the least `maxWork` that lets an evaluation end without `#WORK!`: the work of the evaluation. */
+function workOf(machine: Machine, doc: unknown, ctx: Context, declared: { readonly declaredType?: string }): number {
+  const stops = (maxWork: number): boolean => {
+    const result = prepare({ ...machine, maxWork }, doc, declared).evaluate(ctx);
+    calls.length = 0;
+    return !result.ok && result.error.code === "#WORK!";
+  };
+  let [low, high] = [-1, 0];
+  while (stops(high)) [low, high] = [high, high === 0 ? 1 : high * 2];
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (stops(middle)) low = middle;
+    else high = middle;
+  }
+  return high;
+}
+
+describe("one meaning at each limit", () => {
+  const totals = { depth: 0, size: 0, width: 0, steps: 0, alphabets: new Set<string>(), depthErrors: 0, workErrors: 0, atDepth: 0, atWork: 0, configs: 0 };
+
+  for (const config of LIMIT_CONFIGS) {
+    it("[AGREE.DIMENSIONS] the tiers agree at a limit of the depth and of the work below, at and above the need of the document: " + config.name, () => {
+      const count = Math.ceil(COUNT / 3);
+      const draws = randomDraws(`${config.name} ${seedAt(1)}`);
+      const points = familyPoints(DIMENSIONS, latinHypercube(count, DIMENSIONS.dimensions.length, draws), draws);
+      const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
+      const faults: string[] = [];
+      points.forEach((point, index) => {
+        const seed = seedAt(3_000_017, index);
+        const inner = generate(config.machine.world, { ...optionsAt(config.options, point), seed });
+        const doc = config.wrap?.(inner) ?? inner;
+        const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
+        let [depth, size, width] = [0, 0, 0];
+        walk(config.machine.world, doc, (visit) => {
+          depth = Math.max(depth, visit.depth);
+          size += 1;
+          if (typeof visit.doc.value === "object" && visit.doc.value !== null) width = Math.max(width, Object.keys(visit.doc.value).length);
+          if (isRef(visit.doc) && Array.isArray(visit.doc.value)) totals.steps = Math.max(totals.steps, visit.doc.value.length - 2);
+          return undefined;
+        }, declared);
+        const work = workOf(config.machine, doc, ctx, declared);
+        totals.depth = Math.max(totals.depth, depth);
+        totals.size = Math.max(totals.size, size);
+        totals.width = Math.max(totals.width, width);
+        const text = JSON.stringify(doc);
+        ALPHABETS.forEach(({ names = [] }, at) => {
+          if (point["alphabet"] === at && (names.length === 0 || names.some((name) => text.includes(JSON.stringify(name))))) totals.alphabets.add(String(at));
+        });
+        const limit = point["limit"] ?? 0;
+        const where = `${config.name}, seed ${seed}, ${JSON.stringify(point)}: ${show(doc)}`;
+        const deep: Machine = { ...config.machine, maxDepth: Math.max(0, depth + limit) };
+        const costly: Machine = { ...config.machine, maxWork: Math.max(0, work + limit) };
+        for (const [machine, code] of [[deep, "#DEPTH!"], [costly, "#WORK!"]] as const) {
+          const outcome = agree(machine, doc, ctx, { ...config.agree, complete: true });
+          if (!outcome.ok) {
+            faults.push(`${where}\n  ${code}: ${outcome.reason}`);
+            continue;
+          }
+          const reached = !outcome.result.ok && outcome.result.error.code === code;
+          if (code === "#DEPTH!") {
+            if (reached) totals.depthErrors += 1;
+            else if (limit === 0) totals.atDepth += 1;
+            // check knows the depth of the text, thus it gives an issue exactly when the text is deeper than the limit.
+            const found = check(machine, doc, { ...declared, names: Object.keys(ctx.names), caps: ctx.caps }).some((issue) => issue.code === "#DEPTH!");
+            if (found !== depth > (machine.maxDepth ?? 0)) faults.push(`${where}\n  check: the depth is ${depth}, and the limit is ${machine.maxDepth}`);
+          } else {
+            if (reached) totals.workErrors += 1;
+            else if (work > 0 && limit === 0) totals.atWork += 1;
+            // The work is the least limit without the error, thus one point less gives the error.
+            if (reached !== work > (machine.maxWork ?? 0)) faults.push(`${where}\n  the work is ${work}, and the limit is ${machine.maxWork}`);
+          }
+        }
+      });
+      expect(faults.slice(0, 3), `${faults.length} faults`).toEqual([]);
+      totals.configs += 1;
+    }, 300_000 * RUN_SCALE);
+  }
+
+  it("[GEN.DIMENSIONS] the documents reach the ends of each dimension, and each limit stops some of them", () => {
+    expect(totals.configs, "configurations that finished").toBe(LIMIT_CONFIGS.length);
+    const text = show({ ...totals, alphabets: [...totals.alphabets] });
+    expect(totals.alphabets.size, text).toBe(ALPHABETS.length);
+    const { depth, size, width, steps } = totals;
+    expect({ depth: depth >= 8, size: size >= 50, width: width >= 6, steps: steps >= 4 }, text).toEqual({ depth: true, size: true, width: true, steps: true });
+    // Each limit has documents that it stops, and documents with exactly the depth or the work of the limit.
+    for (const [name, floor] of [["depthErrors", COUNT / 6], ["atDepth", COUNT / 2], ["workErrors", COUNT / 12], ["atWork", COUNT / 12]] as const) expect(totals[name], `${name}: ${text}`).toBeGreaterThan(floorOf(floor));
+  });
+});
+
 describe("one meaning", () => {
   for (const config of CONFIGS) {
     it("[PLAN.AGREES] the plan, the traced plan, a second evaluation and the reference agree on generated documents: " + config.name, () => {
       const outcome = outcomeOf(config);
       expect(report(outcome.findings), `results ${show(Object.fromEntries(outcome.codes))}`).toEqual([]);
-    }, 300_000);
+      // Each tier compared each document, thus the agreement is not empty (AGREE.COMPLETE).
+      expect(outcome.waived).toBe(0);
+    }, 300_000 * RUN_SCALE);
   }
 
   it("[MACHINE.AGREES] a merged machine of two languages evaluates through the plan, the reference and agree, on generated documents", () => {
@@ -847,7 +993,7 @@ describe("one meaning", () => {
     const leaks: string[] = [];
     let refused = 0;
     for (let index = 0; index < COUNT; index += 1) {
-      const seed = SEED * 1_000_003 + index;
+      const seed = seedAt(1_000_003, index);
       const doc = generate(widening.world, { ...WIDENING_OPTIONS, seed });
       const wide: (readonly Key[])[] = [];
       walk(widening.world, doc, (visit) => {
@@ -869,7 +1015,12 @@ describe("one meaning", () => {
   });
 
   it("[STATIC.AGREES] a generated document that check passes gives none of the errors that check finds", () => {
-    for (const config of CONFIGS) expect(report(outcomeOf(config).unchecked), config.name).toEqual([]);
+    for (const config of CONFIGS) {
+      const outcome = outcomeOf(config);
+      expect(report(outcome.unchecked), config.name).toEqual([]);
+      // The rule is not empty: check gives the error of enough runs at its place.
+      expect(outcome.checked, config.name).toBeGreaterThan(COUNT / 20);
+    }
     // The trees read unknown attributes, and check finds each such read at its place (D106).
     expect(unknownReads).toBeGreaterThan(0);
   });
@@ -999,7 +1150,7 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
   let values = 0;
   let cycles = 0;
   for (let index = from; index < to; index += 1) {
-    const seed = SEED * 1_000_003 + index;
+    const seed = seedAt(1_000_003, index);
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const generated = generate(config.machine.world, { ...config.options, seed });
     // A tree around three generated documents gives their references a tree to read. Few of these runs give a value.
@@ -1070,7 +1221,7 @@ describe("one meaning of runs", () => {
       if (config.options === RUN_OPTIONS) expect(outcome.reordered, `results ${show(Object.fromEntries(outcome.codes))}`).toBeGreaterThan(0);
       // The reference run and the plan give the same free reads (RUN.AGREES-READS), thus the comparison is not empty.
       expect(outcome.reads, config.name).toBeGreaterThan(0);
-    }, 300_000);
+    }, 300_000 * RUN_SCALE);
   }
 
   it("[RUN.AGREES] agreeRun finds a tier that settles the waits of a replay in another order, also when the result and the effects agree", async () => {
@@ -1399,7 +1550,7 @@ function equationKind(seed: number): Kind {
 
 /** This function gives the machine of a group of the corpus: the standard machine with the kinds node and leaf. */
 function equationMachine(group: number): Machine {
-  const seed = SEED * 7_919 + group;
+  const seed = seedAt(7_919, group);
   const kinds = { ...STD_MACHINE.world.kinds, node: equationKind(seed * 2), leaf: equationKind(seed * 2 + 1) };
   return { ...STD_MACHINE, world: { ...STD_MACHINE.world, kinds } };
 }
@@ -1458,7 +1609,7 @@ async function harnessEquations(indexes: Iterable<number>): Promise<EquationOutc
       group = Math.floor(index / EQUATION_GROUP);
       machine = equationMachine(group);
     }
-    const seed = SEED * 1_000_003 + index;
+    const seed = seedAt(1_000_003, index);
     const doc = treeDoc(random(seed), 2);
     const ctx = EQUATION_CONTEXTS[index % EQUATION_CONTEXTS.length] as Context;
     add("docs");
@@ -1999,7 +2150,43 @@ describe("agree", () => {
     expect(agree(machine, doc, context(), { ...base, other: tier(fail("#NAME?", "x", { place: [0] })) })).toMatchObject({ ok: false, tier: "other" });
     expect(agree(machine, doc, context(), { ...base, other: tier(fail("#N/A", "x")) })).toMatchObject({ ok: false, tier: "other" });
     const overflow = new RangeError("Maximum call stack size exceeded");
-    expect(agree(machine, doc, context(), { ...base, other: tier(fail("#DEPTH!", "The stack overflowed.", { cause: overflow })) })).toMatchObject({ ok: true });
+    expect(agree(machine, doc, context(), { ...base, other: tier(fail("#DEPTH!", "The stack overflowed.", { cause: overflow })) })).toMatchObject({ ok: true, compared: [], waived: ["other"] });
+  });
+
+  it("[AGREE.COMPLETE] the outcome names the tiers that compared, waived and skipped, and the option complete refuses a tier that compares nothing", async () => {
+    const overflow = (): Result => fail("#DEPTH!", "The stack overflowed.", { cause: new RangeError("Maximum call stack size exceeded") });
+    const doc = { type: "log", value: ["a"] };
+    const ctx = context({ caps: ["log"] });
+    const all = ["reference", "traced", "again", "folds", "fixed"] as const;
+    expect(agree(STD_MACHINE, doc, ctx, { other: () => overflow() })).toMatchObject({ ok: true, compared: all, waived: ["other"], skipped: [] });
+    expect(agree(STD_MACHINE, doc, ctx, { complete: true })).toMatchObject({ ok: true, compared: all, waived: [], skipped: [] });
+    expect(agree(STD_MACHINE, doc, ctx, { complete: true, other: () => overflow() })).toMatchObject({ ok: false, tier: "other", reason: "The plan or the tier fills the stack of the host, thus the tier compares nothing." });
+    expect(await agreeRun(STD_MACHINE, doc, ctx)).toMatchObject({ ok: true, compared: ["reference", "traced", "again", "folds"], waived: [], skipped: [] });
+    expect(await agreeRun(STD_MACHINE, doc, ctx, { tiers: ["again", "fixed", "stepper"] })).toMatchObject({ ok: true, compared: ["again"], waived: [], skipped: ["fixed", "stepper"] });
+    expect(await agreeRun(STD_MACHINE, doc, ctx, { tiers: ["again", "stepper"], complete: true })).toMatchObject({ ok: false, tier: "stepper", reason: "A run does not have the tier stepper." });
+    // A plan that fills the stack compares no tier, also not the plan with fixed names.
+    const full: Machine = { world: { defaults: {}, kinds: { full: { verbs: { eval: "full" } } } }, evaluators: { full: overflow }, runners: { full: function* (): Steps { return overflow(); } } };
+    expect(agree(full, { type: "full", value: null })).toMatchObject({ ok: true, compared: [], waived: all });
+    expect(await agreeRun(full, { type: "full", value: null })).toMatchObject({ ok: true, compared: [], waived: ["reference", "traced", "again", "folds"] });
+    expect(agree(full, { type: "full", value: null }, context(), { tiers: ["fixed"], complete: true })).toMatchObject({ ok: false, tier: "fixed" });
+    expect(await agreeRun(full, { type: "full", value: null }, context(), { complete: true })).toMatchObject({ ok: false, tier: "reference" });
+  });
+
+  it("[AGREE.COMPLETE] a tier that compares nothing takes its own calls from the host, thus the next tier does not get them", () => {
+    let runs = 0;
+    const saw: string[] = [];
+    const machine: Machine = {
+      world: { defaults: {}, kinds: { once: { verbs: { eval: "once" } } } },
+      evaluators: {
+        once: () => {
+          runs += 1;
+          saw.push("call");
+          return runs === 2 ? fail("#DEPTH!", "The stack overflowed.", { cause: new RangeError("Maximum call stack size exceeded") }) : ok(1);
+        },
+      },
+    };
+    const outcome = agree(machine, { type: "once", value: null }, context(), { tiers: ["reference", "again"], observe: () => saw.splice(0) });
+    expect(outcome).toMatchObject({ ok: true, waived: ["reference"], compared: ["again"] });
   });
 
   it("[AGREE.EFFECTS] the effects must have the same kinds, places and payloads in the same order, and the host must see the same calls", () => {

@@ -200,7 +200,12 @@ export interface SyntaxProfile {
   readonly header?: SyntaxHeader;
   /** The text forms of the constructs. Without a field, the construct has no text. */
   readonly constructs?: SyntaxConstructs;
-  /** The deepest nesting that `parse` accepts. The default is `256`. */
+  /**
+   * The deepest nesting that `parse` accepts. The default is `256`. The count is the depth of the document, plus one
+   * level for each pair of parentheses. Thus each step of a chain counts one level: `a - b - c` nests `a` two times.
+   * A chain of a `flat` operator is one level for all its terms. The parser gives an issue at the operator, or at the
+   * term, that goes past the limit (SYNTAX.DEPTH). The limit of the kernel is `maxDepth` of the machine.
+   */
   readonly maxDepth?: number;
 }
 
@@ -628,7 +633,10 @@ class Parser {
   protected readonly syn: Compiled;
   protected readonly text: string;
   protected pos = 0;
+  /** The level of the expression that the parser reads. */
   protected depth = 0;
+  /** The deepest level of the expression so far. An operator after a term moves the term down one level. */
+  protected reach = 0;
 
   constructor(syn: Compiled, text: string) {
     this.syn = syn;
@@ -640,7 +648,7 @@ class Parser {
     if (this.pos >= this.text.length) this.stop("The text is empty.", 0, 0);
     const doc = this.bound();
     this.skip();
-    if (this.pos < this.text.length) this.stop("The text continues after the expression.", this.pos, this.tokenLength());
+    if (this.pos < this.text.length) this.stop("The text continues after the expression.", this.pos);
     // The whole text is a document, thus a literal gets its data envelope (K159).
     return envelop(this.syn, doc);
   }
@@ -649,8 +657,22 @@ class Parser {
     return this.pos;
   }
 
-  protected stop(message: string, offset: number, length: number): never {
-    throw new Stop({ offset, length, message });
+  /**
+   * This method stops at a span. Without a length, the span is the token at its offset. The span stays inside the
+   * text, thus a host can mark it (SYNTAX.SPAN).
+   */
+  protected stop(message: string, offset: number, length: number = this.tokenLength(offset)): never {
+    throw new Stop({ offset, length: Math.min(length, this.text.length - offset), message });
+  }
+
+  /** This method counts one more level around the term before the position. `at` and `length` are the span of the step. */
+  private nest(at: number, length: number): void {
+    this.reach += 1;
+    if (this.reach > this.syn.maxDepth) this.tooDeep(at, length);
+  }
+
+  private tooDeep(at: number, length: number): never {
+    return this.stop(`The text is deeper than ${String(this.syn.maxDepth)} levels.`, at, length);
   }
 
   protected skip(): void {
@@ -662,8 +684,14 @@ class Parser {
     return pattern.exec(this.text)?.[0];
   }
 
-  protected tokenLength(): number {
-    return (this.at(NAME_AT) ?? this.at(DIGITS_AT) ?? "x").length;
+  /** This method gives the character at an offset, with both halves of a surrogate pair. The end of the text gives "". */
+  private charAt(pos: number): string {
+    const code = this.text.codePointAt(pos);
+    return code === undefined ? "" : String.fromCodePoint(code);
+  }
+
+  private tokenLength(pos: number): number {
+    return (this.at(NAME_AT, pos) ?? this.at(DIGITS_AT, pos) ?? this.charAt(pos)).length;
   }
 
   /**
@@ -715,15 +743,17 @@ class Parser {
 
   /** This method reads an expression by precedence climbing. It stops at an operator below `min`. */
   private expr(min: number): Json {
-    const start = this.pos;
+    const outer = this.reach;
     this.depth += 1;
-    if (this.depth > this.syn.maxDepth) this.stop(`The text is deeper than ${String(this.syn.maxDepth)} levels.`, start, 0);
+    this.reach = this.depth;
+    if (this.depth > this.syn.maxDepth) this.tooDeep(this.pos, 0);
     let left = this.operand();
     for (;;) {
       this.skip();
       const found = this.operatorAt();
       if (found === undefined || found.op.prec < min) break;
       const op = found.op;
+      this.nest(this.pos, found.length);
       this.pos += found.length;
       if (op.fixity === "postfix") {
         left = opDoc(op, [left]);
@@ -734,7 +764,7 @@ class Parser {
         for (;;) {
           this.skip();
           const next = this.operatorAt();
-          if (next === undefined || next.op.fixity !== "infix" || next.op.kindKey !== op.kindKey) break;
+          if (next === undefined || next.op.fixity !== "infix" || next.op.kindKey !== op.kindKey || next.op.prec !== op.prec) break;
           this.pos += next.length;
           terms.push(this.expr(op.prec + 1));
         }
@@ -751,6 +781,7 @@ class Parser {
       }
     }
     this.depth -= 1;
+    this.reach = Math.max(outer, this.reach);
     return left;
   }
 
@@ -781,10 +812,14 @@ class Parser {
     const index = this.syn.index as { readonly type: Json };
     let doc = start;
     let filter: Json[] | undefined;
-    const step = (key: string | number): void => {
+    const around = (key: Json, at: number): void => {
+      this.nest(at, this.pos - at);
+      doc = { type: index.type, value: [doc, key] };
+    };
+    const step = (key: string | number, at: number): void => {
       if (filter !== undefined) filter.push(key);
       else if (isEnvelope(doc) && doc.type === "ref" && Array.isArray(doc.value)) doc = { type: "ref", value: [...(doc.value as Json[]), key] };
-      else doc = { type: index.type, value: [doc, key] };
+      else around(key, at);
     };
     for (;;) {
       const back = this.pos;
@@ -795,7 +830,12 @@ class Parser {
         this.pos += 1;
         this.skip();
         if (this.text[this.pos] === "]") this.stop("A key is missing between the brackets.", this.pos, 1);
+        // The key is next to the term, thus its levels do not move down with the term.
+        const reach = this.reach;
+        this.reach = 0;
         const key = this.expr(0);
+        const inKey = this.reach;
+        this.reach = reach;
         this.skip();
         if (this.text[this.pos] !== "]") {
           if (this.pos >= this.text.length) this.stop("A closing bracket is missing.", open, 1);
@@ -803,22 +843,25 @@ class Parser {
         }
         this.pos += 1;
         filter = undefined;
-        if (typeof key === "string" || typeof key === "number") step(key);
-        else doc = { type: index.type, value: [doc, key] };
+        if (typeof key === "string" || typeof key === "number") step(key, open);
+        else around(key, open);
+        this.reach = Math.max(this.reach, inKey);
         continue;
       }
       if (c === "." && this.syn.fields) {
+        const dot = this.pos;
         this.pos += 1;
         this.skip();
         if (this.syn.filter !== undefined && this.text[this.pos] === "*") {
           this.pos += 1;
+          this.nest(dot, this.pos - dot);
           filter = [doc];
           doc = { type: this.syn.filter.type, value: filter };
           continue;
         }
         const name = this.at(this.syn.nameAt) ?? this.stop(this.syn.filter === undefined ? "A name is missing after the dot." : "A name or * is missing after the dot.", this.pos, 0);
         this.pos += name.length;
-        step(name);
+        step(name, dot);
         continue;
       }
       this.pos = back;
@@ -852,15 +895,16 @@ class Parser {
       }
     }
     if (c === ")" || this.text.startsWith(this.syn.separator, start)) return this.stop("A term is missing.", start, 0);
-    return this.stop(`The text "${c}" cannot start a term.`, start, 1);
+    const char = this.charAt(start);
+    return this.stop(`The text "${char}" cannot start a term.`, start, char.length);
   }
 
   private number(negative: boolean): Json {
     const start = this.pos;
-    if (!this.syn.numbers) this.stop("This syntax has no numbers.", start, this.tokenLength());
     if (negative) this.pos += 1;
     const digits = (this.syn.hex ? this.at(HEX_AT) : undefined) ?? (this.at(NUMBER_AT) as string);
     this.pos += digits.length;
+    if (!this.syn.numbers) this.stop("This syntax has no numbers.", start, this.pos - start);
     const value = Number(digits);
     return literalDoc(negative ? -value : value);
   }
@@ -893,7 +937,7 @@ class Parser {
 
   protected escape(): string {
     const start = this.pos;
-    const c = this.text[start + 1] ?? "";
+    const c = this.charAt(start + 1);
     if (c === "u") {
       const hex = this.text.slice(start + 2, start + 6);
       if (!/^[0-9A-Fa-f]{4}$/.test(hex)) return this.stop("The escape \\u needs four hex digits.", start, 2);
@@ -901,7 +945,7 @@ class Parser {
       return String.fromCharCode(Number.parseInt(hex, 16));
     }
     const out = Object.hasOwn(ESCAPES, c) ? ESCAPES[c] : undefined;
-    if (out === undefined) return this.stop(`The escape \\${c} is not valid.`, start, 2);
+    if (out === undefined) return this.stop(`The escape \\${c} is not valid.`, start, 1 + c.length);
     this.pos += 2;
     return out;
   }
@@ -923,6 +967,7 @@ class Parser {
         this.pos = back;
         return out;
       }
+      this.nest(this.pos, 1);
       out = { type: call, value: { fn: out, args: this.argumentsOf(() => this.bound()) } };
     }
   }
@@ -959,7 +1004,7 @@ class Parser {
   private letTerm(type: Json): Json {
     const bind = this.entries(undefined);
     this.skip();
-    if (this.at(NAME_AT) !== "in") this.stop('The word "in" is missing after the bindings of let.', this.pos, Math.min(this.tokenLength(), this.text.length - this.pos));
+    if (this.at(NAME_AT) !== "in") this.stop('The word "in" is missing after the bindings of let.', this.pos);
     this.pos += 2;
     return { type, value: { bind, body: this.bound() } };
   }
@@ -1074,7 +1119,7 @@ class Parser {
   protected noEnd(close: string, list: boolean): never {
     const closer = closerName(close);
     const before = list ? `"${this.syn.separator}" or a ` : "";
-    return this.stop(`A ${before}closing ${closer} is missing.`, this.pos, this.tokenLength());
+    return this.stop(`A ${before}closing ${closer} is missing.`, this.pos);
   }
 
   /** This method reads the arguments of a call in parentheses. `item` reads one argument. `close` ends the arguments. */
@@ -1113,7 +1158,8 @@ class Parser {
     const c = this.text[start];
     if (c !== "[" && c !== "{") return this.bound();
     this.depth += 1;
-    if (this.depth > this.syn.maxDepth) this.stop(`The text is deeper than ${String(this.syn.maxDepth)} levels.`, start, 0);
+    this.reach = Math.max(this.reach, this.depth);
+    if (this.depth > this.syn.maxDepth) this.tooDeep(start, 0);
     const value = c === "[" ? this.argumentsOf(() => this.data(), "]") : this.entries(undefined, true);
     this.depth -= 1;
     return value;
@@ -1133,7 +1179,7 @@ class Parser {
       const end = this.pos;
       this.skip();
       if (key === undefined || this.text[this.pos] !== ":") {
-        this.stop(`Each ${form === undefined ? "entry" : "argument"} of the ${owner} is a key, a ":" and a document.`, at, Math.max(end - at, this.tokenLength()));
+        this.stop(`Each ${form === undefined ? "entry" : "argument"} of the ${owner} is a key, a ":" and a document.`, at, key === undefined ? undefined : end - at);
       }
       if (form?.fields !== undefined && !form.fields.includes(key)) this.stop(`The form ${form.name} has no field ${key}.`, at, end - at);
       if (data && key === "type") this.stop("A record of data has no key type, because the key type makes a document.", at, end - at);
@@ -1289,7 +1335,7 @@ class Recovery extends Parser {
    * separator in a group tells that a function has a fault, thus the fault also ends the item around the group.
    */
   private attempt<T>(item: () => T, close: string, list: boolean): T {
-    const depth = this.depth;
+    const { depth, reach } = this;
     try {
       const made = item();
       this.skip();
@@ -1298,6 +1344,7 @@ class Recovery extends Parser {
     } catch (error) {
       if (!(error instanceof Stop)) throw error;
       this.depth = depth;
+      this.reach = reach;
       this.note(error.issue);
       const tuple = !list && this.atSeparator();
       this.sync(close, list && this.text[this.pos] !== ":");
@@ -1818,6 +1865,7 @@ export function syntaxFormat(profile: SyntaxProfile): MachinePart {
  * - `invalid`: `parse` throws a `TypeError` for the profile. The reason is its message.
  * - `operator`: the document of one operator does not come back. A negative precedence stops an infix operator,
  *   because an expression starts at the precedence `0`. The kinds `ref`, `lit` and `ext.number` have their own text.
+ *   A second symbol of one kind has no document of its own, thus the check reads its text (D335).
  * - `grouping`: an operator with a second operator in a term does not come back. The parser reads a term from the
  *   precedence plus `1`, and the printer compares precedences, thus a gap under `1` loses the tree. A postfix operator
  *   at the precedence of a `right` infix operator loses it too.
@@ -1891,7 +1939,36 @@ function gluedSymbol(syn: Compiled, outer: Op, inner: Op): string | undefined {
   return read === inner.symbol ? undefined : read;
 }
 
-function checkOperators({ profile, syn, leaf, keeps }: ProfileCheck): void {
+/**
+ * This function examines the operators that `print` does not write, because an earlier operator has their kind. No
+ * document of the other probes has their symbol, thus each probe here is a text with the document that it must give.
+ */
+function checkSpellings(ops: readonly Op[], { profile, syn, leaf, report }: ProfileCheck): void {
+  const name = print(profile, leaf);
+  if (!name.ok) return;
+  const a = name.value;
+  const reads = (code: SyntaxFindingCode, op: Op, text: string, doc: Json): void => {
+    const back = parse(profile, text);
+    if (back.ok && docEquals(back.doc, doc)) return;
+    const why = back.ok ? `reads as ${JSON.stringify(back.doc)}` : `gives the issue: ${back.issues[0]?.message ?? ""}`;
+    report(code, ["operators", ops.indexOf(op)], a, `The operator ${op.symbol} is a second symbol of its kind. The text ${text} ${why}.`);
+  };
+  const second = (op: Op): boolean => syn.byKind.get(op.kindKey)?.find((other) => other.fixity === op.fixity) !== op;
+  for (const op of ops.filter(second)) {
+    const text = op.fixity === "infix" ? `${a} ${op.symbol} ${a}` : op.fixity === "prefix" ? `${op.symbol} ${a}` : `${a} ${op.symbol}`;
+    reads("operator", op, text, opDoc(op, op.fixity === "infix" ? [leaf, leaf] : [leaf]));
+    for (const other of ops) {
+      if (op.fixity !== "infix" || other.fixity !== "infix" || op.prec === other.prec || Math.min(op.prec, other.prec) < 0) continue;
+      const [loose, tight] = op.prec < other.prec ? [op, other] : [other, op];
+      const pair = opDoc(tight, [leaf, leaf]);
+      reads("grouping", op, `${a} ${tight.symbol} ${a} ${loose.symbol} ${a}`, opDoc(loose, [pair, leaf]));
+      reads("grouping", op, `${a} ${loose.symbol} ${a} ${tight.symbol} ${a}`, opDoc(loose, [leaf, pair]));
+    }
+  }
+}
+
+function checkOperators(check: ProfileCheck): void {
+  const { profile, syn, leaf, keeps } = check;
   const ops = (profile.operators ?? []).map((given) => (given.fixity === "prefix" ? syn.prefix : syn.binary).get(given.symbol) as Op);
   const sound = ops.filter((op, index) => operatorDocs(op, leaf, leaf).every((doc) => keeps("operator", ["operators", index], `The operator ${op.symbol} does not come back.`, doc)));
   for (const outer of sound) {
@@ -1903,6 +1980,7 @@ function checkOperators({ profile, syn, leaf, keeps }: ProfileCheck): void {
       for (const term of operatorDocs(inner, leaf, leaf)) for (const doc of operatorDocs(outer, term, leaf)) keeps(code, place, rule, doc);
     }
   }
+  checkSpellings(ops, check);
 }
 
 function checkLiterals({ profile, syn, report }: ProfileCheck): void {

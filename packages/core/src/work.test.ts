@@ -28,6 +28,7 @@ import {
   type TreeContract,
 } from "./index.ts";
 import { RUNTIME, type InputWithRuntime } from "./evaluate.ts";
+import { seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const op = (name: string, ...args: Json[]): Json => ({ type: ["ops", name], value: args });
@@ -294,7 +295,7 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
 
   // With the stepper, the 60 cases used 0.614 of the timeout in CI, thus each test examines one part of 15 cases (K250, D96).
   // The draws happen once, in the order of one loop, thus the parts examine the same cases as one test.
-  const seeds = random(216);
+  const seeds = random(seedAt(216));
   const cases = Array.from({ length: 60 }, () => {
     const width = 1 + seeds.int(3);
     const levels = 1 + seeds.int(4);

@@ -94,6 +94,7 @@ type Finding: build/index.d.ts#Finding
 type FormulaProfile: build/index.d.ts#FormulaProfile
 type Frame: build/index.d.ts#Frame
 GENERATION_LIMIT: build/index.d.ts#GENERATION_LIMIT
+type GenerateAlphabet: build/index.d.ts#GenerateAlphabet
 type GenerateOptions: build/index.d.ts#GenerateOptions
 type Give: build/index.d.ts#Give
 type GraphCycle: build/index.d.ts#GraphCycle
@@ -153,6 +154,7 @@ type Plan: build/index.d.ts#Plan
 type PlanRunOptions: build/index.d.ts#PlanRunOptions
 type PrepareOptions: build/index.d.ts#PrepareOptions
 type PrintOptions: build/index.d.ts#PrintOptions
+type ProcedureOptions: build/index.d.ts#ProcedureOptions
 type Proof: build/index.d.ts#Proof
 type Proven: build/index.d.ts#Proven
 ROOTS: build/index.d.ts#ROOTS
@@ -251,6 +253,7 @@ THING: build/index.d.ts#THING
 type Thing: build/index.d.ts#Thing
 type Tier: build/index.d.ts#Tier
 type TierInput: build/index.d.ts#TierInput
+type TierReport: build/index.d.ts#TierReport
 type TierResult: build/index.d.ts#TierResult
 type TraceNode: build/index.d.ts#TraceNode
 type TreeContract: build/index.d.ts#TreeContract
@@ -299,6 +302,7 @@ capKeys: build/index.d.ts#capKeys
 check: build/index.d.ts#check
 checkCycles: build/index.d.ts#checkCycles
 checkLatent: build/index.d.ts#checkLatent
+checkProcedure: build/index.d.ts#checkProcedure
 checkStep: build/index.d.ts#checkStep
 checkSteps: build/index.d.ts#checkSteps
 checkSyntax: build/index.d.ts#checkSyntax
@@ -339,8 +343,10 @@ factsOf: build/index.d.ts#factsOf
 fail: build/index.d.ts#fail
 failures: build/index.d.ts#failures
 field: build/index.d.ts#field
+fieldOf: build/index.d.ts#fieldOf
 fits: build/index.d.ts#fits
 flatten: build/index.d.ts#flatten
+fnOf: build/index.d.ts#fnOf
 formulaDefinitions: build/index.d.ts#formulaDefinitions
 formulaEvaluators: build/index.d.ts#formulaEvaluators
 formulaFacts: build/index.d.ts#formulaFacts
@@ -365,6 +371,8 @@ isRef: build/index.d.ts#isRef
 isStackOverflow: build/index.d.ts#isStackOverflow
 isStep: build/index.d.ts#isStep
 isTypeRef: build/index.d.ts#isTypeRef
+isUnknown: build/index.d.ts#isUnknown
+itemOf: build/index.d.ts#itemOf
 join: build/index.d.ts#join
 jsTruthy: build/index.d.ts#jsTruthy
 kindDocument: build/index.d.ts#kindDocument
@@ -656,6 +664,7 @@ interface AgreeOptions {
   readonly perform?: Perform;
   readonly equal?: (a: unknown, b: unknown) => boolean | undefined;
   readonly strict?: boolean;
+  readonly complete?: boolean;
   readonly observe?: () => unknown;
 }
 
@@ -690,12 +699,12 @@ interface AgreeTypesOptions extends CheckOptions {
 }
 
 ### build/index.d.ts#Agreement
-type Agreement = {
+type Agreement = (TierReport & {
   readonly ok: true;
   readonly result: Result;
   readonly effects: readonly Effect[];
   readonly reads?: readonly Read[];
-} | {
+}) | {
   readonly ok: false;
   readonly tier: Tier;
   readonly plan: Result;
@@ -996,6 +1005,7 @@ interface CompiledPath {
 ### build/index.d.ts#CompiledRunner
 interface CompiledRunner {
   readonly compileRun: (input: CompileInput) => RunCode;
+  readonly type?: TypeRule;
 }
 
 ### build/index.d.ts#Configuration
@@ -1245,7 +1255,10 @@ interface EvalError {
 }
 
 ### build/index.d.ts#EvalFn
-type EvalFn = (input: EvalInput) => Result;
+interface EvalFn {
+  (input: EvalInput): Result;
+  readonly type?: TypeRule;
+}
 
 ### build/index.d.ts#EvalInput
 interface EvalInput {
@@ -1348,6 +1361,14 @@ type Frame = ValuesFrame | LetFrame | CallFrame | IfFrame | LogicFrame | {
 ### build/index.d.ts#GENERATION_LIMIT
 export declare const GENERATION_LIMIT = 64;
 
+### build/index.d.ts#GenerateAlphabet
+interface GenerateAlphabet {
+  readonly names?: readonly string[];
+  readonly fields?: readonly string[];
+  readonly texts?: readonly string[];
+  readonly numbers?: readonly number[];
+}
+
 ### build/index.d.ts#GenerateOptions
 interface GenerateOptions {
   readonly seed: number;
@@ -1356,6 +1377,8 @@ interface GenerateOptions {
   readonly names?: readonly string[];
   readonly maxDepth?: number;
   readonly maxSize?: number;
+  readonly maxWidth?: number;
+  readonly alphabet?: GenerateAlphabet;
   readonly malformed?: number;
   readonly data?: (type: readonly Key[], random: Random) => Json | undefined;
   readonly hints?: (type: readonly Key[], path: readonly Key[]) => readonly (readonly Key[])[] | undefined;
@@ -1473,6 +1496,7 @@ interface Kind extends KindFacts {
   readonly side?: Side;
   readonly effects?: "type" | readonly string[];
   readonly verbEffects?: VerbEffects;
+  readonly input?: ValueType;
   readonly result?: ValueType;
   readonly tree?: TreeContract;
   readonly summary?: string;
@@ -1645,7 +1669,7 @@ type OpFn = (...args: never[]) => unknown;
 interface OrderProblem {
   readonly step: string;
   readonly reads: string;
-  readonly problem: "unknown-name" | "read-before-defined";
+  readonly problem: "unknown-name" | "read-before-defined" | "duplicate-id";
 }
 
 ### build/index.d.ts#Outcome
@@ -1699,7 +1723,7 @@ interface PartSlot {
 interface PartType {
   readonly expect?: ValueType;
   readonly what?: string;
-  readonly names?: Readonly<Record<string, ValueType>>;
+  readonly names?: Readonly<Record<string, ValueType>> | ((name: string) => ValueType | undefined);
   readonly roots?: Omit<RootTypes, "names">;
   readonly narrow?: readonly Proof[];
   readonly keep?: boolean;
@@ -1743,6 +1767,12 @@ interface PrepareOptions {
 interface PrintOptions {
   readonly limit?: number;
   readonly stamp?: (value: object) => unknown;
+}
+
+### build/index.d.ts#ProcedureOptions
+interface ProcedureOptions {
+  readonly declaredType?: string;
+  readonly as?: string;
 }
 
 ### build/index.d.ts#Proof
@@ -1988,7 +2018,10 @@ interface Run {
 type RunCode = (ctx: Context, rt: Runtime) => Steps;
 
 ### build/index.d.ts#RunFn
-type RunFn = (input: RunInput) => Steps;
+interface RunFn {
+  (input: RunInput): Steps;
+  readonly type?: TypeRule;
+}
 
 ### build/index.d.ts#RunInput
 interface RunInput {
@@ -2476,6 +2509,13 @@ interface TierInput {
   readonly verb?: string;
 }
 
+### build/index.d.ts#TierReport
+interface TierReport {
+  readonly compared: readonly Tier[];
+  readonly waived: readonly Tier[];
+  readonly skipped: readonly Tier[];
+}
+
 ### build/index.d.ts#TierResult
 interface TierResult {
   readonly result: Result;
@@ -2784,6 +2824,9 @@ export declare function checkCycles(target: {
 ### build/index.d.ts#checkLatent
 export declare function checkLatent(machine: Machine, declared: readonly Cap[], body: unknown, options?: Omit<EffectsOptions, "caps">): readonly Issue[];
 
+### build/index.d.ts#checkProcedure
+export declare function checkProcedure(machine: Machine, entry: Pick<Kind, "input" | "result" | "effects">, body: unknown, options?: ProcedureOptions): Typing;
+
 ### build/index.d.ts#checkStep
 export declare function checkStep<N, S extends string>(ladder: StepLadder<S>, need: StepNeed<N, S>, maxStep: S): StepRefusal<N, S> | undefined;
 
@@ -2910,11 +2953,20 @@ export declare function failures(trace: TraceNode): readonly EvalError[];
 ### build/index.d.ts#field
 export declare function field(record: JsonRecord, key: string): Json | undefined;
 
+### build/index.d.ts#fieldOf
+export declare function fieldOf(type: unknown, key: string, domains?: Readonly<Record<string, Domain>>): ValueType | undefined;
+
 ### build/index.d.ts#fits
 export declare function fits(found: ValueType, expected: ValueType, domains?: Readonly<Record<string, Domain>>): boolean;
 
 ### build/index.d.ts#flatten
 export declare function flatten(trace: TraceNode): readonly TraceNode[];
+
+### build/index.d.ts#fnOf
+export declare function fnOf(type: unknown, domains?: Readonly<Record<string, Domain>>): {
+  readonly params: readonly ValueType[];
+  readonly to: ValueType;
+} | undefined;
 
 ### build/index.d.ts#formulaDefinitions
 export declare function formulaDefinitions(profile?: FormulaProfile): Definitions;
@@ -2944,7 +2996,7 @@ export declare function generate(world: World, options: GenerateOptions): unknow
 export declare function heights<Id>(graph: NodeGraph<Id>, options?: GraphOptions): ReadonlyMap<Id, number>;
 
 ### build/index.d.ts#ifRunner
-export declare function ifRunner(truth: (value: unknown) => boolean | undefined): Runner;
+export declare function ifRunner(truth: (value: unknown) => boolean | undefined, truthType?: ValueType): Runner;
 
 ### build/index.d.ts#intersectCaps
 export declare function intersectCaps(a: readonly Cap[], b: readonly Cap[]): readonly Cap[];
@@ -2989,6 +3041,12 @@ export declare function isStep<S extends string>(ladder: StepLadder<S>, value: u
 
 ### build/index.d.ts#isTypeRef
 export declare function isTypeRef(value: unknown): value is TypeRef;
+
+### build/index.d.ts#isUnknown
+export declare function isUnknown(type: unknown, domains?: Readonly<Record<string, Domain>>): boolean;
+
+### build/index.d.ts#itemOf
+export declare function itemOf(type: unknown, domains?: Readonly<Record<string, Domain>>): ValueType | undefined;
 
 ### build/index.d.ts#join
 export declare function join(a: ValueType, b: ValueType, domains?: Readonly<Record<string, Domain>>): ValueType;

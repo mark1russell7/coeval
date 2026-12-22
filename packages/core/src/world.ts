@@ -429,6 +429,12 @@ export interface Kind extends KindFacts {
    */
   readonly verbEffects?: VerbEffects;
   /**
+   * The value type of the value of a document for the verb `eval` (TYPE.INPUT). The result of each part is in the
+   * place of the part. A check of types gives each part its need from this type, and it examines the full value. For a
+   * procedure entry, this is the type of the input of the procedure.
+   */
+  readonly input?: ValueType;
+  /**
    * The value type of the result of the verb `eval`, when it is fixed (TYPE.SYNTH). A check of types gives it to each
    * document of the kind, in the place of the type that the rule of the evaluator synthesizes.
    */

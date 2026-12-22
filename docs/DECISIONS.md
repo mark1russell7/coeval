@@ -390,7 +390,7 @@ R5 also asks three open questions. Does a type rule live in the contract or in t
 
 - A type rule is code with two functions. `part` gives the type that a part must have, and the types of the names of the part. `synth` gives the type of the document from the types of its parts.
 - An evaluator object holds its rule in its field `type`. The rule of a document is the rule of the evaluator that the ladder gives for the verb of the check (TYPE.RULE). Thus an own entry gets the rule of its own evaluator.
-- A runner has no rule yet. The types of the run side wait for K29.
+- A runner had no rule here. D340 gives a runner its rule.
 - The contract holds value types as data. `Kind.result` gives the type of each document of a kind. The `expect` of a shape gives the type that a part must have. They describe the verb `eval`, as `side` and `effects` do.
 - A formula profile gives a signature, or a list of overloads, for each operation (`sigs`). One signature gives the types of the arguments before their check, thus an issue goes to the wrong argument.
 - Overloads select after the check of the arguments, and the first overload that fits gives the result. When an argument has `unknown` in it and two results differ, the result is `unknown`.
@@ -7755,3 +7755,169 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D333 (2026-12-22): the static kit builds a changed document one time, from the leaves
+
+**Context.** `mapRefs` and `mapDocs` applied each change from the root of the document. Thus many changes in one list made many copies of the list, and a deep change overflowed the stack. `mapRefs` also applied a change inside a reference that already had a new document, by a path of the old document.
+
+**The decision.**
+
+- The walk collects the changes. One function then builds the new document with two loops, and each list and record on the way gets one copy.
+- `mapRefs` does not go into the steps of a reference that got a change, as `mapDocs` does with `{ to }`.
+- `check` finds the JSON path inside a value with one function. A bare path has no field `value`, thus its path goes directly to the step.
+
+**Alternatives.**
+
+- The changes from the parts to the root. Rejected. The function `change` then runs for a reference that the new document of its parent removes.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: it corrects faults and adds no export.
+
+## D334 (2026-12-22): a host reads types with the readers of the kit, and samples and schemas read exactly
+
+**Context.** A type rule of a host had no function to read a type, and the rules of the kit used four internal functions. `typeFromSamples` looked at each record one time for each key, and a sample with a shared object doubled its work at each level. The type of a schema with `const: 0` refused `-0`, but the schema accepts it.
+
+**The decision.**
+
+- The package exports `isUnknown`, `itemOf`, `fieldTypeOf` and `fnOf`. The domains are an optional parameter.
+- `typeFromSamples` groups the values by their key in one pass. A list or a record that a group holds two times has one reading.
+- A memo keeps the type of each group that the reading reaches again. After 100000 repeated readings, a part reads as `unknown`. JSON samples repeat nothing, thus the limit does not stop them.
+- A 0 in `const` or `enum` gives 0 and `-0`, at each depth. A value with more than 6 zeros reads as the type of its parts, with an issue.
+
+**Alternatives.**
+
+- The readers on `TypeInput`. Rejected. A walker rule and a test of a language also read types, and they have no such input.
+- A limit on all values of the samples. Rejected. It refuses a large list of plain events, which takes linear time.
+- Only a sentence in TYPE.SCHEMA for the zeros. Rejected. The type then refuses a value that the schema accepts.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: four new exports, and before 1.0.0 a feature is a PATCH.
+
+## D335 (2026-12-22): the parser keeps the precedence, the depth and the spans of a text
+
+**Context.** A flat chain compared only the kind of two operators. Thus with `&&` over `+` over `and`, the text `a && b and c + d` read as one chain, and `+` lost its term. The limit `maxDepth` counted the calls of the parser. Thus `1 - 1 - ...` with 1001 terms had one level in the parser, and `check` gave `#DEPTH!`. Some spans went past the end of the text, or had the length of another token.
+
+**The decision.**
+
+- A flat chain goes on only with an operator of the same kind and the same precedence.
+- `maxDepth` of a profile counts the depth of the document, plus one level for each pair of parentheses. Each infix, postfix, index, filter or call step around a term counts one level.
+- One method makes each span. It measures the token at the offset of the issue, keeps the span inside the text, and keeps both halves of a surrogate pair.
+- `checkSyntax` reads a text for each second symbol of a kind, because `print` does not write that symbol.
+
+**Alternatives.**
+
+- A second field for the limit of a chain. Rejected. A host then sets two limits for one property of the document.
+- A higher default limit. Rejected. The parser and the later passes use the stack of the host, and a host that has long chains sets `maxDepth`.
+- The higher precedence for both symbols of a kind. Rejected. The profile states two precedences, and a host reads them.
+
+**Limits.** A text with more than 255 steps of one left chain gave a document before. The default limit gives an issue. A host with such texts sets `maxDepth` up to the limit of its machine. The offsets and the messages of the generated bad texts did not change, only some lengths.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: the default limit refuses a text that it read before.
+
+## D336 (2026-12-22): `agree` tells which tiers it compared
+
+**Context.** `agree` permits one difference: a tier that overflows the stack of the host. It stopped at that tier and left the calls of the host observer in place. Thus the next tier disagreed for no reason. A result with `ok: true` did not tell that a tier was waived or skipped. One pattern in the tests waived each `#DEPTH!`, because it had `d+` in the place of `\d+`. Approximately 70 tests of an error examined only `ok: false`.
+
+**The decision.**
+
+- The ok result of `agree` has the lists `compared`, `waived` and `skipped`. The option `complete` makes a waived or a skipped tier a disagreement.
+- `agree` reads the observer after each tier, also after a waived tier.
+- The generated comparisons count the documents that they compared, and a floor holds the number.
+- Each static finding is compared by its code and its place.
+- One test reads each test file of the repository, and it refuses an assertion that examines only `ok: false`.
+
+**Alternatives.**
+
+- `complete` as the default. Rejected. A deep document on a small stack is a permitted difference, and a caller with such documents then gets a failure.
+- A rule of the linter. Rejected for one test, because the rule needs the lines that follow an assertion, and the linter has no local rules here.
+- A helper function for the assertions. Rejected. `toMatchObject` with the error is as short, and it shows the code, the place and the reason in the test.
+
+## D337 (2026-12-22): One seed and one scale for all property suites
+
+**Context.** The night job drew new documents only for `agree.test.ts`. Each other property suite had fixed seeds, or a variable of its own that no workflow set. Thus these suites examined the same documents each night.
+
+**The decision.**
+
+- Two variables control all property suites: `COEVAL_SEED` and `COEVAL_SCALE`. The test support has `seedAt` for the seed of a document and `scaled` for the count.
+- The defaults keep the documents of each suite, thus the digests and the exact counts stay.
+- An exact count and a digest apply only to the default run. Other seeds have a floor of a quarter of the default floor.
+- A test that plants a fault keeps its seeds, because only few documents show the fault.
+- The workflow `agree.yml` runs all suites each night. The seed is the number of the run, and the scale is 10. The summary of each job gives the two values.
+- One test refuses a suite that draws documents without `COEVAL_SEED`.
+
+**What the new seeds found.**
+
+- The strict `fits` was not reflexive for a function type whose parameter is a union with `unknown`. Thus `join` of a type with itself gave a union of two equal types. With the correction, `unknown` in a parameter fits a union that has `unknown`.
+- Five tests had a fault: `facts`, `reads`, `compose`, the comparison with SQLite, and `syntax`. Examples are nested host objects, the text of a closure and the sum of very large numbers.
+
+**Limits.** `checkCycles` calls a cycle certain when the read is in a binding of `let` that no term reads. The evaluation gives a value for such a node, because a failed binding fails only when a term reads it (FORMULA.LET). The test does not examine a node with a `let` in this direction.
+
+**Alternatives.**
+
+- A random seed for each run of a pull request. Rejected. A pull request then fails for a fault that it did not make.
+- One variable for each suite. Rejected. A new suite then needs a change of the workflow, and nobody sees when it is absent.
+
+## D338 (2026-12-22): The generator draws the dimensions of the documents and the limits
+
+**Context.** The generated documents of the agreement had one depth, one size, five names and no limit of work. Thus a fault at a limit, or a fault of a strange name, had no test with generated documents. The tests of the depth used a limit far from the depth of the document.
+
+**The decision.**
+
+- `generate` has the options `maxWidth` and `alphabet`. The defaults give the same documents as before.
+- An input family of `@mark1russell7/rigor-generators` has six dimensions: the depth, the size, the width, the steps, the alphabet and the place of the limit. A Latin hypercube gives the points.
+- The test measures the depth and the work of each document. Then it sets each limit one point below, at and above the measure.
+- A reach assertion holds the ends of each dimension, and the number of documents that each limit stops.
+- Two tests examine the depth at its boundary: 10 and 11 levels, and 1000 and 1001 levels.
+- The harness of `durable` changes values in place, and it forgets keys.
+
+**Limits.** At 1000 levels, the reference and the trace fill the stack of the test process, thus only the plan and the stepper compare there.
+
+The harness of `durable` found one fault that stays open. A reference in the data resolves in the context of its reader (DEREF.READER). `verifyReads` resolves it at the root. When a new value is a reference to a name that a `let` binds around the read, `verifyReads` can keep an old result. The harness counts such a case, and a small limit holds the count.
+
+**Alternatives.**
+
+- Random limits without a measure. Rejected. Most limits are then far from the need of the document, and a fault by one point stays hidden.
+- More configurations with fixed sizes. Rejected, because each one examines only one point.
+
+## D339 (2026-12-22): The functions of a sequence work by index, and two steps with one ID give a finding
+
+**Context.** The functions of `order.ts` searched each name in the list of the steps. Thus a sequence of 2000 steps cost 1000 searches for each step. `layers` gave each edge to `Math.max` as an argument, and a step with 300000 reads filled the stack. Two steps with one ID gave no finding.
+
+**The decision.**
+
+- One map gives the place of each ID. `checkSteps`, `dataEdges`, `layers` and `isAllowedOrder` read it, and each takes linear time.
+- `layers` keeps the layer after the last step with an effect. It needs no list of edges.
+- `checkSteps` gives the problem `duplicate-id` for each step with the ID of an earlier step. A read of that ID reaches the first step, as before.
+- A test counts the reads of the IDs, thus the gate does not measure time.
+- The general functions of graphs go to `@mark1russell7/collections`: the heights and the cycles of components, the reach and the postorder.
+
+**Limits.** The core keeps its copies of the graph functions until the release of `collections` that has them. The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
+
+**Alternatives.**
+
+- An error for a repeated ID. Rejected, because `checkSteps` gives findings as data.
+- `criticalPath` of `collections` for the layers. Rejected. It has times and finds cycles, and a written sequence has no cycle.
+
+## D340 (2026-12-22): The run side has types: a procedure has an input and a result, and a sequence gives each step its type
+
+**Context.** A check of types gave `unknown` to each document with a runner (D25). Thus a step that read a wrong field of an earlier call failed only in the run, after the first effects.
+
+**The decision.**
+
+- A runner holds a type rule in its field `type`, as an evaluator does (TYPE.RUNNER). It hides the evaluator of its name, thus also the rule of that evaluator. A runner without a rule gives `unknown`, as before.
+- The rule of `seq` gives each step the types of the earlier steps by name, and `last` (TYPE.SEQ). `PartType.names` can be a function, thus a sequence keeps no record of names for each step.
+- `Kind.input` is the type of the value of a document, with the result of each part in its place (TYPE.INPUT). `Kind.result` was there, and it is the output. A host makes both from a JSON Schema with `typeFromSchema`.
+- A part gets its need from the input. Then the check compares the full value, thus a missing field and wrong data are issues too.
+- The host gives the result of an effect. Thus a kind with an effect and a `result` is a boundary, and a plan with guards tests the answer (PLAN.GUARD).
+- `checkProcedure` compares the body of a procedure with the `input`, the `result` and the `effects` of its entry (TYPE.PROCEDURE).
+- The standard evaluators have rules too. The rules of a reference, of `if` and of a list are one code for the formula kit and the standard world.
+
+**Limits.**
+
+- The payload of an effect in a clause of `handle` has the type `unknown`, because no contract tells it.
+- A clause `do` answers an effect in the place of the host. The check trusts the `result` of the kind there, and only a guard tests the answer.
+- A list type has one type for its items. Thus an input cannot tell the type of one position of a list.
+- The nodes of the decorated tree have no rule yet.
+
+**Alternatives.**
+
+- A separate table of types for runners. Rejected, because a rule must follow the code that the ladder gives.
+- A new kind of entry for procedures. Rejected. A procedure entry is a kind with effects (CAP.LATENT), and one contract serves the check, the run and the facts.

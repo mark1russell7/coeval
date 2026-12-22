@@ -2,7 +2,7 @@ import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, isE
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
 import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
 import { type Effect, type EvalInput, type Machine, type Part, type Perform, WORK_LIMIT, intersectCaps, makeContext, permits, placeText, workFailure } from "./evaluate.ts";
-import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
+import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
 import type { World } from "./ladder.ts";
 import { pathMatches } from "./parts.ts";
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
@@ -585,7 +585,7 @@ function apply(p: Program, c: Configuration, target: unknown, args: readonly unk
     }
   }
   const limit = Math.ceil(p.maxDepth / 4);
-  if (c.applying >= limit) return back(c, fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`));
+  if (c.applying >= limit) return back(c, callTooDeep(limit));
   // WORK.LIMIT: each application counts one point, after the clock of its depth.
   p.work += 1;
   if (p.work > p.maxWork) return back(c, { ok: false, error: workFailure(p.maxWork) });
@@ -609,7 +609,7 @@ function hostClosure(p: Program, value: object, closure: Closure): unknown {
   if (known !== undefined) return known;
   const fn = (...args: readonly unknown[]): unknown => {
     const limit = Math.ceil(p.maxDepth / 4);
-    if (p.applying >= limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
+    if (p.applying >= limit) throw new Failure(callTooDeep(limit).error);
     // WORK.AFTER: after the end of the evaluation, each application from the host starts a new count.
     p.work = (p.ended && p.applying === 0 ? 0 : p.work) + 1;
     if (p.work > p.maxWork) throw new Failure(workFailure(p.maxWork));

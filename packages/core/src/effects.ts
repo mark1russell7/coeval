@@ -1,7 +1,8 @@
 import type { Key } from "./doc.ts";
 import type { Cap } from "./deref.ts";
 import { type Machine, capKeys, permits } from "./evaluate.ts";
-import { type DocVisit, type Issue, declaredEffects, permitsOf, walk } from "./static.ts";
+import { type DocVisit, type Issue, type Typing, declaredEffects, permitsOf, typeCheck, walk } from "./static.ts";
+import type { Kind } from "./world.ts";
 
 /*
  * The effects that reach the host (R2 P3, D27). The contract of each kind declares the effects of its documents, and
@@ -109,4 +110,40 @@ export function checkLatent(machine: Machine, declared: readonly Cap[], body: un
     issues.push({ code: "#CAP!", place: visit.place, reason: `${head}, and its body can cause the effect ${kind.join(".")} here.`, at: visit.at });
   }
   return issues;
+}
+
+/** The options of `checkProcedure`. */
+export interface ProcedureOptions {
+  /** The type of a bare root value of the body. */
+  readonly declaredType?: string;
+  /** The name that holds the input in the body. The default is `input`. */
+  readonly as?: string;
+}
+
+/**
+ * This function compares the body of a procedure with the contract of its entry (TYPE.PROCEDURE). The body reads its
+ * input by one name, and that name has the type `input` of the entry. The result of the body must fit the type
+ * `result`. Each effect of the body that can reach the host must be in `effects` (CAP.LATENT). An entry with the
+ * effects `"type"` gives its own type to the host, thus the function does not compare its effects.
+ *
+ * `check` tests each call against the same contract. Thus a call and a body that both check agree on the types and on
+ * the effects.
+ *
+ * @param machine - The world and the code of the evaluators, with their type rules.
+ * @param entry - The kind of the procedure, for its `input`, its `result` and its `effects`.
+ * @param body - The document of the procedure, as JSON.
+ * @param options - The type of a bare root value and the name of the input.
+ * @returns The type of the body, each issue, and the type of each document of the body.
+ */
+export function checkProcedure(machine: Machine, entry: Pick<Kind, "input" | "result" | "effects">, body: unknown, options: ProcedureOptions = {}): Typing {
+  const name = options.as ?? "input";
+  const declared = options.declaredType === undefined ? {} : { declaredType: options.declaredType };
+  const typing = typeCheck(machine, body, {
+    ...declared,
+    names: [name],
+    ...(entry.input === undefined ? {} : { rootTypes: { names: { [name]: entry.input } } }),
+    ...(entry.result === undefined ? {} : { expect: entry.result }),
+  });
+  const latent = entry.effects === "type" ? [] : checkLatent(machine, entry.effects ?? [], body, declared);
+  return latent.length === 0 ? typing : { ...typing, issues: [...typing.issues, ...latent] };
 }

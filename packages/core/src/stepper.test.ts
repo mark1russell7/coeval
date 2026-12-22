@@ -130,7 +130,7 @@ describe("the stepper of the formula kit", () => {
     const at = context({ names: { a: 3, b: { c: [4] } } });
     expect(same(STD_MACHINE, { type: "ref", value: ["names", "a"] }, at)).toEqual(ok(3));
     expect(same(STD_MACHINE, { type: "ref", value: ["names", "b", "c", 0] }, at)).toEqual(ok(4));
-    expect(same(STD_MACHINE, { type: "ref", value: ["names", "gone"] }, at).ok).toBe(false);
+    expect(same(STD_MACHINE, { type: "ref", value: ["names", "gone"] }, at)).toMatchObject({ ok: false, error: { code: "#NAME?", place: [], reason: "The context has no name gone." } });
     expect(same(STD_MACHINE, { type: "ref", value: [] }, at)).toMatchObject({ ok: false, error: { code: "#VALUE!" } });
   });
 

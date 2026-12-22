@@ -33,6 +33,7 @@ import {
   restrictMachine,
   restrictWorld,
 } from "./index.ts";
+import { DEFAULT_RUN, scaled, seedAt } from "./corpus.test-support.ts";
 
 /** This function gives the conflicts of a merge, or no conflicts when the merge succeeds. */
 function conflictsOf(merge: () => unknown): readonly MergeConflict[] {
@@ -208,8 +209,8 @@ describe("the laws of the merge", () => {
     const counts: Record<string, number> = {};
     const laws = <T extends object>(name: string, make: (rng: Random) => T, merge: (...parts: T[]) => T, equal: (x: T, y: T) => boolean): void => {
       let merged = 0;
-      for (let seed = 0; seed < 1500; seed += 1) {
-        const rng = random(seed);
+      for (let seed = 0; seed < scaled(1500); seed += 1) {
+        const rng = random(seedAt(seed));
         const [a, b, c] = [make(rng), make(rng), make(rng)];
         const ab = attempt(() => merge(a, b));
         const ba = attempt(() => merge(b, a));
@@ -229,8 +230,9 @@ describe("the laws of the merge", () => {
     laws("worlds", randomWorld, (...parts) => mergeWorlds(...parts), docEquals);
     laws("machines", randomMachine, (...parts) => mergeMachines(...parts), sameMachine);
     if (process.env["COEVAL_MEASURE"] !== undefined) console.log(`MEASURE ${JSON.stringify({ id: "WORLD.LAWS", ...counts })}`);
-    // The seeds are fixed, thus the counts are exact (K200, D95). Of 1500 merges each, some succeed and the others have conflicts.
-    expect(counts).toEqual({ worlds: 313, machines: 180 });
+    // With the default seeds, the counts are exact (K200, D95). Of 1500 merges each, some succeed and the others have conflicts.
+    if (DEFAULT_RUN) expect(counts).toEqual({ worlds: 313, machines: 180 });
+    else for (const [name, merged] of Object.entries(counts)) expect(merged, name).toBeGreaterThan(100);
   });
 });
 

@@ -88,8 +88,7 @@ describe("the text of the playground (C17)", () => {
   });
 
   it("refuses a call name that the profile does not have", () => {
-    const result = readText("max(1, 2)");
-    expect(result.ok).toBe(false);
+    expect(readText("max(1, 2)")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 3, message: "This syntax has no function max." }] });
   });
 
   it("evaluates the document of a text with the standard world", () => {
