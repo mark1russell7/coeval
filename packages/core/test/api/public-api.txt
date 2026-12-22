@@ -577,6 +577,7 @@ type QueryOrder: build/query.d.ts#QueryOrder
 type QueryOutcome: build/query.d.ts#QueryOutcome
 type QueryPart: build/query.d.ts#QueryPart
 type QueryProblem: build/query.d.ts#QueryProblem
+type QueryRead: build/query.d.ts#QueryRead
 type QueryRecursion: build/query.d.ts#QueryRecursion
 type QueryResult: build/query.d.ts#QueryResult
 type QueryRow: build/query.d.ts#QueryRow
@@ -650,6 +651,8 @@ printPipeline: build/query.d.ts#printPipeline
 printSql: build/query.d.ts#printSql
 problemsInText: build/query.d.ts#problemsInText
 readSqliteRows: build/query.d.ts#readSqliteRows
+readsOfProgram: build/query.d.ts#readsOfProgram
+readsOfQuery: build/query.d.ts#readsOfQuery
 rowChangesOf: build/query.d.ts#rowChangesOf
 sqliteCellOf: build/query.d.ts#sqliteCellOf
 sqliteIndexName: build/query.d.ts#sqliteIndexName
@@ -2607,6 +2610,13 @@ interface QueryProblem {
   readonly problem: string;
 }
 
+### build/query.d.ts#QueryRead
+interface QueryRead {
+  readonly kind: "tables" | "columns" | "links";
+  readonly id: string;
+  readonly path: readonly (string | number)[];
+}
+
 ### build/query.d.ts#QueryRecursion
 interface QueryRecursion {
   readonly op: RecursiveOperation;
@@ -2945,6 +2955,12 @@ export declare function problemsInText(places: QueryTextPlaces, problems: readon
 
 ### build/query.d.ts#readSqliteRows
 export declare function readSqliteRows(columns: readonly QueryColumn[], rows: readonly (readonly unknown[])[]): Readonly<Record<string, QueryCell | null>>[];
+
+### build/query.d.ts#readsOfProgram
+export declare function readsOfProgram(program: unknown): readonly QueryRead[];
+
+### build/query.d.ts#readsOfQuery
+export declare function readsOfQuery(query: unknown): readonly QueryRead[];
 
 ### build/query.d.ts#rowChangesOf
 export declare function rowChangesOf(before: ReadonlyMap<string, QueryRow>, after: readonly QueryRow[]): IncrementalRowChange[];
