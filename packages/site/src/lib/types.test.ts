@@ -52,8 +52,17 @@ describe("the programs of the site", () => {
     for (const program of PROGRAMS) expect(placeTypes(SITE_MACHINE, program.doc, program.names ?? {}).issues, program.id).toEqual([]);
   });
 
-  it("show a type for the root of each document", () => {
-    const typed = PROGRAMS.filter((program) => placeTypes(SITE_MACHINE, program.doc, program.names ?? {}).types.get(pathKey([])) !== "unknown");
-    expect(typed.length).toBeGreaterThan(0);
+  it("show the type of the root of each document, or unknown for a kind with no rule", () => {
+    const roots = Object.fromEntries(PROGRAMS.map((program) => [program.id, placeTypes(SITE_MACHINE, program.doc, program.names ?? {}).types.get(pathKey([]))]));
+    expect(roots).toEqual({
+      add: "number",
+      names: "unknown",
+      choice: "unknown",
+      effects: "unknown",
+      pure: "unknown",
+      missing: "number",
+      tree: "unknown",
+      alias: "number",
+    });
   });
 });

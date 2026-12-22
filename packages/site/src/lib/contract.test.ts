@@ -41,11 +41,16 @@ describe("the editors from the contracts", () => {
     expect(names).not.toContain("nearest");
     expect(names).not.toContain("hole");
     expect(names).not.toContain("kind");
-    for (const name of names) {
-      const doc = emptyDoc(SITE_WORLD, name);
-      expect(() => evaluated(doc)).not.toThrow();
-      expect(typeof editorOf(SITE_WORLD, name).form).toBe("string");
-    }
+    // An empty document of these kinds has an empty place, or fewer parts than its evaluator needs. Its result tells that.
+    const codes: Readonly<Record<string, string>> = { if: HOLE_CODE, handle: HOLE_CODE, write: HOLE_CODE, greater: "#VALUE!", pure: "#VALUE!" };
+    const found = Object.fromEntries(
+      names.map((name) => {
+        const { result } = evaluated(emptyDoc(SITE_WORLD, name));
+        return [name, result.ok ? "a value" : result.error.code];
+      }),
+    );
+    expect(found).toEqual(Object.fromEntries(names.map((name) => [name, codes[name] ?? "a value"])));
+    for (const name of names) expect(typeof editorOf(SITE_WORLD, name).form).toBe("string");
   });
 
   it("gives each document of an editor a text that reads back to it, thus the text pane follows each edit (C17b)", () => {
