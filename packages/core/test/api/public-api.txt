@@ -2225,6 +2225,7 @@ type Side = "derive" | "run";
 
 ### build/index.d.ts#Signature
 interface Signature {
+  readonly vars?: readonly string[];
   readonly params: readonly ValueType[];
   readonly rest?: ValueType;
   readonly to: ValueType;
@@ -2578,6 +2579,7 @@ interface TypeRule {
   readonly synth: (input: TypeInput, report: (problem: TypeProblem) => void) => ValueType;
   readonly declared?: () => readonly Declared[];
   readonly first?: string;
+  readonly waits?: (input: TypeInput, path: readonly Key[]) => boolean;
   readonly usesProofs?: boolean;
   readonly reads?: (input: TypeInput) => readonly string[] | undefined;
   readonly proves?: (input: TypeInput) => Proven;

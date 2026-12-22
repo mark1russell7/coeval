@@ -8018,3 +8018,29 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **The limits.** An attribute of a long chain can evaluate two or more times, and the count of the work shows it. A chain through the open fixed point of a circular attribute does not use the walk. The reference has no walk, and `agree` permits that difference (VALUE.DEPTH).
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a correction of results that were errors, and no change of the API.
+
+## D350 (2026-12-22): a signature can have type variables, and the check solves them from the arguments
+
+**Context.** K30, from the research R5 P9. A signature had only fixed types. Thus the signature of `map` had `unknown` for the items, and the parameter of its function argument had no type. A wrong use of an item in that function gave no issue.
+
+**The decision.**
+
+- `Signature.vars` names the variables. A text of that list in `params`, `rest` or `to` is the variable. A signature without `vars` does not change.
+- The check types the function arguments last. A type rule tells it with the new field `waits`. The index of an argument does not change its place in the issues.
+- Each value that an argument gives adds its type to the variable, and the solution is the join. Without such a value, the solution is the type that the functions take, when there is one type. Each other variable is `unknown`.
+- A function argument gets the solution for its parameters only when no later type can change it. The function of `reduce` gives the variable that it also takes. Thus its first parameter is `unknown`, and its second parameter has the type of the items.
+- After the solution, each argument must fit the signature without variables. This test makes the check sound, not the search for the solution.
+- `conforms` tests an operation with `number`, `text` and `bool` for the variables. An operation that keeps its signature keeps it for each type.
+- `checkWorld` reports a variable with the name of a base type of the kernel, because it hides that type.
+
+**Why unknown for the first parameter of `reduce`.** The type of the start value is a guess. A start of `null` with a function that gives a number is a correct document. The guess `null` gives an issue there, and a document has no text to correct the guess. An `unknown` finds fewer problems, and it gives no false issue.
+
+**Alternatives.**
+
+- Unification with constraints for a full document. Rejected. The types have unions and subtypes, and the check then needs more than one pass (STATIC.LINEAR).
+- A new term for a variable, for example `{ var: "A" }`. Rejected. Each reader of a type then needs a rule for it. With `vars`, only the signature knows its variables.
+- A second pass over the function of `reduce` with the join. Rejected for the same reason as the first alternative.
+
+**The limits.** The type that the position of the call needs does not give a variable a type. A type rule with `first` does not use `waits`. A union with more than one member that holds a variable gives `unknown`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional fields before 1.0.0.

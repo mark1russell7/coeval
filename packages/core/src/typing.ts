@@ -172,6 +172,15 @@ export interface TypeRule {
   readonly declared?: () => readonly Declared[];
   /** The field of the value that the check types before each other part. A branch then reads the proofs of its test. */
   readonly first?: string;
+  /**
+   * This function tells if the check types a part after each part that does not wait. An example is a function argument:
+   * its parameters get their types from the other arguments (TYPE.GENERIC). A rule with `first` does not use it.
+   *
+   * @param input - The document.
+   * @param path - The path of the part in the value.
+   * @returns `true` for a part that waits.
+   */
+  readonly waits?: (input: TypeInput, path: readonly Key[]) => boolean;
   /** `true` when the rule reads `provenBy`. The check asks the rule `proves` only of a part of such a rule. */
   readonly usesProofs?: boolean;
   /**
@@ -360,11 +369,26 @@ export function ruleOf(machine: Machine, name: string | undefined): TypeRule | u
   return typeof rule === "object" && rule !== null && typeof (rule as TypeRule).synth === "function" ? (rule as TypeRule) : undefined;
 }
 
-/** This function gives the order of the parts of a document. The part `first` of the rule comes first, or else the parts that give the names of a rule `keysAt`. */
-function orderOf(node: TypeNode, nodes: readonly TypeNode[], first: string | undefined): readonly number[] {
+/**
+ * This function gives the order of the parts of a document. The part `first` of the rule comes first. Without such a
+ * part, the parts that wait come last. Else the parts that give the names of a rule `keysAt` come first.
+ */
+function orderOf(node: TypeNode, nodes: readonly TypeNode[], rule: TypeRule | undefined, input: TypeInput): readonly number[] {
+  const first = rule?.first;
   if (first !== undefined) {
     const isFirst = (index: number): boolean => String((nodes[index] as TypeNode).visit.slot[0]) === first;
     return [...node.children.filter(isFirst), ...node.children.filter((index) => !isFirst(index))];
+  }
+  if (rule?.waits !== undefined && node.children.length > 1) {
+    const waits = (index: number): boolean => {
+      try {
+        return rule.waits?.(input, (nodes[index] as TypeNode).visit.slot) === true;
+      } catch {
+        return false;
+      }
+    };
+    const late = new Set(node.children.filter(waits));
+    return late.size === 0 ? node.children : [...node.children.filter((index) => !late.has(index)), ...late];
   }
   const sources = (node.visit.kind?.scope ?? []).flatMap((rule) => ("keysAt" in rule.names ? [rule.names.keysAt] : []));
   if (sources.length === 0 || node.children.length < 2) return node.children;
@@ -506,7 +530,7 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
       index,
       rule,
       input,
-      order: orderOf(node, nodes, rule?.first),
+      order: orderOf(node, nodes, rule, input),
       next: 0,
       typed,
       needs,
