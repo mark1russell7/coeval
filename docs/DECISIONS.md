@@ -7969,3 +7969,27 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **The limits.** The id of the open workflow comes from the store. A workflow that a host gives in the property `doc` has no id before its first save, thus the pickers then offer it too. The host refuses the cycle at the save (D255).
 
 **SemVer.** `@mark1russell7/workflow` gets PATCH: the new function `callableEntries`. `@mark1russell7/workflow-github` gets PATCH: the new function `githubOutputChoicesAt` and the new parts of the builder.
+
+## D348 (2026-12-22): a fixed point belongs to one evaluation, and it has the largest limit of its members
+
+**Context.** K287, from a review. The open fixed point and the chain of demands were state of the module. A host operation can start an evaluation while a circular attribute evaluates. The circular attributes of that evaluation then joined the fixed point around it. Thus the host operation got the value of the first round, not the value of its own fixed point. Also, only the limit of the leader counted. Two circular attributes with the limits 2 and 50 gave a value or `#CYCLE!`, by the order of the fields.
+
+**The decision.**
+
+- Each evaluation has its own fixed point. The plan finds the evaluation by the runtime of its root, thus a tree and its equations share it. The reference keeps it next to the count of the work.
+- Each demand in the list of open demands has its evaluation. A chain, a `#CYCLE!` reason and a mark of an approximation use only the demands of one evaluation.
+- A node belongs to the evaluation of its tree. A nested evaluation can read an attribute of the open tree around it. That demand joins the fixed point of that tree, thus no memo keeps an approximation as a final value.
+- A new tree in the fixed point of another evaluation does not use the cells of a host. Its values can come from an approximation, and a cell keeps only final values (TREE.CIRCULAR-CELL).
+- The limit of a fixed point is the largest limit of the circular attributes that its rounds reached. An attribute that joins can raise it.
+
+**Why the largest limit.** Each limit says that so many rounds are normal for that attribute. The smallest limit gives `#CYCLE!` for a cycle that one of its attributes permits. The largest limit also has an end, because each limit is a number.
+
+**Alternatives.**
+
+- A count of rounds that does not depend on the leader. A round then reads only the values of the round before. Rejected. A cycle of 150 attributes then needs 150 rounds, not two or three.
+- One fixed point for each strongly connected part of the demands. Not in this change. It needs the algorithm of Tarjan at each demand of an open fixed point. TREE.CIRCULAR-ORDER states what stays open.
+- A table from each runtime to its state. Rejected. The open demands already hold the state, thus an evaluation without a nested one pays nothing for a table.
+
+**The limits.** The order of the fields can still decide when the limit is near the count of the rounds. An attribute that only reads a cycle also gives its limit to the fixed point.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: two corrections, and no change of the API.

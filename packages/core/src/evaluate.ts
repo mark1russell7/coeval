@@ -2766,6 +2766,17 @@ export interface InputWithRuntime extends EvalInput {
 }
 
 /**
+ * This function gives the runtime of the root of an evaluation. A tree and its equations have one root, and an
+ * evaluation that a host operation starts has its own root (TREE.CIRCULAR-NESTED).
+ *
+ * @param runtime - The runtime of a document or of an equation, or `undefined`.
+ * @returns The runtime of the root, or the argument when it has no root.
+ */
+export function rootRuntime(runtime: Runtime | undefined): Runtime | undefined {
+  return runtime instanceof Session ? (runtime.top ?? runtime) : runtime;
+}
+
+/**
  * This function evaluates a plan inside the evaluation of another runtime, for example an equation of a tree inside
  * the evaluation of its tree (READS.EQUATION). The plan gets its own runtime, as in `plan.evaluate`. The reads of the
  * plan go in the record of the reads of `outer`, and its work goes in the count of `outer` (WORK.EQUATION). The context

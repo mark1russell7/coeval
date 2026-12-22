@@ -190,8 +190,9 @@ const NAMES_RULE: CollectRule = /* @__PURE__ */ Object.freeze({ ok: true, names:
  * The leader evaluates again until no value of the cycle changes.
  *
  * - `start`: the value of the attribute before its first round, as JSON data. The kit does not evaluate it.
- * - `limit`: the most rounds of the leader, a whole number of 1 or more. The default is `CIRCULAR_LIMIT`. A cycle that
- *   is not stable after the last round gives `#CYCLE!` (TREE.CIRCULAR-LIMIT).
+ * - `limit`: the most rounds of the leader, a whole number of 1 or more. The default is `CIRCULAR_LIMIT`. A fixed point
+ *   has the largest limit of its circular attributes. A cycle that is not stable after the last round gives `#CYCLE!`
+ *   (TREE.CIRCULAR-LIMIT).
  */
 export interface CircularDeclaration {
   readonly start: Json;

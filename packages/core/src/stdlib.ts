@@ -13,6 +13,7 @@ import {
   type Steps,
   NODE_WORK,
   RUNTIME,
+  rootRuntime,
   evaluateWithin,
   fail,
   ok,
@@ -331,6 +332,21 @@ const TREE_NODE: unique symbol = /* @__PURE__ */ Symbol.for("coeval.tree.node") 
 /** One tree in one evaluation. It is open until its root gives the JSON of the tree. */
 interface TreeBuild {
   open: boolean;
+  /** The evaluation of the tree. A node from a nested evaluation in an open tree belongs to the evaluation of the tree. */
+  flow: Flow;
+  /** `true` for a tree without the cells of a host: a fixed point of another evaluation is open (TREE.CIRCULAR-NESTED). */
+  plain: boolean;
+}
+
+/**
+ * One evaluation, for the demands of its trees (TREE.CIRCULAR-NESTED). A host operation can start an evaluation while
+ * an attribute evaluates. That evaluation has its own chain of demands and its own fixed point.
+ */
+interface Flow {
+  /** The runtime of the root of the evaluation. */
+  readonly root: object | undefined;
+  /** The open fixed point of the evaluation, or `undefined`. */
+  point: FixedPoint | undefined;
 }
 
 /** The rungs of the ladder of an attribute, in their order (TREE.LADDER, D42). */
@@ -350,7 +366,6 @@ export interface AttributeTrace {
 
 /** The state of a node behind its brand. */
 interface NodeState extends LoopNode {
-  readonly build: TreeBuild;
   /** The binding name from the header of the document of the node, for the registry of names (TREE.NAMED). */
   readonly name: string | undefined;
   /**
@@ -584,10 +599,34 @@ interface Demand {
   readonly cells: Map<string, Cell>;
   readonly key: string;
   readonly text: string;
+  /** The evaluation of the tree of the attribute. */
+  readonly flow: Flow;
 }
 
-/** The attributes in evaluation, in the order of their demands. An evaluation does not wait, thus one list serves. */
+/**
+ * The attributes in evaluation, in the order of their demands. An evaluation does not wait, thus one list serves each
+ * evaluation. A chain holds only the demands of one evaluation (TREE.CIRCULAR-NESTED).
+ */
 const demands: Demand[] = [];
+
+/** This function gives the evaluation of a new tree: the evaluation of an open demand with the same root, or a new one. */
+function flowOf(root: object | undefined): Flow {
+  for (let index = demands.length - 1; index >= 0; index -= 1) {
+    const { flow } = demands[index] as Demand;
+    if (flow.root === root) return flow;
+  }
+  return { root, point: undefined };
+}
+
+/** This function gives the names of the open demands of one evaluation, from an index up. */
+function chainOf(flow: Flow, from: number): string[] {
+  const chain: string[] = [];
+  for (let index = from; index < demands.length; index += 1) {
+    const demand = demands[index] as Demand;
+    if (demand.flow === flow) chain.push(demand.text);
+  }
+  return chain;
+}
 
 /** One value of an attribute in an open fixed point (D113, D213). */
 interface LoopValue {
@@ -607,9 +646,12 @@ interface LoopValue {
 
 /**
  * A fixed point in evaluation (TREE.CIRCULAR, D113). The circular attribute that a demand reaches first leads it. Each
- * circular attribute that a demand reaches during its rounds joins it, thus only one fixed point is open at a time.
+ * circular attribute that a demand reaches during its rounds joins it, thus an evaluation has one open fixed point.
  */
 interface FixedPoint {
+  readonly flow: Flow;
+  /** The most rounds: the largest limit of the circular attributes that joined (TREE.CIRCULAR-LIMIT). */
+  limit: number;
   /** The index of the demand of the leader in `demands`. */
   readonly depth: number;
   round: number;
@@ -623,14 +665,15 @@ interface FixedPoint {
   readonly tentative: Set<Demand>;
 }
 
-/** The open fixed point, or `undefined`. */
-let openPoint: FixedPoint | undefined;
+/** The count of the open fixed points of all evaluations. In one of them, a new tree does not use the cells of a host. */
+let openPoints = 0;
 
 /**
  * What the code of a fixed point needs of a node (D113). The state of each node holds it, thus the functions of a
  * fixed point are module functions, and a node makes no closure for them.
  */
 interface LoopNode {
+  readonly build: TreeBuild;
   readonly type: string;
   readonly place: readonly Key[];
   /** The tree contract of the kind of the node (D42). */
@@ -690,7 +733,10 @@ function loopValues(loop: FixedPoint, marks: Map<string, Cell>): Map<string, Loo
 
 /** This function marks each demand above the leader: each one read an approximation, thus its result is not final. */
 function markTentative(loop: FixedPoint): void {
-  for (let index = loop.depth + 1; index < demands.length; index += 1) loop.tentative.add(demands[index] as Demand);
+  for (let index = loop.depth + 1; index < demands.length; index += 1) {
+    const demand = demands[index] as Demand;
+    if (demand.flow === loop.flow) loop.tentative.add(demand);
+  }
 }
 
 /**
@@ -735,8 +781,11 @@ function limitReason(text: string, limit: number): string {
 function reachedIn(loop: FixedPoint, n: LoopNode, key: string): Result | undefined {
   const first = demands.findIndex((demand) => demand.cells === n.marks && demand.key === key);
   let circular = first >= loop.depth;
-  for (let index = first; circular && index < demands.length; index += 1) circular = loop.circular.has(demands[index] as Demand);
-  if (!circular) return cycleAt(n.marks, key, attributeText(key, n.type, n.place));
+  for (let index = first; circular && index < demands.length; index += 1) {
+    const demand = demands[index] as Demand;
+    circular = demand.flow !== loop.flow || loop.circular.has(demand);
+  }
+  if (!circular) return cycleAt(loop.flow, n.marks, key, attributeText(key, n.type, n.place));
   const rule = circularRule(n.tree, key);
   const kept = loop.values.get(n.marks)?.get(key);
   markTentative(loop);
@@ -750,8 +799,10 @@ function reachedIn(loop: FixedPoint, n: LoopNode, key: string): Result | undefin
  */
 function roundsOf(n: LoopNode, key: string, rule: CircularRule & { readonly ok: true }): AttributeAnswer {
   const leader = demands[demands.length - 1] as Demand;
-  const loop: FixedPoint = { depth: demands.length - 1, round: 0, changed: false, values: new Map(), circular: new Set([leader]), tentative: new Set() };
-  openPoint = loop;
+  const { flow } = leader;
+  const loop: FixedPoint = { flow, limit: rule.limit, depth: demands.length - 1, round: 0, changed: false, values: new Map(), circular: new Set([leader]), tentative: new Set() };
+  flow.point = loop;
+  openPoints += 1;
   try {
     let before: Result | undefined = ok(rule.start);
     for (;;) {
@@ -767,10 +818,11 @@ function roundsOf(n: LoopNode, key: string, rule: CircularRule & { readonly ok: 
         settle(loop);
         return answer;
       }
-      if (loop.round >= rule.limit) return { result: fail("#CYCLE!", limitReason(attributeText(key, n.type, n.place), rule.limit), { place: n.place }), by: answer.by };
+      if (loop.round >= loop.limit) return { result: fail("#CYCLE!", limitReason(attributeText(key, n.type, n.place), loop.limit), { place: n.place }), by: answer.by };
     }
   } finally {
-    openPoint = undefined;
+    flow.point = undefined;
+    openPoints -= 1;
   }
 }
 
@@ -781,7 +833,8 @@ function roundsOf(n: LoopNode, key: string, rule: CircularRule & { readonly ok: 
 function roundIn(loop: FixedPoint, n: LoopNode, key: string, rule: CircularRule & { readonly ok: true }, kept: LoopValue | undefined): Result | undefined {
   let value = kept;
   if (value === undefined || value.round !== loop.round) {
-    const demand: Demand = { cells: n.marks, key, text: attributeText(key, n.type, n.place) };
+    loop.limit = Math.max(loop.limit, rule.limit);
+    const demand: Demand = { cells: n.marks, key, text: attributeText(key, n.type, n.place), flow: loop.flow };
     n.marks.set(key, BUSY);
     demands.push(demand);
     loop.circular.add(demand);
@@ -806,8 +859,9 @@ function roundIn(loop: FixedPoint, n: LoopNode, key: string, rule: CircularRule 
  * its round, and the next round evaluates it again (TREE.CIRCULAR-ONCE, D213).
  */
 function localIn(n: LoopNode, key: string, rule: (CircularRule & { readonly ok: true }) | undefined): Result | undefined {
-  const demand: Demand = { cells: n.marks, key, text: attributeText(key, n.type, n.place) };
-  const loop = openPoint;
+  const { flow } = n.build;
+  const demand: Demand = { cells: n.marks, key, text: attributeText(key, n.type, n.place), flow };
+  const loop = flow.point;
   n.marks.set(key, BUSY);
   demands.push(demand);
   let answer: AttributeAnswer;
@@ -839,8 +893,9 @@ function localIn(n: LoopNode, key: string, rule: (CircularRule & { readonly ok: 
  * `#CYCLE!` with the chain. In an open fixed point, `reachedIn` answers (TREE.CIRCULAR).
  */
 function busyAt(n: LoopNode, key: string): Result | undefined {
-  const loop = openPoint;
-  return loop === undefined ? cycleAt(n.marks, key, attributeText(key, n.type, n.place)) : reachedIn(loop, n, key);
+  const { flow } = n.build;
+  const loop = flow.point;
+  return loop === undefined ? cycleAt(flow, n.marks, key, attributeText(key, n.type, n.place)) : reachedIn(loop, n, key);
 }
 
 /**
@@ -850,7 +905,7 @@ function busyAt(n: LoopNode, key: string): Result | undefined {
 function leaderOnHost(n: LoopNode, key: string, rule: CircularRule & { readonly ok: true }, host: AttributeCell): Result | undefined {
   const text = attributeText(key, n.type, n.place);
   n.marks.set(key, BUSY);
-  demands.push({ cells: n.marks, key, text });
+  demands.push({ cells: n.marks, key, text, flow: n.build.flow });
   let thrown: unknown = NOT_THROWN;
   let answer: AttributeAnswer;
   try {
@@ -865,7 +920,7 @@ function leaderOnHost(n: LoopNode, key: string, rule: CircularRule & { readonly 
   } catch (error) {
     // An exception of the kit or of the stack goes on, as without a host. Another exception is a cycle of the host.
     if (error === thrown) throw error;
-    const chain = demands.map((demand) => demand.text).join(" -> ");
+    const chain = chainOf(n.build.flow, 0).join(" -> ");
     answer = { result: fail("#CYCLE!", `The cells of the host found a cycle in the demands: ${chain}.`, { cause: error }), by: undefined };
   } finally {
     demands.pop();
@@ -887,7 +942,7 @@ function circularRead(n: LoopNode, key: string): Result | undefined {
     n.cells.set(key, { busy: false, result, by: undefined });
     return result;
   }
-  const loop = openPoint;
+  const loop = n.build.flow.point;
   if (loop !== undefined) {
     if (rule !== undefined) return roundIn(loop, n, key, rule, loop.values.get(n.marks)?.get(key));
     const kept = keptIn(loop, n.marks, key);
@@ -902,9 +957,9 @@ function attributeText(key: string, type: string, place: readonly Key[]): string
 }
 
 /** This function gives the `#CYCLE!` of a demand that reached an attribute in evaluation, with the chain of demands. */
-function cycleAt(cells: Map<string, Cell>, key: string, text: string): Result {
+function cycleAt(flow: Flow, cells: Map<string, Cell>, key: string, text: string): Result {
   const first = demands.findIndex((demand) => demand.cells === cells && demand.key === key);
-  const chain = first === -1 ? [text] : demands.slice(first).map((demand) => demand.text);
+  const chain = first === -1 ? [text] : chainOf(flow, first);
   chain.push(text);
   return fail("#CYCLE!", `The attributes form a cycle: ${chain.join(" -> ")}.`);
 }
@@ -1050,7 +1105,8 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
   const given = atArgsOf(rule.params, args);
   if (!given.ok) return fail("#VALUE!", `The step tree.at of ${attributeText(attr, n.type, n.place)} has bad arguments. ${given.reason}`);
   // An open fixed point does not use the cells of the host (D113).
-  const host = openPoint === undefined ? n.host : undefined;
+  const { flow } = n.build;
+  const host = flow.point === undefined ? n.host : undefined;
   const place = n.host === undefined ? n.place : keptAt(atPlaces, n.place, () => Object.freeze([...n.place]));
   let marks: Map<string, Cell> | undefined = n.host === undefined ? atMemos.get(n) : keptAt(marksByPlace, place, () => new Map<string, Cell>());
   if (marks === undefined) {
@@ -1060,11 +1116,11 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
   const key = `[${JSON.stringify(attr)},${given.key}]`;
   const text = attributeText(`${attr} with ${given.key}`, n.type, n.place);
   const cell = marks.get(key);
-  if (cell !== undefined) return cell.busy ? cycleAt(marks, key, text) : cell.result;
-  const loop = openPoint;
+  if (cell !== undefined) return cell.busy ? cycleAt(flow, marks, key, text) : cell.result;
+  const loop = flow.point;
   const kept = loop === undefined ? undefined : keptIn(loop, marks, key);
   if (kept !== undefined) return kept.result;
-  const demand: Demand = { cells: marks, key, text };
+  const demand: Demand = { cells: marks, key, text, flow };
   const compute = (): AttributeAnswer => ({ result: n.equation(rule.equation, given.names), by: "kind" });
   marks.set(key, BUSY);
   demands.push(demand);
@@ -1086,7 +1142,7 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
     marks.delete(key);
     // An exception of the kit or of the stack goes on. Another exception of the cell is a cycle of the host (D108).
     if (host === undefined || error === thrown) throw error;
-    const chain = demands.map((item) => item.text).join(" -> ");
+    const chain = chainOf(n.build.flow, 0).join(" -> ");
     answer = { result: fail("#CYCLE!", `The cells of the host found a cycle in the demands: ${chain}.`, { cause: error }), by: undefined };
   } finally {
     demands.pop();
@@ -1284,9 +1340,9 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
           if (marks.has(key)) return busyAt(state, key);
           if (tree === undefined && up?.tree === undefined && !parts.some((item) => item.key === key)) return undefined;
           // Outside a fixed point, a plain attribute of a node with a circular attribute also takes the cell of the host.
-          if (openPoint !== undefined || (circular && circularRule(tree, key) !== undefined)) return circularRead(state, key);
+          if (build.flow.point !== undefined || (circular && circularRule(tree, key) !== undefined)) return circularRead(state, key);
           marks.set(key, BUSY);
-          demands.push({ cells: marks, key, text });
+          demands.push({ cells: marks, key, text, flow: build.flow });
           let thrown: unknown = NOT_THROWN;
           let answer: AttributeAnswer;
           try {
@@ -1301,7 +1357,7 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
           } catch (error) {
             // An exception of the kit or of the stack goes on, as without a host. Another exception is a cycle of the host.
             if (error === thrown) throw error;
-            const chain = demands.map((demand) => demand.text).join(" -> ");
+            const chain = chainOf(build.flow, 0).join(" -> ");
             answer = { result: fail("#CYCLE!", `The cells of the host found a cycle in the demands: ${chain}.`, { cause: error }), by: undefined };
           } finally {
             demands.pop();
@@ -1318,9 +1374,9 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
     // A node without a contract has only its parts, as before D42. Thus a missing part needs no cell.
     if (tree === undefined && up?.tree === undefined && !parts.some((item) => item.key === key)) return undefined;
     // A circular attribute and each demand in an open fixed point take the code of D113 (TREE.CIRCULAR).
-    if (circular || openPoint !== undefined) return circularRead(state, key);
+    if (circular || build.flow.point !== undefined) return circularRead(state, key);
     cells.set(key, BUSY);
-    demands.push({ cells, key, text: attributeText(key, type, place) });
+    demands.push({ cells, key, text: attributeText(key, type, place), flow: build.flow });
     let answer: { readonly result: Result; readonly by: AttributeRung } | undefined;
     try {
       answer = climb(key);
@@ -1460,13 +1516,19 @@ function treeNode(input: EvalInput, host: AttributeCell | undefined): Result {
   const found = input.resolve(SELF_PATH, NO_HOPS);
   const outer = found.ok ? found.thing : undefined;
   const above = stateOf(outer);
+  const around = above?.build.open === true ? above.build : undefined;
+  const flow = around === undefined ? flowOf(rootRuntime(runtime)) : around.flow;
+  // A new tree in the fixed point of another evaluation can read an approximation. A cell of the host cannot keep it.
+  const plain = around === undefined ? openPoints > 0 && flow.point === undefined : around.plain;
+  const cell = plain ? undefined : host;
   // With the cells of a host, the key of a node holds its scope (D115). Without them, the place of the plan serves.
-  const place = host === undefined ? input.place : cellPlace(input.place, above);
-  if (above !== undefined && above.build.open) return ok(treeThing(input, place, above.build, outer, host));
+  const place = cell === undefined ? input.place : cellPlace(input.place, above);
+  if (around !== undefined) return ok(treeThing(input, place, around, outer, cell));
   // With the cells of a host, a kept value can hold a node of an earlier evaluation. Thus that node stays in the tree.
-  const build: TreeBuild = host === undefined ? { open: true } : keptAt(buildsByPlace, place, () => ({ open: true }));
+  const build: TreeBuild = cell === undefined ? { open: true, flow, plain } : keptAt(buildsByPlace, place, () => ({ open: true, flow, plain }));
   build.open = true;
-  const root = treeThing(input, place, build, outer, host);
+  build.flow = flow;
+  const root = treeThing(input, place, build, outer, cell);
   try {
     return (stateOf(root) as NodeState).json(new Map());
   } finally {

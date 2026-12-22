@@ -121,6 +121,8 @@ interface Meter {
   ended: boolean;
   /** The count of the applications of closures that run at this time, in each state of the evaluation (WORK.AFTER). */
   active: number;
+  /** The fixed point of the trees of the evaluation (TREE.CIRCULAR-NESTED). */
+  readonly flow: RefFlow;
 }
 
 /** The state of one evaluation of the reference. */
@@ -819,7 +821,7 @@ function envOf(machine: Machine, options: ReferenceOptions, running: boolean, ro
     held: 0,
     applying: 0,
     maxWork: machine.maxWork ?? WORK_LIMIT,
-    meter: meter ?? { spent: 0, ended: false, active: 0 },
+    meter: meter ?? { spent: 0, ended: false, active: 0, flow: { point: undefined } },
     nested: meter !== undefined,
     reading: outer ?? (options.reads === undefined ? undefined : { list: options.reads, root }),
   };
@@ -895,6 +897,8 @@ const activeEnvs: Env[] = [];
 /** One tree of the reference in one evaluation. */
 interface RefTree {
   open: boolean;
+  /** The evaluation of the tree. A node from a nested evaluation in an open tree belongs to the evaluation of the tree. */
+  readonly flow: RefFlow;
 }
 
 /** A node of the reference. Its host thing is the key of the table `refNodes`. */
@@ -924,8 +928,18 @@ interface RefNode {
 
 const refNodes = /* @__PURE__ */ new WeakMap<object, RefNode>();
 
+/** TREE.CIRCULAR-NESTED: one evaluation, with its open fixed point. An evaluation in a host operation has its own. */
+interface RefFlow {
+  point: RefPoint | undefined;
+}
+
 /** The attributes in evaluation in the reference, in the order of their demands (TREE.CYCLE). */
-const inEvaluation: { readonly node: RefNode; readonly name: string; readonly circular: boolean; tentative: boolean }[] = [];
+const inEvaluation: { readonly flow: RefFlow; readonly node: RefNode; readonly name: string; readonly circular: boolean; tentative: boolean }[] = [];
+
+/** TREE.CIRCULAR-NESTED: the open demands of one evaluation, from an index up. */
+function chainFrom(flow: RefFlow, from: number): (typeof inEvaluation)[number][] {
+  return inEvaluation.slice(from).filter((entry) => entry.flow === flow);
+}
 
 function nameOfAttribute(node: RefNode, name: string): string {
   return `${name} of ${node.kind} at [${node.place.join(", ")}]`;
@@ -1137,6 +1151,9 @@ interface RefApproximation {
  * each circular attribute that a demand reaches during its rounds joins it.
  */
 interface RefPoint {
+  readonly flow: RefFlow;
+  /** TREE.CIRCULAR-LIMIT: the largest limit of the circular attributes that joined. */
+  limit: number;
   /** The index of the leader in `inEvaluation`. */
   readonly depth: number;
   round: number;
@@ -1144,9 +1161,6 @@ interface RefPoint {
   /** The values of the fixed point, by the node or by the list of the instances of a node (TREE.AT), and by the key. */
   readonly values: Map<object, Map<string, RefApproximation>>;
 }
-
-/** The open fixed point of the reference, or `undefined`. */
-let refPoint: RefPoint | undefined;
 
 /** TREE.CIRCULAR-CHECK: the declaration `circular` of an attribute of a node, or `undefined`. */
 function circularRuleOf(node: RefNode, name: string): CircularRule | undefined {
@@ -1164,7 +1178,7 @@ function sameApproximation(a: Result | undefined, b: Result | undefined): boolea
 
 /** TREE.CIRCULAR: the attributes above the leader read an approximation, thus their results are not final. */
 function readApproximation(point: RefPoint): void {
-  for (const entry of inEvaluation.slice(point.depth + 1)) entry.tentative = true;
+  for (const entry of inEvaluation.slice(point.depth + 1)) if (entry.flow === point.flow) entry.tentative = true;
 }
 
 function approximationsOf(point: RefPoint, owner: object): Map<string, RefApproximation> {
@@ -1192,8 +1206,9 @@ function tentativeIn(point: RefPoint, owner: object, key: string): RefApproximat
  * round of the limit gives `#CYCLE!` at the place of the node of the leader.
  */
 function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readonly ok: true }): Result | undefined {
-  const point: RefPoint = { depth: inEvaluation.length - 1, round: 0, changed: false, values: new Map() };
-  refPoint = point;
+  const { flow } = node.tree;
+  const point: RefPoint = { flow, limit: rule.limit, depth: inEvaluation.length - 1, round: 0, changed: false, values: new Map() };
+  flow.point = point;
   try {
     let before: Result | undefined = ok(rule.start);
     for (;;) {
@@ -1210,14 +1225,14 @@ function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readon
         }
         return result;
       }
-      if (point.round >= rule.limit) {
-        return fail("#CYCLE!", `The cycle of the circular attribute ${nameOfAttribute(node, name)} does not become stable within its limit of ${rule.limit} ${rule.limit === 1 ? "round" : "rounds"}.`, {
+      if (point.round >= point.limit) {
+        return fail("#CYCLE!", `The cycle of the circular attribute ${nameOfAttribute(node, name)} does not become stable within its limit of ${point.limit} ${point.limit === 1 ? "round" : "rounds"}.`, {
           place: node.place,
         });
       }
     }
   } finally {
-    refPoint = undefined;
+    flow.point = undefined;
   }
 }
 
@@ -1225,8 +1240,9 @@ function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readon
 function roundOf(point: RefPoint, node: RefNode, name: string, rule: CircularRule & { readonly ok: true }): Result | undefined {
   let value = point.values.get(node)?.get(name);
   if (value === undefined || value.round !== point.round) {
+    point.limit = Math.max(point.limit, rule.limit);
     node.pending.add(name);
-    inEvaluation.push({ node, name, circular: true, tentative: false });
+    inEvaluation.push({ flow: point.flow, node, name, circular: true, tentative: false });
     let result: Result | undefined;
     try {
       result = ladderOf(node, name);
@@ -1252,15 +1268,15 @@ function attributeOf(node: RefNode, name: string): Result | undefined {
   if (done !== undefined) return done;
   if (node.pending.has(name)) {
     const from = inEvaluation.findIndex((entry) => entry.node === node && entry.name === name);
-    const point = refPoint;
-    if (point !== undefined && from >= point.depth && inEvaluation.slice(from).every((entry) => entry.circular)) {
+    const { point } = node.tree.flow;
+    if (point !== undefined && from >= point.depth && chainFrom(point.flow, from).every((entry) => entry.circular)) {
       readApproximation(point);
       const kept = point.values.get(node)?.get(name);
       if (kept !== undefined) return kept.result;
       const rule = circularRuleOf(node, name);
       return ok(rule?.ok === true ? rule.start : null);
     }
-    const steps = from < 0 ? [nameOfAttribute(node, name)] : inEvaluation.slice(from).map((entry) => nameOfAttribute(entry.node, entry.name));
+    const steps = from < 0 ? [nameOfAttribute(node, name)] : chainFrom(node.tree.flow, from).map((entry) => nameOfAttribute(entry.node, entry.name));
     return fail("#CYCLE!", `The attributes form a cycle: ${[...steps, nameOfAttribute(node, name)].join(" -> ")}.`);
   }
   const rule = circularRuleOf(node, name);
@@ -1269,11 +1285,11 @@ function attributeOf(node: RefNode, name: string): Result | undefined {
     node.values.set(name, bad);
     return bad;
   }
-  const point = refPoint;
+  const { point } = node.tree.flow;
   if (point !== undefined && rule !== undefined) return roundOf(point, node, name, rule);
   const kept = point === undefined ? undefined : tentativeIn(point, node, name);
   if (kept !== undefined) return kept.result;
-  const entry = { node, name, circular: rule !== undefined, tentative: false };
+  const entry = { flow: node.tree.flow, node, name, circular: rule !== undefined, tentative: false };
   node.pending.add(name);
   inEvaluation.push(entry);
   let result: Result | undefined;
@@ -1319,17 +1335,17 @@ function instanceOf(node: RefNode, attr: string, args: unknown): Result | undefi
   if (found?.result !== undefined) return found.result;
   if (found !== undefined) {
     const from = inEvaluation.findIndex((entry) => entry.node === node && entry.name === name);
-    const steps = inEvaluation.slice(from).map((entry) => nameOfAttribute(entry.node, entry.name));
+    const steps = chainFrom(node.tree.flow, from).map((entry) => nameOfAttribute(entry.node, entry.name));
     return fail("#CYCLE!", `The attributes form a cycle: ${[...steps, nameOfAttribute(node, name)].join(" -> ")}.`);
   }
   // TREE.CIRCULAR-ONCE: the key of the instance in the values of an open fixed point.
   const key = `[${JSON.stringify(attr)},${given.key}]`;
-  const point = refPoint;
+  const { point } = node.tree.flow;
   const kept = point === undefined ? undefined : tentativeIn(point, list, key);
   if (kept !== undefined) return kept.result;
   const item: RefInstance = { attr, names: given.names, result: undefined };
   list.push(item);
-  const entry = { node, name, circular: false, tentative: false };
+  const entry = { flow: node.tree.flow, node, name, circular: false, tentative: false };
   inEvaluation.push(entry);
   let result: Result | undefined;
   try {
@@ -1414,7 +1430,7 @@ const treeDefinition: EvalFn = ({ parts, context, kind, place, machine, typePath
   const contract = found?.ok === true ? found.kind.tree : undefined;
   const of = contract === undefined || found?.ok !== true ? undefined : equationType(found.kind);
   const node: RefNode = {
-    tree: nested ? outer.tree : { open: true },
+    tree: nested ? outer.tree : { open: true, flow: maker?.meter.flow ?? { point: undefined } },
     kind,
     name: doc.name,
     place,
@@ -1590,7 +1606,7 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
     const body = partNamed(parts, "body") as Part;
     // FORMULA.CALL-DEPTH: the evaluation that makes the closure counts its applications. A quarter of maxDepth is the limit.
     const maker = activeEnvs[activeEnvs.length - 1];
-    const clock = maker ?? { applying: 0, maxDepth: 1000, maxWork: WORK_LIMIT, meter: { spent: 0, ended: false, active: 0 } };
+    const clock = maker ?? { applying: 0, maxDepth: 1000, maxWork: WORK_LIMIT, meter: { spent: 0, ended: false, active: 0, flow: { point: undefined } } };
     const limit = Math.ceil(clock.maxDepth / 4);
     const closure = (...args: readonly unknown[]): unknown => {
       if (clock.applying >= limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
