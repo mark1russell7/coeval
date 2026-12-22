@@ -1,7 +1,7 @@
 import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, isEnvelope, isRecord, typeName } from "./doc.ts";
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
 import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
-import { type Effect, type EvalInput, type Machine, type Part, type Perform, WORK_LIMIT, intersectCaps, makeContext, permits, placeText, workFailure } from "./evaluate.ts";
+import { type Effect, type EvalInput, type Machine, type Part, type Perform, RUNNING, counting, intersectCaps, makeContext, overWork, permits, placeText } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
 import type { World } from "./ladder.ts";
 import { pathMatches } from "./parts.ts";
@@ -176,9 +176,7 @@ interface Program {
   before: number;
   /** The count of the applications at the last call of host code. */
   applying: number;
-  /** The most work of one evaluation (WORK.LIMIT). */
-  readonly maxWork: number;
-  /** The work of the evaluation: one point for each application of a closure (WORK.LIMIT). */
+  /** The work of the evaluation between two entries: one point for each application of a closure (WORK.LIMIT). */
   work: number;
   /** `true` after the end of the evaluation. Then each application from the host starts a new count (WORK.AFTER). */
   ended: boolean;
@@ -587,8 +585,8 @@ function apply(p: Program, c: Configuration, target: unknown, args: readonly unk
   const limit = Math.ceil(p.maxDepth / 4);
   if (c.applying >= limit) return back(c, fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`));
   // WORK.LIMIT: each application counts one point, after the clock of its depth.
-  p.work += 1;
-  if (p.work > p.maxWork) return back(c, { ok: false, error: workFailure(p.maxWork) });
+  const over = overWork(1);
+  if (over !== undefined) return back(c, { ok: false, error: over });
   const frame: Frame = { f: "return", place: closure.place.concat(closure.body.path) };
   pushed(c, frame);
   const start = enter(c, { at: NO_KEYS }, closure.site, closure.body, scopeOf(closure, args));
@@ -603,16 +601,24 @@ function scopeOf(closure: Closure, args: readonly unknown[]): Context {
   return { ...ctx, names: scope };
 }
 
+/** WORK.AFTER: this function starts an entry from the host. After the end of the evaluation, the count starts again. */
+function entered<T>(p: Program, step: () => T): T {
+  if (p.ended) p.work = 0;
+  return counting(p, p.machine, step);
+}
+
 /** This function makes the host function of a closure. A host calls it, thus it runs a nested stepper. */
 function hostClosure(p: Program, value: object, closure: Closure): unknown {
   const known = p.hosts.get(value);
   if (known !== undefined) return known;
   const fn = (...args: readonly unknown[]): unknown => {
+    // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
+    if (RUNNING.machine === undefined) return entered(p, () => fn(...args));
     const limit = Math.ceil(p.maxDepth / 4);
     if (p.applying >= limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
-    // WORK.AFTER: after the end of the evaluation, each application from the host starts a new count.
-    p.work = (p.ended && p.applying === 0 ? 0 : p.work) + 1;
-    if (p.work > p.maxWork) throw new Failure(workFailure(p.maxWork));
+    // WORK.CALLER: the point goes to the evaluation that runs, also when another evaluation made the closure.
+    const over = overWork(1);
+    if (over !== undefined) throw new Failure(over);
     // Host code in the nested stepper writes the count of the applications, thus the call puts back the count of its start.
     const before = p.applying;
     p.applying += 1;
@@ -878,7 +884,8 @@ function construct(p: Program, c: Evaluating, name: string, doc: Envelope, keys:
 function nested(p: Program, c: Configuration, site: Site, slot: Slot, given?: Context): Result {
   const stack: Frame[] = [{ f: "base", place: placeOf(c.stack).concat(slot.path) }];
   const start: Configuration = { mode: "resume", result: ok(null), stack, applying: p.applying, marked: c.marked };
-  const end = drive(p, enter(start, { at: NO_KEYS }, site, slot, given));
+  const steps = (): ReturnType<typeof drive> => drive(p, enter(start, { at: NO_KEYS }, site, slot, given));
+  const end = RUNNING.machine === undefined ? entered(p, steps) : steps();
   return end.result.ok ? ok(forHost(p, end, end.result.value)) : end.result;
 }
 
@@ -1127,7 +1134,6 @@ function programOf(machine: Machine, options: StepperOptions): Program {
     counts: new Map(),
     before: 0,
     applying: 0,
-    maxWork: machine.maxWork ?? WORK_LIMIT,
     work: 0,
     ended: false,
   };
@@ -1172,7 +1178,7 @@ export function stepperNext(machine: Machine, configuration: Configuration, opti
   for (const [at, count] of Object.entries(configuration.counts ?? {})) p.counts.set(at, count);
   // A list of effects from the host holds the earlier effects. Without it, the configuration holds their number.
   p.before = options.effects === undefined ? (configuration.effected ?? 0) : 0;
-  const next = advance(p, { ...configuration, stack });
+  const next = counting(p, machine, () => advance(p, { ...configuration, stack }));
   const effected = p.before + p.effects.length;
   return {
     ...next,
@@ -1256,7 +1262,7 @@ export function decodeConfiguration(data: Json): Configuration {
 export function stepper(machine: Machine, doc: unknown, context: Context = makeContext(), options: StepperOptions = {}): Result {
   const p = programOf(machine, options);
   try {
-    const end = drive(p, stepperStart(machine, doc, context, options));
+    const end = counting(p, machine, () => drive(p, stepperStart(machine, doc, context, options)));
     p.ended = true;
     return end.result.ok ? ok(forHost(p, end, end.result.value)) : end.result;
   } catch (error) {

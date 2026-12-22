@@ -616,6 +616,55 @@ export function workFailure(limit: number): EvalError {
   return fail("#WORK!", `The work of one evaluation is more than ${limit} points. The field maxWork of the machine sets the limit.`).error;
 }
 
+/** The count of the work of one evaluation: an object of the evaluation that keeps the count between two entries. */
+export interface WorkCount {
+  work?: number;
+}
+
+/**
+ * The evaluation that runs at this time, and its count of work (WORK.CALLER). A closure adds its work here, also when
+ * another evaluation made it. `machine` is `undefined` when no evaluation runs, and its field `maxWork` is the limit.
+ *
+ * The record holds the machine and a number, and not the runtime. A runtime in a shared record escapes from the code
+ * of a plan, and the engine then allocates it at each evaluation.
+ */
+export const RUNNING: { machine: Machine | undefined; work: number } = { machine: undefined, work: 0 };
+
+/**
+ * This function runs a step of an evaluation. The work of the step goes in the count of that evaluation, and the
+ * evaluation around the step continues its own count after it.
+ *
+ * @param count - The object that holds the count of the evaluation.
+ * @param machine - The machine of the evaluation, with its limit.
+ * @param step - The step.
+ * @returns The result of the step.
+ */
+export function counting<T>(count: WorkCount, machine: Machine, step: () => T): T {
+  const outer = RUNNING.machine;
+  const spent = RUNNING.work;
+  RUNNING.machine = machine;
+  RUNNING.work = count.work ?? 0;
+  try {
+    return step();
+  } finally {
+    count.work = RUNNING.work;
+    RUNNING.machine = outer;
+    RUNNING.work = spent;
+  }
+}
+
+/**
+ * This function adds work to the count of the evaluation that runs (WORK.LIMIT).
+ *
+ * @param points - The work.
+ * @returns The error `#WORK!` when the count is over the limit, or `undefined`.
+ */
+export function overWork(points: number): EvalError | undefined {
+  RUNNING.work += points;
+  const limit = RUNNING.machine?.maxWork ?? WORK_LIMIT;
+  return RUNNING.work > limit ? workFailure(limit) : undefined;
+}
+
 /**
  * The runtime of one evaluation or run. Compiled code gets it with the context, and asks it to resolve paths and
  * to cause effects.
@@ -633,6 +682,14 @@ export interface Runtime {
    * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
    */
   spend?(points: number): void;
+  /**
+   * This optional function starts a call from the host when no evaluation runs (WORK.AFTER). The work of the call goes in
+   * one count.
+   *
+   * @param step - The call.
+   * @returns The result of the call.
+   */
+  entered?<T>(step: () => T): T;
   /**
    * This function resolves a path from a context.
    *
@@ -1254,17 +1311,12 @@ function readingOf(list: Read[] | undefined, root: Context): Reading | undefined
 /** This class holds the state of one evaluation or run: the machine, the effects, the clock and the trace. */
 class Session implements Runtime {
   /**
-   * The count of the work, on the runtime of the root of the evaluation (WORK.LIMIT). The first count adds the field,
-   * thus an evaluation without a counted point has no field.
+   * The count of the work between two entries, on the runtime of the root of the evaluation (WORK.LIMIT). While the
+   * evaluation runs, the count is in `RUNNING`. The first entry adds the field.
    */
   declare work?: number;
   /** The count of the applications of closures that run at this time. `formula.fn` writes it (FORMULA.CALL-DEPTH). */
   declare applying?: number;
-  /**
-   * The count of the applications of closures that run at this time, on the root and on each runtime of an equation
-   * (WORK.AFTER). `formula.fn` writes it on the runtime of the root. The first application adds the field.
-   */
-  declare active?: number;
   readonly machine: Machine;
   /**
    * The epoch of the evaluation: the list of capabilities that the host gave the root (CAP.NARROW-KEPT). A context
@@ -1332,20 +1384,30 @@ class Session implements Runtime {
   }
 
   /**
-   * This function adds work to the count of the evaluation (WORK.LIMIT). One count is on the runtime of the root, thus
-   * each equation of a tree adds to it. After the end of the evaluation, each entry from the host starts a new count
-   * (WORK.AFTER). An entry is a point with no application of a closure that runs, on any runtime of the evaluation.
+   * This function adds work to the count of the evaluation that runs (WORK.LIMIT, WORK.CALLER). Thus each equation of a
+   * tree adds to the count of its tree, and a closure adds to the count of the evaluation that applies it. When no
+   * evaluation runs, the point is an entry from the host.
    *
    * @param points - The work.
    * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
    */
   spend(points: number): void {
+    if (RUNNING.machine === undefined) {
+      this.entered(() => this.spend(points));
+      return;
+    }
+    const error = overWork(points);
+    if (error !== undefined) throw new Failure(error);
+  }
+
+  /**
+   * This function starts an entry from the host when no evaluation runs. After the end of the evaluation, each entry
+   * starts a new count (WORK.AFTER). Between two steps of a run, the entry adds to the count of the run.
+   */
+  entered<T>(step: () => T): T {
     const root = this.top ?? this;
-    const entry = root.top === root && (root.active ?? 0) === 0;
-    const work = (entry ? 0 : (root.work ?? 0)) + points;
-    root.work = work;
-    const limit = this.machine.maxWork ?? WORK_LIMIT;
-    if (work > limit) throw new Failure(workFailure(limit));
+    if (root.top === root) root.work = 0;
+    return counting(root, root.machine, step);
   }
 
   /** The effects of the evaluation, in their order. */
@@ -1792,7 +1854,7 @@ const UNWIND_TURNS = 100;
  * to the outer runner (RUN.UNWIND). A `finally` that waits gets no answer: it stops at its wait, and the runner around
  * it stops next. An exception of such code ends the steps too, and it does not change the result.
  */
-function unwind(steps: Steps, result: Result): void {
+function unwind(steps: Pick<Steps, "return">, result: Result): void {
   try {
     for (let turn = 0; turn < UNWIND_TURNS; turn += 1) {
       const step = steps.return(result);
@@ -1820,7 +1882,14 @@ const ABORTED = /* @__PURE__ */ Symbol("aborted");
  * This function drives steps that can wait. The steps before the first wait happen at once, in the call. One listener
  * serves the run: it settles the current wait, and the run removes it at its end (RUN.LISTENER).
  */
-async function driveWaiting(steps: Steps, signal: StopSignal | undefined): Promise<Result> {
+async function driveWaiting(s: Session, given: Steps, signal: StopSignal | undefined): Promise<Result> {
+  // The work of each step goes in the count of the run, and no count stays open while the run waits (WORK.CALLER).
+  const step = (go: () => IteratorResult<Promise<unknown>, Result>): IteratorResult<Promise<unknown>, Result> => counting(s, s.machine, go);
+  const steps = {
+    next: (value?: unknown) => step(() => given.next(value)),
+    throw: (error: unknown) => step(() => given.throw(error)),
+    return: (result: Result) => step(() => given.return(result)),
+  };
   const abort = (): Result => {
     const reason = fail("#ABORT", `The host stopped the run: ${describe(signal?.reason ?? "no reason")}`, { cause: signal?.reason });
     unwind(steps, reason);
@@ -2721,6 +2790,8 @@ export interface InputWithRuntime extends EvalInput {
  */
 export function evaluateWithin(plan: Plan, context: Context, outer: Runtime | undefined): Result {
   if (!(outer instanceof Session) || !(plan instanceof CompiledPlan)) return plan.evaluate(context);
+  // A host reads a node after the end of its evaluation: the equations of that read share one count (WORK.AFTER).
+  if (RUNNING.machine === undefined) return outer.entered(() => evaluateWithin(plan, context, outer));
   const machine = plan.machine;
   const ctx = rootContext(machine, context);
   return plan.code(ctx, new Session(machine, ctx.caps, false, plan.traced, undefined, outer.top ?? outer, undefined, outer.reading));
@@ -2921,14 +2992,24 @@ class CompiledPlan implements Plan {
     const machine = this.machine;
     const ctx = rootContext(machine, context);
     const s = new Session(machine, ctx.caps, false, this.traced, evalOptions?.perform, undefined, evalOptions?.effects, readingOf(evalOptions?.reads, ctx));
-    return this.code(ctx, s);
+    // WORK.CALLER: the lines of `counting` without a closure, because this is the hot path of each plan.
+    const outer = RUNNING.machine;
+    const spent = RUNNING.work;
+    RUNNING.machine = machine;
+    RUNNING.work = 0;
+    try {
+      return this.code(ctx, s);
+    } finally {
+      RUNNING.machine = outer;
+      RUNNING.work = spent;
+    }
   }
 
   run(context: Context = makeContext(), runOptions: PlanRunOptions = {}): Promise<Result> {
     const machine = this.machine;
     const ctx = rootContext(machine, context);
     const s = new Session(machine, ctx.caps, true, this.traced, runOptions.perform, undefined, undefined, readingOf(runOptions.reads, ctx));
-    return driveWaiting(this.runCode()(ctx, s), runOptions.signal).finally(() => {
+    return driveWaiting(s, this.runCode()(ctx, s), runOptions.signal).finally(() => {
       s.top = s;
     });
   }
@@ -2999,7 +3080,7 @@ export function evaluate(machine: Machine, doc: unknown, context: Context = make
   });
   const ctx = rootContext(machine, context);
   const s = new Session(machine, ctx.caps, false, true, given.perform, undefined, undefined, readingOf(given.reads, ctx));
-  return record(s, (plan as CompiledPlan).code(ctx, s));
+  return record(s, counting(s, machine, () => (plan as CompiledPlan).code(ctx, s)));
 }
 
 /**
@@ -3022,7 +3103,7 @@ export async function run(machine: Machine, doc: unknown, context: Context = mak
   });
   const ctx = rootContext(machine, context);
   const s = new Session(machine, ctx.caps, true, true, options.perform, undefined, undefined, readingOf(options.reads, ctx));
-  const result = await driveWaiting((plan as CompiledPlan).runCode()(ctx, s), options.signal);
+  const result = await driveWaiting(s, (plan as CompiledPlan).runCode()(ctx, s), options.signal);
   s.top = s;
   return record(s, result);
 }

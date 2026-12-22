@@ -216,6 +216,46 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     }
   });
 
+  it("[WORK.CALLER] a closure of another evaluation spends the work of the evaluation that applies it, in each tier", async () => {
+    const add1 = fn(["item"], op("add", name("item"), 1));
+    const makers = (machine: Machine): readonly Result[] => [...tiers(machine, add1, context()), stepper(machine, add1, context(), { profile: { ops } })];
+    const callers = async (machine: Machine, doc: Json, ctx: Context): Promise<readonly Result[]> => [
+      ...tiers(machine, doc, ctx),
+      stepper(machine, doc, ctx, { profile: { ops } }),
+      await prepare(machine, doc).run(ctx),
+      (await run(machine, doc, ctx)).result,
+      await referenceRun(machine, doc, ctx, { definitions }),
+    ];
+    const doc = op("map", name("f"), op("range", name("count")));
+    let pairs = 0;
+    for (const makerLimit of [2, Number.POSITIVE_INFINITY]) {
+      for (const made of makers(machineOf(makerLimit))) {
+        const f = (made as { readonly value: (n: number) => number }).value;
+        // The limit is the limit of the caller, also when the machine of the maker has a smaller one.
+        for (const result of await callers(machineOf(5), doc, context({ names: { f, count: 5 } }))) expect(result).toEqual(ok([1, 2, 3, 4, 5]));
+        for (const result of await callers(machineOf(5), doc, context({ names: { f, count: 6 } }))) {
+          expect(result).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(5) } });
+          pairs += 1;
+        }
+        // After that evaluation, a call from the host has a new count.
+        for (let index = 0; index < 5; index += 1) expect(f(index)).toBe(index + 1);
+      }
+    }
+    expect(pairs).toBe(2 * 5 * 8);
+  });
+
+  it("[WORK.CALLER] an evaluation in an operation of the host has its own count, and the evaluation around it keeps its count", () => {
+    const inner = prepare(machineOf(4), op("map", fn(["item"], name("item")), op("range", 4)));
+    const nestedOps = { ...ops, inner: () => (inner.evaluate(context()) as { readonly value: unknown }).value };
+    const machine = (maxWork: number): Machine => formulaMachine({ ops: nestedOps }, { maxWork });
+    // Three applications of the closure of the outer evaluation, and each one starts an evaluation of 4 points.
+    const doc = op("map", fn(["item"], op("inner")), op("range", 3));
+    const defs = formulaDefinitions({ ops: nestedOps });
+    const all = (limit: number): readonly Result[] => [prepare(machine(limit), doc).evaluate(context()), evaluate(machine(limit), doc, context()).result, reference(machine(limit), doc, context(), { definitions: defs }), stepper(machine(limit), doc, context(), { profile: { ops: nestedOps } })];
+    for (const result of all(3)) expect(result).toEqual(ok([[0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3]]));
+    for (const result of all(2)) expect(result).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(2) } });
+  });
+
   it("[WORK.KEEPS] a plan marks the end of its evaluation only with an evaluator that can keep its runtime", () => {
     const uses = (evaluator: Evaluator): number => {
       const base = machineOf(3);

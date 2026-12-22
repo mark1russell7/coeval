@@ -3,7 +3,7 @@ import { partsOf as docParts } from "./parts.ts";
 import type { Kind, KindFacts, LazyRule, WorldEntry } from "./world.ts";
 import { type CompiledPath, type Context, type Resolution, type Root, compilePath, valueOfThing, walkerOf } from "./deref.ts";
 import { type EvalError, type Failed, type Result, Failure, fail, ok, thrown } from "./errors.ts";
-import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart, type Evaluator, type Machine, type Runtime, resolveCompiled, totalCode } from "./evaluate.ts";
+import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart, type Evaluator, type Machine, type Runtime, RUNNING, resolveCompiled, totalCode } from "./evaluate.ts";
 import { type MachinePart, mergeMachines } from "./merge.ts";
 import { type Domain, type Proof, type ValueType, HEADER_KEYS, STD_DOMAINS, callable, fieldOf, fits, fnOf, holdsEnvelope, isPrecise, isUnknown, itemOf, join, member, stepType, typeIssues, typeText } from "./types.ts";
 import type { Declared, PartType, Proven, TypeInput, TypeRule } from "./typing.ts";
@@ -139,7 +139,7 @@ export function isClosure(value: unknown): value is Closure {
  * The runtime of an evaluation with the clock of `call` (FORMULA.CALL-DEPTH, D125): the count of the applications of
  * closures that run at this time. The first application adds the field, thus an evaluation without one has no field.
  */
-type Clocked = Runtime & { applying?: number; active?: number; top?: Clocked | undefined };
+type Clocked = Runtime & { applying?: number };
 
 /**
  * The standard extensions: the values that JSON cannot write. `ext.domain` reads a member of a domain through the
@@ -1042,16 +1042,15 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
         rt.keepsContext?.(ctx, reads);
         const clock = rt as Clocked;
         const closure = (...args: readonly unknown[]): unknown => {
+          // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
+          if (RUNNING.machine === undefined && clock.entered !== undefined) return clock.entered(() => closure(...args));
           // Each application counts one level on the runtime of its evaluation, and the count goes down after it (FORMULA.CALL-DEPTH).
           const level = (clock.applying ?? 0) + 1;
           if (level > limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
-          // WORK.LIMIT: an application is a place where work can multiply, thus each one counts one point (D134).
+          // WORK.LIMIT: an application is a place where work can multiply, thus each one counts one point (D134). The point
+          // goes to the evaluation that runs, also when another evaluation made the closure (WORK.CALLER).
           rt.spend?.(1);
-          // WORK.AFTER: the runtime of the root counts the applications of each runtime of the evaluation. An equation of
-          // a tree in the body has its own runtime, and its work does not start a new count.
-          const root = clock.top ?? clock;
           clock.applying = level;
-          root.active = (root.active ?? 0) + 1;
           try {
             const scope: Record<string, unknown> = { ...ctx.names };
             names.forEach((name, index) => setOwn(scope, name, args[index]));
@@ -1060,7 +1059,6 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
             return result.value;
           } finally {
             clock.applying = level - 1;
-            root.active = (root.active ?? 1) - 1;
           }
         };
         Object.defineProperty(closure, CLOSURE, { value: { params: names } });

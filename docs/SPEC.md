@@ -625,7 +625,8 @@ A value type is a set of values that a result can have (R5 P2, D22). It is a JSO
 | WORK.OPTION | The field `maxWork` sets the limit, and `Infinity` removes it. `mergeMachines` keeps it as one value (MACHINE.MERGE). |
 | WORK.HOST | An application of a closure by an operation of the host counts one point, as an application by `call` does. |
 | WORK.RUN | A run has the count and the error of an evaluation. `plan.run`, `run` and `referenceRun` give the same result. |
-| WORK.AFTER | A closure can leave its evaluation. After the end of the evaluation, each entry from the host starts a new count. Thus an application by the host stops only for its own work. |
+| WORK.CALLER | The work of a closure goes in the count of the evaluation that runs, also when another evaluation made the closure. The limit is `maxWork` of the machine of the evaluation that runs. An evaluation in an operation of the host has its own count, and the evaluation around it continues its count after it. |
+| WORK.AFTER | A closure can leave its evaluation. After the end of the evaluation, each entry from the host starts a new count. An entry is a call when no evaluation runs. Thus an application by the host stops only for its own work. |
 | WORK.AFTER-EQUATION | A call from the host keeps one count across each runtime of the evaluation. A node that an equation makes in the body of a kept closure adds to the count of the call, and it does not start a new count. The reference evaluates such a node with the machine of the evaluation that made the closure. |
 | WORK.KEEPS | A plan marks the end of its evaluation only if it holds a runner, an evaluator that is a function, or a compiled evaluator with the field `keeps`. Each other plan has the code of a plan without the count. |
 | WORK.PREPARE | `prepare` does no counted work. A fold stops at the first counted point, and a node is a counted point in a fold. Thus a recursion or a tree costs no time in `prepare`. |

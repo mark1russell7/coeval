@@ -37,14 +37,15 @@ import {
   type StopSignal,
   JOURNAL,
   NODE_WORK,
-  WORK_LIMIT,
+  RUNNING,
+  counting,
   heldReason,
   makeContext,
+  overWork,
   permits,
   placeText,
   reachedOf,
   waitedReason,
-  workFailure,
 } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
 
@@ -116,11 +117,9 @@ interface Reading {
 
 /** The count of the work of one evaluation of the reference (WORK.LIMIT). */
 interface Meter {
-  spent: number;
+  work: number;
   /** `true` after the end of the evaluation. Then each entry from the host starts a new count (WORK.AFTER). */
   ended: boolean;
-  /** The count of the applications of closures that run at this time, in each state of the evaluation (WORK.AFTER). */
-  active: number;
 }
 
 /** The state of one evaluation of the reference. */
@@ -142,8 +141,6 @@ interface Env {
   held: number;
   /** The count of the applications of closures that run at this time: the clock of `call` (FORMULA.CALL-DEPTH, D125). */
   applying: number;
-  /** The most work of one evaluation (WORK.LIMIT, D134). */
-  readonly maxWork: number;
   /** The count of the work. An equation of a tree shares the count around it (WORK.EQUATION). */
   readonly meter: Meter;
   /** `true` for an equation of a tree (WORK.NODE). */
@@ -791,8 +788,10 @@ export function reference(machine: Machine, doc: unknown, context: Context = mak
 function evaluateRoot(machine: Machine, doc: unknown, context: Context, options: ReferenceOptions, outer: Reading | undefined, meter: Meter | undefined): Result {
   const at = rootAt(machine, doc, context, options);
   const env = envOf(machine, options, false, at.ctx, outer, meter);
+  const steps = (): Result => within(env, () => evaluateAt(env, at));
   try {
-    return within(env, () => evaluateAt(env, at));
+    // An equation adds to the count of the evaluation that runs. Each other root has its own count (WORK.EQUATION).
+    return env.nested && RUNNING.machine !== undefined ? steps() : entered(env, steps);
   } catch (error) {
     return placed(thrown(error, "the reference"), []);
   } finally {
@@ -801,14 +800,22 @@ function evaluateRoot(machine: Machine, doc: unknown, context: Context, options:
 }
 
 /**
- * WORK.LIMIT: this function adds work to the count of an evaluation. After the end of the evaluation, each entry from
- * the host starts a new count (WORK.AFTER). A count over the limit throws `#WORK!`.
+ * WORK.LIMIT: this function adds work to the count of the evaluation that runs (WORK.CALLER). When no evaluation runs,
+ * the point is an entry from the host. A count over the limit throws `#WORK!`.
  */
-function spend(env: Pick<Env, "maxWork" | "meter" | "applying">, points: number): void {
-  const meter = env.meter;
-  if (meter.ended && meter.active === 0) meter.spent = 0;
-  meter.spent += points;
-  if (meter.spent > env.maxWork) throw new Failure(workFailure(env.maxWork));
+function spend(env: Pick<Env, "machine" | "meter">, points: number): void {
+  if (RUNNING.machine === undefined) {
+    entered(env, () => spend(env, points));
+    return;
+  }
+  const error = overWork(points);
+  if (error !== undefined) throw new Failure(error);
+}
+
+/** WORK.AFTER: this function starts a root or an entry from the host. After the end of the evaluation, the count starts again. */
+function entered<T>(env: Pick<Env, "machine" | "meter">, step: () => T): T {
+  if (env.meter.ended) env.meter.work = 0;
+  return counting(env.meter, env.machine, step);
 }
 
 /**
@@ -855,8 +862,7 @@ function envOf(machine: Machine, options: ReferenceOptions, running: boolean, ro
     scope: { prefix: "", counts: new Map(), alls: 0 },
     held: 0,
     applying: 0,
-    maxWork: machine.maxWork ?? WORK_LIMIT,
-    meter: meter ?? { spent: 0, ended: false, active: 0 },
+    meter: meter ?? { work: 0, ended: false },
     nested: meter !== undefined,
     reading: outer ?? (options.reads === undefined ? undefined : { list: options.reads, root }),
   };
@@ -890,10 +896,12 @@ const STOPPED: unique symbol = /* @__PURE__ */ Symbol("stopped");
  * listens to the signal one time, and it stops to listen at its end (RUN.LISTENER).
  */
 async function driveRun(env: Env, steps: Steps, signal: StopSignal | undefined): Promise<Result> {
+  // WORK.CALLER: the count of the run is open only during a step, and not while the run waits.
+  const turn = <T>(step: () => T): T => entered(env, () => within(env, step));
   const stop = (): Result => {
     const why = signal?.reason ?? "no reason";
     const aborted = fail("#ABORT", `The host stopped the run: ${describe(why)}`, { cause: signal?.reason });
-    within(env, () => stopSteps(steps, aborted));
+    turn(() => stopSteps(steps, aborted));
     return aborted;
   };
   if (signal?.aborted === true) return stop();
@@ -912,17 +920,17 @@ async function driveRun(env: Env, steps: Steps, signal: StopSignal | undefined):
   };
   signal?.addEventListener("abort", listener, { once: true });
   try {
-    let step = within(env, () => steps.next());
+    let step = turn(() => steps.next());
     while (step.done !== true) {
       let input: unknown;
       try {
         input = await settled(step.value);
       } catch (error) {
-        step = within(env, () => steps.throw(error));
+        step = turn(() => steps.throw(error));
         continue;
       }
       if (input === STOPPED) return stop();
-      step = within(env, () => steps.next(input));
+      step = turn(() => steps.next(input));
     }
     return step.value;
   } finally {
@@ -1636,14 +1644,15 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
     const body = partNamed(parts, "body") as Part;
     // FORMULA.CALL-DEPTH: the evaluation that makes the closure counts its applications. A quarter of maxDepth is the limit.
     const maker = activeEnvs[activeEnvs.length - 1];
-    const clock = maker ?? { applying: 0, maxDepth: 1000, maxWork: WORK_LIMIT, meter: { spent: 0, ended: false, active: 0 } };
+    const clock = maker ?? { applying: 0, maxDepth: 1000 };
     const limit = Math.ceil(clock.maxDepth / 4);
     const closure = (...args: readonly unknown[]): unknown => {
+      // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
+      if (RUNNING.machine === undefined && maker !== undefined) return entered(maker, () => closure(...args));
       if (clock.applying >= limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
       // WORK.LIMIT: each application counts one point, after the clock of its depth.
-      spend(clock, 1);
+      if (maker !== undefined) spend(maker, 1);
       clock.applying += 1;
-      clock.meter.active += 1;
       try {
         const scope: Record<string, unknown> = {};
         for (const key of Object.keys(context.names)) setField(scope, key, context.names[key]);
@@ -1656,7 +1665,6 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
         return result.value;
       } finally {
         clock.applying -= 1;
-        clock.meter.active -= 1;
       }
     };
     Object.defineProperty(closure, CLOSURE, { value: { params: names } });

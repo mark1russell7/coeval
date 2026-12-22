@@ -2035,6 +2035,7 @@ interface Runtime {
   readonly running: boolean;
   readonly nested?: boolean;
   spend?(points: number): void;
+  entered?<T>(step: () => T): T;
   resolve(ctx: Context, path: readonly unknown[], options?: ResolveOptions): Resolution;
   effect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Result;
   runEffect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Steps;
