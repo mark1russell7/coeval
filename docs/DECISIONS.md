@@ -7896,3 +7896,28 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The path of an exact kept read still ends at a host thing (READS.CLOSURE). A host thing that gives a reference to another root must be a new thing when that root changes.
 
 **SemVer.** PATCH: a cache discards a closure that it kept in error. No export changes.
+
+## D345 (2026-12-22): a closed part that a document holds at many places compiles two times at most
+
+**Context.** A host can build a document that holds one object at two places. A chain of n levels, where each level holds the level under it two times, has n objects and 2^n ways. `prepare` compiled each way. `decodeValue` compiled and evaluated each way, thus a small document stopped the host.
+
+**Decision.**
+
+- A compilation keeps each object with parts that it read. At the second place, the object compiles again, and the compiler then watches if its code depends on its place. If not, each later place gets the same code (PLAN.SHARED-PART).
+- Code does not depend on its place when the part is closed and pure, and its fold gave a value with no error. An evaluator that reads the field `place` of its input depends on it. The rules of PLAN.FOLD give the first two conditions.
+- The compiler keeps the height of the part, thus the limit of the depth gives the same answer at each place.
+- Each other compilation of an object at one more place counts one point. Past the limit, the plan fails with `#WORK!` (PLAN.SHARED-WORK). An object without parts counts nothing.
+- The limit is the larger one of `maxWork` and `WORK_LIMIT`. A host sets a small `maxWork` for the closures of an evaluation, and a usual document must compile there.
+- `decodeValue` evaluates its document one time. Thus a closed part keeps the value of its fold also when that value is not plain data, for example a date (EXT.SHARED).
+
+**Why.** An error, a trace and the address of an effect hold a place. Shared code gives the place of its first way. The watch at the second place finds each such case, and a document without shared objects pays only for the map.
+
+**Alternatives.**
+
+- The code of the first place for each later place. The first compilation then needs the watch for each document, also without a shared object.
+- One code for each object, and a new place for its errors. An evaluator can put its place in a value, thus this does not find each case.
+- Only the count of work. A document that shares a large literal then fails, and its value is small.
+
+**Limits.** A part with a free name compiles one time for each place, and its evaluation also reads each way. The count stops the compilation. The reference interpreter and the stepper read each way to a shared part.
+
+**SemVer.** MINOR: a document with more than 200000 repeated open parts gives `#WORK!`. Before 1.0.0 a change of a result raises MINOR.

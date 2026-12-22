@@ -1929,10 +1929,32 @@ interface Compiler {
   readonly fixed: Readonly<Record<string, unknown>> | undefined;
   /** The types of the boundaries by their place, or `undefined` when the plan has no guard (PLAN.GUARD). */
   readonly guards: ReadonlyMap<string, ValueType> | undefined;
+  /** `true` when the plan evaluates one time only. Then a part can keep a value that is not plain data (EXT.SHARED). */
+  readonly once: boolean;
   /** The runtime of the folds of this compilation. The first fold makes it. */
   probe?: Probe;
   /** `true` when a document of this compilation can use its runtime after the end of the evaluation (WORK.KEEPS). */
   keeps?: boolean;
+  /**
+   * Each object with parts that this compilation read, with its shared code when it has one (PLAN.SHARED-PART). The
+   * value `null` marks an object without shared code.
+   */
+  readonly seen: Map<object, SharedPart | null>;
+  /** The count of the objects with parts that compiled again (PLAN.SHARED-WORK). */
+  again: number;
+  /** The deepest document of the subtree that compiles at this time. */
+  deepest: number;
+  /** `true` when a document of the subtree that compiles at this time read its place, or has an error with a place. */
+  placed: boolean;
+}
+
+/** The code of an object that a document holds at more than one place (PLAN.SHARED-PART). */
+interface SharedPart {
+  /** The declared type of the object. Another declared type reads the object as another document. */
+  readonly declared: string | undefined;
+  readonly compiled: Compiled;
+  /** The count of the levels of documents under the object. */
+  readonly height: number;
 }
 
 function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode, reason: string): Compiled {
@@ -1941,6 +1963,7 @@ function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode
 
 /** This function gives the code of a document that fails with one result at each evaluation. */
 function failingWith(c: Compiler, meta: Meta, result: Result): Compiled {
+  c.placed = true;
   const plain: Code = () => result;
   return finish(c, meta, plain, undefined);
 }
@@ -2002,7 +2025,39 @@ function finish(c: Compiler, meta: Meta, code: Code, steps: RunCode | undefined)
 /** The meta of a node of a compilation without a trace. Only a trace reads the meta of a node. */
 const NO_META: Meta = /* @__PURE__ */ Object.freeze({ path: [], doc: { type: "?", value: null }, declared: false, answer: NO_ANSWER, side: "derive" });
 
-function compileNode(c: Compiler, value: unknown, place: readonly Key[], declared: string | undefined, depth: number, address = false): Compiled {
+/**
+ * This function compiles a part. An object that the document holds at more than one place compiles two times at most,
+ * when its code does not depend on its place. The second compilation finds this. Thus an object at
+ * one place costs only its entry in the map (PLAN.SHARED-PART). Each other compilation again adds to one count (PLAN.SHARED-WORK).
+ *
+ * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
+ */
+function compilePart(c: Compiler, value: unknown, place: readonly Key[], declared: string | undefined, depth: number, address: boolean): Compiled {
+  if (typeof value !== "object" || value === null) return compileNode(c, value, place, declared, depth, address);
+  const shared = c.seen.get(value);
+  if (shared === undefined) return compileNode(c, value, place, declared, depth, address);
+  if (shared !== null && shared.declared === declared && depth + shared.height <= c.maxDepth) {
+    c.deepest = Math.max(c.deepest, depth + shared.height);
+    return shared.compiled;
+  }
+  c.again += 1;
+  // A small maxWork limits the closures of an evaluation. It must not stop the compilation of a usual document.
+  const limit = Math.max(c.machine.maxWork ?? WORK_LIMIT, WORK_LIMIT);
+  if (c.again > limit) throw new Failure(workFailure(limit));
+  // A trace, a guard and an address have the place of the document in them.
+  if (!c.fold || c.guards !== undefined || address) return compileNode(c, value, place, declared, depth, address);
+  const { deepest, placed: before } = c;
+  c.deepest = depth;
+  c.placed = false;
+  const compiled = compileNode(c, value, place, declared, depth, address, true);
+  if (!c.placed && compiled.fixed === true) c.seen.set(value, { declared, compiled, height: c.deepest - depth });
+  c.deepest = Math.max(c.deepest, deepest);
+  c.placed ||= before;
+  return compiled;
+}
+
+function compileNode(c: Compiler, value: unknown, place: readonly Key[], declared: string | undefined, depth: number, address = false, again = false): Compiled {
+  if (depth > c.deepest) c.deepest = depth;
   const world = c.machine.world;
   const read = partsOf(world, value, declared);
   if (!read.ok) {
@@ -2041,10 +2096,11 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   if (!split.ok) return failing(c, meta, place, "#VALUE!", split.reason);
   // The free names of each part, for the fold of this document (PLAN.FOLD). A plan without folds does not collect them.
   const frees: (readonly string[] | undefined)[] | undefined = c.fold ? [] : undefined;
+  if (split.parts.length > 0 && !again && typeof value === "object" && value !== null) c.seen.set(value, null);
   const parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
+    const own = compilePart(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
     const compiled = rules.length === 0 ? own : gated(rules, own);
@@ -2068,6 +2124,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
     fill: fillOf(split, doc),
     ...(address ? { address: true } : {}),
   };
+  if (again) watchPlace(c, input);
   // A compiler that throws fails its own document when that document evaluates, with its place (PLAN.FAIL-LATE).
   if (runner !== undefined) {
     c.keeps = true;
@@ -2193,6 +2250,8 @@ class Probe implements Runtime {
   readonly nested = true;
   /** The count of the names that the part read. */
   reads = 0;
+  /** `true` after a document in the part gave an error. The value of the part can then hold the place of the error. */
+  failed = false;
   /**
    * The context of the folded part. Its roots `self`, `event` and `names` are traps: a direct read of a field
    * refuses the fold, as a resolution of these roots does. A copy of the record of the names reads no field.
@@ -2303,21 +2362,27 @@ function folded(c: Compiler, done: Compiled, fixed: readonly string[] | undefine
   const probe = (c.probe ??= new Probe(c.machine));
   probe.refused = false;
   probe.reads = 0;
+  probe.failed = false;
   let constant: Result | undefined;
+  let clean = false;
   try {
     const root = fixed === undefined ? probe.root : probe.fixedRoot(c.fixed as Readonly<Record<string, unknown>>);
     const result = done.code(root, probe);
-    if (!probe.refused && (result.ok || result.error.code !== "#DEPTH!")) constant = sharedCopy(result) as Result | undefined;
+    clean = result.ok;
+    if (!probe.refused && (result.ok || result.error.code !== "#DEPTH!")) constant = (sharedCopy(result) as Result | undefined) ?? (c.once && clean ? result : undefined);
   } catch {
     constant = undefined;
   }
-  if (constant === undefined) return { code: done.code, run: done.run };
+  // The part is pure and closed, thus each evaluation takes the way of this one. Without an error, no place can show.
+  const steady = fixed === undefined && !probe.refused && !probe.failed && clean;
+  if (constant === undefined) return steady ? { code: done.code, run: done.run, fixed: true } : { code: done.code, run: done.run };
   const value = constant;
+  if (!value.ok) c.placed = true;
   const original = done.code;
   if (fixed !== undefined) return { code: fixedCode(fixed, c.fixed as Readonly<Record<string, unknown>>, value, original), run: undefined, free: fixed };
-  if (probe.reads === 0) return { code: () => value, run: undefined, free: CLOSED };
+  if (probe.reads === 0) return { code: () => value, run: undefined, free: CLOSED, fixed: steady };
   // The part reads its own names. A list of reads gets each read, thus the code evaluates again (READS.RECORD).
-  return { code: (ctx, rt) => (rt instanceof Session && !rt.traced && !rt.recording ? value : original(ctx, rt)), run: undefined, free: CLOSED };
+  return { code: (ctx, rt) => (rt instanceof Session && !rt.traced && !rt.recording ? value : original(ctx, rt)), run: undefined, free: CLOSED, fixed: steady };
 }
 
 /**
@@ -2548,8 +2613,12 @@ export function totalCode(code: Code): Code {
 function placedCode(inner: Code, place: readonly Key[], name: string): Code {
   return (ctx, rt) => {
     try {
-      return placed(inner(granted(ctx), rt), place);
+      const result = inner(granted(ctx), rt);
+      if (result.ok) return result;
+      if (rt instanceof Probe) rt.failed = true;
+      return placed(result, place);
     } catch (error) {
+      if (rt instanceof Probe) rt.failed = true;
       return placed(thrown(error, `the evaluator ${name}`), place);
     }
   };
@@ -2658,6 +2727,18 @@ interface Compiled {
    * `undefined` marks a document that cannot fold, or a plan without folds (PLAN.FOLD).
    */
   readonly free?: readonly string[];
+  /** `true` for a closed pure document that gave a value with no error in its fold (PLAN.SHARED-PART). */
+  readonly fixed?: boolean;
+}
+
+/** This function tells the compiler when the code of a document reads its place (PLAN.SHARED-PART). */
+function watchPlace(c: Compiler, input: CompileInput): void {
+  const place = input.place;
+  const get = (): readonly Key[] => {
+    c.placed = true;
+    return place;
+  };
+  Object.defineProperty(input, "place", { enumerable: true, configurable: true, get });
 }
 
 /** This function gives the steps of a run of an evaluator. The code runs at the first step, and it does not wait. */
@@ -2824,13 +2905,31 @@ export function rootContext(machine: Machine, ctx: Context): Context {
  * @returns The plan.
  */
 export function prepare(machine: Machine, doc: unknown, options: PrepareOptions = {}): Plan {
+  return planOf(machine, doc, options, false);
+}
+
+/**
+ * This function evaluates a document one time in an empty context. A closed pure part keeps its value from the
+ * compilation, also when the value is not plain data. Thus a part at many places evaluates one time (EXT.SHARED). The
+ * package does not export it.
+ *
+ * @param machine - The world and the code of the evaluators.
+ * @param doc - The document, as JSON.
+ * @param declaredType - The type of a bare root value.
+ * @returns The result.
+ */
+export function evaluateOnce(machine: Machine, doc: unknown, declaredType: string): Result {
+  return planOf(machine, doc, { declaredType }, true).evaluate(makeContext());
+}
+
+function planOf(machine: Machine, doc: unknown, options: PrepareOptions, once: boolean): Plan {
   const verb = options.verb ?? "eval";
   const noAnswer: Answer = verb === "eval" ? NO_ANSWER : { verb, error: "no-answer", steps: [] };
   const traced = options.trace === true;
   const fold = !traced && options.fold !== false;
   const fixed = fold ? fixedNamesOf(options.fixed?.names) : undefined;
   const guards = options.guards === undefined || options.guards.length === 0 ? undefined : new Map(options.guards.map((each) => [guardKey(each.place), each.type]));
-  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards };
+  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, seen: new Map(), again: 0, deepest: 0, placed: false, once };
   let root: Compiled;
   try {
     root = compileNode(c, doc, [], options.declaredType, 0);
