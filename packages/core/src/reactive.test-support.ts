@@ -43,14 +43,16 @@ export function evaluationLog(): { readonly log: string[]; readonly selfOf: (id:
   };
 }
 
-/** The count of the parts of the agreement of one engine. Each part examines 250 runs with its own seeds (D96). */
-export const AGREE_PARTS = 4;
+/** The count of the parts of the agreement of one engine. */
+export const AGREE_PARTS = 8;
+/** The runs of each part, with their own seeds. A part takes approximately 0.5 s or less, as D96 asks. */
+const PART_RUNS = 125;
 
 const SELVES: NonNullable<AgreeScheduleOptions["selves"]> = [{ a: 1, b: 2 }, { a: 1, b: 3 }, { a: 2 }];
 
 /** This function examines one part of the agreement. The odd parts give each node its own `self`. */
 export function agreePart(engine: ScheduleEngineFactory, part: number, seed: number): { readonly compared: number; readonly cycles: number; readonly runs: number } {
-  const outcome = agreeSchedule(engine, { count: 250, steps: 30, seed: seed + part * 250, ...(part % 2 === 1 ? { selves: SELVES } : {}) });
+  const outcome = agreeSchedule(engine, { count: PART_RUNS, steps: 30, seed: seed + part * PART_RUNS, ...(part % 2 === 1 ? { selves: SELVES } : {}) });
   expect(outcome).toMatchObject({ ok: true });
   if (!outcome.ok) throw new Error("not reached");
   return outcome.counts;

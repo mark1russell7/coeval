@@ -23,7 +23,7 @@ describe("the reactive schedules on the signals of Preact", () => {
   for (const [name, make] of [["push-pull", pushPullSchedule], ["push", pushSchedule]] as const) {
     const totals = { compared: 0, cycles: 0, runs: 0, parts: 0 };
     for (let part = 0; part < AGREE_PARTS; part += 1) {
-      it(`[SCHED.OUTSIDE-ENGINE] agreeSchedule finds no stale answer in the ${name} schedule on Preact: part ${part + 1} of ${AGREE_PARTS}`, () => {
+      it(`[SCHED.OUTSIDE-ENGINE] agreeSchedule finds no stale answer in the ${name} schedule on Preact, part ${part + 1} of ${AGREE_PARTS}`, () => {
         const counts = agreePart((machine, start) => make(machine, { ...optionsOf(start), signals: preact }), part, 7_300_003);
         totals.compared += counts.compared;
         totals.cycles += counts.cycles;
@@ -80,8 +80,8 @@ describe("the reactive schedules on the signals of Preact", () => {
     end();
   });
 
-  it("[SCHED.OUTSIDE-ENGINE] a chain of 20000 nodes on Preact uses no stack of the host", () => {
-    const size = 20_000;
+  it("[SCHED.OUTSIDE-ENGINE] a chain of 4000 nodes on Preact uses no stack of the host", () => {
+    const size = 4000;
     const target = pushSchedule(STD_MACHINE, { signals: preact });
     target.set("n0", num(1));
     for (let n = 1; n < size; n += 1) target.set(`n${n}`, add(ref("world", `n${n - 1}`), 1));

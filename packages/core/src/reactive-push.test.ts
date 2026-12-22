@@ -47,9 +47,9 @@ function watch(target: PushSchedule, ...ids: readonly string[]): { readonly id: 
 describe("the push schedule by height", () => {
   const totals = { compared: 0, cycles: 0, runs: 0, parts: 0 };
   for (let part = 0; part < AGREE_PARTS; part += 1) {
-    // The first two parts observe each node. The other parts observe two nodes, and they demand the rest.
-    const observes = part < 2 ? (): boolean => true : (id: string): boolean => id === "p" || id === "r";
-    it(`[SCHED.PUSH-HEIGHT] agreeSchedule finds no stale answer in the results of the listeners: part ${part + 1} of ${AGREE_PARTS}`, () => {
+    // The first half of the parts observes each node. The other parts observe two nodes, and they demand the rest.
+    const observes = part < AGREE_PARTS / 2 ? (): boolean => true : (id: string): boolean => id === "p" || id === "r";
+    it(`[SCHED.PUSH-HEIGHT] agreeSchedule finds no stale answer in the results of the listeners, part ${part + 1} of ${AGREE_PARTS}`, () => {
       const counts = agreePart(pushEngine(observes), part, 7_200_007);
       totals.compared += counts.compared;
       totals.cycles += counts.cycles;

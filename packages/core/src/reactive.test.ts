@@ -1,7 +1,7 @@
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
-import { type HostThing, type Perform, STD_MACHINE, THING, agreeSchedule, context, ok, schedule } from "./index.ts";
+import { type HostThing, type Json, type Perform, STD_MACHINE, THING, agreeSchedule, context, ok, schedule } from "./index.ts";
 import { AGREE_PARTS, add, agreePart, evaluationLog, ifDoc, num, optionsOf, probe, ref, store } from "./reactive.test-support.ts";
 import {
   type ReactiveSchedule,
@@ -17,7 +17,7 @@ import {
 describe("the push-pull schedule", () => {
   const totals = { compared: 0, cycles: 0, runs: 0, parts: 0 };
   for (let part = 0; part < AGREE_PARTS; part += 1) {
-    it(`[SCHED.PUSH-PULL] agreeSchedule finds no stale answer in the push-pull schedule: part ${part + 1} of ${AGREE_PARTS}`, () => {
+    it(`[SCHED.PUSH-PULL] agreeSchedule finds no stale answer in the push-pull schedule, part ${part + 1} of ${AGREE_PARTS}`, () => {
       const counts = agreePart((machine, start) => pushPullSchedule(machine, optionsOf(start)), part, 7_100_003);
       totals.compared += counts.compared;
       totals.cycles += counts.cycles;
@@ -95,29 +95,39 @@ describe("the push-pull schedule", () => {
     expect(target.counts.compiles).toBe(before.compiles);
   });
 
-  it("[SCHED.PUSH-PULL] a chain of 20000 nodes and a lazy chain use no stack of the host, and a long cycle gives #CYCLE!", () => {
-    const size = 20_000;
-    const positive = { type: "greater", value: [1, 0] };
-    const eager = pushPullSchedule(STD_MACHINE);
-    const lazy = pushPullSchedule(STD_MACHINE);
-    eager.set("n0", num(1));
-    lazy.set("n0", num(1));
-    for (let n = 1; n < size; n += 1) {
-      eager.set(`n${n}`, add(ref("world", `n${n - 1}`), 1));
-      lazy.set(`n${n}`, ifDoc(positive, ref("world", `n${n - 1}`), 0));
-    }
+  describe("a chain of 4000 nodes", () => {
+    // SCHED.LONG-CHAIN shows that 2000 lazy nodes are too many for the stack of the host. This chain has twice that length.
+    const size = 4000;
     const last = `n${size - 1}`;
-    expect(eager.read(last)).toEqual(ok(size));
-    expect(eager.counts.evaluations).toBe(size);
-    expect(lazy.read(last)).toEqual(ok(1));
-    // Each evaluation enters a node or finishes a node.
-    expect(lazy.counts.evaluations).toBeLessThan(2 * size);
-    eager.set("n0", num(2));
-    expect(eager.read(last)).toEqual(ok(size + 1));
-    eager.set("n0", ref("world", last));
-    expect(eager.read("n7")).toMatchObject({ ok: false, error: { code: "#CYCLE!" } });
-    eager.set("n0", num(1));
-    expect(eager.read(last)).toEqual(ok(size));
+    const chainOf = (link: (below: Json) => Json): ReactiveSchedule => {
+      const target = pushPullSchedule(STD_MACHINE);
+      target.set("n0", num(1));
+      for (let n = 1; n < size; n += 1) target.set(`n${n}`, link(ref("world", `n${n - 1}`)));
+      return target;
+    };
+
+    it("[SCHED.PUSH-PULL] a chain of 4000 nodes evaluates each node one time and uses no stack of the host", () => {
+      const target = chainOf((below) => add(below, 1));
+      expect(target.read(last)).toEqual(ok(size));
+      expect(target.counts.evaluations).toBe(size);
+      target.set("n0", num(2));
+      expect(target.read(last)).toEqual(ok(size + 1));
+    });
+
+    it("[SCHED.PUSH-PULL] a lazy chain of 4000 nodes uses no stack of the host", () => {
+      const target = chainOf((below) => ifDoc({ type: "greater", value: [1, 0] }, below, 0));
+      expect(target.read(last)).toEqual(ok(1));
+      // Each evaluation enters a node or finishes a node.
+      expect(target.counts.evaluations).toBeLessThan(2 * size);
+    });
+
+    it("[SCHED.PUSH-PULL] a cycle of 4000 nodes gives #CYCLE!, and a change that opens it gives the values again", () => {
+      const target = chainOf((below) => add(below, 1));
+      target.set("n0", ref("world", last));
+      expect(target.read("n7")).toMatchObject({ ok: false, error: { code: "#CYCLE!" } });
+      target.set("n0", num(1));
+      expect(target.read(last)).toEqual(ok(size));
+    });
   });
 
   it("[SCHED.PUSH-PULL] a read of the whole root follows the set of the nodes", () => {
