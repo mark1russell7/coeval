@@ -1,6 +1,6 @@
-import { type Json, isEnvelope, isRecord } from "./doc.ts";
-import { type Result, describe, fail, ok } from "./errors.ts";
-import { type Machine, evaluateOnce } from "./evaluate.ts";
+import { type Json, type Key, docEquals, isEnvelope, isRecord } from "./doc.ts";
+import { type Result, describe, fail, ok, placed } from "./errors.ts";
+import type { Machine } from "./evaluate.ts";
 import { type Domain, type DomainCodec, domainOf, lineOf, member } from "./types.ts";
 
 /*
@@ -63,7 +63,7 @@ export function domainTypeOf(data: unknown, domains: Domains): string {
 }
 
 /** This function sets an own data property. Only the key `__proto__` needs `defineProperty`. */
-function setOwn(target: Record<string, Json>, key: string, value: Json): void {
+function setOwn(target: Record<string, unknown>, key: string, value: unknown): void {
   if (key === "__proto__") Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
   else target[key] = value;
 }
@@ -256,14 +256,140 @@ function codecOrder(domains: Domains): readonly (readonly [string, DomainCodec])
 }
 
 /**
- * This function reads a document of `encodeValue` again: it evaluates the document as a term, in an empty context.
- * A bare root value is a literal. An object that the document holds at many places gives two values at most
- * (EXT.SHARED).
- *
- * @param machine - A machine of the formula kit, with the domains of the document.
- * @param doc - The document.
- * @returns The value, or the error of the evaluation.
+ * This function tells if a document holds only JSON values, with the rule of `isJson`. A cycle is not JSON. The walk is
+ * a loop, and it visits each container one time.
  */
-export function decodeValue(machine: Machine, doc: unknown): Result {
-  return evaluateOnce(machine, doc, "lit");
+function holdsJson(root: unknown): boolean {
+  // A container is `true` while the walk is in it. Its second place on the stack ends it.
+  const state = new Map<object, boolean>();
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const value = stack.pop();
+    if (value === null || typeof value === "string" || typeof value === "boolean") continue;
+    if (typeof value === "number") {
+      if (!Number.isFinite(value) || Object.is(value, -0)) return false;
+      continue;
+    }
+    if (!Array.isArray(value) && !isRecord(value)) return false;
+    const inside = state.get(value);
+    if (inside === false) continue;
+    state.set(value, inside === undefined);
+    if (inside === true) continue;
+    stack.push(value);
+    for (const item of Array.isArray(value) ? (value as readonly unknown[]) : Object.values(value)) {
+      if (typeof item === "object" && item !== null && state.get(item) === true) return false;
+      stack.push(item);
+    }
+  }
+  return true;
+}
+
+/** A construct `list` or `record` that `decodeValue` reads: its items, and the value that it makes. */
+interface Reading {
+  readonly doc: object;
+  readonly source: object;
+  /** The keys of a record. A list has `undefined`. */
+  readonly keys: readonly string[] | undefined;
+  readonly size: number;
+  /** The index of the item that the walk reads. */
+  at: number;
+  readonly out: unknown[] | Record<string, unknown>;
+}
+
+/** This function gives the key of the item that the walk reads. */
+function readingKey(reading: Reading): Key {
+  return reading.keys === undefined ? reading.at : (reading.keys[reading.at] as string);
+}
+
+/** This function puts a value at the item that the walk reads, and steps on. */
+function keep(reading: Reading, value: unknown): void {
+  if (reading.keys === undefined) (reading.out as unknown[]).push(value);
+  else setOwn(reading.out as Record<string, unknown>, reading.keys[reading.at] as string, value);
+  reading.at += 1;
+}
+
+/** This function starts the read of a construct `list` or `record`. Each other document gives `undefined`. */
+function readingOf(doc: unknown): Reading | undefined {
+  if (!isEnvelope(doc) || Object.keys(doc).length !== 2) return undefined;
+  const source: unknown = doc.value;
+  if (doc.type === "list" && Array.isArray(source)) return { doc, source, keys: undefined, size: source.length, at: 0, out: [] };
+  if (doc.type !== "record" || !isRecord(source)) return undefined;
+  const keys = Object.keys(source);
+  return { doc, source, keys, size: keys.length, at: 0, out: {} };
+}
+
+/** This function reads a document that is not a construct `list` or `record`. */
+function readLeaf(doc: unknown, domains: Domains): Result {
+  if (!isEnvelope(doc)) return holdsJson(doc) ? ok(doc) : fail("#VALUE!", "A value without a type must be JSON.");
+  const { type, value } = doc;
+  if (Object.keys(doc).length === 2) {
+    if (type === "lit" && holdsJson(value)) return ok(value);
+    if (docEquals(type, ["ext", "undefined"]) && value === null) return ok(undefined);
+    if (docEquals(type, ["ext", "number"])) return decodeNumber(value);
+    if (docEquals(type, ["ext", "domain"]) && holdsJson(value)) return decodeDomain(value as Json, domains);
+  }
+  return fail("#VALUE!", "The document is not a form of encodeValue: JSON, lit, list, record, ext.undefined, ext.number or ext.domain.");
+}
+
+/**
+ * This function reads the value of an extension `ext.number`: the text of a number that JSON cannot write.
+ *
+ * @param data - The value of the extension document.
+ * @returns The number, or `#VALUE!` for each other value.
+ */
+export function decodeNumber(data: unknown): Result {
+  if (data === "NaN") return ok(Number.NaN);
+  if (data === "Infinity") return ok(Number.POSITIVE_INFINITY);
+  if (data === "-Infinity") return ok(Number.NEGATIVE_INFINITY);
+  if (data === "-0") return ok(-0);
+  return fail("#VALUE!", "The value of ext.number is NaN, Infinity, -Infinity or -0.");
+}
+
+/**
+ * This function reads a document of `encodeValue` again (EXT.DECODE). It reads only the forms that `encodeValue`
+ * writes: JSON, `lit`, `list`, `record`, `ext.undefined`, `ext.number` and `ext.domain`. Each other document gives
+ * `#VALUE!`. Thus the document of another program causes no evaluation: no call, no effect and no closure.
+ *
+ * The walk is a loop, and its work grows with the size of the document. Thus a document of any depth gives a value. An
+ * object that the document holds at many places decodes one time, and each place gets the same value (EXT.SHARED).
+ *
+ * @param machine - The machine, or only its domains.
+ * @param doc - The document.
+ * @returns The value, `#NAME?` for a domain without a codec, or `#VALUE!`. The error has the place of the part.
+ */
+export function decodeValue(machine: Pick<Machine, "domains">, doc: unknown): Result {
+  const stack: Reading[] = [];
+  const open = new Set<object>();
+  const done = new Map<object, unknown>();
+  const refuse = (result: Result): Result => placed(result, stack.map(readingKey));
+  let next: unknown = doc;
+  for (;;) {
+    const shared = typeof next === "object" && next !== null ? next : undefined;
+    const known = shared !== undefined && done.has(shared);
+    const inner = known ? undefined : readingOf(next);
+    let top = stack.at(-1);
+    if (inner === undefined) {
+      const leaf = known ? ok(done.get(shared)) : readLeaf(next, machine.domains);
+      if (!leaf.ok) return refuse(leaf);
+      if (top === undefined) return leaf;
+      if (shared !== undefined) done.set(shared, leaf.value);
+      keep(top, leaf.value);
+    } else {
+      if (open.has(inner.source)) return refuse(fail("#VALUE!", "The document has a cycle."));
+      open.add(inner.source);
+      stack.push(inner);
+      top = inner;
+    }
+    // The walk leaves each construct that has each of its items.
+    while (top.at === top.size) {
+      open.delete(top.source);
+      done.set(top.doc, top.out);
+      stack.pop();
+      const outer = stack.at(-1);
+      if (outer === undefined) return ok(top.out);
+      keep(outer, top.out);
+      top = outer;
+    }
+    next = (top.source as Readonly<Record<Key, unknown>>)[readingKey(top)];
+  }
 }

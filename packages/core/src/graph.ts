@@ -1,4 +1,4 @@
-import { strongComponentsCompact } from "@mark1russell7/collections/graph";
+import { type StrongComponents, componentHeights, cyclicComponents, postorder, reachableCompact, strongComponentsCompact } from "@mark1russell7/collections/graph";
 import type { Side } from "./world.ts";
 
 /*
@@ -102,29 +102,13 @@ function indexed<Id>(graph: NodeGraph<Id>, options: GraphOptions): Indexed<Id> {
   return { ids, size: unknown ? count + 1 : count, start, targets: Int32Array.from(targets), all: unknown ? count : -1 };
 }
 
-/** The strongly connected components of an indexed graph. */
-interface Strong {
-  /** The number of the component of each node. */
-  readonly of: Int32Array;
-  /** The nodes of each component. Each component comes after each component that it reaches. */
-  readonly list: readonly (readonly number[])[];
-}
-
 /**
  * This function finds the strongly connected components with `strongComponentsCompact` of
  * `@mark1russell7/collections` (K249). The search keeps its own stack, thus a long chain does not overflow the stack
  * of the host. Each component comes after each component that its nodes reach: the deepest component comes first.
  */
-function strong(graph: Indexed<unknown>): Strong {
+function strong(graph: Indexed<unknown>): StrongComponents {
   return strongComponentsCompact(graph.size, graph.start, graph.targets);
-}
-
-/** This function tells if a component has a cycle: two or more nodes, or one node with an edge to itself. */
-function cyclic(graph: Indexed<unknown>, members: readonly number[]): boolean {
-  if (members.length > 1) return true;
-  const node = members[0] as number;
-  for (let edge = graph.start[node] as number; edge < (graph.start[node + 1] as number); edge += 1) if (graph.targets[edge] === node) return true;
-  return false;
 }
 
 /** This function gives the names of the nodes of a component, without the node `all`. */
@@ -132,25 +116,6 @@ function named<Id>(graph: Indexed<Id>, members: readonly number[]): Id[] {
   const out: Id[] = [];
   for (const member of members) if (member !== graph.all) out.push(graph.ids[member] as Id);
   return out;
-}
-
-/** This function gives the height of each component, in the order of `strong`. The node `all` adds no height. */
-function heightsOf(graph: Indexed<unknown>, found: Strong): Int32Array {
-  const { start, targets } = graph;
-  const heights = new Int32Array(found.list.length);
-  found.list.forEach((members, component) => {
-    let highest = -1;
-    let real = false;
-    for (const node of members) {
-      if (node !== graph.all) real = true;
-      for (let edge = start[node] as number; edge < (start[node + 1] as number); edge += 1) {
-        const other = found.of[targets[edge] as number] as number;
-        if (other !== component && (heights[other] as number) > highest) highest = heights[other] as number;
-      }
-    }
-    heights[component] = real ? highest + 1 : highest;
-  });
-  return heights;
 }
 
 /**
@@ -191,7 +156,7 @@ export function components<Id>(graph: NodeGraph<Id>, options: GraphOptions = {})
 export function heights<Id>(graph: NodeGraph<Id>, options: GraphOptions = {}): ReadonlyMap<Id, number> {
   const index = indexed(graph, options);
   const found = strong(index);
-  const levels = heightsOf(index, found);
+  const levels = componentHeights(found, index.start, index.targets, { isJoint: (node) => node === index.all });
   const out = new Map<Id, number>();
   index.ids.forEach((id, node) => out.set(id, levels[found.of[node] as number] as number));
   return out;
@@ -229,23 +194,12 @@ export function necessary<Id>(graph: NodeGraph<Id>, observed: Iterable<Id>, opti
   const index = indexed(graph, options);
   const numbers = new Map<Id, number>();
   index.ids.forEach((id, node) => numbers.set(id, node));
-  const seen = new Uint8Array(index.size);
-  const work: number[] = [];
+  const from: number[] = [];
   for (const id of observed) {
     const node = numbers.get(id);
-    if (node === undefined || seen[node] === 1) continue;
-    seen[node] = 1;
-    work.push(node);
+    if (node !== undefined) from.push(node);
   }
-  while (work.length > 0) {
-    const node = work.pop() as number;
-    for (let edge = index.start[node] as number; edge < (index.start[node + 1] as number); edge += 1) {
-      const to = index.targets[edge] as number;
-      if (seen[to] === 1) continue;
-      seen[to] = 1;
-      work.push(to);
-    }
-  }
+  const seen = reachableCompact(index.size, index.start, index.targets, from);
   const out = new Set<Id>();
   index.ids.forEach((id, node) => {
     if (seen[node] === 1) out.add(id);
@@ -271,16 +225,19 @@ export function cycles<Id>(graph: NodeGraph<Id>): readonly GraphCycle<Id>[] {
   const eager = indexed(graph, { eager: true });
   // The certain cycles, by the component of all the edges that holds them.
   const inside = new Map<number, (readonly number[])[]>();
-  for (const members of strong(eager).list) {
-    if (!cyclic(eager, members)) continue;
+  const eagerFound = strong(eager);
+  const eagerCyclic = cyclicComponents(eagerFound, eager.start, eager.targets);
+  for (const [index, members] of eagerFound.list.entries()) {
+    if (eagerCyclic[index] !== true) continue;
     const component = found.of[members[0] as number] as number;
     const list = inside.get(component);
     if (list === undefined) inside.set(component, [members]);
     else list.push(members);
   }
   const out: GraphCycle<Id>[] = [];
+  const everyCyclic = cyclicComponents(found, every.start, every.targets);
   found.list.forEach((members, component) => {
-    if (!cyclic(every, members)) return;
+    if (everyCyclic[component] !== true) return;
     const nodes = named(every, members);
     const certain = inside.get(component) ?? [];
     if (certain.length === 1 && certain[0]?.length === nodes.length) {
@@ -303,38 +260,13 @@ export function cycles<Id>(graph: NodeGraph<Id>): readonly GraphCycle<Id>[] {
  * @returns The nodes, deepest first.
  */
 export function deepestFirst<Id>(from: Id, edgesOf: (id: Id) => readonly GraphEdge<Id>[] | undefined): readonly Id[] {
-  const out: Id[] = [];
-  const first = edgesOf(from);
-  if (first === undefined) return out;
-  const seen = new Set<Id>([from]);
-  const nodes: Id[] = [from];
-  const lists: (readonly GraphEdge<Id>[])[] = [first];
-  const positions: number[] = [0];
-  while (nodes.length > 0) {
-    const top = nodes.length - 1;
-    const edges = lists[top] as readonly GraphEdge<Id>[];
-    let position = positions[top] as number;
-    let entered = false;
-    while (position < edges.length) {
-      const edge = edges[position] as GraphEdge<Id>;
-      position += 1;
-      const to = edge.to;
-      if (edge.lazy || to === undefined || seen.has(to)) continue;
-      seen.add(to);
-      const more = edgesOf(to);
-      if (more === undefined) continue;
-      positions[top] = position;
-      nodes.push(to);
-      lists.push(more);
-      positions.push(0);
-      entered = true;
-      break;
-    }
-    if (entered) continue;
-    const done = nodes.pop() as Id;
-    lists.pop();
-    positions.pop();
-    if (nodes.length > 0) out.push(done);
-  }
-  return out;
+  return postorder(from, (id) => {
+    const edges = edgesOf(id);
+    return edges === undefined ? undefined : eagerTargets(edges);
+  }).slice(0, -1);
+}
+
+/** This function gives the targets of the eager edges with a target, one at a time. */
+function* eagerTargets<Id>(edges: readonly GraphEdge<Id>[]): Generator<Id> {
+  for (const { to, lazy } of edges) if (!lazy && to !== undefined) yield to;
 }

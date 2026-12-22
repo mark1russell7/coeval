@@ -96,6 +96,32 @@ describe("shapes", () => {
     expect(split.fill(["two", "x"])).toEqual({ a: [1, "two"], b: { c: "x" }, d: "text" });
   });
 
+  it("[SHAPE.DEEP-STACK] a deep shape splits a value of 100,000 levels, and its fill keeps the containers without a part", () => {
+    const levels = 100000;
+    let value: Json = { type: "lit", value: 1 };
+    for (let index = 0; index < levels; index += 1) value = index % 2 === 0 ? [value] : { a: value };
+    const beside = { plain: [1] };
+    const split = splitParts({ shape: "deep" }, { x: value, y: beside });
+    expect(split.ok).toBe(true);
+    if (!split.ok) return;
+    expect(split.parts).toHaveLength(1);
+    expect(split.parts[0]?.path).toHaveLength(levels + 1);
+    const filled = split.fill(["one"]) as { readonly x: unknown; readonly y: unknown };
+    expect(filled.y).toBe(beside);
+    let here = filled.x;
+    let depth = 0;
+    for (; typeof here === "object" && here !== null; depth += 1) here = Object.values(here)[0];
+    expect([here, depth]).toEqual(["one", levels]);
+  });
+
+  it("[SHAPE.DEEP-STACK] a list in itself gives a reason and its place, and a list in two places is correct", () => {
+    const ring: Json[] = [1];
+    ring.push({ a: ring });
+    expect(splitParts({ shape: "deep" }, { r: ring })).toMatchObject({ ok: false, reason: "The value holds itself.", at: ["r", 1, "a"] });
+    const twice = [1];
+    expect(splitParts({ shape: "deep" }, [twice, twice])).toMatchObject({ ok: true, data: [[1], [1]] });
+  });
+
   it("[SHAPE.PROTO] a field named __proto__ stays a field", () => {
     const value = JSON.parse('{"__proto__": {"type": "lit", "value": 1}}') as never;
     const split = splitParts({ shape: "map" }, value);

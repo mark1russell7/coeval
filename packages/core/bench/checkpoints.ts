@@ -14,19 +14,15 @@
  */
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { gateLine, gateRecord, gateRunPlace, limitVerdict, timeArm, writeGateLine, writeGateRecord, type GateRecordCase, type LimitOutcome, type PairedTime } from "@mark1russell7/rigor-bench";
-import { freshRun } from "@mark1russell7/rigor-bench/fresh";
 import { ok } from "@mark1russell7/optional";
 import { CHECKPOINT_EVERY, type ChangeAlgebra, type DocAt, isCheckpointVersion, replayAt, type VersionStep } from "../src/versions.ts";
-import { SAMPLES, TARGET_MS } from "./settings.ts";
+import { GATE_ROUNDS, limitGate, type LimitRung, measureArm } from "./limit-gate.ts";
 
 /** One rung of the gate: the count of versions, and the limit of the ratio `checkpoint / full`. */
-export interface Rung {
-  readonly name: string;
+export interface Rung extends LimitRung {
   readonly versions: number;
   /** The version that the replay gives. It is the last one before a checkpoint, so the replay applies the most diffs. */
   readonly at: number;
-  readonly limit: number;
 }
 
 /**
@@ -38,9 +34,6 @@ export const RUNGS: readonly Rung[] = [
   { name: "1,000 versions", versions: 1000, at: 999, limit: 0.4 },
   { name: "100,000 versions", versions: 100_000, at: 99_999, limit: 0.1 },
 ];
-
-/** The rounds of the gate. An interval of the level 0.95 needs 6 rounds or more. */
-export const GATE_ROUNDS = 8;
 
 export type ArmName = "full" | "checkpoint";
 
@@ -88,59 +81,16 @@ export function replayOf(arm: ArmName, rung: Rung): () => Doc {
   };
 }
 
-/** The read of one rung. */
-export interface RungRead {
-  readonly case: string;
-  readonly outcome: LimitOutcome;
-  readonly limit: number;
-  /** The median ratio `checkpoint / full`. */
-  readonly ratio: number;
-}
-
-/** This function gives the outcome of each rung. Each rung has its own limit, and its A/A rounds give its noise. */
-export function rungReads(candidate: readonly PairedTime[], aa: readonly PairedTime[], rungs: readonly Pick<Rung, "name" | "limit">[] = RUNGS): RungRead[] {
-  return rungs.map((rung) => {
-    const own = (records: readonly PairedTime[]): PairedTime[] => records.filter((record) => record.case === rung.name);
-    const verdict = limitVerdict(own(candidate), own(aa), { limit: rung.limit, aaFrom: "rounds" });
-    return { case: rung.name, outcome: verdict.outcome, limit: rung.limit, ratio: verdict.cases[0]?.ratio ?? Number.NaN };
-  });
-}
-
-/** This function gives the cases of the gate record: the ratio and the limit of each rung. A rung with no times has no value. */
-export function checkpointCases(reads: readonly RungRead[]): GateRecordCase[] {
-  return reads.map((read) => ({ case: read.case, outcome: read.outcome, ...(Number.isFinite(read.ratio) ? { value: read.ratio } : {}), limit: read.limit, unit: "ratio" }));
-}
-
-/** This function runs the gate, and prints one line for each rung. The result is `true` when each rung is within its limit. */
-export async function checkpointGate(rounds: number, run: string, flags: readonly string[] = []): Promise<boolean> {
-  const file = fileURLToPath(import.meta.url);
-  const arm = (id: ArmName) => ({ id, command: [process.execPath, ...flags, file, "child", id] });
-  const job = Number(run);
-  const fresh = await freshRun({
-    base: arm("full"),
-    candidates: [arm("checkpoint")],
-    cases: RUNGS.map((rung) => rung.name),
-    rounds,
-    roundOffset: Number.isInteger(job) && job >= 1 ? (job - 1) * rounds : 0,
-    job: run,
-    args: (name) => [String(RUNGS.findIndex((rung) => rung.name === name))],
-  });
-  const reads = rungReads(fresh.pairs["checkpoint"] ?? [], fresh.pairs["full~aa"] ?? []);
-  console.log(`The replay from a checkpoint of each ${String(CHECKPOINT_EVERY)} versions against the full replay (K320, D271), ${String(rounds)} rounds:`);
-  for (const read of reads) console.log(`  ${read.case}: ${read.outcome}, ratio ${read.ratio.toFixed(4)}, limit ${String(read.limit)}.`);
-  const title = "Checkpoint replay gate";
-  const line = gateLine(reads, { title, enforced: true });
-  writeGateLine(line);
-  writeGateRecord(gateRecord({ gate: "checkpoint-replay", title, enforced: true, at: new Date(), ...gateRunPlace(process.env), cases: checkpointCases(reads) }));
-  return line === undefined;
+/** This function runs the gate. The result is `true` when each rung is within its limit. */
+export function checkpointGate(rounds: number, run: string, flags: readonly string[] = []): Promise<boolean> {
+  const intro = `The replay from a checkpoint of each ${String(CHECKPOINT_EVERY)} versions against the full replay (K320, D271)`;
+  return limitGate({ file: import.meta.url, base: "full", candidate: "checkpoint", rungs: RUNGS, id: "checkpoint-replay", title: "Checkpoint replay gate", intro }, rounds, run, flags);
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   if (process.argv[2] === "child") {
     const [arm, rung] = [process.argv[3], RUNGS[Number(process.argv[4])]];
     if ((arm !== "full" && arm !== "checkpoint") || rung === undefined) throw new Error("Give the arm full or checkpoint, and the index of a rung.");
-    const replay = replayOf(arm, rung);
-    const time = timeArm(replay, { samples: SAMPLES, targetMs: TARGET_MS, warmMs: 100 });
-    process.stdout.write(`${JSON.stringify({ ms: time.ms, hash: JSON.stringify(replay()) })}\n`);
+    measureArm(replayOf(arm, rung));
   } else if (!(await checkpointGate(GATE_ROUNDS, process.env["BENCH_RUN"] ?? "1"))) process.exitCode = 1;
 }

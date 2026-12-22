@@ -19,7 +19,9 @@ import {
   type HostThing,
   type Json,
   type Key,
+  type CapsRule,
   type Kind,
+  type PartShape,
   type Machine,
   type MachinePart,
   type Perform,
@@ -322,6 +324,45 @@ const HANDLER_OPTIONS: Omit<GenerateOptions, "seed"> = {
   types: [...Array.from({ length: 10 }, () => "handle"), "log", "trace", "write", "seq", "pure", "if", "add", "ref", "number", "text", "text"].map((kind) => [kind]),
 };
 
+/*
+ * Handlers with rules on their body (HANDLE.PART). The code of `handle` runs under a grant, a grant and a mask, a grant
+ * and an `only`, and no grant.
+ */
+
+const OF_HANDLE = STD_MACHINE.world.kinds["handle"] as Kind;
+
+/** The kind `handle` with an `op` from a list, thus most clauses answer an effect of the standard world. */
+function handler(rules: readonly CapsRule[]): Kind {
+  const op: PartShape = { shape: "one", values: ["log", "write", ["log"], []] };
+  const clause: PartShape = { shape: "record", fields: { op, do: { shape: "term" }, abort: { shape: "term" } }, required: ["op"], closed: true };
+  return { ...OF_HANDLE, parts: { ...(OF_HANDLE.parts as PartShape & { shape: "record" }), fields: { with: { shape: "list", item: clause }, return: { shape: "term" }, body: { shape: "term" } } }, caps: rules };
+}
+
+const GRANT_RULE: CapsRule = { rule: "grant", from: ["with", "*", "op"], in: [["body"]] };
+
+const ruledHandlers: Machine = {
+  ...waiting,
+  world: {
+    ...waiting.world,
+    kinds: {
+      ...waiting.world.kinds,
+      mend: handler([GRANT_RULE]),
+      sealed: handler([GRANT_RULE, { rule: "mask", in: [["body"]] }]),
+      partly: handler([{ rule: "only", caps: ["log"], in: [["body"]] }, GRANT_RULE]),
+      bare: handler([]),
+    },
+  },
+};
+
+const RULED_KINDS = new Set(["mend", "sealed", "partly", "bare"]);
+
+const RULED_OPTIONS: Omit<GenerateOptions, "seed"> = {
+  ...STD_OPTIONS,
+  malformed: 0.01,
+  types: ["mend", "mend", "mend", "sealed", "partly", "bare", "log", "write", "seq", "ref", "number", "pure"].map((kind) => [kind]),
+  hints: (type) => (RULED_KINDS.has(String(type[0])) ? [["log"], ["log"], ["write"], ["seq"], ["mend"], ["ref"], ["number"]] : undefined),
+};
+
 /* The formula kit, with test profiles. */
 
 const calls: unknown[] = [];
@@ -570,6 +611,7 @@ const CONFIGS: readonly Config[] = [
   { name: "standard, a mock of the host", machine: waiting, options: STD_OPTIONS, agree: { strict: true, perform: hostMock } },
   { name: "standard, compiled code that widens", machine: widening, options: WIDENING_OPTIONS, agree: { strict: true, definitions: WIDENING_DEFINITIONS } },
   { name: "standard, handlers of effects", machine: handlers, options: HANDLER_OPTIONS, agree: { strict: true } },
+  { name: "standard, handlers with rules", machine: ruledHandlers, options: RULED_OPTIONS, agree: { strict: true, perform: hostMock } },
   { name: "trees", machine: STD_MACHINE, options: TREE_OPTIONS, agree: { strict: true } },
   ...TREE_CONFIGS,
   {
@@ -1035,6 +1077,16 @@ describe("one meaning", () => {
     for (const kind of ["let", "ops.add", "ops.twice", "double", "shout"]) expect(outcome.kinds.get(kind) ?? 0, kind).toBeGreaterThan(0);
   });
 
+  it("[HANDLE.PART] a kind with a grant, with a grant and a mask, and without a grant gives one result in the plan and in the reference, on generated documents", () => {
+    const config = CONFIGS.find((item) => item.machine === ruledHandlers) as Config;
+    const outcome = outcomeOf(config);
+    expect(report(outcome.findings)).toEqual([]);
+    expect(report(outcome.unchecked)).toEqual([]);
+    for (const kind of RULED_KINDS) expect(outcome.kinds.get(kind) ?? 0, kind).toBeGreaterThan(0);
+    // Some documents get a value, some meet the mask or a missing capability, and some have no grant.
+    for (const code of ["value", "#CAP!", "#VALUE!"]) expect(outcome.codes.get(code) ?? 0, code).toBeGreaterThan(0);
+  });
+
   it("[CAP.NARROW-CODE] compiled code that widens the contexts of its parts agrees with the reference on generated documents, and causes no effect that the root does not permit", () => {
     const config = CONFIGS.find((item) => item.machine === widening) as Config;
     const outcome = outcomeOf(config);
@@ -1167,13 +1219,13 @@ describe("one meaning", () => {
     });
   }
 
-  // The documents of one contract took 3.3 s in CI at COUNT 2000, thus each test examines one part of 1000 documents.
-  const contractParts = Math.ceil(COUNT / 1000);
+  // A part of 1000 documents of one contract took 3.1 s in CI, thus each test examines one part of 500 documents (D96).
+  const contractParts = Math.ceil(COUNT / 500);
   for (const config of TREE_CONFIGS) {
     const totals = { reads: 0, values: 0, cycles: 0, equations: 0, parts: 0 };
     for (let part = 0; part < contractParts; part += 1) {
       it(`[TREE.GRAPH-AGREES] each read of a reference and of an equation along a static edge is an edge of the graph: ${config.name}, part ${part + 1} of ${contractParts}`, () => {
-        const outcome = graphHarness(config, part * 1000, Math.min(COUNT, (part + 1) * 1000));
+        const outcome = graphHarness(config, part * 500, Math.min(COUNT, (part + 1) * 500));
         expect(outcome.misses.slice(0, 5)).toEqual([]);
         totals.reads += outcome.reads;
         totals.values += outcome.values;
@@ -2303,7 +2355,7 @@ describe("agree", () => {
     const overflow = (): Result => fail("#DEPTH!", "The stack overflowed.", { cause: new RangeError("Maximum call stack size exceeded") });
     const doc = { type: "log", value: ["a"] };
     const ctx = context({ caps: ["log"] });
-    const all = ["reference", "traced", "again", "folds", "fixed", "regions"] as const;
+    const all = ["reference", "traced", "again", "folds", "fixed", "regions", "each"] as const;
     expect(agree(STD_MACHINE, doc, ctx, { other: () => overflow() })).toMatchObject({ ok: true, compared: all, waived: ["other"], skipped: [] });
     expect(agree(STD_MACHINE, doc, ctx, { complete: true })).toMatchObject({ ok: true, compared: all, waived: [], skipped: [] });
     expect(agree(STD_MACHINE, doc, ctx, { complete: true, other: () => overflow() })).toMatchObject({ ok: false, tier: "other", reason: "The plan or the tier fills the stack of the host, thus the tier compares nothing." });

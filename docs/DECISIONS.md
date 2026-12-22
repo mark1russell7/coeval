@@ -7978,6 +7978,124 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
 
+## D275 (2026-12-22): a stop unwinds each runner that waits, and a run frees its abort listener
+
+**Context.** K263, from a review. A test on main showed three faults:
+
+- A traced run and `all` drove the steps of their parts by hand. A stop ended the outer steps only. Thus the `finally` code of an inner runner did not run, and the frame of a handler stayed open after an abort.
+- Each run added a listener to its signal and kept it. A signal that serves many runs held each of them.
+- Each wait raced against one promise of the signal, and `all` raced all its items at each turn. A promise that settles late collected one reaction for each step of the run.
+
+**The decision.**
+
+- `tracedRun` and `all` end the steps that wait in a `finally`. Thus a stop goes from the outer runner to each inner runner, and the `finally` code runs from the inside to the outside (RUN.UNWIND).
+- A wait in `finally` code gets no answer, because the run has ended. The stop goes on to the next runner. After 100 such waits the steps stop.
+- A run has one listener on its signal. The listener settles the current wait, and the run removes it at its end (RUN.LISTENER). `StopSignal` has the optional function `removeEventListener`.
+- `all` gives each wait one reaction, which puts the item in a queue (RUN.ALL-QUEUE). Each item that goes on takes one wait of the steps of `all`, also when its own wait settled before.
+- `reference` has the same rules in its own code, and `agreeRun` compares the two.
+
+**Why.** One wait for each item that goes on keeps the order of a replay. The first version took two settled items with one wait. An `all` around it then counted fewer waits in the run than in its replay, and the tests of RUN.REPLAY-ORDER and RUN.AGREES failed.
+
+**Alternatives.**
+
+- A run waits for the `finally` code after an abort. Rejected. A host that aborts wants an end, and an effect that does not settle then holds the run.
+- A `FinalizationRegistry` for the listeners. Rejected. The end of a run is known, and the registry gives no time.
+- `removeEventListener` as a needed function. Rejected. It breaks a host with its own small signal.
+
+**Limits.** An effect in `finally` code reaches the host, but its answer is lost. A signal without `removeEventListener` keeps one listener for each run, as before.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. The `finally` code of a runner runs after an abort, and it did not run in these cases before. Before 1.0.0, a change of behaviour raises MINOR.
+
+## D276 (2026-12-22): the work of a closure goes in the count of the evaluation that runs
+
+**Context.** D134 gives one count of work to each evaluation. A closure of `fn` kept the runtime of the evaluation that made it, and it added its work there. A context can carry a closure from evaluation 1 into evaluation 2. There, `map` applied it. Evaluation 1 had its end before, thus each application was an entry from the host, and it started a new count (WORK.AFTER). Evaluation 2 had no limit for that work.
+
+**The decision.** One record of the module, `RUNNING`, holds the machine of the evaluation that runs and its count (WORK.CALLER). A root evaluation that can add work, each step of a run and each step of the stepper put their count there. At the end, they put back the count around them. A counted point adds to that record, and its limit is `maxWork` of the machine that runs. A call when no evaluation runs is an entry from the host. It starts a new count after the end of the evaluation, as before (WORK.AFTER). Between two steps of a run, it adds to the count of the run.
+
+**Why.** The limit protects the caller: the host that starts evaluation 2 sets the limit of evaluation 2. JavaScript runs one evaluation at a time between two waits, thus one record is sufficient. The record replaces the count of the applications that run, because "no evaluation runs" is the same question.
+
+A plan of references, literals and choices has nothing to count, thus it does not write the record (WORK.QUIET). The first version wrote it for each plan. The speed gate then read a reference 1 to 5 percent slower, and a path from a fixed name 18 to 21 percent slower. A plan that can add work has its own class, thus each other plan keeps its code and its size. The mark is internal, thus an evaluator of a user always opens a count.
+
+The `evaluate` of that class has the lines of its parent, and it opens the count only around the code of the plan. The first form called `super.evaluate` inside the `try`. V8 then compiled the preparation of the context as its own function. In paired local runs, a formula with a fixed name and a free name was 4 to 8 percent slower than before the count. With this form it is 0 to 3 percent slower.
+
+**Alternatives.** An argument with the caller for each closure changes the signature that an operation of the host sees. A record that holds the runtime makes the runtime escape from the code of a plan, and D134 measured the cost of such an escape. Thus the record holds the machine and a number.
+
+**Limits.** The clock of FORMULA.CALL-DEPTH stays with the evaluation that made the closure. An operation of the host that applies a closure after a wait is an entry from the host. A host thing that applies a closure at a read of a quiet plan is also an entry from the host. The limit of the reader does not hold for it.
+
+**SemVer.** MINOR before 1.0.0: an evaluation that applies a closure of another evaluation can give `#WORK!`.
+
+## D277 (2026-12-22): a compilation that throws fails at the place of its part
+
+**Context.** PLAN.FAIL-LATE tells that a document that does not compile fails when it evaluates. The kernel did this only for a compiler of the machine that throws. A throw at another point, for example an overflow of the stack of the host, failed the whole plan at the root. An untaken `else` then failed its `if`. Such a plan had no node in the trace, thus `evaluate` and `run` threw an internal error.
+
+Two walks also used the stack of the host with no limit. One is the split of a deep shape. The other is the search of a document in the data of a step `tree.at`. A trace made the JSON of `self` at each node and kept 40 characters of it.
+
+**The decision.**
+
+- The compilation of each part catches a throw, and it makes a document that fails at the place of that part (PLAN.FAIL-PART). The root has the same rule, and such a document has a node in a trace.
+- The split of a deep shape keeps its own stack in the kernel and in the stepper (SHAPE.DEEP-STACK). A list or a record that holds itself gives `#VALUE!` with its place.
+- The search of a document in the data of a step keeps its own stack, and it visits each list and each record one time.
+- A trace keeps the text of each object `self` (TRACE.SELF).
+
+**Why.** The catch is around the compilation of a part and not in the function that compiles, thus the function uses no more stack.
+
+**Alternatives.** The limit `maxDepth` for the levels of the data. Rejected. That limit counts documents, and data of more levels is correct in a deep shape at this time.
+
+**Limits.** An overflow has no fixed place: it depends on the stack that the host has left. The document fails at the first part that has no space.
+
+**SemVer.** PATCH: a document that failed with the wrong place, or that threw, gives its correct result. A deep value that holds itself gives `#VALUE!` and not `#DEPTH!`.
+
+## D278 (2026-12-22): `prepare` takes linear time for a wide function
+
+**Context.** STATIC.LINEAR holds for the walks. `prepare` of a function broke it: the test of the distinct parameters compared each parameter with each earlier one. A function with 8000 parameters took 0.5 seconds. The test also went before the test of the item shape, thus it compared values that are not names. The operators, the `let` and the lists were already linear, but no test held it.
+
+**The decision.**
+
+- The shape of each item comes first, then the test of the equal items (SHAPE.DISTINCT). The plan, the reference and the stepper have the same order.
+- A set holds each item that `Object.is` compares, for example a text. A list or a record in such a list goes through the earlier lists and records with `docEquals`.
+- PLAN.WIDE states the rule for a function, an operator, a `let` and a list. A test counts the reads of the wide part at two widths. A second test prepares and checks 40,000 parts.
+- The ladder of the bench gets four walks (D204). Three walks prepare a wide document. One walk checks a panel with many children.
+
+**Why.** Each kind with `distinct` in this repository has names in the list. A set makes their test linear, and the equality does not change.
+
+**Alternatives.** A set of the canonical JSON of each item. Rejected. It makes a text for each item, and a host value has no JSON.
+
+**Limits.**
+
+- A list with `distinct` that holds many lists or records takes the square of their count.
+- The rungs of the ladder have at most 2000 terms, 500 bindings, 500 children and 16,000 parameters. A parameter costs little, thus the constant part of `prepare` lowers the slope of a short function below 1. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
+
+**SemVer.** PATCH: the time is shorter. A list with an equal item and an item of a wrong shape gives the reason of the shape.
+
+## D279 (2026-12-22): `print` and `parse` agree on a normal form
+
+**Context.** SYNTAX.ROUNDTRIP told that `parse(print(doc))` gives `doc` again. A review found documents that break it.
+
+- A record construct in a field of data printed as `f({a: 1})`. The parser reads those braces as a record of data (D177).
+- The kind with the one key `ext.number` printed as `NaN`, because the printer compared the keys with dots between them.
+- An index step with a literal key in `lit` printed as a step of the reference.
+- `{ type: "lit", value: 1 }` and `{ type: ["list"], value: [] }` have a text, but the parser gives the bare literal and the type as a text.
+
+The first three are faults of the printer. The last one is a fault of the law: two documents have one text, and the parser can give only one of them.
+
+**The decision.**
+
+- A document in a field of data gets parentheses when its text starts with a bracket or a brace (SYNTAX.DATA-FIELD).
+- The printer compares the path of a type, and it reads a `lit` in a step as its literal.
+- The kit exports `normalForm` (SYNTAX.NORMAL-FORM). It gives the document that the parser gives for the text. SYNTAX.ROUNDTRIP holds on that form.
+- `checkSyntax` writes a list, a record and a record construct in each field of data. A fault has the name `form`. The generated profiles found a case of it: a later form of the same name and kind that has no `data`.
+
+**Why.** A host that saves the text of an edit compares the document of the text with its own document. It needs the form for that. The profile tells which kind is the `let`, because the names of a `let` can be `type` and `value`.
+
+**Alternatives.**
+
+- No text for a document that is not in its normal form. Rejected. A document with `lit` around a number has a correct text, and hosts write such documents.
+- A parser that keeps the difference, for example with a text for `lit`. Rejected. The two documents have the same meaning.
+
+**Limits.** The function does not know the contracts of a machine. It reads data that looks like a `lit` as a `lit`, also in a kind whose value is data. Thus the form is for a comparison and not for an evaluation.
+
+**SemVer.** PATCH before 1.0: a new export, and texts that did not come back are correct.
+
 ## D343 (2026-12-22): the ladder gate prints its margin, and a walk that passes by chance fails the plain ladder
 
 **Context.** The weekly job `ladder-plain` blocked on 2026-12-01 with no change of the code. The time interval of `typeCheck of steps` ended at 1.201, and the bound is 1.2. Two more runs of the same morning ended at 1.207 and 1.195. Thus one commit passed and blocked. D215 removed the cause one day later: the interval reads the median slope, and the young generation has a fixed size. But no line of the gate told that a walk was near its edge. The next walk near an edge then also shows only at a random block.
@@ -8032,7 +8150,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - The compiler keeps the height of the part, thus the limit of the depth gives the same answer at each place.
 - Each other compilation of an object at one more place counts one point. Past the limit, the plan fails with `#WORK!` (PLAN.SHARED-WORK). An object without parts counts nothing.
 - The limit is the larger one of `maxWork` and `WORK_LIMIT`. A host sets a small `maxWork` for the closures of an evaluation, and a usual document must compile there.
-- `decodeValue` evaluates its document one time. Thus a closed part keeps the value of its fold also when that value is not plain data, for example a date (EXT.SHARED).
+- `decodeValue` is a reader with no evaluation (D308). It keeps the value of each object that it read in the call. Thus a shared object decodes one time, also when its value is not plain data, for example a date (EXT.SHARED).
 
 **Why.** An error, a trace and the address of an effect hold a place. Shared code gives the place of its first way. The watch at the second place finds each such case, and a document without shared objects pays only for the map.
 
@@ -8168,6 +8286,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **The limits.** The type that the position of the call needs does not give a variable a type. A type rule with `first` does not use `waits`. A union with more than one member that holds a variable gives `unknown`.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new optional fields before 1.0.0.
+
 ## D333 (2026-12-22): the static kit builds a changed document one time, from the leaves
 
 **Context.** `mapRefs` and `mapDocs` applied each change from the root of the document. Thus many changes in one list made many copies of the list, and a deep change overflowed the stack. `mapRefs` also applied a change inside a reference that already had a new document, by a path of the old document.
@@ -8301,7 +8420,9 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 - A test counts the reads of the IDs, thus the gate does not measure time.
 - The general functions of graphs go to `@mark1russell7/collections`: the heights and the cycles of components, the reach and the postorder.
 
-**Limits.** The core keeps its copies of the graph functions until the release of `collections` that has them. The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
+**The graph functions.** `collections` 0.12.8 has them, and `graph.ts` calls them: `componentHeights`, `cyclicComponents`, `reachableCompact` and `postorder`. The core has no copy of a walk of a graph. The test GRAPH.SCC-SAME pins the answers on 600 seeded graphs.
+
+**Limits.** The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
 
 **Alternatives.**
 
@@ -8482,6 +8603,8 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 
 **The decision.** The record of the reads finds a followed reference with a count of the resolver. When a read is not free and it followed a reference, the evaluation adds a read of each whole root (READS.KEPT). A closure with an unknown document does the same. The list of the reads then holds each source of the value, and `verifyReads` stays the same.
 
+The count goes up one time for each resolution, when the resolution opens its list of references. The first form counted each reference in the loop that runs at each step of a path. That write made the loop larger for V8. In paired local runs, a path through an envelope without a reference was 4 to 6 percent slower.
+
 **Limits.** Such a node evaluates again after each change of the data, because the root `world` of a schedule is a new thing in each epoch. A document without a followed reference in a bound value keeps its reuse.
 
 **Alternatives.**
@@ -8533,7 +8656,7 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 
 - The profile also reads a number with an exponent, for example `1e3`. The parser of the package refuses it.
 - The parser of the package reads `007` as `7` and keeps the last dot of `a.` in the name. The profile gives an issue for each.
-- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue.
+- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue. D382 adds them.
 
 **Alternatives.**
 
@@ -8861,6 +8984,149 @@ The tests compare each result, error, read and host call with the closures. Six 
 - A page with a content security policy without `unsafe-eval` gets no gain.
 
 **SemVer.** PATCH: a new option of `prepare`, new exports, and one more default tier of `agree`.
+
+## D305 (2026-12-22): each tier reads a promise, the limit of all and a held effect in one way
+
+**Context.** Each tier had its own reading of three things. The test for a promise was `instanceof Promise`, thus a thenable of a library became the value of its effect. A limit of `NaN` in `all` started no part. A run without `perform` gave the payload of an effect under a parent that cannot wait, and a run with `perform` gave `#CALC!`.
+
+**The decision.**
+
+- The module `waits.ts` has the three readings, and each tier uses it: the plan, the reference, the stepper, `conforms` and the recorder.
+- A value waits when it is an object or a function with a function `then`. The kernel calls `Promise.resolve` one time on it, and only when it waits.
+- The recorder only tests the answer. A lazy thenable thus starts its work one time.
+- An evaluation does not read a promise. It handles the rejection of a promise, and it does not call the `then` of another thenable, because that call can start work.
+- A `then` that throws on its read is a throw of the host.
+- The limit of `all` is a finite number of 1 or more, rounded down. Each other value gives the default: each part.
+- The test of a held effect comes before the test of `perform`. A run thus gives one result for a document with a held effect, with or without a host.
+
+**Alternatives.**
+
+- A limit of 0 or less runs one part at a time, as before. Rejected. The reading of a bad number is then two rules, one for `NaN` and one for the rest.
+- An error for a bad limit. Rejected. The runner is code of the language, and its author gets no more from an error than from the default.
+
+**Limits.** A host that gives an object with a function `then` as plain data makes the run wait for it. JSON has no functions, thus no JSON value changes.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.
+
+## D306 (2026-12-22): the tiers share one meet, one rule for the parts of a handler and one test of a key
+
+**Context.** Three functions calculated the meet of two lists of capabilities. They gave another order and other repeats, and a document can read the root `caps`. The plan and the reference had two rules for the function `handled` of a part. A clause of a runner permitted its kind also when the document did not name it, thus `check` refused a document that ran. A world with an alias to the key `-1` had a kind in two tiers and none in the stepper. `stepOf` read a misspelt step as the lowest step.
+
+**The decision.**
+
+- `intersectCaps` is the one meet. CAP.MEET states its canonical list, and a property test compares it with that definition.
+- When one list permits each capability of the other, the result is that other list itself. The common case thus makes no list.
+- `grantsOf` gives the kinds that a rule `grant` reads for a part, or nothing when no rule covers it. The plan, the reference and `conforms` give `handled` from it (HANDLE.PART).
+- `clauseKinds` gives the clause kinds of a part: the meet of the kinds of the document and the kinds of the clauses (CAP.GRANT).
+- `isKey` of the documents is the one test of a key. `lookupKind` and the stepper use it.
+- `stepOf` uses `stepRank`, which throws for an unknown step. The ladder is a declaration of the language, thus a wrong one is a defect and not a result.
+
+**Alternatives.**
+
+- The reference keeps its own meet, so that `agree` compares two functions (D15). Rejected. The two functions gave two correct lists with another order. A property test against the definition finds the same faults.
+- An unknown step counts as the highest step. Rejected. The refusal then names a step that is not in the ladder.
+- The clause kinds are the kinds of the document, also without a clause. Rejected. A kind without a clause then reaches a frame further out, past a rule `mask` between the two.
+
+**Limits.** The loop over the rules `mask` and `only` stays in each tier, because it is the reading of the contract that `agree` compares.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.
+
+## D307 (2026-12-22): a kind of effects keeps its keys in the static answers and in `conforms`
+
+**Context.** A kind of effects is a list of keys, and a key can hold a dot (CAP.KEYS). `permits` compares key by key. But `effectsOf`, the facts and the probe of `conforms` joined the keys with dots, and `permits` splits a text at each dot. Thus C2 passed code that causes `["fs", "read.json"]` under a declaration `fs.read`. A type with a dot in a key and the effects `"type"` gave a false finding. A host that granted the result of `effectsOf` refused the effect of the document.
+
+**The decision.**
+
+- `capOf(keys)` gives the text with dots when the text gives the keys back. Else it gives the list of the keys. It is the inverse of `capKeys`, and a property test examines this.
+- `effectsOf` and `factsOf` give a list of `Cap`. The result is still JSON, and a host can grant it as it is.
+- A contract can declare a kind as a list of keys. Without this, a contract has no form for a key with a dot, other than the type of the document.
+- The probe of `conforms` keeps the keys of each effect.
+
+**Alternatives.**
+
+- Always give the list of the keys. Rejected. Each kind in use has no such key, and a text is shorter to read and to compare.
+- Escape the dot in the text. Rejected. The result is then not a capability, and each reader needs the rule of the escape.
+
+**Limits.** The field `kind` of an effect stays the text with dots, and its field `path` has the keys. A replay log keeps only that text.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: the type of two results changes before 1.0.0.
+
+## D308 (2026-12-22): a log decodes by its own grammar, and it has one entry for each address
+
+**Context.** `decodeValue` evaluated each document as a term of the formula kit. A log can come from another program. Each of its values then had the full work limit of an evaluation, and a value could be a closure. A replay read the last of two effects at one address and gave no report. Such a log comes from a recorder of two runs, from two joined logs, or from effects without an address.
+
+**The decision.**
+
+- `decodeValue` is a reader of the forms of `encodeValue` (EXT.DECODE). The forms are JSON, `lit`, `list`, `record`, `ext.undefined`, `ext.number` and `ext.domain`. The walk is a loop over the document, with no evaluation.
+- Each other document gives `#VALUE!`. A domain without a codec stays `#NAME?`, because the document is correct and the machine has no reader for it.
+- A document of `encodeValue` is still a term of the formula kit. The property test of EXT.ROUNDTRIP compares the reader with an evaluation.
+- A log has one entry for each address (RUN.REPLAY-ONCE). `decodeLog` reports a second entry as data, and the functions for a log in memory throw.
+- A recorder throws before the host gets the second effect. A run turns the exception into an error at the place of the effect.
+
+**Alternatives.**
+
+- Evaluate the document with a small work limit. Rejected. The limit then refuses a large correct log, and a closure is still a value.
+- Clear a recorder at each new run. Rejected. The function `perform` does not know that a run starts, and a run at the same time breaks it.
+- Refuse a form that is not the shortest, for example a `list` of only JSON. Rejected. Such a document has one clear value, and a writer in another language can give it.
+
+**Limits.** A recorder of two runs whose addresses are all different gives one log with no report.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: `decodeValue` and the recorder refuse more before 1.0.0.
+
+## D309 (2026-12-22): one plan evaluates at many positions
+
+**Context.** K17, from R1 (P7). A language over positions evaluates one formula at each row of a sheet column, or at each node of a tree. A plan is such a formula for one context. For each row, the host made a context, the kernel copied it for the root of the evaluation, and the kernel made a runtime. For a column of one read, this work was approximately 40 percent of the time in a local measure.
+
+**Decision.** A plan has the method `evaluateEach(positions, context, options)`. A position is the value of the root `self`, as in a language over positions, and each other root comes from one context.
+
+- The results are those of one `evaluate` for each position with `{ ...context, self }`. The lists and the mock of the options work as in that loop.
+- The kernel reads the fields of the root context one time. It then makes the context of each position in one step.
+- Positions share one runtime only while the runtime is as new. A plan that marks the end of its evaluation (WORK.KEEPS) gets a new runtime at each position. Thus each position has its own limit of work, and a closure keeps its own position.
+- `agree` has the tier `each`, and it is a default tier. Thus each generated document of each language compares the list with the plan.
+
+**The speed gate.** `bench/positions.ts` compares the two arms on 1,000 rows in `bench.yml`. The limit of the ratio is 0.85 for a column of one read, and 0.97 for a column of two operations. The gate shares its code with the gate of the checkpoints (`bench/limit-gate.ts`).
+
+**Alternatives.** R1 gave `evaluateEach(contexts)`. A list of contexts keeps the copy of each context, and a local measure then showed a gain of only 2 to 6 percent. A compiler that works on a vector of positions, in the style of X100, needs a second code for each construct. It waits for a language that measures a need for it. An iterator of positions adds a call for each position, and a column is a list.
+
+**SemVer.** MINOR: the interface `Plan` has a new method, and `agree` has a new default tier. Code that makes its own `Plan` adds the method.
+
+**What is left.** The spreadsheet language of the family uses the method after a release of the kernel.
+
+## D310 (2026-12-22): a plan counts its parts and changes to a faster plan
+
+**Context.** K16, from R1 (P6). A compiled part can keep the kinds of the values that it saw. R1 found a low value in that state alone, and a real value as profile data. The option `fixed` of `prepare` (D60) makes a formula much faster, but the host must know its fixed names before the first evaluation.
+
+**Decision.** The new entry `/tune` has `prepareTuned(machine, doc, options)`. It gives a `Plan` with a profile.
+
+- **Counts.** Each part counts its calls, its errors, and the kinds of its inputs and of its values. An empty list, one kind and more kinds are the three states of R1. The counters read only data fields, thus they start no code of the host.
+- **Hot parts.** `hotParts(profile)` gives the places where hot code starts. A part is there when it has more calls than the part around it. Thus the list has the root and the body of a hot closure, and not each part inside them.
+- **The change.** After `after` evaluations (100 when the options give none), the document compiles again without counters. Each hot name that kept one value is a fixed name of that plan (PLAN.FIXED).
+
+**Why the results stay the same.** The counts select only the names. The code of PLAN.FIXED compares the value of each name at each evaluation, and another value gets the general code. Generated documents with contexts whose types change compare the two plans with a plan without folds (TUNE.SAME).
+
+**The cost.** A plan of `prepare` has no counter, because the compiler adds the counters only for a watch. A tuned plan has one more call for each evaluation.
+
+**The speed gate.** `bench/tune.ts` compares a tuned plan with the plan of `prepare` on 1,000 rows. The limit of the ratio is 0.7 for a formula with two settings that do not change. It is 1.1 for the same formula with settings that change. A local measure gave 0.43 to 0.52 for the first formula. It gave 1.03 in two of three reads for the second one, and 1.48 in a read with noise.
+
+**The history of the process.** V8 keeps the call targets of a piece of code for all plans of a process. A process with only one formula has one target at some calls, and its plan is then faster. A local measure of the second formula compares each case with a process that has only the plan of `prepare`:
+
+| The process ran before | Ratio |
+| --- | --- |
+| A counting plan, and then a new plan of `prepare` | 1.18 |
+| Two other formulas, and then a new plan of `prepare` | 1.20 |
+| A counting plan, and then its tuned plan | 1.21 |
+
+Thus the counters cost a host with one formula approximately 18 % after the change, when no name is fixed. A host with two or more formulas has this cost without `/tune`. The gate gives the two arms the same history, and its limit stays 1.1.
+
+**Telemetry.** Each change has one span `coeval.tune`, one point of the histogram `coeval.tune.duration`, and a log record for a thrown error. They have counts and no name of the document. The code of `/query` for one observed operation moved to `telemetry.ts`, and the two entries share it.
+
+**Alternatives.** An option of `prepare` puts the code of the counters and of the telemetry in the main entry. A state in each compiled node adds memory and a test to each plan (PLAN.LEAN). A change of one part in place needs a second code pointer at each part, and each call then loads it.
+
+**Limits.** A plan changes one time. A name that gets another value after the change keeps the cost of its comparison. A counter on each part uses more of the stack of the host. Thus a very deep recursion of closures gives `#DEPTH!` earlier in a counting plan.
+
+**SemVer.** PATCH: a new entry, and no change of the main entry.
+
+**What is left.** The compiler of generated JavaScript for hot regions is K15. It reads `hotParts` and the kinds when it is in the kernel.
 
 ## D295 (2026-12-22): the push-pull schedule runs on a small port to a library of signals
 
@@ -9397,3 +9663,53 @@ A first look at the plans showed a fault. SQLite found the rows of an equality i
 | A starter of a workspace has no task. | Accepted. Its group is the workspace. A task field can come with a real need. |
 
 **SemVer.** `@mark1russell7/workflow-github` gets PATCH: a new optional prop and new types. Before 1.0.0, a feature is a PATCH.
+
+## D380 (2026-12-22): generated code reads the counts of a plan
+
+**Context.** K16 and K15, from R1 (P5 and P6). `jsRegions` writes code for each document of a plan, also for a branch that no evaluation takes. `prepareTuned` has the counts of each part, and nothing read them.
+
+**Decision.** The entry `/tune` has `hotRegions(compiler, profile, least)`. It gives a compiler of regions that refuses the cold parts. `prepareTuned` uses it for its faster plan when the host gives the option `regions`.
+
+- **A part needs calls.** The least count is a tenth of the evaluations. A colder part is one call of its closure in the text of the region.
+- **A reference needs a value that the quick read knows.** A reference that gave only lists, records or functions always leaves the quick read, thus the read is lost work.
+- **A document with parts needs a part in the region.** A new function for one document alone gives no gain.
+- **The host can keep the counts.** A profile is JSON, and a second process gives it to `prepare` with the same document. The places connect the two. A place that the counts do not have goes to the given compiler.
+
+**Why the results stay the same.** A compiler of regions can refuse each document, and the closure is the definition (D316). The generated documents of TUNE.SAME compare a tuned plan with `jsRegions` to a plan without folds.
+
+**The speed gate.** `bench/tune.ts` has a third rung: a formula with a hot branch and a cold branch. The limit of the ratio to the plan of `prepare` is 0.4. Three local measures gave 0.21 to 0.23.
+
+**Telemetry.** The span `coeval.tune` has the count of the regions, and the profile has it too.
+
+**Alternatives.** Generated code by default stops at a content security policy, thus the host gives the compiler. Generated code only at the places of `hotParts` also compiles the cold branches inside a hot part.
+
+**SemVer.** PATCH: a new function of an entry.
+
+## D382 (2026-12-22): the syntax kit reads a formula language of tables, and it gives the place of each part
+
+**Context.** M18. D292 named five additions that the formula language of a spreadsheet package needs. Its own reader had a tokenizer and a parser. Its compiler puts each error at the text of a part, but `parse` gave a span only to an issue.
+
+**The decision.**
+
+- `refs.unicode` puts the letters and digits of Unicode into a name (SYNTAX.UNICODE).
+- `refs.quotes: "brackets"` reads `[Unit price]` as one name, and `this.[Unit price]` as a step (SYNTAX.BRACKET-NAME).
+- `literals.numbers: "loose"` reads `.5` and `007` (SYNTAX.LOOSE-NUMBER).
+- `caseless` reads the words of the profile without case (SYNTAX.WORD-CASE). `calls.caseless` stays the option for the names of the calls.
+- `refs.call` reads `row(-1).cost` and `table("Parts").row("bolt")` as steps (SYNTAX.CALL-STEP). D292 did not name this addition.
+- `parseSpans` gives the place of each part, and `spanAt` finds the text of a part that failed (SYNTAX.SPANS).
+
+**Why the places are not in the document.** A document is data: two texts with one meaning give one document, and its hash is the key of a plan. A place in the document breaks this. The places are a second tree with the same keys, thus the place of an `EvalError` finds its text with no other table.
+
+**The cost.** `parse` calls two empty methods for the places, and only `parseSpans` keeps them.
+
+**The proof.** `syntax-spreadsheet.test.ts` holds a profile of such a language. 2000 generated documents come back from their text. For 400 of them, the text at the place of each expression reads alone as the same document. The formula package has a change that uses the kit. Its old parser and the kit gave the same tree with the same places for 18863 valid texts.
+
+**Limits.**
+
+- A word operator is a word at each place. A column with the name `where` needs its brackets.
+- The kit has one parser for each option, thus a page loads all of them. For the component of a sheet, the kit adds 41 kB of code that is not minified, or 11 kB with gzip.
+- The timer arithmetic keeps its own parser. The package `@mark1russell7/coeval-syntax` has no dependencies, thus it makes no cycle. It is not on npm, and the decision of D292 stays open until then.
+
+**Alternatives.** A place on each envelope, for example a field `span`: rejected, because literals have no envelope and the document then changes with its white space. A tokenizer that the host gives: rejected, because the printer cannot then write the text back.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new options and new functions, and the behavior without them stays. Before 1.0.0, a feature is a PATCH.

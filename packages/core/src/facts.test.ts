@@ -613,7 +613,7 @@ describe("factsOf", () => {
     // The effects "type" of a call give the type of the document itself.
     const call: Kind = { verbs: { eval: "call" }, parts: { shape: "deep" }, side: "run", effects: "type" };
     const open: Machine = { world: { kinds: { fs: { kinds: {}, fallback: call } }, defaults: {} }, evaluators: { call: () => ok(null) } };
-    expect(factsOf(open, { type: ["fs", "read.json"], value: { path: "a" } })).toMatchObject({ effects: ["fs.read.json"], side: "run", pure: false });
+    expect(factsOf(open, { type: ["fs", "read.json"], value: { path: "a" } })).toMatchObject({ effects: [["fs", "read.json"]], side: "run", pure: false });
   });
 
   it("[FACTS.PURE] a document is pure when each kind declares pure, and it has no effect, no own evaluator and no unknown kind", () => {

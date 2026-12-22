@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { dataEdges, effectEdges, isAllowedOrder, layers, type Edge, type StepSpec } from "@mark1russell7/coeval";
-import { permutations, trialOrder } from "../lib/orders.ts";
+import { dataEdges, effectEdges, layers, type Edge, type StepSpec } from "@mark1russell7/coeval";
+import { countOrders, trialOrder } from "../lib/orders.ts";
 import { island } from "../glyphs/Island.tsx";
 import ScrollBox from "./ScrollBox.tsx";
 
@@ -29,7 +29,7 @@ function OrderDiagram() {
   const data = dataEdges(steps);
   const ordered = effectEdges(steps);
   const columns = layers(steps);
-  const allowed = permutations(ids).filter((order) => isAllowedOrder(steps, order)).length;
+  const count = countOrders(steps);
 
   const position = new Map<string, { x: number; y: number }>();
   columns.forEach((column, layer) => {
@@ -66,7 +66,7 @@ function OrderDiagram() {
           Try a random order
         </button>
         <span aria-live="polite">
-          <strong>{allowed}</strong> of 120 orders give the same result.
+          <strong>{count.allowed}</strong> of {count.total} orders give the same result.
         </span>
       </div>
       <div className="ce-stage">

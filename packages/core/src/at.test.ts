@@ -156,6 +156,17 @@ describe("attributes with parameters (L2h, D124)", () => {
     expect(issues(node("odd"))).toEqual([["#NAME?", "In the equation tree.at.h of the kind odd: Nothing binds the name depth."]]);
   });
 
+  it("[TREE.AT-CHECK] check reads arguments of 100,000 levels and arguments that hold one list many times, with its own stack", () => {
+    let deep: Json = { type: "number", value: 3 };
+    for (let index = 0; index < 100000; index += 1) deep = [deep];
+    // The arguments hold a document, thus only the run knows the instance, and check has no issue.
+    expect(check(machine, node("box", { base: 5, a: self(at("height", { width: deep })) }))).toEqual([]);
+    // Each level holds the level below two times. A walk that visits each path has 2^40 steps.
+    let shared: Json = [1];
+    for (let index = 0; index < 40; index += 1) shared = [shared, shared];
+    expect(check(machine, node("box", { base: 5, a: self(at("height", { width: [{ type: "number", value: 3 }, shared] })) }))).toEqual([]);
+  });
+
   it("[TREE.AT-CHECK] the graph has one vertex for each instance with literal arguments, and an unknown read for a document in the arguments", () => {
     const id = (place: readonly Key[], key: string): string => JSON.stringify([...place, key]);
     const instance = '["lift",{"w":3}]';

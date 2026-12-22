@@ -1,6 +1,7 @@
 import { firstArm, gateRecord, type PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
-import { checkpointCases, replayOf, type Rung, RUNGS, rungReads } from "./checkpoints.ts";
+import { replayOf, type Rung, RUNGS } from "./checkpoints.ts";
+import { gateCases, limitReads } from "./limit-gate.ts";
 
 /** The paired times of each rung: 8 rounds of one ratio, with a noise of 1 percent. */
 const records = (ratioOf: (rung: Rung) => number): PairedTime[] =>
@@ -14,23 +15,23 @@ describe("the speed gate of the replay from a checkpoint (K320)", () => {
   });
 
   it("passes a replay that applies only the diffs after the checkpoint", () => {
-    expect(rungReads(records((rung) => (rung.versions === 10 ? 1 : 0.02)), aa).map((read) => read.outcome)).toEqual(["within", "within", "within"]);
+    expect(limitReads(records((rung) => (rung.versions === 10 ? 1 : 0.02)), aa, RUNGS).map((read) => read.outcome)).toEqual(["within", "within", "within"]);
   });
 
   it("fails when the gain goes: a replay that ignores the checkpoints is beyond the limit at 1,000 and 100,000 versions", () => {
-    expect(rungReads(records(() => 1), aa).map((read) => read.outcome)).toEqual(["within", "beyond", "beyond"]);
+    expect(limitReads(records(() => 1), aa, RUNGS).map((read) => read.outcome)).toEqual(["within", "beyond", "beyond"]);
   });
 
   it("fails when the search for a checkpoint makes a short replay slow", () => {
-    expect(rungReads(records((rung) => (rung.versions === 10 ? 2 : 0.02)), aa)[0]?.outcome).toBe("beyond");
+    expect(limitReads(records((rung) => (rung.versions === 10 ? 2 : 0.02)), aa, RUNGS)[0]?.outcome).toBe("beyond");
   });
 
   it("does not pass a rung with no times", () => {
-    expect(rungReads([], []).map((read) => read.outcome)).toEqual(["cannot decide", "cannot decide", "cannot decide"]);
+    expect(limitReads([], [], RUNGS).map((read) => read.outcome)).toEqual(["cannot decide", "cannot decide", "cannot decide"]);
   });
 
   it("gives the gate record the ratio and the limit of each rung", () => {
-    const cases = checkpointCases(rungReads(records((rung) => (rung.versions === 10 ? 2 : 0.02)), aa));
+    const cases = gateCases(limitReads(records((rung) => (rung.versions === 10 ? 2 : 0.02)), aa, RUNGS));
     expect(cases.map((item) => [item.case, item.outcome, item.limit, item.unit])).toEqual([
       ["10 versions", "beyond", 1.5, "ratio"],
       ["1,000 versions", "within", 0.4, "ratio"],
@@ -41,7 +42,7 @@ describe("the speed gate of the replay from a checkpoint (K320)", () => {
   });
 
   it("gives the gate record no value for a rung with no times", () => {
-    const cases = checkpointCases(rungReads([], []));
+    const cases = gateCases(limitReads([], [], RUNGS));
     expect(cases.map((item) => [item.outcome, "value" in item])).toEqual(RUNGS.map(() => ["cannot decide", false]));
     expect(gateRecord({ gate: "checkpoint-replay", title: "x", enforced: true, at: new Date(0), cases }).cases).toHaveLength(RUNGS.length);
   });

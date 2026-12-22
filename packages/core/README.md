@@ -92,7 +92,7 @@ const machine = mergeMachines(formulaMachine(profile), syntaxFormat(algebra)); /
 - `literals.envelopes` names the kinds of the data envelopes, and `wrap` of a form names the arguments that take a document. A literal there gets its envelope, thus `list(1)` is `list(number(1))`.
 - A bare name is a path from `refs.bare`. A name in `refs.roots` starts a path. `refs.patterns` add other references, for example `A1`, with `read` and `write`.
 - An issue of `parse` has `offset`, `length` and `message`. Show it at its span in an editor.
-- Test your profile with a round trip: `parse(print(doc))` gives `doc` again. `STD_SYNTAX` is the standard profile of the formula kit.
+- Test your profile with a round trip: `parse(print(doc))` gives `normalForm(profile, doc)`, the one document for the text. `STD_SYNTAX` is the standard profile of the formula kit.
 - Start `checkSyntax(profile)` before you use a new profile. Each finding has a `code`, a `place` in the profile and a `reason` (D140).
 - `STD_OPS` gives the operations of `STD_SYNTAX`, and `floor`, `concat`, `text` and `coalesce`. Thus `formulaMachine(STD_OPS)` evaluates each text of `STD_SYNTAX`. Does your language need more operations? Spread each table of `STD_OPS` into your profile (D219).
 - `WORLD_SYNTAX` is the profile of `STD_WORLD`, for example `seq(a = 1 + 2, log(a))`. Is your world the standard world with more kinds? Spread `WORLD_SYNTAX` and add your forms to `calls.forms`.
@@ -238,6 +238,40 @@ await kit.emit({ kind: "order.saved", id: "order 7" }); // it sends nothing, and
 | `Reaction`, `ReactionEvent`, `ReactionRun`, `EmitOptions`, `ReactionCounts` | A reaction and an event as data, and the answer of a reaction |
 | `agreeReactions`, `ReactionEngine`, `AgreeReactionsOptions`, `ReactionAgreement` | A harness that compares the reactions of an engine with fresh runs |
 | `REACTION_SPAN`, `REACTION_DURATION`, `REACTION_REPEATS`, `REACTION_FAILURE_EVENT`, `REACTION_ATTRIBUTES` | The names of the telemetry of a run |
+
+## Plans that tune themselves
+
+The entry `@mark1russell7/coeval/tune` has a plan that counts its parts and then changes to a faster plan (D310). Use it for a document that evaluates many times with names that seldom change.
+
+- The first evaluations count the calls of each part and the kinds of its values. The default is 100 evaluations.
+- The document then compiles again. Each name that kept one value is a fixed name, thus the pure parts that read only such names fold.
+- A folded part compares its names at each evaluation. Another value gets the general code, thus the results stay the same.
+- `hotParts` gives the places where hot code starts, for example the body of a closure.
+- With the option `regions: jsRegions`, the faster plan has generated JavaScript for its hot parts only (D380). A branch that no evaluation takes keeps its closures.
+- A profile is JSON. A host can keep it, and give `hotRegions(jsRegions, profile)` to `prepare` in another process.
+- Each change has the span `coeval.tune` and a point of the histogram `coeval.tune.duration`, from the global providers of OpenTelemetry.
+
+```ts
+import { context, formulaMachine } from "@mark1russell7/coeval";
+import { hotParts, prepareTuned } from "@mark1russell7/coeval/tune";
+
+const machine = formulaMachine({ ops: { mul: (a: number, b: number) => a * b }, pure: true });
+const plan = prepareTuned(machine, { type: ["ops", "mul"], value: [{ type: "ref", value: ["names", "rate"] }, 2] }, { after: 10 });
+for (let row = 0; row < 11; row += 1) plan.evaluate(context({ names: { rate: 3 } }));
+plan.stage; // => "tuned"
+plan.profile().fixed; // => ["rate"]
+hotParts(plan.profile()); // => the counts of the root: 10 calls, and the kind "number" of its value
+```
+
+| Name | What it is |
+| --- | --- |
+| `prepareTuned`, `TuneOptions`, `TUNE_AFTER` | The plan that tunes itself, its options and the default count of evaluations with counters |
+| `TunedPlan` | A `Plan` with its `stage` and its `profile()` |
+| `TuneProfile`, `PartCounts`, `NameCounts` | The counts of the plan, of each part and of each name |
+| `hotParts` | The parts where hot code starts, the part with the most calls first |
+| `hotRegions` | A compiler of regions that reads the counts of a plan |
+| `SHAPES`, `Shape` | The kinds of values in the counts |
+| `TUNE_SPAN`, `TUNE_DURATION`, `TUNE_FAILURE_EVENT`, `TUNE_ATTRIBUTES`, `TuneOutcome` | The names of the telemetry |
 
 ## Reactive schedules
 

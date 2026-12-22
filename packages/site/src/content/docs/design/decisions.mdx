@@ -238,6 +238,11 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D271 | A replay starts at the nearest checkpoint, a document that the host can make again. A speed gate holds the gain at three sizes (K320). |
 | D273 | The builder and the run view are catalog components. Each has a record and a mount, and each edit of the builder is an event with the typed change and the new document (W57). |
 | D274 | Each workflow run has a span tree of its jobs and steps, and a resume continues the trace of the run (W60). |
+| D275 | A stop unwinds each runner that waits, and a run removes its abort listener. `all` keeps a queue of the settled items (K263). |
+| D276 | The work of a closure goes in the count of the evaluation that runs |
+| D277 | A compilation that throws fails at the place of its part |
+| D278 | `prepare` takes linear time for a wide function |
+| D279 | `print` and `parse` agree on a normal form, which `normalForm` gives |
 | D333 | `mapRefs` and `mapDocs` build the changed document one time, and `mapRefs` does not change the steps of a replaced reference |
 | D334 | A host reads types with `isUnknown`, `itemOf`, `fieldTypeOf` and `fnOf`. `typeFromSamples` takes linear time, and a 0 of a schema holds `-0` too |
 | D335 | A flat chain keeps the precedence of two symbols of one kind. `maxDepth` of a syntax profile counts the depth of the document, and each span stays inside the text. |
@@ -268,6 +273,12 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D314 | The property gates of trees use generated tree contracts with circular, collected, generated and forwarded attributes. A test counts the evaluations of each round, and a larger limit changes no value |
 | D315 | Each walk of a host value keeps its own stack: `encodeValue`, the JSON of a tree, the stepper, a language and a merge. A value of 100,000 levels gets its result. |
 | D316 | `prepare` takes the option `regions`. `jsRegions` joins formula documents into one function of generated JavaScript, and a speed gate in CI holds the gain. |
+| D305 | Each tier reads a value with a function `then` as an answer that waits. A limit of `all` that is not a finite number of 1 or more gives the default. A held effect gives `#CALC!` also without `perform`. |
+| D306 | Each tier uses one function for the meet of capabilities, with one canonical list. A part has `handled` only under a rule `grant`, and a clause answers only the kinds that the document names. `stepOf` throws for a step that the ladder does not have. |
+| D307 | `effectsOf` and `factsOf` give a kind as a text with dots, or as the list of its keys when a key holds a dot (`capOf`). `conforms` compares the keys. A contract can declare a kind as a list of keys. |
+| D308 | `decodeValue` is a linear reader of the forms of `encodeValue`, with no evaluation. A second effect at one address gives `#VALUE!` in `decodeLog`, and `replayer`, `encodeLog` and a recorder of a second run throw. |
+| D309 | `plan.evaluateEach` evaluates one plan at each position of a list, with the root `self` as the position. |
+| D310 | `prepareTuned` of the entry `/tune` counts the parts at the first evaluations, and then fixes the names that kept one value. |
 | D295 | The push-pull schedule of the entry `/reactive` marks the readers of a change, and it runs on a small port to a library of signals (S3d). |
 | D296 | The push schedule evaluates the dirty nodes that the observed nodes need, by height, at a flush (S3e). |
 | D297 | The first outside engine behind the port of `/reactive` is `@preact/signals-core`, as an adapter in the tests (S3). |
@@ -284,6 +295,8 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D364 | The record of a run has a byte limit, 100 MB by default. A run at the limit starts no more work and ends as failed, with the two numbers. |
 | D365 | A sweep removes the blobs that no run record names, after a grace time. An append of another process during the sweep loses no blob. |
 | D366 | A workspace keeps its own starters in a store of the host. A person saves the open workflow as a starter and selects its blanks. |
+| D380 | `hotRegions` of the entry `/tune` gives generated JavaScript only to the parts that the counts of a plan select. `prepareTuned` uses it with the option `regions`. |
+| D382 | The syntax kit reads a formula language of tables: Unicode names, `[Unit price]`, `.5`, words without case and call steps. `parseSpans` gives the place of each part. |
 
 ## Open
 

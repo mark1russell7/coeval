@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import type { Json } from "@mark1russell7/coeval";
 import Picture from "../glyphs/Picture.tsx";
+import { SITE_WORLD } from "../glyphs/View.tsx";
 import TreeSvg, { FLOW_COLOR, FLOW_DASH, FlowKey, type TreeArrow } from "./TreeSvg.tsx";
+import { stepNames } from "../lib/contract.ts";
 import { pathKey } from "../lib/path-key.ts";
 import { MOVES, TREE, resolveMove } from "../lib/tree.ts";
 import { island } from "../glyphs/Island.tsx";
@@ -20,13 +22,10 @@ const SEQUENCE = {
   ],
 } satisfies Json;
 
-const STEP_NAMES: readonly (string | undefined)[] = SEQUENCE.value.map((step) => ("name" in step ? step.name : undefined));
-
 function SequenceTab() {
   const [selected, setSelected] = useState<readonly string[]>(["3"]);
   const step = Number(selected[0] ?? "3");
-  const before = STEP_NAMES.slice(0, step).filter((name): name is string => name !== undefined);
-  const after = STEP_NAMES.slice(step + 1).filter((name): name is string => name !== undefined);
+  const { before, after } = useMemo(() => stepNames(SITE_WORLD, SEQUENCE.value, step), [step]);
   return (
     <div className="ce-two">
       <Picture doc={SEQUENCE} selected={pathKey(selected.slice(0, 1))} onSelect={(path) => setSelected(path.slice(0, 1))} />
@@ -35,6 +34,7 @@ function SequenceTab() {
         <p style={{ margin: 0 }}>
           It can name {before.length === 0 ? "no step" : <span className="ce-ref">{before.join(", ")}</span>}.{" "}
           {after.length > 0 ? `It cannot name ${after.join(", ")}, because that step comes later.` : "No named step comes after it."}
+          {before.includes("last") && " The name last gives the result of the step right before it."}
         </p>
         <p className="ce-bar-label" style={{ marginTop: "var(--space-3)" }}>
           Select a step. Each dashed arrow goes back from a reference to the step that gives its name.

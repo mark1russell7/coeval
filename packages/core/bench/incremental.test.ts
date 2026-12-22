@@ -1,6 +1,7 @@
 import { firstArm, type PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
-import { changeOf, type Rung, RUNGS, rungReads } from "./incremental.ts";
+import { changeOf, type Rung, RUNGS } from "./incremental.ts";
+import { limitReads } from "./limit-gate.ts";
 
 /** The paired times of each rung: 8 rounds of one ratio, with a noise of 1 percent. */
 const records = (ratioOf: (rung: Rung) => number): PairedTime[] =>
@@ -21,14 +22,14 @@ describe("the speed gate of a kept query with a join (K323)", () => {
   });
 
   it("passes a change that reads only its groups", () => {
-    expect(rungReads(records((rung) => 4 / rung.rows), aa).map((read) => read.outcome)).toEqual(["within", "within"]);
+    expect(limitReads(records((rung) => 4 / rung.rows), aa, RUNGS).map((read) => read.outcome)).toEqual(["within", "within"]);
   });
 
   it("fails when the gain goes: a change that reads all the rows is beyond each limit", () => {
-    expect(rungReads(records(() => 1), aa).map((read) => read.outcome)).toEqual(["beyond", "beyond"]);
+    expect(limitReads(records(() => 1), aa, RUNGS).map((read) => read.outcome)).toEqual(["beyond", "beyond"]);
   });
 
   it("does not pass a rung with no times", () => {
-    expect(rungReads([], []).map((read) => read.outcome)).toEqual(["cannot decide", "cannot decide"]);
+    expect(limitReads([], [], RUNGS).map((read) => read.outcome)).toEqual(["cannot decide", "cannot decide"]);
   });
 });

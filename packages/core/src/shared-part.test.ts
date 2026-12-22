@@ -16,7 +16,7 @@ import {
   ok,
   prepare,
 } from "./index.ts";
-import { compileLimit, prepareWithin } from "./evaluate.ts";
+import { type PartWatch, compileLimit, prepareWithin } from "./evaluate.ts";
 
 /*
  * A document that holds one object at more than one place (D345). Each level of a chain holds the level under it two
@@ -199,6 +199,51 @@ describe("a document that holds one object at more than one place", () => {
     expect(traced(5, 25)).toBe("#WORK!");
     // Without the limit, 60 levels never end.
     expect(traced(60, 1000)).toBe("#WORK!");
+  });
+
+  it("[TUNE.SAME] a counting plan counts each place apart, and past the limit it has no counters and the same result", () => {
+    const places = (levels: number, maxAgain: number): { readonly places: Set<string>; readonly result: unknown; readonly calls: number } => {
+      const seen = new Set<string>();
+      let calls = 0;
+      const watch: PartWatch = (place) => {
+        seen.add(place.join("."));
+        return { enter: () => void (calls += 1), leave: () => undefined };
+      };
+      const result = prepareWithin(limited, chain(levels, 1), {}, maxAgain, watch).evaluate(ctx);
+      return { places: seen, result, calls };
+    };
+    const few = places(5, 26);
+    // A tree of five levels has 63 places, and each one has its own counter.
+    expect(few.places.size).toBe(63);
+    expect(few.calls).toBeGreaterThan(0);
+    expect(few.result).toEqual(prepare(limited, chain(5, 1)).evaluate(ctx));
+    const past = places(5, 25);
+    expect(past.calls).toBe(0);
+    expect(past.result).toEqual(few.result);
+  });
+
+  it("[PLAN.FAIL-PART] a shared part whose second compilation throws fails at its place, and the parts after it still share code", () => {
+    const { machine: counted, count } = counting();
+    let armed = false;
+    const once = {
+      get type(): string {
+        if (armed) throw new RangeError("Maximum call stack size exceeded");
+        return "list";
+      },
+      value: [1],
+    };
+    const arm = {
+      get type(): string {
+        armed = true;
+        return "lit";
+      },
+      value: 1,
+    };
+    const part = list(2);
+    const plan = prepare(counted, list(once, arm, once, part, part, part, part));
+    // The root, the first compilation of the object that throws later, the literal and two compilations of the shared part, each with its item.
+    expect(count()).toBeLessThanOrEqual(8);
+    expect(plan.evaluate()).toMatchObject({ ok: false, error: { code: "#DEPTH!", place: [2] } });
   });
 
   it("[EXT.SHARED] decodeValue decodes a shared part one time, also when its value is not plain data", () => {

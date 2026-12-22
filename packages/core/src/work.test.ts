@@ -38,7 +38,7 @@ import {
   type TreeContract,
   type ValueType,
 } from "./index.ts";
-import { RUNTIME, type InputWithRuntime } from "./evaluate.ts";
+import { RUNNING, RUNTIME, type InputWithRuntime } from "./evaluate.ts";
 import { seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
@@ -228,6 +228,46 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     }
   });
 
+  it("[WORK.CALLER] a closure of another evaluation spends the work of the evaluation that applies it, in each tier", async () => {
+    const add1 = fn(["item"], op("add", name("item"), 1));
+    const makers = (machine: Machine): readonly Result[] => [...tiers(machine, add1, context()), stepper(machine, add1, context(), { profile: { ops } })];
+    const callers = async (machine: Machine, doc: Json, ctx: Context): Promise<readonly Result[]> => [
+      ...tiers(machine, doc, ctx),
+      stepper(machine, doc, ctx, { profile: { ops } }),
+      await prepare(machine, doc).run(ctx),
+      (await run(machine, doc, ctx)).result,
+      await referenceRun(machine, doc, ctx, { definitions }),
+    ];
+    const doc = op("map", name("f"), op("range", name("count")));
+    let pairs = 0;
+    for (const makerLimit of [2, Number.POSITIVE_INFINITY]) {
+      for (const made of makers(machineOf(makerLimit))) {
+        const f = (made as { readonly value: (n: number) => number }).value;
+        // The limit is the limit of the caller, also when the machine of the maker has a smaller one.
+        for (const result of await callers(machineOf(5), doc, context({ names: { f, count: 5 } }))) expect(result).toEqual(ok([1, 2, 3, 4, 5]));
+        for (const result of await callers(machineOf(5), doc, context({ names: { f, count: 6 } }))) {
+          expect(result).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(5) } });
+          pairs += 1;
+        }
+        // After that evaluation, a call from the host has a new count.
+        for (let index = 0; index < 5; index += 1) expect(f(index)).toBe(index + 1);
+      }
+    }
+    expect(pairs).toBe(2 * 5 * 8);
+  });
+
+  it("[WORK.CALLER] an evaluation in an operation of the host has its own count, and the evaluation around it keeps its count", () => {
+    const inner = prepare(machineOf(4), op("map", fn(["item"], name("item")), op("range", 4)));
+    const nestedOps = { ...ops, inner: () => (inner.evaluate(context()) as { readonly value: unknown }).value };
+    const machine = (maxWork: number): Machine => formulaMachine({ ops: nestedOps }, { maxWork });
+    // Three applications of the closure of the outer evaluation, and each one starts an evaluation of 4 points.
+    const doc = op("map", fn(["item"], op("inner")), op("range", 3));
+    const defs = formulaDefinitions({ ops: nestedOps });
+    const all = (limit: number): readonly Result[] => [prepare(machine(limit), doc).evaluate(context()), evaluate(machine(limit), doc, context()).result, reference(machine(limit), doc, context(), { definitions: defs }), stepper(machine(limit), doc, context(), { profile: { ops: nestedOps } })];
+    for (const result of all(3)) expect(result).toEqual(ok([[0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3]]));
+    for (const result of all(2)) expect(result).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(2) } });
+  });
+
   it("[WORK.KEEPS] a plan marks the end of its evaluation only with an evaluator that can keep its runtime", () => {
     const uses = (evaluator: Evaluator): number => {
       const base = machineOf(3);
@@ -252,6 +292,64 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     ).toBe(5);
     // Without the field, the plan has no end. Thus the count goes on, and the limit stops the second use.
     expect(uses({ compile })).toBe(1);
+  });
+
+  it("[WORK.QUIET] a plan of references, literals and choices opens no count, and each other plan opens one", () => {
+    const seen: boolean[] = [];
+    const watched = {
+      get x(): boolean {
+        seen.push(RUNNING.machine !== undefined);
+        return true;
+      },
+    };
+    const opens = (doc: Json): boolean => {
+      seen.length = 0;
+      const result = prepare(machineOf(), doc).evaluate(context({ names: { watched } }));
+      expect(result.ok, JSON.stringify(doc)).toBe(true);
+      expect(seen.length, JSON.stringify(doc)).toBeGreaterThan(0);
+      expect(RUNNING.machine).toBe(undefined);
+      return seen.every((open) => open);
+    };
+    const read = ref("names", "watched", "x");
+    const same = fn(["n"], name("n"));
+    const sum = op("add", 1, 1);
+    const record: Json = { type: "record", value: { a: read, b: 2 } };
+    const and: Json = { type: "and", value: [true, when(read, true, false)] };
+    for (const doc of [read, list(read, 2), record, bind({ a: read }, name("a")), when(read, read, 2), and]) expect(opens(doc), JSON.stringify(doc)).toBe(false);
+    for (const doc of [op("mark", read), list(read, sum), when(read, read, sum), bind({ f: same }, read), call(same, read)]) expect(opens(doc), JSON.stringify(doc)).toBe(true);
+  });
+
+  it("[WORK.QUIET] a closure that a host thing applies in a quiet plan spends the work of the evaluation around the plan", () => {
+    const made = prepare(machineOf(1), fn(["n"], name("n"))).evaluate(context());
+    const f = (made as { readonly value: (n: number) => number }).value;
+    let calls = 0;
+    // The host thing applies a closure of another evaluation at each read of x.
+    const thing = {
+      get x(): number {
+        for (let index = 0; index < calls; index += 1) f(index);
+        return calls;
+      },
+    };
+    const quiet = prepare(machineOf(3), ref("names", "thing", "x"));
+    const read = (count: number): Result => {
+      calls = count;
+      return quiet.evaluate(context({ names: { thing } }));
+    };
+    const hosted = (count: number): Result => {
+      let result: Result = ok(undefined);
+      const inner = (): number => {
+        result = read(count);
+        return 1;
+      };
+      expect(prepare(formulaMachine({ ops: { inner } }, { maxWork: 5 }), op("inner")).evaluate(context())).toEqual(ok(1));
+      return result;
+    };
+    // The limit is the limit of the outer evaluation, also when the machine of the quiet plan has a smaller one.
+    expect(hosted(5)).toEqual(ok(5));
+    expect(hosted(6)).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(5) } });
+    // With no evaluation around the plan, each call of the closure is an entry from the host (WORK.AFTER).
+    expect(read(6)).toEqual(ok(6));
+    expect(RUNNING.machine).toBe(undefined);
   });
 
   it("[WORK.PREPARE] prepare does no work of a closure and evaluates no equation of a tree, thus a document past the limit prepares at once", () => {
