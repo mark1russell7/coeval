@@ -51,6 +51,7 @@ export default defineConfig({
             "learn/direction",
             "learn/derive-and-run",
             "learn/schedules",
+            "learn/shapes",
           ],
         },
         { label: "Build", items: ["composition", "playground", "workflows"] },
