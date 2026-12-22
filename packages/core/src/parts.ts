@@ -242,7 +242,18 @@ function namedFields(spec: Extract<Shape, { readonly shape: "record" }>): Readon
   return named;
 }
 
-/** This function gives the template of a value by its shape, and adds its parts to `parts`. */
+/** This function gives the template of the value of a deep shape, and adds its parts to `parts`. */
+function walkDeep(parts: PartSlot[], spec: Extract<Shape, { readonly shape: "deep" }>, item: Json, path: readonly Key[]): Template {
+  return deepTemplate(item, path, (part, at) => addSlot(parts, slotOf(part, at, spec.of, false, spec.expect)));
+}
+
+/**
+ * This function gives the template of a value by its shape, and adds its parts to `parts`.
+ *
+ * Each compilation of a plan calls this function for each document. So it makes no function, and its lists come from
+ * loops. The engine gives the list of a `map` a different hidden class after it optimizes the caller. The optimized
+ * code of `splitParts`, `strip` and `fillWith` then stops, and the engine compiles it again (PLAN.COMPILE-SPEED).
+ */
 function walkShape(parts: PartSlot[], spec: Shape | undefined, item: Json, path: readonly Key[]): Template {
   if (spec === undefined || spec.shape === "none") return { t: "data", value: item };
   if (spec.shape === "text" || spec.shape === "number" || spec.shape === "one") {
@@ -254,12 +265,18 @@ function walkShape(parts: PartSlot[], spec: Shape | undefined, item: Json, path:
     if (spec.kinds !== undefined) kindFault(spec.kinds, item, spec.of, path);
     return addSlot(parts, slotOf(item, path, spec.of, spec.address === true, spec.expect));
   }
-  if (spec.shape === "deep") return deepTemplate(item, path, (part, at) => addSlot(parts, slotOf(part, at, spec.of, false, spec.expect)));
+  if (spec.shape === "deep") return walkDeep(parts, spec, item, path);
   if (spec.shape === "list") {
     if (!Array.isArray(item)) throw new Bad("The value must be a list.", path);
     const list = item as readonly Json[];
     const each: Shape = spec.item ?? termOf(spec.of, spec.expect);
-    const items = list.map((child, index) => walkShape(parts, each, child, childPath(path, index)));
+    // A hole of the list is not a part, and it stays a hole.
+    const items: Template[] = [];
+    for (let index = 0; index < list.length; index += 1) {
+      const child = list[index];
+      if (child === undefined && !(index in list)) items.length = index + 1;
+      else items[index] = walkShape(parts, each, child as Json, childPath(path, index));
+    }
     // The shape of each item comes first: an item of a wrong shape is the first fault (SHAPE.DISTINCT).
     const twice = spec.distinct === true ? firstRepeat(list) : -1;
     if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
@@ -269,7 +286,9 @@ function walkShape(parts: PartSlot[], spec: Shape | undefined, item: Json, path:
   if (!isRecord(item)) throw new Bad("The value must be a record.", path);
   if (spec.shape === "map") {
     const each: Shape = spec.item ?? termOf(spec.of, spec.expect);
-    return { t: "record", fields: Object.keys(item).map((key) => [key, walkShape(parts, each, item[key] as Json, childPath(path, key))] as const) };
+    const fields: (readonly [string, Template])[] = [];
+    for (const key of Object.keys(item)) fields.push([key, walkShape(parts, each, item[key] as Json, childPath(path, key))]);
+    return { t: "record", fields };
   }
   if (spec.required !== undefined) {
     for (const name of spec.required) {
