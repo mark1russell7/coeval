@@ -18,6 +18,9 @@ type CatalogField: build/index.d.ts#CatalogField
 type CatalogHashes: build/index.d.ts#CatalogHashes
 type EditResult: build/index.d.ts#EditResult
 type FieldKind: build/index.d.ts#FieldKind
+type FormulaEngine: build/index.d.ts#FormulaEngine
+type FormulaProgram: build/index.d.ts#FormulaProgram
+type FormulaRead: build/index.d.ts#FormulaRead
 type InputCheck: build/index.d.ts#InputCheck
 type InputProblem: build/index.d.ts#InputProblem
 type InputTarget: build/index.d.ts#InputTarget
@@ -50,6 +53,7 @@ type Starts: build/index.d.ts#Starts
 TRIES_WARNING: build/index.d.ts#TRIES_WARNING
 type ValueField: build/index.d.ts#ValueField
 type ValueType: build/index.d.ts#ValueType
+type VexModule: build/index.d.ts#VexModule
 WORKFLOW_FORMAT: build/index.d.ts#WORKFLOW_FORMAT
 WORKFLOW_LANGUAGE: build/index.d.ts#WORKFLOW_LANGUAGE
 WORKFLOW_OPS: build/index.d.ts#WORKFLOW_OPS
@@ -86,6 +90,7 @@ checkWorkflow: build/index.d.ts#checkWorkflow
 emptyValueOf: build/index.d.ts#emptyValueOf
 expandMatrix: build/index.d.ts#expandMatrix
 fieldsOfSchema: build/index.d.ts#fieldsOfSchema
+formulaLanguage: build/index.d.ts#formulaLanguage
 freeId: build/index.d.ts#freeId
 getIn: build/index.d.ts#getIn
 grantsUnknown: build/index.d.ts#grantsUnknown
@@ -123,6 +128,7 @@ typeFits: build/index.d.ts#typeFits
 typeLabel: build/index.d.ts#typeLabel
 typeOfInput: build/index.d.ts#typeOfInput
 typeOfSchema: build/index.d.ts#typeOfSchema
+vexFormulas: build/index.d.ts#vexFormulas
 withCatalogs: build/index.d.ts#withCatalogs
 workflowCallCycles: build/index.d.ts#workflowCallCycles
 workflowDependents: build/index.d.ts#workflowDependents
@@ -213,6 +219,28 @@ type EditResult = {
 
 ### build/index.d.ts#FieldKind
 type FieldKind = "text" | "number" | "integer" | "boolean" | "choice" | "list" | "record" | "any";
+
+### build/index.d.ts#FormulaEngine
+interface FormulaEngine {
+  readonly name: string;
+  read(program: unknown): FormulaRead;
+}
+
+### build/index.d.ts#FormulaProgram
+interface FormulaProgram {
+  readonly reads?: readonly string[];
+  run(inputs: Readonly<Record<string, unknown>>): Result;
+}
+
+### build/index.d.ts#FormulaRead
+type FormulaRead = {
+  readonly ok: true;
+  readonly program: FormulaProgram;
+} | {
+  readonly ok: false;
+  readonly reason: string;
+  readonly place?: readonly Key$2[];
+};
 
 ### build/index.d.ts#InputCheck
 interface InputCheck {
@@ -558,6 +586,26 @@ type ValueType = {
   readonly open: boolean;
 };
 
+### build/index.d.ts#VexModule
+interface VexModule<Expr, Domain, Space> {
+  fromDocument(doc: unknown, domains?: readonly Domain[]): VexResult<Expr>;
+  compile(source: Expr, options?: {
+    readonly domains?: readonly Domain[];
+  }): {
+    run(options: {
+      readonly space: Space;
+      readonly origin: string;
+    }): VexResult<unknown>;
+  };
+  deps(source: Expr): readonly {
+    readonly path: readonly unknown[];
+  }[];
+  isVexList(value: unknown): boolean;
+  readonly space: {
+    record(records: Readonly<Record<string, unknown>>): Space;
+  };
+}
+
 ### build/index.d.ts#WORKFLOW_FORMAT
 export declare const WORKFLOW_FORMAT = "workflow/1";
 
@@ -587,6 +635,7 @@ interface WorkflowCallOptions {
 ### build/index.d.ts#WorkflowCheckOptions
 interface WorkflowCheckOptions {
   readonly machine?: Machine;
+  readonly formulas?: readonly FormulaEngine[];
   readonly access?: Access;
   readonly procedures?: Readonly<Record<string, ProcedureInfo>>;
   readonly hosts?: readonly string[];
@@ -757,6 +806,9 @@ export declare function expandMatrix(axes: Readonly<Record<string, unknown>>, in
 ### build/index.d.ts#fieldsOfSchema
 export declare function fieldsOfSchema(schema: unknown): readonly CatalogField[];
 
+### build/index.d.ts#formulaLanguage
+export declare function formulaLanguage(...engines: readonly FormulaEngine[]): Language;
+
 ### build/index.d.ts#freeId
 export declare function freeId(taken: Iterable<string>, base: string): string;
 
@@ -874,6 +926,9 @@ export declare function typeOfInput(declaration: unknown): ValueType;
 
 ### build/index.d.ts#typeOfSchema
 export declare function typeOfSchema(schema: unknown, depth?: number): ValueType;
+
+### build/index.d.ts#vexFormulas
+export declare function vexFormulas<Expr, Domain, Space>(vex: VexModule<Expr, Domain, Space>, domains: readonly Domain[]): FormulaEngine;
 
 ### build/index.d.ts#withCatalogs
 export declare function withCatalogs(doc: unknown, hashes: CatalogHashes): unknown;

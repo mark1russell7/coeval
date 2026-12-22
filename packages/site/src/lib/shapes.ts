@@ -99,6 +99,14 @@ export const LANGUAGE_SHAPES: readonly LanguageShape[] = [
     source: { file: "packages/workflow-github/src/language.ts" },
   },
   {
+    title: "Formulas of another language in a workflow",
+    ids: ["workflow-formula"],
+    shape: "boundary",
+    shares: "The expressions of a workflow, the error values and the check of a document.",
+    varies: "The engine of the inner language, for example Vex. The program reads only the inputs of its document.",
+    source: { file: "packages/workflow/src/formula.ts" },
+  },
+  {
     title: "Client programs",
     ids: ["client"],
     shape: "chain",
