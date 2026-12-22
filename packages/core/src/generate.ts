@@ -553,8 +553,8 @@ export function generateTreeKinds(options: TreeKindOptions): GeneratedTreeKinds 
     if (roll === 0) return oneOf(attributes);
     return (roll === 1 ? addTerm : largerTerm)(oneOf(attributes), oneOf(attributes));
   };
-  /** This function gives a random number of numbers of the attributes. */
-  const numberOf = (attributes: readonly string[]): Json => {
+  /** This function gives a random term of a number over the attributes. */
+  const numericTermOf = (attributes: readonly string[]): Json => {
     if (rng.chance(0.25)) return ifTerm(greaterTerm(oneOf(attributes), small()), oneOf(attributes), oneOf(attributes));
     return risingOf(attributes);
   };
@@ -576,25 +576,25 @@ export function generateTreeKinds(options: TreeKindOptions): GeneratedTreeKinds 
     // Level 1. A bare number in a contract gets the type of the parts of the kind.
     attributes["a"] = { default: rng.int(4) };
     attributes["b"] = { default: otherwise("b", small()) };
-    equation("e", numberOf(["a", "b"]));
+    equation("e", numericTermOf(["a", "b"]));
     // Level 2. A first child has no earlier sibling. A generated node has no index, thus its kind has an equation.
     const index = refTerm("names", "index");
-    const before = rng.chance(0.5) ? addTerm(refTerm("names", "prev", "d"), small()) : numberOf(LOW);
-    down["d"] = put(rng.chance(0.3) ? addTerm(refTerm("names", "child", "a"), numberOf(LOW)) : ifTerm(greaterTerm(index, numberTerm(0)), before, numberOf([...LOW, "d"])), "d", "down");
+    const before = rng.chance(0.5) ? addTerm(refTerm("names", "prev", "d"), small()) : numericTermOf(LOW);
+    down["d"] = put(rng.chance(0.3) ? addTerm(refTerm("names", "child", "a"), numericTermOf(LOW)) : ifTerm(greaterTerm(index, numberTerm(0)), before, numericTermOf([...LOW, "d"])), "d", "down");
     attributes["d"] = { default: otherwise("d", small()) };
-    if (leaf) equation("d", numberOf(LOW));
+    if (leaf) equation("d", numericTermOf(LOW));
     attributes["c"] = { copy: true, default: otherwise("c", small()) };
-    if (rng.chance(0.4)) equation("c", numberOf(LOW));
+    if (rng.chance(0.4)) equation("c", numericTermOf(LOW));
     // Level 3. A collection adds the numbers of the subtree, or it takes the largest one.
     const combine = (): Json => (rng.chance(0.5) ? addTerm(refTerm("names", "acc"), refTerm("names", "item")) : largerTerm(refTerm("names", "acc"), refTerm("names", "item")));
     attributes["f"] = { fold: { unit: numberTerm(0), combine: combine() } };
-    if (rng.chance(0.4)) equation("f", numberOf(MIDDLE));
+    if (rng.chance(0.4)) equation("f", numericTermOf(MIDDLE));
     attributes["t"] = { collect: { unit: numberTerm(0), combine: combine() } };
-    const contributes = rng.chance(0.8) ? { t: numberOf(MIDDLE) } : {};
+    const contributes = rng.chance(0.8) ? { t: numericTermOf(MIDDLE) } : {};
     // Level 4.
     attributes["k"] = circular(0);
     // One form counts one step in each round. Thus the plain attributes that read it change from round to round.
-    equation("k", rng.chance(0.5) ? numberOf(HIGH) : ifTerm(greaterTerm(own("k"), small()), own("k"), addTerm(own("k"), numberTerm(1))));
+    equation("k", rng.chance(0.5) ? numericTermOf(HIGH) : ifTerm(greaterTerm(own("k"), small()), own("k"), addTerm(own("k"), numberTerm(1))));
     const inner = [...HIGH, "k"] as const;
     const again = refTerm("self", { type: ["tree", "at"], value: { attr: "w", args: { n: 0 } } });
     const at = { w: { params: ["n"], equation: put(ifTerm(greaterTerm(refTerm("names", "n"), numberTerm(1)), addTerm(again, small()), addTerm(refTerm("names", "n"), own("k"), risingOf(HIGH))), "w", "at") } };
@@ -603,7 +603,7 @@ export function generateTreeKinds(options: TreeKindOptions): GeneratedTreeKinds 
       const value = { a: refTerm("self", "parent", rng.pick(HIGH)), ...(rng.chance(0.5) ? { b: rng.int(4) } : {}) };
       attributes["h"] = { higher: put({ type: ["tree", "quote"], value: { type: GENERATED_LEAF, value } }, "h", "higher") };
     }
-    if (!forwards) equation("z", numberOf(HIGH));
+    if (!forwards) equation("z", numericTermOf(HIGH));
     equation("p", addTerm(rng.chance(0.5) ? refTerm("self", step()) : own("k"), oneOf(HIGH)));
     // Level 5. A test prefers the plain attributes p and w, thus the equations of one round read them more than one time.
     const test = (): Json => greaterTerm(rng.chance(0.4) ? own("p") : rng.chance(0.4) ? refTerm("self", step()) : oneOf([...inner, "z"]), small());
