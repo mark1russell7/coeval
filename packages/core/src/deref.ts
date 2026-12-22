@@ -487,6 +487,13 @@ function mayBeRef(thing: unknown): boolean {
   return type === "ref" || (type !== undefined && typeof type !== "string" && isRef(thing));
 }
 
+/** This function tells if a walk ends at a thing that can be a reference, and it keeps that thing in `quickThing`. */
+function endsAtRef(thing: unknown): boolean {
+  if (!mayBeRef(thing)) return false;
+  quickThing = thing as Thing;
+  return true;
+}
+
 /** This function tells if each step of a path from an index is a key. */
 function keysFrom(path: readonly unknown[], start: number): boolean {
   for (let index = start; index < path.length; index += 1) if (!isKey(path[index])) return false;
@@ -539,10 +546,7 @@ function walkQuick(start: unknown, path: readonly unknown[], plain: boolean, key
       const reached = thing.resolve(keys);
       if (reached === undefined) return { ok: false, code: "#N/A", reason: `The path ${keys.join(".")} reaches nothing.`, hops: NO_HOPS };
       // The collapse starts from this answer, thus the thing does not answer the same keys again.
-      if (!plain && mayBeRef(reached.thing)) {
-        quickThing = reached.thing;
-        return undefined;
-      }
+      if (!plain && endsAtRef(reached.thing)) return undefined;
       return { ok: true, thing: reached.thing, hops: NO_HOPS };
     }
     const step = path[index];
@@ -555,10 +559,7 @@ function walkQuick(start: unknown, path: readonly unknown[], plain: boolean, key
     if (type !== undefined && isEnvelope(here)) return undefined;
     here = (here as Readonly<Record<string, unknown>>)[step];
   }
-  if (!plain && mayBeRef(here)) {
-    quickThing = here as Thing;
-    return undefined;
-  }
+  if (!plain && endsAtRef(here)) return undefined;
   return { ok: true, thing: here, hops: NO_HOPS };
 }
 
@@ -622,9 +623,19 @@ class StaticPath implements CompiledPath {
       const start = from === FROM_NAMES ? ctx.names : from === FROM_WORLD ? ctx.world : from === FROM_SELF ? ctx.self : ctx.event;
       const quick = walkQuick(start, this.path, this.plain, true);
       if (quick !== undefined) return quick;
-      if (quickThing !== undefined) return resolveFully(this.nav, ctx, QUICK_END, undefined, undefined);
     }
-    return resolveFully(this.nav, ctx, this.path, undefined, this.known);
+    return this.fully(ctx);
+  }
+
+  /**
+   * This method starts the full algorithm, for the whole path or only for the thing that the short path reached. It is
+   * not a part of `resolve`, because each formula with a path calls `resolve`, and a small function gets fast code
+   * earlier (DEREF.QUICK).
+   */
+  private fully(ctx: Context): Resolution {
+    return quickThing === undefined
+      ? resolveFully(this.nav, ctx, this.path, undefined, this.known)
+      : resolveFully(this.nav, ctx, QUICK_END, undefined, undefined);
   }
 }
 

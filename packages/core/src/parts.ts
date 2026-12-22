@@ -293,9 +293,12 @@ function strip(node: Template): Json | undefined {
   if (node.t === "deep") return rebuild(node.of, undefined) as Json;
   if (node.t === "list") return node.items.every((child) => child.t === "slot") ? null : (node.items.map((child) => strip(child) ?? null) as Json);
   const out: Record<string, Json> = {};
-  for (const [key, child] of node.fields) {
-    const kept = strip(child);
-    if (kept !== undefined) setOwn(out, key, kept);
+  // Each compilation of a plan calls this function. An index loop gives the engine less code to optimize than a loop that
+  // takes each pair apart, thus the first compilations cost less (PLAN.COMPILE-SPEED).
+  for (let index = 0; index < node.fields.length; index += 1) {
+    const field = node.fields[index] as readonly [string, Template];
+    const kept = strip(field[1]);
+    if (kept !== undefined) setOwn(out, field[0], kept);
   }
   return out;
 }
