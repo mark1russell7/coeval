@@ -3,6 +3,7 @@
  *
  * - query-document.ts has the document, its JSON Schema and its checks.
  * - query-evaluate.ts has the reference evaluator over rows, and query-telemetry.ts has its span.
+ * - query-incremental.ts keeps the result of a query, and a changed row changes only the groups that it touches.
  * - query-sql.ts and query-pipeline.ts have the text forms: SQL, and the aggregation pipeline of MongoDB.
  * - query-cypher.ts has a small part of openCypher as a text form of a query with steps along links.
  * - query-names.ts has the stored form of a document, with ids in the place of names, and the steps along links.
@@ -17,12 +18,16 @@ export {
   FILTER_POLICY,
   JOIN_KINDS,
   MAX_QUERY_DEPTH,
+  MAX_QUERY_PARTS,
   MAX_QUERY_ROWS,
   MAX_QUERY_SETS,
+  MAX_QUERY_STEPS,
   parseQuery,
   QUERY_COLUMN_TYPES,
   QUERY_FORMAT,
+  QUERY_LIST_TYPE,
   QUERY_SCHEMA,
+  RECURSIVE_OPERATIONS,
   SET_OPERATIONS,
   isCellOf,
   joinOfLink,
@@ -30,6 +35,7 @@ export {
   ROW_ID_COLUMN,
   tablesOfQuery,
   TOTAL_FUNCTIONS,
+  WINDOW_FUNCTIONS,
 } from "./query-document.ts";
 export type {
   CheckedQuery,
@@ -51,8 +57,11 @@ export type {
   QueryGroup,
   QueryJoin,
   QueryLink,
+  QueryOperand,
   QueryOrder,
+  QueryPart,
   QueryProblem,
+  QueryRecursion,
   QueryResult,
   QuerySelect,
   QuerySet,
@@ -60,11 +69,16 @@ export type {
   QueryTable,
   QueryTables,
   QueryTotal,
+  QueryUnwind,
+  QueryWindow,
+  RecursiveOperation,
   SetOperation,
   TotalFunction,
+  WindowFunction,
 } from "./query-document.ts";
 export { checkCypher, parseCypher, printCypher, type CheckedCypher, type CypherLabel, type ParsedCypher } from "./query-cypher.ts";
 export { evaluateQuery, type QueryLimits, type QueryRow, type QueryTableData } from "./query-evaluate.ts";
+export { incrementalFit, rowChangesOf, startIncremental, type IncrementalFit, type IncrementalQuery, type IncrementalStart, type QueryRowChange } from "./query-incremental.ts";
 export { bindProgram, bindQuery, expandQuery, LINK_SIDES, NAMED_QUERY_SCHEMA, nameProgram, nameQuery, nearNames, parseNamedQuery, STORED_QUERY_SCHEMA, tablesOfCatalog } from "./query-names.ts";
 export type {
   LinkSide,
@@ -86,6 +100,6 @@ export type {
 } from "./query-names.ts";
 export { parsePipeline, printPipeline } from "./query-pipeline.ts";
 export { parseSql, printSql } from "./query-sql.ts";
-export { compileSqlite, readSqliteRows, sqliteCellOf, type CompiledSqlite, type SqliteNames, type SqliteParameter, type SqliteQuery, type SqliteTableNames } from "./query-sqlite.ts";
-export { QUERY_ATTRIBUTES, QUERY_COMPILE_SPAN, QUERY_NAMES_DURATION, QUERY_NAMES_FAILURE_EVENT, QUERY_SPAN, type QueryNameOperation, type QueryOutcome } from "./query-telemetry.ts";
+export { compileSqlite, readSqliteRows, sqliteCellOf, sqliteListOf, sqliteStopOf, type CompiledSqlite, type SqliteLimits, type SqliteNames, type SqliteParameter, type SqliteQuery, type SqliteTableNames } from "./query-sqlite.ts";
+export { QUERY_APPLY_SPAN, QUERY_ATTRIBUTES, QUERY_COMPILE_SPAN, QUERY_NAMES_DURATION, QUERY_NAMES_FAILURE_EVENT, QUERY_SPAN, type QueryNameOperation, type QueryOutcome } from "./query-telemetry.ts";
 export { MAX_QUERY_TEXT, problemsInText, type ParsedQueryText, type ParsedText, type QueryTextPlaces, type QueryTextProblem, type QueryTextProblemKind, type TextPlace } from "./query-text.ts";

@@ -8711,3 +8711,88 @@ The tests compare each result, error, read and host call with the closures. Six 
 - The outcome of a call whose append failed, with no entry in the record, gives a doubt. A later look can find the entry. Then `settle` opens the run again with no question.
 
 **SemVer.** MINOR for `@mark1russell7/workflow-runner`. `WorkflowRunner` has the new function `close`, so an implementation of the type must give it. The `name` of the error of a moved run changes from `RecordConflict` to `RunMoved`.
+
+## D341 (2026-12-22): a query reads the rows of other queries, and a recursive part has a limit on its steps
+
+**Context.** A document of `query/1` read only the tables of the store. For example, the question "each task below this task" needs the rows of a query as a table, one time for each level. The caller made these steps by hand, with one evaluation for each level.
+
+**The decision.**
+
+- `with` is a list of named parts. Each part is a query, and each query after it reads the part as a table. A part can have a `recursive` step with the operation `union` or `union-all`.
+- `from` and a join take a `query` in the place of a table. `$in` and `$nin` take `{ "query": … }` in the place of a list.
+- The step of a recursive part reads the rows of the step before it, and not all rows. This is the rule of SQL, and SQLite gives the same rows.
+- With `union`, a row that the part has is not new. A cycle in the data thus ends.
+- The evaluator stops a part after 1,000 steps with the typed problem `stopped: "steps"`. The caller can set another limit in `limits.steps`.
+- The text of `compileSqlite` has a limit on the rows of each recursive part, because SQL cannot count the steps. A part over that limit gives an error, and not a shorter list. `sqliteStopOf` tells this error from the other ones.
+- A column of a part has a name with no dot. A column with the ids of a table is a `ref` column of that table there, so a join can follow it.
+- `$nin` compares only with the cells that have a value. SQL passes no row when the list has a `NULL`, so the printer writes `(x IN (SELECT …)) IS NOT TRUE`.
+- A query in a query has no `order`, no `limit` and no `sets`. It reads no column of the query around it.
+- The evaluator computes a part when a query reads it for the first time. A part that no query reads has no cost, as in SQLite.
+- The span of an evaluation has the count of the recursive steps. The pipeline form and the Cypher form refuse these parts.
+
+**Alternatives.**
+
+- A step that reads all rows of the part. Rejected. SQLite does not have this form, and each step then does the work of the steps before it again.
+- A `LIMIT` in the text with no error. Rejected. The result then has too few rows, and nothing tells it.
+- A hidden column with the level in the SQL text, as a count of the steps. Rejected. With `union`, the level makes equal rows different, so a cycle does not end.
+- A query that reads the columns of the query around it. Rejected. A join on a grouped query gives the same rows, and its cost is clear.
+
+**Limits.** SQLite does not read a part whose rows can change nothing. The evaluator can thus stop a query that SQLite completes. The printed SQL text has no limit on a recursive part.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document, new exports and one optional parameter of `compileSqlite`. Before 1.0.0, a feature is a PATCH.
+
+## D342 (2026-12-22): a query has windows with a rule for ties, and a row for each element of a list
+
+**Context.** A group gives one row for many rows. A document of `query/1` had no part that reads the other rows of a group and keeps each row. Examples are the place of a row in its group, a running total and the change from the row before. A field with a list was not a column of a query, so no query counted the tags of the rows.
+
+**The decision.**
+
+- `windows` is a list. Each window has a name, one of the functions `rank`, `sum` and `lag`, its partition in `by` and its sequence in `order`.
+- The windows operate after `where` and `group`, and before `order`, `limit` and `select`. A window reads the windows before it. To filter on a window, a query reads the query with the window as a table (D341).
+- Two rows are ties when no column of `order` tells them apart. `rank` and `sum` give ties one value. These are the rules of `RANK()` and of the usual frame of `SUM()` in SQL.
+- `lag` needs one sequence of the rows, so it puts ties in the sequence of all their other columns. Rows that are equal in each column give the same result in each sequence.
+- `rank` and `lag` need an `order`. `sum` with no `order` is the total of the partition. A `sum` with no value in its rows has no value.
+- `unwind` operates after the joins. It gives a row for each element of a list, and `keep` keeps a row with no element. The element is a new column, and the list is not a column.
+- A field with the type `list` tells the type of its elements in `items`. An element of another type is a cell with no value, and not an error, because the lists of a store are free data.
+- SQLite keeps a list as a JSON text, and `sqliteListOf` makes that text. `compileSqlite` reads it with `json_each`.
+- The pipeline form has `$unwind` and `$setWindowFields`. The SQL form and the Cypher form refuse the two parts.
+- The span of an evaluation has the count of the unwound rows and the count of the windows.
+
+**Alternatives.**
+
+- A `lag` that takes the sequence of the store for ties. Rejected. The evaluator and SQLite then give different rows, and a change of the store changes the result.
+- A `row number` function. Rejected. It gives ties different numbers, and nothing tells which row is first.
+- Frames with free bounds. Rejected. The three functions answer the known questions, and each frame is one more rule in each form.
+- A window in `compute`. Rejected. An expression of `compute` reads one row.
+
+**Limits.** A document has 4 lists in `unwind` and 20 windows at most. The recursive step of a part has no `unwind` and no `windows`. The pipeline form has no `rank` and no running total with more than one column in `order`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document and new exports. Before 1.0.0, a feature is a PATCH.
+
+## D370 (2026-12-22): a kept query changes with its rows, and the evaluator stays its oracle
+
+**Context.** A page keeps the result of a query and shows it again after each change of a row. A full evaluation reads all the rows for that, and its time grows with the table. A plan for one table with groups is known, but most kept queries join two tables or more.
+
+**The decision.**
+
+- `startIncremental` gives a plan with the state of one query. `apply` takes the changed rows of each table and gives the new result.
+- Each join keeps its two sides by the key of the join. A changed row finds its partners there, on each side of the join.
+- A left join also keeps the rows with no partner. The first partner replaces such a row, and the row comes back after the last partner goes.
+- Each group keeps its joined rows and the state of its totals. A total goes forward and back while it stays exact. Else the plan reads the rows of that group again.
+- The steps on one row and the steps after the totals are functions of the evaluator. The plan calls them, so `where`, `compute`, `having` and `windows` have one copy of their rules.
+- The result is equal to `evaluateQuery` over the rows in the order of their ids. A set of rows has no other order that a change keeps.
+- A limit stops the plan when it stops the evaluator. The next change then computes the result again from all the rows, so a caller has no repair to make.
+- The plan has no I/O. The filter language and the rows are inputs, as in the evaluator.
+- Each change makes the span `coeval.query.apply`, with counts only.
+- The bench `bench/incremental.ts` has a gate for one changed row against the full evaluation. The limits of the ratio are 0.25 at 1,000 rows and 0.01 at 100,000 rows.
+
+**Alternatives.**
+
+- A plan that evaluates the query again for the groups of a changed row. Rejected. It must find the rows of a group in each table, and that is the index of the join again.
+- A tree of general operators with counts for each row. Rejected. It also needs an order for the rows, and the state of the groups does the same work with less code.
+- A sum that always goes forward and back. Rejected. A sum of fractions depends on the order of the rows, so the result differs from the evaluator in its last digits.
+- A limit of time in place of a ratio. Rejected. It depends on the machine.
+
+**Limits.** The plan has no `with`, no `sets`, no query in a query, no right or full join and no `unwind`. It needs a `group`. The plan keeps all the rows of its tables and all the joined rows in memory. A sum with fractions reads all the rows of the changed group. The limits of the ratio come from one local run (0.02 and 0.0002), and the first runs in CI confirm or change them.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports of the entry `/query`. Before 1.0.0, a feature is a PATCH.
