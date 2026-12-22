@@ -336,6 +336,24 @@ evaluateQuery(query, tables, filters);
 // => the row { part: "bolt" }
 ```
 
+A live query keeps its result while the rows change (D362). Each change gives the rows that leave a place and the rows that get one:
+
+```ts
+import { applyLivePatch, crossingsOf, liveQuery } from "@mark1russell7/coeval/query";
+
+const start = liveQuery(query, tables, filters, { position: 41 });
+if (start.ok) {
+  let shown = start.live.rows();
+  const change = start.live.apply([{ table: "orders", id: "d", values: { part: "bolt", count: 9 } }], 42);
+  if (change.ok) {
+    shown = applyLivePatch(shown, change);
+    crossingsOf(change).entered; // => the keys of the rows that are new in the result
+  }
+}
+```
+
+The result is always that of `evaluateQuery` over the same rows. A change reads only the changed rows, their matches in the joins and the totals of their groups. A query with `distinct` or `sets` evaluates in full for each change. A host that reads a log gives the position of each batch, and an old batch does nothing.
+
 A saved query has ids, so a rename does not change it. A step follows a link by its name, and `expandQuery` gives its joins:
 
 ```ts
@@ -372,6 +390,8 @@ Each change between names and ids makes one span and one point of the histogram 
 | `QueryField`, `QUERY_COLUMN_TYPES` | A field of a table, and the types that a query can read. A field of another type is not a column |
 | `FilterLanguage`, `FILTER_OPERATORS`, `FILTER_POLICY` | The filter language as an input, and the operators that a query uses |
 | `evaluateQuery`, `QueryTableData`, `QueryLimits`, `QueryResult` | The evaluator, its rows, its limits on rows and time, and its result |
+| `liveQuery`, `LiveQuery`, `QueryRowChange`, `LiveChange` | A query that keeps its result while the rows change, and the changes that it takes and gives |
+| `applyLivePatch`, `crossingsOf` | A list of shown rows after a change, and the rows that enter and leave it |
 | `parseSql`, `printSql`, `parsePipeline`, `printPipeline` | The text forms |
 | `problemsInText`, `QueryTextProblem`, `TextPlace` | The place in a text of each problem of its document |
 | `compileSqlite`, `SqliteNames`, `SqliteQuery` | The SQL text for SQLite, with parameters and the stored names of a name map |

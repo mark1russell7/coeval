@@ -1,8 +1,9 @@
 // The telemetry of the changes between names and ids: a span, a point of a histogram, and a log record for a thrown error.
-import { context, ROOT_CONTEXT, SeverityNumber, SpanStatusCode, trace, type Context, type ContextManager } from "@opentelemetry/api";
+import { context, SeverityNumber, SpanStatusCode, trace } from "@opentelemetry/api";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { bindProgram, bindQuery, checkCypher, expandQuery, nameProgram, nameQuery, QUERY_ATTRIBUTES, QUERY_NAMES_DURATION, QUERY_NAMES_FAILURE_EVENT, type QueryCatalog } from "./query.ts";
+import { SyncContext } from "./telemetry.test-support.ts";
 
 const PEOPLE = "tbl-secret0001";
 const BEDS = "tbl-secret0002";
@@ -14,32 +15,6 @@ const CATALOG: QueryCatalog = {
 };
 const QUERY = { format: "query/1", from: { table: "secret-people", as: "p" }, joins: [{ of: "p", via: "secret beds", as: "b" }], where: { "p.secretName": "secret value" } };
 const STORED = { format: "query/1", bound: true, from: { table: PEOPLE, as: "p" }, joins: [{ of: "p", via: "lnk-secret0001", to: "right", as: "b" }] };
-
-/** A context manager for synchronous code only. The operations have no asynchronous part. */
-class SyncContext implements ContextManager {
-  private now: Context = ROOT_CONTEXT;
-  active(): Context {
-    return this.now;
-  }
-  with<A extends unknown[], F extends (...args: A) => ReturnType<F>>(next: Context, fn: F, thisArg?: ThisParameterType<F>, ...args: A): ReturnType<F> {
-    const before = this.now;
-    this.now = next;
-    try {
-      return fn.call(thisArg, ...args);
-    } finally {
-      this.now = before;
-    }
-  }
-  bind<T>(_context: Context, target: T): T {
-    return target;
-  }
-  enable(): this {
-    return this;
-  }
-  disable(): this {
-    return this;
-  }
-}
 
 const capture = captureTelemetry();
 let unregister: () => void;

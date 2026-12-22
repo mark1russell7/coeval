@@ -881,6 +881,10 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.CYPHER-REFUSE | A part of openCypher that the form does not have gives one problem with its place, and the problem names the part. A pattern has 8 steps at most. |
 | QUERY.CYPHER-NAMES | `checkCypher` gives a link, a column or a label that the catalog does not have, with its place in the text. A name that does not exist gets the near names. |
 | QUERY.CYPHER-TELEMETRY | Each check of a Cypher text makes one span and one point of the histogram of the names, with counts only. The span of its expand is a child of its span. |
+| QUERY.LIVE-SAME | After each change of the rows, a live query has the result of `evaluateQuery` over the same rows. This holds at a limit on rows too. |
+| QUERY.LIVE-PATCH | The patches of a live query rebuild its shown rows. A replay of a log with positions gives the same rows, and each change counts one time. |
+| QUERY.LIVE-WORK | One changed row of a query with a plan reads that row and its matches in the joins. The count of comparisons grows with the logarithm of the count of rows. |
+| QUERY.LIVE-SPAN | Each start and each change of a live query has a span with its mode and counts, and one point of a histogram. A thrown error also has a log record. None has a name of a table or a column, or a value. |
 | QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. The span has no name of a table or a column, and no value. |
 
 ## The package

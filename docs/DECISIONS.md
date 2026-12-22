@@ -7814,3 +7814,30 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A run of its own for each pass. Rejected. The run budget then counts each pass, and one record no longer holds the whole run.
 
 **SemVer.** The three packages `workflow`, `workflow-runner` and `workflow-github` get PATCH: an optional field, new exports and optional fields of the graph. The kinds of the record entries do not change.
+
+## D362 (2026-12-22): a live query keeps its result by change, each total has a derivative, and the reference evaluator is its oracle
+
+**Context.** S3c, from R4 P8, waits for a language over positions. `query/1` is that language: a page shows a query, and its rows change all day. A full evaluation for each changed row reads each table again.
+
+**The decision.**
+
+- `liveQuery` of the entry `/query` starts a query over the rows of its tables. `apply` takes changed rows, and gives the rows of the result that leave a place and those that get one.
+- The result is always that of `evaluateQuery` over the same rows, in the same order, in each bit. A property test compares the two after each change of a seeded sequence.
+- Each total has a state with an operation for one more row and one for one row less. `count` keeps a count, and `min`, `max`, `median` and `percentile` keep the sorted cells of their column.
+- `sum` and `mean` keep an exact sum of whole numbers. A sum with a fraction depends on the order of the additions, thus such a group adds its cells again.
+- Each kind of a join keeps the rows of its two sides by the values of its columns. A changed row meets only the rows with its values.
+- The sorted lists are the summary tree of `@mark1russell7/collections`. An old list stays after an edit, so the patch has the places before and after the change.
+- `distinct` and `sets` evaluate in full for each change. A limit on rows or time also gives a full evaluation, and the next change goes back to the plan.
+- A host gives the position of each batch of its log. A batch at the position of the query or before it does nothing, thus each change counts one time.
+- `crossingsOf` gives the keys that enter and leave the shown rows. A host sends an event for them, for example for a new row in a list with a limit.
+- Each start and each change has a span, a point of a histogram and, for a thrown error, a log record.
+
+**Limits.** The state is in memory, and a new process reads the tables again. The state of a join holds its rows two times.
+
+**Alternatives.**
+
+- A derivative for each operation of a profile of the kernel. Rejected for this row. No profile has a value over a collection, so no document can use it.
+- `sum` as a tree of part sums. Rejected. Its last bits differ from the evaluator, which adds from left to right.
+- The full new result for each change. Rejected. A page then draws each row again, and the host cannot tell which row is new.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports. Before 1.0.0, a feature is a PATCH.

@@ -347,6 +347,9 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K318 | The mark `rebased` names each change that meets a later edit of the same part of the document. Found by K317 (D270 Limits): the mark tells only that the head moved. | later | K317 |
 | K319 | A wrapper of the replay, the decide and the checkpoints of `/versions` as procedures, in the client repository. Each call has a span. | later | K317 |
 | K320 | A replay starts at the nearest checkpoint (D271), so it applies at most 99 diffs. The checkpoint document has its checks, and `checkpointDrift` compares it with the versions. A speed gate in the bench has three rungs: 10, 1,000 and 100,000 versions. Tests: VER.CHECKPOINT, VER.CHECKPOINT-DRIFT. | in progress | K305 |
+| K360 | A live query of `/query` (D362): `liveQuery` keeps the result of a document while the rows change, and each change gives the rows that leave a place and those that get one. The position of a log makes each change count one time. Tests: QUERY.LIVE-SAME, QUERY.LIVE-PATCH, QUERY.LIVE-WORK, QUERY.LIVE-SPAN. | done | K306, S3c |
+| K361 | A derivative for `distinct` and for the set operations of a live query. Today such a query evaluates in full for each change (D362). | later | K360 |
+| K362 | A speed record of a live query in the bench: one change against a full evaluation at three sizes of a table. The work gate QUERY.LIVE-WORK counts comparisons only. | later | K360 |
 
 ## The kits
 
@@ -394,7 +397,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | S3 | Adapters to the reactive engines of the hosts | later (S3b first, from R4. S3a is done) | S1 |
 | S3a | A harness for one meaning across schedules: a model-based test, and `agreeSchedule(engine)` for the engine of each host (R4 P4) | done (2026-10-28, D58, released in the next batch: `agreeSchedule` and its types. The kernel has two orders, demand with verifying traces and demand with a memo only, and both agree. Push-pull and push by height are not in the kernel: S3d and S3e) | K9, K22, S1b, S1 |
 | S3b | A reference adapter for signals in the tests, with `sameResult` as its `equals` (R4 P6) | done (2026-11-08, D155) | K22 |
-| S3c | Derivatives of aggregates: an operation of a profile gives a derivative, thus an aggregate updates in a time that the size of the change sets (R4 P8) | later (only after a language over positions asks for it) | S3, L4 |
+| S3c | Derivatives of aggregates: an operation gives a derivative, thus an aggregate updates in a time that the size of the change sets (R4 P8). The totals of `query/1` have it, and a value over a collection exists only there. Tests: QUERY.LIVE-SAME, QUERY.LIVE-WORK. | done (the totals of a live query, D362) | S3, L4 |
 | S3d | A push-pull schedule: a change pushes dirty marks to the readers, and a demand pulls only the dirty nodes. `agreeSchedule` examines it. S3b gives a first push-pull engine in the tests. From S3a. | later | S3a, S1 |
 | S3e | A push schedule by height: after a change, the changed nodes evaluate in the order of `heights`, with an early cutoff by `sameResult`. `agreeSchedule` examines it. From S3a. | later | S3a, S2, K22 |
 | S4 | Equations for effect kinds: a contract declares which operations commute, so that a schedule can change the order of their steps (R2 P6) | later | S1 |

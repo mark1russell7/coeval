@@ -485,6 +485,13 @@ JOIN_KINDS: build/query.d.ts#JOIN_KINDS
 type JoinKind: build/query.d.ts#JoinKind
 LINK_SIDES: build/query.d.ts#LINK_SIDES
 type LinkSide: build/query.d.ts#LinkSide
+type LiveChange: build/query.d.ts#LiveChange
+type LiveMode: build/query.d.ts#LiveMode
+type LivePatch: build/query.d.ts#LivePatch
+type LiveQuery: build/query.d.ts#LiveQuery
+type LiveQueryOptions: build/query.d.ts#LiveQueryOptions
+type LiveQueryStart: build/query.d.ts#LiveQueryStart
+type LiveRow: build/query.d.ts#LiveRow
 MAX_QUERY_DEPTH: build/query.d.ts#MAX_QUERY_DEPTH
 MAX_QUERY_ROWS: build/query.d.ts#MAX_QUERY_ROWS
 MAX_QUERY_SETS: build/query.d.ts#MAX_QUERY_SETS
@@ -500,6 +507,9 @@ QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
 QUERY_COLUMN_TYPES: build/query.d.ts#QUERY_COLUMN_TYPES
 QUERY_COMPILE_SPAN: build/query.d.ts#QUERY_COMPILE_SPAN
 QUERY_FORMAT: build/query.d.ts#QUERY_FORMAT
+QUERY_LIVE_DURATION: build/query.d.ts#QUERY_LIVE_DURATION
+QUERY_LIVE_FAILURE_EVENT: build/query.d.ts#QUERY_LIVE_FAILURE_EVENT
+QUERY_LIVE_SPAN: build/query.d.ts#QUERY_LIVE_SPAN
 QUERY_NAMES_DURATION: build/query.d.ts#QUERY_NAMES_DURATION
 QUERY_NAMES_FAILURE_EVENT: build/query.d.ts#QUERY_NAMES_FAILURE_EVENT
 QUERY_SCHEMA: build/query.d.ts#QUERY_SCHEMA
@@ -529,6 +539,7 @@ type QueryOutcome: build/query.d.ts#QueryOutcome
 type QueryProblem: build/query.d.ts#QueryProblem
 type QueryResult: build/query.d.ts#QueryResult
 type QueryRow: build/query.d.ts#QueryRow
+type QueryRowChange: build/query.d.ts#QueryRowChange
 type QuerySelect: build/query.d.ts#QuerySelect
 type QuerySet: build/query.d.ts#QuerySet
 type QuerySpelling: build/query.d.ts#QuerySpelling
@@ -557,16 +568,19 @@ type StoredQueryStep: build/query.d.ts#StoredQueryStep
 TOTAL_FUNCTIONS: build/query.d.ts#TOTAL_FUNCTIONS
 type TextPlace: build/query.d.ts#TextPlace
 type TotalFunction: build/query.d.ts#TotalFunction
+applyLivePatch: build/query.d.ts#applyLivePatch
 bindProgram: build/query.d.ts#bindProgram
 bindQuery: build/query.d.ts#bindQuery
 checkCypher: build/query.d.ts#checkCypher
 checkQuery: build/query.d.ts#checkQuery
 compileSqlite: build/query.d.ts#compileSqlite
+crossingsOf: build/query.d.ts#crossingsOf
 evaluateQuery: build/query.d.ts#evaluateQuery
 expandQuery: build/query.d.ts#expandQuery
 isCellOf: build/query.d.ts#isCellOf
 joinOfLink: build/query.d.ts#joinOfLink
 linksOfQuery: build/query.d.ts#linksOfQuery
+liveQuery: build/query.d.ts#liveQuery
 nameProgram: build/query.d.ts#nameProgram
 nameQuery: build/query.d.ts#nameQuery
 nearNames: build/query.d.ts#nearNames
@@ -3419,6 +3433,69 @@ export declare const LINK_SIDES: readonly ["left", "right"];
 ### build/query.d.ts#LinkSide
 type LinkSide = (typeof LINK_SIDES)[number];
 
+### build/query.d.ts#LiveChange
+type LiveChange = ({
+  readonly ok: true;
+  readonly mode: LiveMode;
+} & LivePatch) | {
+  readonly ok: false;
+  readonly mode: "full";
+  readonly problems: readonly QueryProblem[];
+  readonly stopped?: QueryStop | undefined;
+};
+
+### build/query.d.ts#LiveMode
+type LiveMode = "incremental" | "full" | "skipped";
+
+### build/query.d.ts#LivePatch
+interface LivePatch {
+  readonly removed: readonly {
+    readonly key: string;
+    readonly at: number;
+  }[];
+  readonly inserted: readonly (LiveRow & {
+    readonly at: number;
+  })[];
+}
+
+### build/query.d.ts#LiveQuery
+declare class LiveQuery {
+  readonly columns: readonly QueryColumn[];
+  readonly fullPart: "distinct" | "sets" | undefined;
+  constructor(checked: {
+    readonly query: QueryDocument;
+    readonly columns: readonly QueryColumn[];
+    readonly sources: readonly (readonly string[])[];
+  }, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, options: LiveQueryOptions);
+  get position(): number | undefined;
+  rows(): readonly LiveRow[];
+  result(): QueryResult;
+  apply(changes: readonly QueryRowChange[], position?: number): LiveChange;
+  start(): LiveChange;
+}
+
+### build/query.d.ts#LiveQueryOptions
+interface LiveQueryOptions {
+  readonly limits?: QueryLimits | undefined;
+  readonly rowOrder?: "arrival" | "id" | undefined;
+  readonly position?: number | undefined;
+}
+
+### build/query.d.ts#LiveQueryStart
+type LiveQueryStart = {
+  readonly ok: true;
+  readonly live: LiveQuery;
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryProblem[];
+};
+
+### build/query.d.ts#LiveRow
+interface LiveRow {
+  readonly key: string;
+  readonly row: Readonly<Record<string, QueryCell | null>>;
+}
+
 ### build/query.d.ts#MAX_QUERY_DEPTH
 export declare const MAX_QUERY_DEPTH: number;
 
@@ -3489,6 +3566,8 @@ export declare const QUERY_ATTRIBUTES: {
   readonly rows: "coeval.query.rows";
   readonly operation: "coeval.query.operation";
   readonly steps: "coeval.query.steps";
+  readonly mode: "coeval.query.mode";
+  readonly rowsChanged: "coeval.query.rows_changed";
   readonly parameters: "coeval.query.parameters";
   readonly system: "db.system.name";
   readonly error: "error.type";
@@ -3502,6 +3581,15 @@ export declare const QUERY_COMPILE_SPAN = "coeval.query.compile";
 
 ### build/query.d.ts#QUERY_FORMAT
 export declare const QUERY_FORMAT = "query/1";
+
+### build/query.d.ts#QUERY_LIVE_DURATION
+export declare const QUERY_LIVE_DURATION = "coeval.query.live.duration";
+
+### build/query.d.ts#QUERY_LIVE_FAILURE_EVENT
+export declare const QUERY_LIVE_FAILURE_EVENT = "coeval.query.live.failure";
+
+### build/query.d.ts#QUERY_LIVE_SPAN
+export declare const QUERY_LIVE_SPAN = "coeval.query.live";
 
 ### build/query.d.ts#QUERY_NAMES_DURATION
 export declare const QUERY_NAMES_DURATION = "coeval.query.names.duration";
@@ -3685,6 +3773,13 @@ interface QueryRow {
   readonly values: Readonly<Record<string, unknown>>;
 }
 
+### build/query.d.ts#QueryRowChange
+interface QueryRowChange {
+  readonly table: string;
+  readonly id: string;
+  readonly values?: Readonly<Record<string, unknown>> | undefined;
+}
+
 ### build/query.d.ts#QuerySelect
 interface QuerySelect {
   readonly column: string;
@@ -3832,6 +3927,9 @@ interface TextPlace {
 ### build/query.d.ts#TotalFunction
 type TotalFunction = (typeof TOTAL_FUNCTIONS)[number];
 
+### build/query.d.ts#applyLivePatch
+export declare function applyLivePatch(rows: readonly LiveRow[], { removed, inserted }: LivePatch): LiveRow[];
+
 ### build/query.d.ts#bindProgram
 export declare function bindProgram(program: unknown, table: string, catalog: QueryCatalog): RespelledProgram;
 
@@ -3847,6 +3945,12 @@ export declare function checkQuery(value: unknown, tables: QueryTables, filters:
 ### build/query.d.ts#compileSqlite
 export declare function compileSqlite(value: unknown, tables: QueryTables, names: SqliteNames, filters: FilterLanguage): CompiledSqlite;
 
+### build/query.d.ts#crossingsOf
+export declare function crossingsOf({ removed, inserted }: LivePatch): {
+  readonly entered: readonly string[];
+  readonly left: readonly string[];
+};
+
 ### build/query.d.ts#evaluateQuery
 export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits?: QueryLimits): QueryResult;
 
@@ -3861,6 +3965,9 @@ export declare function joinOfLink(link: QueryLink, as: string, kind?: JoinKind)
 
 ### build/query.d.ts#linksOfQuery
 export declare function linksOfQuery(query: QueryDocument, tables: QueryTables): QueryLink[];
+
+### build/query.d.ts#liveQuery
+export declare function liveQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, options?: LiveQueryOptions): LiveQueryStart;
 
 ### build/query.d.ts#nameProgram
 export declare function nameProgram(program: unknown, table: string, catalog: QueryCatalog): RespelledProgram;

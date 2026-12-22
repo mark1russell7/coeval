@@ -77,9 +77,10 @@ export interface QueryLimits {
 }
 
 /** The cells of one row during the query: a record for each table, and a cell for each computed column and total. A cell with no value has no key. */
-type Cells = Readonly<Record<string, unknown>>;
+export type Cells = Readonly<Record<string, unknown>>;
 
-class Stopped extends Error {
+/** The error that stops the steps of a query at a limit. It does not leave the entry: the result has `stopped`. */
+export class Stopped extends Error {
   readonly limit: QueryStop;
 
   constructor(limit: QueryStop) {
@@ -89,10 +90,10 @@ class Stopped extends Error {
 }
 
 /** The cells of one row of a result, in the order of its columns. */
-type Tuple = readonly (QueryCell | undefined)[];
+export type Tuple = readonly (QueryCell | undefined)[];
 
 /** This function gives one text for equal rows of a result. */
-const tupleKey = (row: Tuple): string => JSON.stringify(row.map((cell) => cell ?? null));
+export const tupleKey = (row: Tuple): string => JSON.stringify(row.map((cell) => cell ?? null));
 
 /** This function gives the first of each group of equal rows, in the order of those rows. */
 function unique(rows: readonly Tuple[]): Tuple[] {
@@ -106,24 +107,24 @@ function unique(rows: readonly Tuple[]): Tuple[] {
 }
 
 /** This function gives the cell of a column, for example `parts.name` or `cost`. No value gives undefined. */
-function cellAt(row: Cells, column: string): QueryCell | undefined {
+export function cellAt(row: Cells, column: string): QueryCell | undefined {
   return column.split(".").reduce<unknown>((value, key) => fieldOf(value, key), row) as QueryCell | undefined;
 }
 
 /** This function gives a row with one more cell. No value adds no key. */
-function withCell(row: Cells, column: string, cell: QueryCell | undefined): Cells {
+export function withCell(row: Cells, column: string, cell: QueryCell | undefined): Cells {
   if (cell === undefined) return row;
   const [first, second] = column.split(".") as [string, string?];
   return { ...row, [first]: second === undefined ? cell : { ...(fieldOf(row, first) as Cells | undefined), [second]: cell } };
 }
 
 /** This function gives one text for equal lists of cells. A cell with no value is `null` in it. */
-function keyOf(row: Cells, columns: readonly string[]): string {
+export function keyOf(row: Cells, columns: readonly string[]): string {
   return JSON.stringify(columns.map((column) => cellAt(row, column) ?? null));
 }
 
 /** This function gives a number that JSON can hold, or no value. The value -0 becomes 0. */
-function finite(value: number): number | undefined {
+export function finite(value: number): number | undefined {
   return Number.isFinite(value) ? value + 0 : undefined;
 }
 
@@ -146,7 +147,7 @@ function valueOf(expression: QueryExpression, row: Cells): QueryCell | undefined
 }
 
 /** This function gives a total of a group. The checks of the document hold the types: `sum`, `mean`, `median` and `percentile` read only numbers. */
-function totalOf(total: QueryTotal, rows: readonly Cells[], compare: FilterLanguage["compareStorageValues"]): QueryCell | undefined {
+export function totalOf(total: QueryTotal, rows: readonly Cells[], compare: FilterLanguage["compareStorageValues"]): QueryCell | undefined {
   const { column, fn, percent } = total;
   if (column === undefined) return rows.length;
   const cells = rows.map((row) => cellAt(row, column)).filter((cell) => cell !== undefined);
@@ -166,6 +167,22 @@ function totalOf(total: QueryTotal, rows: readonly Cells[], compare: FilterLangu
     case "max":
       return cells.reduce((a, b) => (compare(b, a) > 0 ? b : a));
   }
+}
+
+/** This function gives the cells of one row of a table, below the short name of the table. A cell of a wrong type has no key. */
+export function cellsOfRow(alias: string, columns: readonly QueryColumn[], row: QueryRow): Cells {
+  const cells = columns.map((column) => [column.name, fieldOf(row.values, column.name)] as const).filter(([, cell], i) => isCellOf(columns[i]!.type, cell));
+  return { [alias]: { ...Object.fromEntries(cells), [ROW_ID_COLUMN]: row.id } };
+}
+
+/** This function gives a row with its computed columns. A column can read the columns before it. */
+export function computed(row: Cells, columns: readonly QueryCompute[]): Cells {
+  return columns.reduce<Cells>((cells, column) => withCell(cells, column.as, valueOf(column.value, cells)), row);
+}
+
+/** This function gives the object of one row of a result. A cell with no value is `null`. */
+export function rowOfTuple(columns: readonly QueryColumn[], tuple: Tuple): Readonly<Record<string, QueryCell | null>> {
+  return Object.fromEntries(columns.map((column, i) => [column.name, tuple[i] ?? null]));
 }
 
 /** The steps of one query. Each step examines the two limits. */
@@ -196,8 +213,7 @@ class Evaluation {
     return rows.map((row) => {
       this.guard();
       this.rowsRead += 1;
-      const cells = columns.map((column) => [column.name, fieldOf(row.values, column.name)] as const).filter(([, cell], i) => isCellOf(columns[i]!.type, cell));
-      return { [aliasOf(ref)]: { ...Object.fromEntries(cells), [ROW_ID_COLUMN]: row.id } };
+      return cellsOfRow(aliasOf(ref), columns, row);
     });
   }
 
@@ -228,7 +244,7 @@ class Evaluation {
   compute(rows: readonly Cells[], columns: readonly QueryCompute[]): Cells[] {
     return rows.map((row) => {
       this.guard();
-      return columns.reduce<Cells>((cells, column) => withCell(cells, column.as, valueOf(column.value, cells)), row);
+      return computed(row, columns);
     });
   }
 
@@ -336,7 +352,7 @@ function tuplesOf(query: QueryDocument, sources: readonly (readonly string[])[],
 function resultOf(query: QueryDocument, columns: readonly QueryColumn[], sources: readonly (readonly string[])[], steps: Evaluation, limits: QueryLimits): QueryResult {
   try {
     const rows = tuplesOf(query, sources, steps);
-    return { ok: true, columns, rows: rows.map((row) => Object.fromEntries(columns.map((column, i) => [column.name, row[i] ?? null]))) };
+    return { ok: true, columns, rows: rows.map((row) => rowOfTuple(columns, row)) };
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;
     const problem = error.limit === "rows" ? `a step of the query has more than ${limits.rows ?? MAX_QUERY_ROWS} rows. Join on a column with different values, or read a smaller table.` : "the query used all of its time. Make it smaller.";
