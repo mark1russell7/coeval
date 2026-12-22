@@ -5,6 +5,7 @@ tableOfContents: false
 ---
 
 import ScheduleDiagram from "../../../components/ScheduleDiagram.tsx";
+import ScrollBox from "../../../components/ScrollBox.tsx";
 
 A schedule answers one question: something changed, so what runs, and in which order? coeval keeps this question out of the meaning of a document. The meaning says what a value is. The schedule says when to compute it.
 
@@ -46,11 +47,15 @@ A reference in the data of the host can also lead a read to another node. The op
 
 ## Choose a schedule of the kernel
 
+<ScrollBox label="The schedules of the kernel">
+
 | Function | Entry | When it computes |
 | --- | --- | --- |
 | `schedule` | the main entry | Demand: a read verifies each node below it after a change (D31) |
 | `pushPullSchedule` | `/reactive` | Push and pull: a change marks the readers, and a read visits only marked nodes (D295) |
 | `pushSchedule` | `/reactive` | Push: a flush evaluates the changed nodes from the lowest height up, for the nodes that a listener observes (D296) |
+
+</ScrollBox>
 
 Each one has the same functions and gives the same values. The harness `agreeSchedule` examines each one with random edits.
 
