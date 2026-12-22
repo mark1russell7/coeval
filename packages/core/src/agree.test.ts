@@ -1219,13 +1219,13 @@ describe("one meaning", () => {
     });
   }
 
-  // The documents of one contract took 3.3 s in CI at COUNT 2000, thus each test examines one part of 1000 documents.
-  const contractParts = Math.ceil(COUNT / 1000);
+  // A part of 1000 documents of one contract took 3.1 s in CI, thus each test examines one part of 500 documents (D96).
+  const contractParts = Math.ceil(COUNT / 500);
   for (const config of TREE_CONFIGS) {
     const totals = { reads: 0, values: 0, cycles: 0, equations: 0, parts: 0 };
     for (let part = 0; part < contractParts; part += 1) {
       it(`[TREE.GRAPH-AGREES] each read of a reference and of an equation along a static edge is an edge of the graph: ${config.name}, part ${part + 1} of ${contractParts}`, () => {
-        const outcome = graphHarness(config, part * 1000, Math.min(COUNT, (part + 1) * 1000));
+        const outcome = graphHarness(config, part * 500, Math.min(COUNT, (part + 1) * 500));
         expect(outcome.misses.slice(0, 5)).toEqual([]);
         totals.reads += outcome.reads;
         totals.values += outcome.values;

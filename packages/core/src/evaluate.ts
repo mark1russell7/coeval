@@ -1547,11 +1547,29 @@ class Session implements Runtime {
     return this.read(ctx, compiled.path, compiled, undefined);
   }
 
+  /**
+   * This function is `read` for the usual read of a formula: a name of the root context, without hops. Such a read is
+   * free, thus it needs no test of its context (READS.RECORD).
+   */
+  private readName({ list }: Reading, ctx: Context, compiled: CompiledPath): Resolution {
+    const { path } = compiled;
+    let found: Resolution;
+    try {
+      found = compiled.resolve(ctx);
+    } catch (error) {
+      list.push({ path, reached: thrown(error, READ_FAILED), free: true });
+      throw error;
+    }
+    list.push({ path, reached: reachedOf(found), free: true });
+    return found;
+  }
+
   /** This function resolves a path, and records its read when the evaluation has a list of reads (READS.RECORD). */
   private read(ctx: Context, path: readonly unknown[], compiled: CompiledPath | undefined, options: ResolveOptions | undefined): Resolution {
     const hops = options?.hops ?? this.traced;
     const reading = this.reading;
     if (reading === undefined) return this.find(ctx, path, compiled, hops);
+    if (ctx === reading.root && path[0] === "names" && !hops && compiled?.nav === this.machine) return this.readName(reading, ctx, compiled);
     const free = isFree(reading.root, ctx, path);
     // A kind that sets another self can give the old self on, as the parent of a node of a tree does (READS.KEPT).
     if (!free && path[0] === "self" && !reading.self) this.keep(reading, ["self"]);
