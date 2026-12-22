@@ -1,7 +1,7 @@
 import { isRecord } from "@mark1russell7/coeval";
-import { type Catalog, getIn, groupsOf, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, groupsOf, type OutputChoice, outputChoices, type OutputEdit, type WorkflowValueChoice, workflowValueChoices, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
-import { githubChoicesAt } from "../contexts.ts";
+import { GITHUB_CONTEXT_TABLE, contextKeyAt, githubChoicesAt } from "../contexts.ts";
 import { GITHUB_CONTEXT_CHOICES } from "../language.ts";
 
 /**
@@ -507,4 +507,41 @@ export function hostChoicesOf(mode: "general" | "github"): readonly RefChoice[] 
  */
 export function choicesAt(doc: unknown, at: readonly (string | number)[], mode: "general" | "github", catalog?: Catalog): readonly RefChoice[] {
   return mode === "github" ? githubChoicesAt(doc, at) : refChoices(doc, at, hostChoicesOf(mode), catalog);
+}
+
+/** The values of other jobs and of other workflows that a position can take, with the edits that each one needs. */
+export interface ReverseChoices {
+  /** The values of the other jobs that need an edit first: a new output, a new need, or the two. */
+  readonly jobs: readonly OutputChoice[];
+  /** The outputs of the workflows of the workspace. */
+  readonly workflows: readonly WorkflowValueChoice[];
+  /** The labels of the values of a job with a matrix, also when a value is in scope. The value comes from the last row. */
+  readonly lastRow: ReadonlySet<string>;
+}
+
+/**
+ * This function gives the reverse pick of a position. A person picks the value of another job or workflow first, and the
+ * edits bring it into scope. In a GitHub workflow, a key that cannot read `needs` or `jobs` gets no value.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param mode - The mode of the builder.
+ * @param catalog - The catalog of procedures.
+ * @param self - The id of the edited workflow in its store. A call of itself is a cycle, thus it is not a choice.
+ * @returns The choices.
+ */
+export function reverseChoicesAt(doc: unknown, at: readonly (string | number)[], mode: BuilderMode, catalog: Catalog | undefined, self: string | undefined): ReverseChoices {
+  const key = mode === "github" ? contextKeyAt(doc, at) : undefined;
+  const row = key === undefined ? undefined : GITHUB_CONTEXT_TABLE[key];
+  const all = outputChoices(doc, at, catalog).filter((choice) => row === undefined || row.contexts.includes(choice.group));
+  return {
+    jobs: all.filter((choice) => choice.edits.length > 0),
+    workflows: mode === "github" || catalog === undefined ? [] : workflowValueChoices(doc, at, catalog, self === undefined ? {} : { self }),
+    lastRow: new Set(all.filter((choice) => choice.lastRow === true).map((choice) => choice.label)),
+  };
+}
+
+/** This function gives the words of the edits of a choice, for example `adds the output folder to build and the need build`. */
+export function editsText(edits: readonly OutputEdit[]): string {
+  return edits.length === 0 ? "" : `adds ${edits.map((edit) => (edit.kind === "need" ? `the need ${edit.need}` : `the output ${edit.name} to ${edit.job}`)).join(" and ")}`;
 }

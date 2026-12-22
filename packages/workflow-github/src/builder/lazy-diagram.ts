@@ -43,9 +43,10 @@ export type DiagramState =
  * @param doc - The workflow document.
  * @param issues - The problems of the check, to count the errors of each job.
  * @param side - `right` for a flow from left to right, `bottom` for a flow from top to bottom.
+ * @param outputs - `true` adds a box for each output.
  * @returns The state of the diagram.
  */
-export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom"): DiagramState {
+export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom", outputs = false): DiagramState {
   const jobs = hasJobs(doc);
   const [module, setModule] = useState<DiagramModule | undefined>(loaded);
   const [failed, setFailed] = useState(false);
@@ -62,8 +63,8 @@ export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], si
   }, [jobs, module, failed]);
   return useMemo((): DiagramState => {
     if (!jobs) return { state: "ready", diagram: NO_JOBS, module };
-    if (module !== undefined) return { state: "ready", diagram: module.jobDiagram(doc, issues, side), module };
+    if (module !== undefined) return { state: "ready", diagram: module.jobDiagram(doc, issues, side, { outputs }), module };
     if (failed) return { state: "failed", retry: () => setFailed(false) };
     return { state: "loading" };
-  }, [jobs, module, failed, doc, issues, side]);
+  }, [jobs, module, failed, doc, issues, side, outputs]);
 }

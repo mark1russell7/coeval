@@ -127,6 +127,8 @@ export interface WorkflowBuilderProps {
   readonly view?: BuilderView;
   /** The first document. Without it, the builder starts with a new workflow. A new value after the first render has no effect: a host mounts the builder again to load another document. */
   readonly doc?: unknown;
+  /** The id of the first document in the store of the host. The picker leaves out this workflow, because a call of itself is a cycle. */
+  readonly workflowId?: string;
   /** This function gets each edit: the change and the new document. It gets no call for the first document. */
   readonly onEdit?: (edit: BuilderEdit) => void;
   /**

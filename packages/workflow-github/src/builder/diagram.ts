@@ -1,7 +1,7 @@
 import { emptyBoard, readBoard, type Board, type BoardShape } from "@mark1russell7/board";
 import { cornersRouter, curveOf, toSvgPath } from "@mark1russell7/highways";
 import { sha256Hex } from "@mark1russell7/rigor-generators";
-import { getIn, type WorkflowIssue } from "@mark1russell7/workflow";
+import { getIn, workflowGraph, type WorkflowIssue } from "@mark1russell7/workflow";
 import { isRecord } from "@mark1russell7/coeval";
 import { layers, layout, node } from "ireko";
 import { issuesUnder } from "./model.ts";
@@ -22,6 +22,19 @@ export interface JobBox {
   readonly errors: number;
 }
 
+/** An output in the diagram: its box, its name and its place in the document. */
+export interface OutputBox {
+  readonly id: string;
+  /** The job that gives the output. An output of the workflow has none. */
+  readonly job?: string;
+  readonly name: string;
+  readonly at: readonly (string | number)[];
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
 /** A need in the diagram: the SVG path of its route and the place and angle of its arrow head. */
 export interface NeedRoute {
   readonly id: string;
@@ -34,6 +47,8 @@ export interface NeedRoute {
 /** The diagram of the jobs of a workflow. */
 export interface JobDiagram {
   readonly boxes: readonly JobBox[];
+  /** The outputs of the jobs and of the workflow. Only the option `outputs` of `jobDiagram` gives them. */
+  readonly outputs?: readonly OutputBox[];
   readonly routes: readonly NeedRoute[];
   readonly width: number;
   readonly height: number;
@@ -44,6 +59,45 @@ export const jobBoxSize = (id: string): { readonly width: number; readonly heigh
 
 const ROOT = "workflow:root";
 
+/** The size of the box of an output, from the length of its name. */
+const outputBoxSize = (name: string): { readonly width: number; readonly height: number } => ({ width: Math.max(64, Math.round(name.length * 7.4 + 24)), height: 28 });
+
+/** One line of the diagram before its layout. */
+interface Line {
+  readonly id: string;
+  readonly source: string;
+  readonly target: string;
+}
+
+/**
+ * This function gives the outputs of a workflow and the lines through them, from the graph of the core. A job that reads an output
+ * of a need gets a line from that output. Then the line of the need goes, because the two tell the same order.
+ */
+function outputLines(doc: unknown, needs: readonly Line[]): { readonly nodes: readonly { readonly id: string; readonly job?: string; readonly name: string; readonly at: readonly (string | number)[] }[]; readonly lines: readonly Line[] } {
+  const graph = workflowGraph(doc, { outputs: true });
+  const byId = new Map(graph.nodes.map((one) => [one.id, one]));
+  const nodes = graph.nodes.filter((one) => one.kind === "output").map((one) => ({ id: one.id, ...(one.job === undefined ? {} : { job: one.job }), name: one.label, at: one.at }));
+  const lines = new Map<string, Line>();
+  const covered = new Set<string>();
+  const add = (source: string, target: string): void => void lines.set(`${source}->${target}`, { id: `${source}->${target}`, source, target });
+  for (const one of nodes) if (one.job !== undefined) add(one.job, one.id);
+  for (const edge of graph.edges) {
+    const [from, to] = [byId.get(edge.from), byId.get(edge.to)];
+    if (edge.kind !== "data" || from === undefined || to === undefined) continue;
+    const reader = to.kind === "output" ? (to.job ?? to.id) : to.kind === "job" ? to.label : to.job;
+    if (from.kind === "output") {
+      if (reader === undefined || reader === from.job) continue;
+      add(from.id, reader);
+      if (from.job !== undefined) covered.add(`${from.job}->${reader}`);
+    } else if (to.kind === "output" && to.job === undefined) {
+      // An output of the workflow can read the result of a job, with no output of the job.
+      const job = from.kind === "job" ? from.label : from.job;
+      if (job !== undefined) add(job, to.id);
+    }
+  }
+  return { nodes, lines: [...needs.filter((need) => !covered.has(need.id)), ...lines.values()] };
+}
+
 /**
  * This function lays out the jobs of a workflow. The layers of `ireko` put each job after the jobs that it needs. The
  * corner router of `highways` routes each need around the boxes.
@@ -51,9 +105,10 @@ const ROOT = "workflow:root";
  * @param doc - The workflow document.
  * @param issues - The problems of the check, to count the errors of each job.
  * @param side - `right` for a flow from left to right, `bottom` for a flow from top to bottom.
+ * @param options - The options. The option `outputs` adds a box for each output of a job and of the workflow.
  * @returns The boxes and the routes, from the origin.
  */
-export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom"): JobDiagram {
+export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom", options: { readonly outputs?: boolean } = {}): JobDiagram {
   const jobs = getIn(doc, ["value", "jobs"]);
   const entries = isRecord(jobs) ? Object.entries(jobs) : [];
   if (entries.length === 0) return { boxes: [], routes: [], width: 0, height: 0 };
@@ -62,15 +117,26 @@ export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side:
     const list = getIn(job, ["value", "needs"]);
     return (Array.isArray(list) ? list : []).filter((need): need is string => typeof need === "string" && ids.has(need) && need !== id).map((need) => ({ id: `${need}->${id}`, source: need, target: id }));
   });
-  const root = layers.nested(ROOT, { side, padding: 0, header: 0, gap: 40 }, ...entries.map(([id]) => node(id, { label: id, size: jobBoxSize(id) })));
-  const placed = layout({ root, edges: needs }, { router: "orthogonal", graphRouter: cornersRouter({ name: "corners", margin: 10 }) });
+  const drawn = options.outputs === true ? outputLines(doc, needs) : { nodes: [], lines: needs };
+  const root = layers.nested(
+    ROOT,
+    { side, padding: 0, header: 0, gap: 40 },
+    ...entries.map(([id]) => node(id, { label: id, size: jobBoxSize(id) })),
+    ...drawn.nodes.map((one) => node(one.id, { label: one.name, size: outputBoxSize(one.name) })),
+  );
+  const placed = layout({ root, edges: [...drawn.lines] }, { router: "orthogonal", graphRouter: cornersRouter({ name: "corners", margin: 10 }) });
   const xs = placed.nodes.filter((box) => box.id !== ROOT);
   const points = placed.edges.flatMap((edge) => edge.points);
   const minX = Math.min(...xs.map((box) => box.x), ...points.map((p) => p.x)) - 8;
   const minY = Math.min(...xs.map((box) => box.y), ...points.map((p) => p.y)) - 8;
   const maxX = Math.max(...xs.map((box) => box.x + box.width), ...points.map((p) => p.x)) + 8;
   const maxY = Math.max(...xs.map((box) => box.y + box.height), ...points.map((p) => p.y)) + 8;
-  const boxes = xs.map((box) => {
+  const byOutput = new Map(drawn.nodes.map((one) => [one.id, one]));
+  const outputs = xs.flatMap((box): OutputBox[] => {
+    const one = byOutput.get(box.id);
+    return one === undefined ? [] : [{ ...one, x: box.x - minX, y: box.y - minY, w: box.width, h: box.height }];
+  });
+  const boxes = xs.filter((box) => !byOutput.has(box.id)).map((box) => {
     const steps = getIn(jobs, [box.id, "value", "steps"]);
     return {
       id: box.id,
@@ -90,7 +156,7 @@ export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side:
     const angle = (Math.atan2(end.y - before.y, end.x - before.x) * 180) / Math.PI;
     return [{ id: edge.id, from: edge.source, to: edge.target, d: toSvgPath(curveOf(pts, { type: "rounded", radius: 10 })), head: { ...end, angle } }];
   });
-  return { boxes, routes, width: Math.ceil(maxX - minX), height: Math.ceil(maxY - minY) };
+  return { boxes, ...(outputs.length === 0 ? {} : { outputs }), routes, width: Math.ceil(maxX - minX), height: Math.ceil(maxY - minY) };
 }
 
 /** The longest id of a board shape, and its characters. */

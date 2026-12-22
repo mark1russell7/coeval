@@ -30,16 +30,33 @@ export interface CatalogGroup {
   readonly entries: readonly CatalogEntry[];
 }
 
-/** This function gives the groups of the entries by package, in the order of their names. Each group keeps the catalog order. */
-export function groupCatalog(entries: readonly CatalogEntry[]): readonly CatalogGroup[] {
+/** The name of the group of the workflows of the workspace. A package has no space in its name, thus the two do not collide. */
+export const WORKFLOWS_GROUP = "Workflows of this workspace";
+
+/** This function tells if an entry is a workflow that belongs to a workspace. */
+const isWorkflowOf = (entry: CatalogEntry, workspace: string | undefined): boolean => workspace !== undefined && entry.workflow?.workspace === workspace;
+
+/**
+ * This function takes the edited workflow out of a catalog. A workflow that calls itself is a cycle, thus the picker does
+ * not offer it.
+ */
+export function withoutSelf(entries: readonly CatalogEntry[], self: string | undefined, workspace: string | undefined): readonly CatalogEntry[] {
+  return self === undefined ? entries : entries.filter((entry) => entry.workflow?.id !== self || (workspace !== undefined && entry.workflow.workspace !== workspace));
+}
+
+/**
+ * This function gives the groups of the entries by package, in the order of their names. Each group keeps the catalog order.
+ * With a workspace, its workflows are the first group.
+ */
+export function groupCatalog(entries: readonly CatalogEntry[], workspace?: string): readonly CatalogGroup[] {
   const groups = new Map<string, CatalogEntry[]>();
   for (const entry of entries) {
-    const name = groupOf(entry);
+    const name = isWorkflowOf(entry, workspace) ? WORKFLOWS_GROUP : groupOf(entry);
     const group = groups.get(name);
     if (group === undefined) groups.set(name, [entry]);
     else group.push(entry);
   }
-  return [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, items]) => ({ name, entries: items }));
+  return [...groups].sort(([a], [b]) => (a === WORKFLOWS_GROUP ? -1 : b === WORKFLOWS_GROUP ? 1 : a < b ? -1 : a > b ? 1 : 0)).map(([name, items]) => ({ name, entries: items }));
 }
 
 /** The empty catalog. The builder shows it while it loads the manifest of the host. */

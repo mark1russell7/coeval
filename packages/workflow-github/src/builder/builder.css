@@ -350,6 +350,21 @@
   content: "· ";
 }
 
+.wfb-chip-adds,
+.wfb-chip-row {
+  color: var(--color-ink-secondary);
+  font-family: inherit;
+  font-size: 0.85em;
+}
+
+.wfb-chip-adds::before {
+  content: "+ ";
+}
+
+.wfb-chip[data-adds] {
+  border-style: dashed;
+}
+
 .wfb-values {
   display: flex;
   flex-direction: column;
@@ -1277,6 +1292,11 @@
   stroke: var(--ce-event);
   stroke-width: 2.5;
   stroke-dasharray: 6 3;
+}
+
+.wfb-output-box rect {
+  stroke: var(--ce-names);
+  stroke-dasharray: 3 3;
 }
 
 .wfb-box-id {

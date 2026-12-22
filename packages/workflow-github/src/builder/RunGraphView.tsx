@@ -67,8 +67,8 @@ function StateTag({ state }: { readonly state: RunState }): JSX.Element {
 }
 
 /**
- * The passes of a loop (D254, D361): the status and the time of each pass, the answer of its condition, and the start of the
- * next pass.
+ * The passes of a loop (D254, D361). Each pass has its status, its time and the answer of its condition. A wait has the start of
+ * the next pass.
  */
 function Passes({ passes, label }: { readonly passes: readonly PassRun[] | undefined; readonly label: string }): JSX.Element | null {
   if (passes === undefined || passes.length === 0) return null;
