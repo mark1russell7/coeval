@@ -66,6 +66,7 @@ import { GATE_ROUNDS } from "./limit-gate.ts";
 import { limitsOf } from "./limits.ts";
 import { ACCEPTED, armHash, caseVerdict, fallbackMark, resultHash, verdictRule, type BenchCase, type BenchMode, type BenchRun } from "./merge.ts";
 import { positionsGate } from "./positions.ts";
+import { tuneGate } from "./tune.ts";
 import { SAMPLES, TARGET_MS, WARMUP } from "./settings.ts";
 
 /** The rounds. A local smoke test can make them small, for example `BENCH_ROUNDS=1 BENCH_SAMPLES=1`. */
@@ -311,6 +312,8 @@ async function main(): Promise<void> {
   if (!(await checkpointGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
   // The gate of one plan at many positions also compares two arms of the head (K17, D309).
   if (!(await positionsGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
+  // The gate of a plan that tunes itself compares two arms of the head too (K16, D310).
+  if (!(await tuneGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
 }
 
 // The mode run `mode.ts` imports the functions of this file, and only a start of this file runs the bench.

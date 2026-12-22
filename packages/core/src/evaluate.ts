@@ -1970,6 +1970,21 @@ export interface Plan {
   run(context?: Context, options?: PlanRunOptions): Promise<Result>;
 }
 
+/** The counts of one part of a watched plan. The code of the part calls it only in an evaluation or a run (TUNE.COUNT). */
+export interface PartCounter {
+  /** The function gets the context of the part at the start of each call. It must not throw. */
+  enter(ctx: Context): void;
+  /** The function gets the result of each call that ends without an exception. It must not throw. */
+  leave(result: Result): void;
+}
+
+/**
+ * This function gives the counter of a part, or `undefined` for a part that needs no counts. The compiler calls it one
+ * time for each part, with the names that the part reads and does not bind. The names are `undefined` when the part
+ * cannot fold (PLAN.FOLD).
+ */
+export type PartWatch = (place: readonly Key[], free: readonly string[] | undefined) => PartCounter | undefined;
+
 interface Compiler {
   readonly machine: Machine;
   readonly traced: boolean;
@@ -1984,10 +1999,37 @@ interface Compiler {
   readonly fixed: Readonly<Record<string, unknown>> | undefined;
   /** The types of the boundaries by their place, or `undefined` when the plan has no guard (PLAN.GUARD). */
   readonly guards: ReadonlyMap<string, ValueType> | undefined;
+  /** The watch of the parts, or `undefined` when the plan counts nothing (TUNE.COUNT). */
+  readonly watch: PartWatch | undefined;
   /** The runtime of the folds of this compilation. The first fold makes it. */
   probe?: Probe;
   /** `true` when a document of this compilation can use its runtime after the end of the evaluation (WORK.KEEPS). */
   keeps?: boolean;
+}
+
+/**
+ * This function gives a compiled part with its counter. The probe of a fold is not an evaluation, thus it adds nothing.
+ * A plan without a watch gets the part as it is.
+ */
+function watched(c: Compiler, own: Compiled, place: readonly Key[]): Compiled {
+  const counter = c.watch?.(place, own.free);
+  if (counter === undefined) return own;
+  const { code, run } = own;
+  const counted: Code = (ctx, rt) => {
+    if (rt instanceof Probe) return code(ctx, rt);
+    counter.enter(ctx);
+    const result = code(ctx, rt);
+    counter.leave(result);
+    return result;
+  };
+  if (run === undefined) return { ...own, code: counted };
+  const steps: RunCode = function* (ctx, rt) {
+    counter.enter(ctx);
+    const result = yield* run(ctx, rt);
+    counter.leave(result);
+    return result;
+  };
+  return { ...own, code: counted, run: steps };
 }
 
 function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode, reason: string): Compiled {
@@ -2099,7 +2141,8 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   const parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
+    const at = place.concat(slot.path);
+    const own = watched(c, compileNode(c, item, at, slot.of, depth + 1, slot.address === true), at);
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
     const compiled = rules.length === 0 ? own : gated(rules, own);
@@ -2434,7 +2477,7 @@ function fixedNamesOf(given: Readonly<Record<string, unknown>> | undefined): Rea
  * This function tells if a value is plain data, as `sharedCopy` reads it, and if each of its objects is frozen. The walk
  * keeps its own stack, thus a value of any depth gets an answer (PLAN.DEEP).
  */
-function frozenPlain(value: unknown): boolean {
+export function frozenPlain(value: unknown): boolean {
   const seen = new Set<object>();
   const stack: unknown[] = [value];
   try {
@@ -2911,16 +2954,24 @@ function positionsOf(root: Context): (self: unknown) => Context {
  * @returns The plan.
  */
 export function prepare(machine: Machine, doc: unknown, options: PrepareOptions = {}): Plan {
+  return prepareWatched(machine, doc, options, undefined);
+}
+
+/**
+ * This function is `prepare` with a watch of the parts (TUNE.COUNT). The entry `/tune` uses it, and the main entry does
+ * not export it.
+ */
+export function prepareWatched(machine: Machine, doc: unknown, options: PrepareOptions, watch: PartWatch | undefined): Plan {
   const verb = options.verb ?? "eval";
   const noAnswer: Answer = verb === "eval" ? NO_ANSWER : { verb, error: "no-answer", steps: [] };
   const traced = options.trace === true;
   const fold = !traced && options.fold !== false;
   const fixed = fold ? fixedNamesOf(options.fixed?.names) : undefined;
   const guards = options.guards === undefined || options.guards.length === 0 ? undefined : new Map(options.guards.map((each) => [guardKey(each.place), each.type]));
-  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards };
+  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, watch };
   let root: Compiled;
   try {
-    root = compileNode(c, doc, [], options.declaredType, 0);
+    root = watched(c, compileNode(c, doc, [], options.declaredType, 0), []);
   } catch (error) {
     const result = placed(thrown(error, "the compilation"), []);
     root = { code: () => result, run: undefined };

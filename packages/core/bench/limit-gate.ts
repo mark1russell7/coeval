@@ -1,7 +1,7 @@
 /*
- * A speed gate of two arms of the head (K320, K17). Each rung has a limit of the ratio `candidate / base`. The two arms
+ * A speed gate of two arms of the head (K320, K17, K16). Each rung has a limit of the ratio `candidate / base`. The two arms
  * are in one run on one machine, thus the claim does not depend on the machine. The A/A pair (base, base) gives the
- * noise. `checkpoints.ts` and `positions.ts` use it, and `paths.ts` starts them after its table.
+ * noise. `checkpoints.ts`, `positions.ts` and `tune.ts` use it, and `paths.ts` starts them after its table.
  */
 import { fileURLToPath } from "node:url";
 import { gateLine, limitVerdict, timeArm, writeGateLine, type LimitOutcome, type PairedTime } from "@mark1russell7/rigor-bench";

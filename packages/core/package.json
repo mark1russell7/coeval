@@ -10,6 +10,7 @@
     "./layers": "./src/layers.ts",
     "./query": "./src/query.ts",
     "./versions": "./src/versions.ts",
+    "./tune": "./src/tune.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -76,6 +77,10 @@
       "./versions": {
         "types": "./build/versions.d.ts",
         "default": "./build/versions.js"
+      },
+      "./tune": {
+        "types": "./build/tune.d.ts",
+        "default": "./build/tune.js"
       },
       "./package.json": "./package.json"
     }

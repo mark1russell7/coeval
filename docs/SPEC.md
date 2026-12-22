@@ -844,6 +844,18 @@ The entry `/versions` keeps the versions of a document and the proposals against
 | VER.CHECKPOINT | A replay that starts at a checkpoint gives the same document as the full replay. It applies only the versions after the checkpoint (D271). |
 | VER.CHECKPOINT-DRIFT | The drift of a checkpoint is an empty list when its document is the replay at its version. Else it is the diff from the replay to its document. A bad document gives the problem `checkpoint`. |
 
+## Plans that tune themselves
+
+The entry `/tune` has `prepareTuned`, a plan that counts its parts and then changes to a faster plan (D310).
+
+| ID | Rule |
+| --- | --- |
+| TUNE.COUNT | A counting plan has the counts of each part: its calls, its errors, and the kinds of its inputs and of its values. It also counts the calls and the kinds of each name that a pure part reads. An evaluation and a run add to the counts. A fold does not add to them. The counters start no code of a getter. |
+| TUNE.HOT | `hotParts` gives each part that has the least count of calls and more calls than the part around it. The part with the most calls is the first one. |
+| TUNE.CHANGE | After `after` evaluations, the plan changes to a plan without counters. A name of pure parts with `after` calls or more, one value in each call and deeply frozen plain data becomes a fixed name (PLAN.FIXED). The fixed names of the host stay. In `evaluateEach`, each position is one evaluation. |
+| TUNE.SAME | At each evaluation, before and after the change, a tuned plan gives the result, the effects and the reads of the plan of `prepare`. This is also true when the types of the context change between evaluations. |
+| TUNE.TELEMETRY | Each change has one span and one point of a histogram in the trace of the host. They have the outcome and counts, and no name, value or place of the document. |
+
 ## Queries over tables
 
 The entry `/query` has the document `query/1`, its checks, its reference evaluator and its text forms (D261). The fields of the tables and the filter language are inputs.

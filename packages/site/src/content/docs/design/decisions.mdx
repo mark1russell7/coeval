@@ -243,6 +243,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D307 | `effectsOf` and `factsOf` give a kind as a text with dots, or as the list of its keys when a key holds a dot (`capOf`). `conforms` compares the keys. A contract can declare a kind as a list of keys. |
 | D308 | `decodeValue` is a linear reader of the forms of `encodeValue`, with no evaluation. A second effect at one address gives `#VALUE!` in `decodeLog`, and `replayer`, `encodeLog` and a recorder of a second run throw. |
 | D309 | `plan.evaluateEach` evaluates one plan at each position of a list, with the root `self` as the position. |
+| D310 | `prepareTuned` of the entry `/tune` counts the parts at the first evaluations, and then fixes the names that kept one value. |
 
 ## Open
 

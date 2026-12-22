@@ -207,6 +207,37 @@ A join with a finding gives no layers. Each finding has the field `from`, with t
 | `RecordsJoin`, `RecordTwice`, `SettingJoin` | The results of the two tools |
 | `RecordsJoinOptions` | The options `equal` and `text` of `joinRecords`: a record that is equal to the first record of its key joins it, and the message of a fault gives the records |
 
+## Plans that tune themselves
+
+The entry `@mark1russell7/coeval/tune` has a plan that counts its parts and then changes to a faster plan (D310). Use it for a document that evaluates many times with names that seldom change.
+
+- The first evaluations count the calls of each part and the kinds of its values. The default is 100 evaluations.
+- The document then compiles again. Each name that kept one value is a fixed name, thus the pure parts that read only such names fold.
+- A folded part compares its names at each evaluation. Another value gets the general code, thus the results stay the same.
+- `hotParts` gives the places where hot code starts, for example the body of a closure.
+- Each change has the span `coeval.tune` and a point of the histogram `coeval.tune.duration`, from the global providers of OpenTelemetry.
+
+```ts
+import { context, formulaMachine } from "@mark1russell7/coeval";
+import { hotParts, prepareTuned } from "@mark1russell7/coeval/tune";
+
+const machine = formulaMachine({ ops: { mul: (a: number, b: number) => a * b }, pure: true });
+const plan = prepareTuned(machine, { type: ["ops", "mul"], value: [{ type: "ref", value: ["names", "rate"] }, 2] }, { after: 10 });
+for (let row = 0; row < 11; row += 1) plan.evaluate(context({ names: { rate: 3 } }));
+plan.stage; // => "tuned"
+plan.profile().fixed; // => ["rate"]
+hotParts(plan.profile()); // => the counts of the root: 10 calls, and the kind "number" of its value
+```
+
+| Name | What it is |
+| --- | --- |
+| `prepareTuned`, `TuneOptions`, `TUNE_AFTER` | The plan that tunes itself, its options and the default count of evaluations with counters |
+| `TunedPlan` | A `Plan` with its `stage` and its `profile()` |
+| `TuneProfile`, `PartCounts`, `NameCounts` | The counts of the plan, of each part and of each name |
+| `hotParts` | The parts where hot code starts, the part with the most calls first |
+| `SHAPES`, `Shape` | The kinds of values in the counts |
+| `TUNE_SPAN`, `TUNE_DURATION`, `TUNE_FAILURE_EVENT`, `TUNE_ATTRIBUTES`, `TuneOutcome` | The names of the telemetry |
+
 ## Versions and proposals
 
 The entry `@mark1russell7/coeval/versions` keeps the versions of a document and the proposals against a version (D257). It has no I/O and no store.

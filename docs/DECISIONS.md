@@ -7862,3 +7862,29 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **SemVer.** MINOR: the interface `Plan` has a new method, and `agree` has a new default tier. Code that makes its own `Plan` adds the method.
 
 **What is left.** The spreadsheet language of the family uses the method after a release of the kernel.
+
+## D310 (2026-12-22): a plan counts its parts and changes to a faster plan
+
+**Context.** K16, from R1 (P6). A compiled part can keep the kinds of the values that it saw. R1 found a low value in that state alone, and a real value as profile data. The option `fixed` of `prepare` (D60) makes a formula much faster, but the host must know its fixed names before the first evaluation.
+
+**Decision.** The new entry `/tune` has `prepareTuned(machine, doc, options)`. It gives a `Plan` with a profile.
+
+- **Counts.** Each part counts its calls, its errors, and the kinds of its inputs and of its values. An empty list, one kind and more kinds are the three states of R1. The counters read only data fields, thus they start no code of the host.
+- **Hot parts.** `hotParts(profile)` gives the places where hot code starts. A part is there when it has more calls than the part around it. Thus the list has the root and the body of a hot closure, and not each part inside them.
+- **The change.** After `after` evaluations (100 when the options give none), the document compiles again without counters. Each hot name that kept one value is a fixed name of that plan (PLAN.FIXED).
+
+**Why the results stay the same.** The counts select only the names. The code of PLAN.FIXED compares the value of each name at each evaluation, and another value gets the general code. Generated documents with contexts whose types change compare the two plans with a plan without folds (TUNE.SAME).
+
+**The cost.** A plan of `prepare` has no counter, because the compiler adds the counters only for a watch. A tuned plan has one more call for each evaluation.
+
+**The speed gate.** `bench/tune.ts` compares a tuned plan with the plan of `prepare` on 1,000 rows. The limit of the ratio is 0.7 for a formula with two settings that do not change. It is 1.1 for the same formula with settings that change. A local measure gave 0.43 to 0.52 for the first formula. It gave 1.03 in two of three reads for the second one, and 1.48 in a read with noise.
+
+**Telemetry.** Each change has one span `coeval.tune`, one point of the histogram `coeval.tune.duration`, and a log record for a thrown error. They have counts and no name of the document. The code of `/query` for one observed operation moved to `telemetry.ts`, and the two entries share it.
+
+**Alternatives.** An option of `prepare` puts the code of the counters and of the telemetry in the main entry. A state in each compiled node adds memory and a test to each plan (PLAN.LEAN). A change of one part in place needs a second code pointer at each part, and each call then loads it.
+
+**Limits.** A plan changes one time. A name that gets another value after the change keeps the cost of its comparison. A counter on each part uses more of the stack of the host. Thus a very deep recursion of closures gives `#DEPTH!` earlier in a counting plan.
+
+**SemVer.** PATCH: a new entry, and no change of the main entry.
+
+**What is left.** The compiler of generated JavaScript for hot regions is K15. It reads `hotParts` and the kinds when it is in the kernel.
