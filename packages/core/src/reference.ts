@@ -39,8 +39,13 @@ import {
   NODE_WORK,
   RUNNING,
   counting,
+  clauseKinds,
+  grantsOf,
+  handledPart,
   heldReason,
+  intersectCaps,
   makeContext,
+  narrow,
   overWork,
   permits,
   placeText,
@@ -48,6 +53,7 @@ import {
   waitedReason,
 } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
 
 /*
  * The reference interpreter: a direct reading of the rules of docs/SPEC.md. It compiles nothing and caches nothing.
@@ -220,22 +226,15 @@ function examine(env: Env, at: At): Seen | Failed {
 }
 
 /**
- * This function gives the effects that two lists of capabilities both permit (CAP.ONLY). The reference reads the rule
- * from SPEC directly, and not from the intersection of the plan. Thus `agree` finds a bug in either one (D15).
+ * This function gives the capabilities that the rules of a kind give one part (D14, CAP.CONTRACT, CAP.ONLY). The meet is
+ * the function of each tier (CAP.MEET), and a property test compares it with its definition.
  */
-function bothPermit(a: readonly Cap[], b: readonly Cap[]): readonly Cap[] {
-  const out: Cap[] = [];
-  for (const cap of [...a, ...b]) if (permits(a, cap) && permits(b, cap) && !permits(out, cap)) out.push(cap);
-  return out;
-}
-
-/** This function gives the capabilities that the rules of a kind give one part (D14, CAP.CONTRACT, CAP.ONLY). */
 function capsOfPart(rules: readonly CapsRule[] | undefined, path: readonly Key[], caps: readonly Cap[]): readonly Cap[] {
   let out = caps;
   for (const rule of rules ?? []) {
     if (rule.in !== undefined && !rule.in.some((pattern) => pathMatches(path, pattern))) continue;
     if (rule.rule === "mask") return [];
-    if (rule.rule === "only") out = bothPermit(out, rule.caps);
+    if (rule.rule === "only") out = intersectCaps(out, rule.caps);
   }
   return out;
 }
@@ -247,7 +246,7 @@ function capsOfPart(rules: readonly CapsRule[] | undefined, path: readonly Key[]
  */
 function contextOfPart(seen: Seen, slot: PartSlot, parent: Context, given: Context | undefined): Context {
   const own = given === undefined || given === parent;
-  const base = own ? parent : given.caps.every((cap) => permits(parent.caps, cap)) ? given : { ...given, caps: bothPermit(parent.caps, given.caps) };
+  const base = own ? parent : narrow(parent, given);
   const handles = own ? refHandles(parent) : givenHandles(parent, given);
   const caps = capsOfPart(seen.kind?.caps, slot.path, base.caps);
   // The rules of the kind narrow the clause kinds as they narrow the capabilities (HANDLE.NARROW).
@@ -280,8 +279,8 @@ function refHandles(ctx: Context): readonly Cap[] | undefined {
 function givenHandles(parent: Context, given: Context): readonly Cap[] | undefined {
   const own = refHandles(given);
   if (own === undefined) return undefined;
-  const kept = given.caps === parent.caps ? own : bothPermit(own, given.caps);
-  return bothPermit(kept, [...parent.caps, ...(refHandles(parent) ?? [])]);
+  const kept = given.caps === parent.caps ? own : intersectCaps(own, given.caps);
+  return intersectCaps(kept, [...parent.caps, ...(refHandles(parent) ?? [])]);
 }
 
 function headerOf(item: Json): string | undefined {
@@ -416,22 +415,22 @@ function* causeAndWait(env: Env, ctx: Context, kind: Cap, payload: unknown, plac
   if (!env.running) return cause(env, ctx, kind, payload, place);
   const effect = recordEffect(env, ctx, kind, payload, place);
   if ("ok" in effect) return effect;
-  const perform = env.perform;
-  if (perform === undefined) return (effect.outcome = ok(payload));
   if (env.held > 0) {
     // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD).
     effect.outcome = fail("#CALC!", heldReason(kind), { place });
     yield Promise.resolve(undefined);
     return effect.outcome;
   }
+  const perform = env.perform;
+  if (perform === undefined) return (effect.outcome = ok(payload));
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return (effect.outcome = ok(given));
   } catch (error) {
     return (effect.outcome = hostError(effect, place, error));
   }
-  if (!(given instanceof Promise)) return (effect.outcome = ok(given));
-  const outcome = (yield given.then(
+  const outcome = (yield Promise.resolve(given).then(
     (value: unknown) => ok(value),
     (error: unknown) => hostError(effect, place, error),
   )) as Result;
@@ -478,11 +477,11 @@ function answer(perform: Perform | undefined, effect: Effect, place: readonly Ke
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return ok(given);
   } catch (error) {
     return hostError(effect, place, error);
   }
-  if (!(given instanceof Promise)) return ok(given);
-  void given.catch(() => undefined);
+  unread(given);
   return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
 }
 
@@ -535,7 +534,7 @@ function* runSeen(env: Env, seen: Seen, at: At, runner: RunFn): Steps {
 function drive(steps: Steps, place: readonly Key[], kindText: string): Result {
   const step = steps.next();
   if (step.done === true) return step.value;
-  void step.value.catch(() => undefined);
+  unread(step.value);
   const waited = fail("#CALC!", waitedReason(kindText), { place });
   stopSteps(steps, waited);
   return waited;
@@ -579,9 +578,9 @@ function evalInput(env: Env, seen: Seen, at: At): EvalInput {
  * This function evaluates a part under a frame. The part gets the kinds of the clauses as clause kinds, and its
  * capabilities stay (CAP.GRANT). The rules of the kind narrow the clause kinds after the grant (HANDLE.NARROW).
  */
-function* handledAt(env: Env, part: At, clauses: readonly Clause[], rules: readonly CapsRule[] | undefined, path: readonly Key[]): Steps {
+function* handledAt(env: Env, part: At, grants: readonly Cap[], clauses: readonly Clause[], rules: readonly CapsRule[] | undefined, path: readonly Key[]): Steps {
   const frame: RefFrame = { clauses, outer: refFrame(part.ctx), owner: env.effects, ended: false };
-  const kinds = capsOfPart(rules, path, [...(refHandles(part.ctx) ?? []), ...clauses.map((clause) => clause.op)]);
+  const kinds = capsOfPart(rules, path, clauseKinds(refHandles(part.ctx), grants, clauses));
   const ctx = { ...part.ctx, [REF_FRAME]: frame, [REF_HANDLES]: kinds };
   try {
     return yield* stepsAt(env, { ...part, ctx });
@@ -599,7 +598,7 @@ function runInput(env: Env, seen: Seen, at: At): RunInput {
       path: slot.path,
       ...(name === undefined ? {} : { name }),
       evaluate: (given?: Context) => stepsAt(env, partAt(seen, at, slot, given)),
-      handled: (clauses: readonly Clause[]) => handledAt(env, partAt(seen, at, slot, undefined), clauses, seen.kind?.caps, slot.path),
+      ...handledPart(grantsOf(seen.kind?.caps, slot.path, doc.value), (kinds, clauses) => handledAt(env, partAt(seen, at, slot, undefined), kinds, clauses, seen.kind?.caps, slot.path)),
     };
   });
   const fill = (items: readonly unknown[]): unknown => (split.parts.length === 0 ? doc.value : split.fill(items));
@@ -650,7 +649,7 @@ interface Resumed {
  * (RUN.ADDRESS).
  */
 function* together(env: Env, list: readonly RunPart[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
-  const limit = Math.max(1, options.concurrency ?? list.length);
+  const limit = limitOf(options.concurrency, list.length);
   const failFast = options.failFast === true;
   const results: (Result | undefined)[] = list.map(() => undefined);
   const scopes: Scope[] = [];

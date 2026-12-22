@@ -62,6 +62,7 @@ jobs:
             packages/core/src/stdlib.ts
             packages/core/src/types.ts
             packages/core/src/typing.ts
+            packages/core/src/waits.ts
             packages/core/src/world.ts
             proofs/**
 

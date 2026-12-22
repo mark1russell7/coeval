@@ -2,8 +2,8 @@ import { type Json, type Key, isEnvelope, isKey } from "./doc.ts";
 import { type Kind, type KindFacts, type LazyRule, type Side, type World, equationType, lookupKind } from "./world.ts";
 import { answerOf } from "./ladder.ts";
 import { pathMatches, splitParts } from "./parts.ts";
-import { type Root, ROOTS, isRef } from "./deref.ts";
-import type { Machine } from "./evaluate.ts";
+import { type Cap, type Root, ROOTS, isRef } from "./deref.ts";
+import { type Machine, addKind } from "./evaluate.ts";
 import { type DocVisit, type WalkOptions, declaredEffects, effectKeys, equationsOf, walk } from "./static.ts";
 
 /**
@@ -46,10 +46,10 @@ export interface DocFacts {
   /** `"run"` when one kind of the document is on the run side for the verb of the facts (FACTS.SIDE, FACTS.VERB-SIDE). */
   readonly side: Side;
   /**
-   * The kinds of the effects that the contracts declare for the verb of the facts, as texts with dots, each one time
-   * (FACTS.EFFECTS, FACTS.VERB-EFFECTS).
+   * The kinds of the effects that the contracts declare for the verb of the facts, each one time (FACTS.EFFECTS,
+   * FACTS.VERB-EFFECTS). A kind is a text with dots, or the list of its keys when a key holds a dot (CAP.KEYS).
    */
-  readonly effects: readonly string[];
+  readonly effects: readonly Cap[];
   /**
    * `true` when each kind of the document declares `pure`, and the document has no effect and is not volatile. Then
    * its result depends only on what its reads give (FACTS.PURE).
@@ -217,7 +217,7 @@ export function factsOf(machine: Machine, doc: unknown, options: FactsOptions = 
   const world = machine.world;
   const hook = machine.facts;
   const reads: StaticRead[] = [];
-  const effects: string[] = [];
+  const effects: Cap[] = [];
   const above = new Map<DocVisit, Above>();
   let side: Side = "derive";
   let pure = true;
@@ -296,8 +296,7 @@ export function factsOf(machine: Machine, doc: unknown, options: FactsOptions = 
             pure = false;
             continue;
           }
-          const text = keys.join(".");
-          if (!effects.includes(text)) effects.push(text);
+          addKind(effects, keys);
         }
         // The equations of a tree kind are code of the kind. The first document of the kind gets their reads (FACTS.EQUATIONS).
         if (kind.tree !== undefined && !(seen ??= new Set()).has(kind)) {

@@ -127,6 +127,8 @@ function pathOf<N>(visit: Visit<N>): StepKey[] {
  * @param walk - The construct and the child nodes of a node.
  * @param root - The root node of the document.
  * @returns The step, and the reason when the step is not the lowest step.
+ * @throws TypeError for a construct with a step that the ladder does not have. A host can make such a ladder without
+ *   `stepLadder`, and the document must not pass as a document of the lowest step.
  */
 export function stepOf<N, S extends string>(ladder: StepLadder<S>, walk: StepWalk<N>, root: N): StepNeed<N, S> {
   const top = ladder.steps.length - 1;
@@ -142,7 +144,7 @@ export function stepOf<N, S extends string>(ladder: StepLadder<S>, walk: StepWal
     }
     const construct = walk.construct(node);
     const step = construct === undefined || !Object.hasOwn(ladder.constructs, construct) ? undefined : ladder.constructs[construct];
-    const rank = step === undefined ? 0 : ladder.steps.indexOf(step);
+    const rank = step === undefined ? 0 : stepRank(ladder, step);
     if (rank > best) {
       best = rank;
       reason = { construct: construct as string, step: step as S, path: pathOf(visit), node };

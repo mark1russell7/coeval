@@ -92,8 +92,8 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K13 | Folds of closed pure subtrees: a static subtree evaluates one time at compile time, from a `pure` mark in the kind contract (R1 P3) | done (2026-10-26, D43) | K9 |
 | K14 | Binding times that the host declares: a path from a root that does not change resolves at compile time (R1 P4) | done (2026-10-28, D60, released in the next batch) | K9, S1 |
 | K15 | A tier of generated JavaScript for hot pure regions (R1 P5) | done (2026-12-22, D316) | K9, K13 |
-| K16 | Nodes that specialize themselves: a compiled node keeps a small state, and this state gives profile data to K15 (R1 P6) | later | K9 |
-| K17 | One plan at many positions with `plan.evaluateEach(contexts)` (R1 P7) | later (only after a language asks for it) | K9 |
+| K16 | Nodes that specialize themselves: a compiled node keeps a small state, and this state gives profile data to K15 (R1 P6) | done (2026-12-22, D310) | K9 |
+| K17 | One plan at many positions with `plan.evaluateEach(positions, context)` (R1 P7) | done (2026-12-22, D309) | K9 |
 | K18 | The rest of R2 P3: `effectsOf` for the effects that reach the host, the latent effects of procedure entries, and a check that uses the hook `permits` of the machine. K8 shipped the rules `same`, `mask` and `only` (`Kind.caps`, D14). The rule `grant` for a handler moved to L1a. | done (2026-10-24, D27, released in the next batch: `effectsOf`, `checkLatent` and the hook `permits` in `check`) | K8 |
 | K19 | A static check of the "can wait" bit: `check` reports a runner under a parent without a runner (R2 P4) | done (2026-10-24, D27, released in the next batch: the option `run` of `check`) | K3 |
 | K20 | `check` knows the names of operations and extensions through a hook, and `fn` declares the shape of `params` (R5 P1) | done (2026-10-24, version 0.4.3: the hook `known` of the machine, and `partsOf`) | K3 |
@@ -253,10 +253,10 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K274 | The playground keeps the text that the reader types. The path field reads its text on blur or Enter, an empty number stays empty, and the JSON field changes no text value. From a review. | done (2026-11-13, D214) | D151 |
 | K275 | The link "Open in the playground" carries the names and the capabilities of the figure. The playground reads a link with a limit of size and depth, and each island has an error boundary. From a review. | done (2026-12-22, D280) | D61 |
 | K276 | A render test covers each component of the site, and the site check opens each guide page. An accessibility check runs at the two themes and at the width of a phone. From a review. | done (2026-12-22, D283): the full rules of axe-core are still open, because the package is not a dependency | D8 |
-| K277 | The three tiers read a thenable, the concurrency of `all` and a held effect in one way. The docs of the stepper state its effects. From a review. | later | D91 |
-| K278 | The three tiers share one function for the handled kinds, one for the meet of capabilities and one for the test of a key. `stepOf` does not read an unknown step as the lowest step. From a review. | later | D53 |
-| K279 | An effect kind keeps its keys through `conforms`, `effectsOf` and the facts. A key with a dot stays one key, as CAP.KEYS states. From a review. | later | D27 |
-| K280 | A log decodes with a reader for the grammar of `encodeValue`, not as a formula program. A replay refuses two entries with one address. From a review. | later | D75 |
+| K277 | The three tiers read a thenable, the concurrency of `all` and a held effect in one way. The docs of the stepper state its effects. From a review. | done (2026-12-22, D305) | D91 |
+| K278 | The three tiers share one function for the handled kinds, one for the meet of capabilities and one for the test of a key. `stepOf` does not read an unknown step as the lowest step. From a review. | done (2026-12-22, D306) | D53 |
+| K279 | An effect kind keeps its keys through `conforms`, `effectsOf` and the facts. A key with a dot stays one key, as CAP.KEYS states. From a review. | done (2026-12-22, D307) | D27 |
+| K280 | A log decodes with a reader for the grammar of `encodeValue`, not as a formula program. A replay refuses two entries with one address. From a review. | done (2026-12-22, D308) | D75 |
 | K281 | `mapRefs` applies no change below a reference that got a change. `mapRefs` and `mapDocs` build the new document one time with a loop. `check` gives the JSON path of a step of a bare path. From a review. | done (2026-12-22, D333) | D152 |
 | K282 | The type kit exports the readers that a type rule needs. `typeFromSamples` takes linear time with a work limit, and TYPE.SCHEMA states how a schema reads `-0`. From a review. | done (2026-12-22, D334) | D28 |
 | K283 | The parser keeps the precedence in a flat chain, and `maxDepth` limits the depth of the document. Each span of an issue stays inside the text. From a review. | done (2026-12-22, D335) | D41 |

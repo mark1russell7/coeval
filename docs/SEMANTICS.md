@@ -461,7 +461,7 @@ H-PLACE  [VALUE.FAILURES]
     thus an error keeps the place of the document where it started
 ```
 
-`permits(caps, k̄)` holds when one capability is a prefix of the keys `k̄` of the effect, key by key (CAP.KEYS, CAP.NAMESPACE). The capability `[]` is a prefix of each effect (CAP.EACH). `⊓` is the meet of two lists of capabilities (`intersectCaps`). A rule covers a part when one of its patterns `in` matches the path, or when it has no patterns.
+`permits(caps, k̄)` holds when one capability is a prefix of the keys `k̄` of the effect, key by key (CAP.KEYS, CAP.NAMESPACE). The capability `[]` is a prefix of each effect (CAP.EACH). `⊓` is the meet of two lists of capabilities (`intersectCaps`), and its list is canonical: each tier gives the same capabilities in the same order. A rule covers a part when one of its patterns `in` matches the path, or when it has no patterns.
 
 `F` gets the data `δ`, the handles `q̄`, the context and also `d`. Thus the seal of D7 holds for code that keeps the obligation C5: it reads its parts only through their handles (EVAL.SEALED). A compiled evaluator gives its compiled parts a context directly, without a handle. Since K91, the grant of H-GRANT keeps C1 for such code (D32). The reference has no grant, because its definitions are function evaluators.
 
@@ -761,8 +761,9 @@ X-CLAUSE  [HANDLE.DO, HANDLE.FORWARD, HANDLE.CLAUSE, HANDLE.SEALED, HANDLE.AGREE
     effect(k̄, u) at ρ gives the steps qi(Γh with names = Γh.names + {payload: u}), and ε gets nothing
     Γh is the context of the document handle. It has the frame around handle, thus an effect of qi goes out
 
-ST-HANDLE  [HANDLE.DO, HANDLE.ABORT, HANDLE.RETURN, HANDLE.VALUE]
+ST-HANDLE  [HANDLE.PART, HANDLE.DO, HANDLE.ABORT, HANDLE.RETURN, HANDLE.VALUE]
     the op of a clause is no text and no list of keys, or a clause has not exactly one of do and abort  ⇒  err(#VALUE!)
+    no rule grant of the kind covers the body, thus the body has no handled      ⇒  err(#VALUE!)
     a clause do gives the result of its part to the effect
     a clause abort keeps the result r of its part, and the body stops        ⇒  handle gives r
     the body gives err(e), and no clause abort answered                      ⇒  handle gives err(e)
@@ -776,7 +777,7 @@ An evaluation and a run evaluate the same steps. The handler `evaluate` does not
 
 ```text
 X-EVALUATE  [RUN.EVAL, RUN.MOCK, RUN.OUTCOME]
-    the handler evaluate, or an effect of a runner in a run without perform: the effect does not wait
+    the handler evaluate, or an effect of a runner in a run without perform and not under drive: the effect does not wait
         no mock                         ⇒  ok(u)
         the mock gives a                ⇒  ok(a)
         the mock throws Failure(e)      ⇒  place(err(e), ρ)
@@ -784,11 +785,12 @@ X-EVALUATE  [RUN.EVAL, RUN.MOCK, RUN.OUTCOME]
         the mock gives a promise        ⇒  err(#CALC!, ρ)
     the outcome of the effect is this result
 
-X-RUN  [RUN.SEQ, RUN.CAUSE, RUN.OUTCOME]
+X-RUN  [RUN.SEQ, RUN.CAUSE, RUN.OUTCOME, RUN.THENABLE]
     the handler run with perform, for an effect of a runner
         perform(e) = a, and a is no promise      ⇒  done(ok(a))
         perform(e) = a promise p                 ⇒  wait(p, a ↦ done(ok(a))), and a rejection x gives done(failed(x))
         perform throws x                         ⇒  done(failed(x))
+    a promise is each value with a function then, also of another realm or of a library
     failed(Failure(e)) = place(err(e), ρ), and failed(x) = err(#CALC!, ρ) with the cause x
     the outcome of the effect is this result, and a run that stops at the wait gives it no outcome
 
@@ -800,7 +802,7 @@ DRIVE  [RUN.WAIT, RUN.EVAL, RUN.DRIVE-NESTED, RUN.NESTED-WAIT, RUN.HELD]
     drive(done(r)) = r
     drive(wait(p, k)) = err(#CALC!), and the steps stop
     both handlers drive the code of a runner document under an evaluator, by the rule E-RUNNER
-    in a run, an effect under drive does not go to perform: its outcome is err(#CALC!, ρ)
+    in a run, an effect under drive does not go to perform: its outcome is err(#CALC!, ρ), also without perform
     the effect reaches drive as a wait, thus drive gives the #CALC! of the runner
 
 WAIT  [RUN.SEQ, RUN.EAGER]
@@ -813,8 +815,9 @@ ABORT  [RUN.ABORT, RUN.UNWIND]
     a stop ends each runner that waits, from the inner runner to the outer runner, and its finally code runs
     a wait in that code gets no answer
 
-ALL  [RUN.ALL, RUN.FAIL-FAST, RUN.REPLAY]
+ALL  [RUN.ALL, RUN.LIMIT, RUN.FAIL-FAST, RUN.REPLAY]
     all(q̄, limit, failFast) starts the items in order, with at most limit items at one time
+    a limit that is not a finite number of 1 or more is the count of the items
     each item goes on until it gives done(r) or waits, in its own scope of addresses
     the handler evaluate: a wait of an item makes all wait, thus drive gives #CALC!
     the handler run: the next wait that settles resumes its item, and more items start
@@ -1006,14 +1009,14 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
-| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.WIDE, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS, WORK.QUIET | They tell when the plan compiles, what it keeps and how fast it is. SIM-PLAN gives its meaning. |
+| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.WIDE, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, PLAN.EACH, PLAN.EACH-OPTIONS, PLAN.EACH-RUNTIME, FORMULA.SPEED, WORK.KEEPS, WORK.QUIET, TUNE.* | They tell when the plan compiles, what it keeps, what it counts and how fast it is. SIM-PLAN gives its meaning. |
 | PLAN.PATH, PLAN.PATH-EXPORT, PLAN.PATH-READS, PLAN.PATH-ROUTE, PLAN.PATH-STD, PLAN.PATH-STD-SAME, PLAN.PATH-STD-AGREES, PLAN.PATH-STD-NAV, PLAN.PATH-STD-CACHE, PLAN.PATH-STD-WRAP | They are the compiled form of a path. R-SAME gives its meaning. |
 | PLAN.GUARD, PLAN.GUARD-NONE, PLAN.GUARD-BOUNDARY | A guard tests a value against a type at a boundary, and this page has no types. |
 | PLAN.TRACE, TRACE.*, HOP.*, DEREF.HOPS, READS.*, REF.READS | They tell what the trace, the hops and the list of reads record beside the result. |
 | VERB.DEFAULT, VERB.FORMAT | They tell the default of an option, and that a merge can add a verb. L-KIND and L-DEFAULT serve each verb. |
 | REF.FORMULA, REF.TREE, REF.RESOLVE, REF.EFFECTS, REF.RUN, VERB.AGREE, STEPPER.* | They tell which code reads the rules of this page. |
-| AGREE.VALUES, AGREE.ERRORS, AGREE.TIER, AGREE.LEAN, AGREE.STEPPER, AGREE.MOCK, AGREE.MUTANT, AGREE.COMPLETE, AGREE.DIMENSIONS, AGREE.REGIONS, AGREE.FAILURES-NAMED, SPEC.SEEDS, RUN.AGREES, RUN.AGREES-READS, RUN.AGREES-ONE-REPLAYER, RUN.AGREES-EQUATIONS, WORK.AGREES, CONFORM.*, SEM.* | They are the tests of the rules and of the obligations. |
+| AGREE.VALUES, AGREE.ERRORS, AGREE.TIER, AGREE.LEAN, AGREE.STEPPER, AGREE.MOCK, AGREE.MUTANT, AGREE.COMPLETE, AGREE.DIMENSIONS, AGREE.REGIONS, PLAN.EACH-AGREES, AGREE.FAILURES-NAMED, SPEC.SEEDS, RUN.AGREES, RUN.AGREES-READS, RUN.AGREES-ONE-REPLAYER, RUN.AGREES-EQUATIONS, WORK.AGREES, CONFORM.*, SEM.* | They are the tests of the rules and of the obligations. |
 | RUN.LISTENER, RUN.ALL-QUEUE | They tell how many listeners and reactions a run keeps in the host. ABORT and ALL give the results. |
-| RUN.RECORD, RUN.REPLAY-MISMATCH, RUN.REPLAY-RUNS, RUN.REPLAY-ORDER, RUN.REPLAY-JSON, RUN.REPLAY-CAUSES, RUN.REPLAY-HIDDEN, RUN.REPLAY-FIELDS, RUN.REPLAY-CAUSE-PARTS, RUN.REPLAY-CAUSE-ITEMS, RUN.REPLAY-SHARED, RUN.REPLAY-SHARED-VALUES, RUN.REPLAY-GOLDEN | A recorder and a replayer are one `perform` of the host. X-RUN and ALL give their part in a run. |
+| RUN.RECORD, RUN.REPLAY-MISMATCH, RUN.REPLAY-RUNS, RUN.REPLAY-ORDER, RUN.REPLAY-JSON, RUN.REPLAY-CAUSES, RUN.REPLAY-HIDDEN, RUN.REPLAY-FIELDS, RUN.REPLAY-CAUSE-PARTS, RUN.REPLAY-CAUSE-ITEMS, RUN.REPLAY-SHARED, RUN.REPLAY-SHARED-VALUES, RUN.REPLAY-GOLDEN, RUN.REPLAY-ONCE | A recorder and a replayer are one `perform` of the host. X-RUN and ALL give their part in a run. |
 | DURABLE.*, SCHED.* | They evaluate documents by the judgment 4 and keep the results (D30, D31, D135). |
-| EXT.ENCODE, EXT.DEEP, EXT.ROUNDTRIP, EXT.SPECIFIC, EXT.TIE | They write a value of the host as a document. F-EXT-DOMAIN reads such a document. |
+| EXT.ENCODE, EXT.DECODE, EXT.DEEP, EXT.ROUNDTRIP, EXT.SPECIFIC, EXT.TIE | They write a value of the host as a document, and read it again without an evaluation. F-EXT-DOMAIN reads such a document. |

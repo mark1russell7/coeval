@@ -1,4 +1,4 @@
-import { type Json, type Key, docEquals, field, isKey, isRecord } from "./doc.ts";
+import { type Json, type Key, docEquals, field, isRecord } from "./doc.ts";
 import {
   type EvalFn,
   type EvalInput,
@@ -18,6 +18,7 @@ import {
   RUNTIME,
   evaluateWithin,
   fail,
+  isCap,
   ok,
   planner,
   resolveCompiled,
@@ -1664,11 +1665,6 @@ interface HandleValue {
   readonly body?: RunPart;
 }
 
-/** This function tells if a value names a kind of effects: a text, or a list of keys. */
-function isOp(value: unknown): value is Cap {
-  return typeof value === "string" || (Array.isArray(value) && value.every(isKey));
-}
-
 /**
  * This function gives the runner of an `if` with its own truth (RUN.IF-TRUTH). A branch can wait for the host, thus a
  * language with the function `truthy` of a profile does not need a copy of `if`. A missing test and a test without a
@@ -1722,12 +1718,13 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
   // A clause gets the context of the handle document, thus it has no more authority than its parent (HANDLE.CLAUSE).
   "control.handle": /* @__PURE__ */ withType(function* ({ value, context }: RunInput): Steps {
     const { with: list, return: after, body } = value as HandleValue;
-    if (body?.handled === undefined) return fail("#VALUE!", "handle needs a body.");
+    if (body === undefined) return fail("#VALUE!", "handle needs a body.");
+    if (body.handled === undefined) return fail("#VALUE!", "The kind of handle needs a rule grant for its body.");
     let stopped: Result | undefined;
     const clauses: Clause[] = [];
     for (const item of list) {
       const part = item.do ?? item.abort;
-      if (!isOp(item.op)) return fail("#VALUE!", "The op of a clause of handle must be a text or a list of keys.");
+      if (!isCap(item.op)) return fail("#VALUE!", "The op of a clause of handle must be a text or a list of keys.");
       if (part === undefined || (item.do !== undefined && item.abort !== undefined)) return fail("#VALUE!", "Each clause of handle needs exactly one of do and abort.");
       const stops = item.do === undefined;
       clauses.push({

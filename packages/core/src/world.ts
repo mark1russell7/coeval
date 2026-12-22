@@ -1,4 +1,4 @@
-import { type Envelope, type Json, type JsonRecord, type Key, type TypeRef, field, isRecord, typePath } from "./doc.ts";
+import { type Envelope, type Json, type JsonRecord, type Key, type TypeRef, field, isKey, isRecord, typePath } from "./doc.ts";
 import type { Cap, Root } from "./deref.ts";
 import type { ValueType } from "./types.ts";
 
@@ -134,7 +134,7 @@ export interface KindFacts {
   readonly volatile?: boolean;
   readonly lazy?: readonly LazyRule[];
   readonly reads?: readonly Root[];
-  readonly effects?: "type" | readonly string[];
+  readonly effects?: "type" | readonly Cap[];
   readonly drives?: readonly LazyRule[];
 }
 
@@ -442,12 +442,12 @@ export interface Kind extends KindFacts {
   /** The side of the verb `eval` of the kind. A kind of the run side causes effects. The default is `derive`. */
   readonly side?: Side;
   /**
-   * The effects that the verb `eval` of a document of this kind can cause. It is a list of the kinds of the effects.
-   * The text `"type"` means that the kind of the effect is the type of the document itself, as for a call. For a
+   * The effects that the verb `eval` of a document of this kind can cause. It is a list of the kinds of the effects,
+   * each a text with dots or a list of keys (CAP.KEYS). The text `"type"` means that the kind of the effect is the type of the document itself, as for a call. For a
    * procedure entry, the list holds the latent effects of the procedure, and `checkLatent` compares them with its body
    * (CAP.LATENT).
    */
-  readonly effects?: "type" | readonly string[];
+  readonly effects?: "type" | readonly Cap[];
   /**
    * The effects that the other verbs of a document of this kind can cause, by verb, in the form of `effects`
    * (VERB.EFFECTS, D49). An entry `view: []` declares no effect for `view`. A verb without an entry has no
@@ -479,7 +479,7 @@ export interface Kind extends KindFacts {
  * The effects that a contract declares for the verbs other than `eval`, by verb (D49). Each entry has the form of the
  * field `effects` of a kind. The type has no entry `eval`, because the field `effects` declares `eval`.
  */
-export type VerbEffects = Readonly<Record<string, "type" | readonly string[]>> & { readonly eval?: never };
+export type VerbEffects = Readonly<Record<string, "type" | readonly Cap[]>> & { readonly eval?: never };
 
 /**
  * This function gives the effects that the contract of a kind declares for a verb (VERB.EFFECTS, D49). For `eval`,
@@ -491,9 +491,9 @@ export type VerbEffects = Readonly<Record<string, "type" | readonly string[]>> &
  * @returns The declaration in the form of `effects`, or `undefined` when the contract does not declare the effects of
  *   the verb.
  */
-export function effectsOfVerb(kind: Kind, verb: string): "type" | readonly string[] | undefined {
+export function effectsOfVerb(kind: Kind, verb: string): "type" | readonly Cap[] | undefined {
   if (verb === "eval") return kind.effects ?? [];
-  const table = kind.verbEffects as Readonly<Record<string, "type" | readonly string[]>> | undefined;
+  const table = kind.verbEffects as Readonly<Record<string, "type" | readonly Cap[]>> | undefined;
   return table !== undefined && Object.hasOwn(table, verb) ? table[verb] : undefined;
 }
 
@@ -664,7 +664,7 @@ export function lookupKind(world: World, type: TypeRef): Lookup {
         aliases += 1;
         if (aliases > MAX_ALIASES) return { ok: false, reason: "too-long", path };
         const target = entry.value.slice(1);
-        if (entry.value[0] !== "world" || !target.every((item) => typeof item === "string" || typeof item === "number")) {
+        if (entry.value[0] !== "world" || !target.every(isKey)) {
           return { ok: false, reason: "not-a-kind", path };
         }
         seen ??= [];

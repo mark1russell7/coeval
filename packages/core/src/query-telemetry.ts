@@ -9,10 +9,8 @@
  *   Thus the data of a person stays out of the traces. The points and the log records keep the same rule.
  */
 
-import { context, logs, metrics, SeverityNumber, SpanStatusCode, trace, type Attributes, type Histogram, type MeterProvider } from "@opentelemetry/api";
-
-/** The name of the tracer, the meter and the logger of the entry. */
-const SCOPE = "@mark1russell7/coeval";
+import { SpanStatusCode, trace } from "@opentelemetry/api";
+import { observe, SCOPE } from "./telemetry.ts";
 
 /** The name of the span of one evaluation. */
 export const QUERY_SPAN = "coeval.query.evaluate";
@@ -122,27 +120,6 @@ export function compileSpan(): CompileSpan {
   };
 }
 
-/** The histogram of each meter provider. A host or a test can replace the global provider. */
-const histograms = /* @__PURE__ */ new WeakMap<MeterProvider, Histogram>();
-
-/** This function gives the histogram of the durations from the global meter provider. */
-function namesDuration(): Histogram {
-  const provider = metrics.getMeterProvider();
-  let histogram = histograms.get(provider);
-  if (histogram === undefined) {
-    histogram = provider.getMeter(SCOPE).createHistogram(QUERY_NAMES_DURATION, {
-      unit: "s",
-      description: "The duration of each operation between the names and the ids of a query. The points with error.type give the errors.",
-      advice: { explicitBucketBoundaries: [0.00001, 0.00005, 0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1] },
-    });
-    histograms.set(provider, histogram);
-  }
-  return histogram;
-}
-
-/** This function gives the time in milliseconds from the clock of the host. */
-const now = (): number => (globalThis as { performance?: { now(): number } }).performance?.now() ?? Date.now();
-
 /** The facts of an operation between names and ids. An operation with problems has the count 0 for each. */
 interface NamesFacts {
   readonly outcome: "done" | "problems";
@@ -155,26 +132,15 @@ interface NamesFacts {
  * The point and the record have the context of the span, so each one has its trace. The error goes to the caller.
  */
 export function observeNames<T>(operation: QueryNameOperation, run: () => T, factsOf: (value: T) => NamesFacts): T {
-  const started = now();
-  const span = trace.getTracer(SCOPE).startSpan(`coeval.query.${operation}`);
-  const active = trace.setSpan(context.active(), span);
-  let point: Attributes = { [QUERY_ATTRIBUTES.operation]: operation };
-  try {
-    // The span of an operation in the run, for example the expand of a check, is a child of this span.
-    const value = context.with(active, run);
+  const names = {
+    span: `coeval.query.${operation}`,
+    duration: { name: QUERY_NAMES_DURATION, description: "The duration of each operation between the names and the ids of a query. The points with error.type give the errors." },
+    failure: { event: QUERY_NAMES_FAILURE_EVENT, text: `The operation ${operation} of a query failed` },
+    outcome: QUERY_ATTRIBUTES.outcome,
+    attributes: { [QUERY_ATTRIBUTES.operation]: operation },
+  };
+  return observe(names, run, (value) => {
     const { outcome, tables, steps } = factsOf(value);
-    point = { ...point, [QUERY_ATTRIBUTES.outcome]: outcome };
-    span.setAttributes({ ...point, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.steps]: steps });
-    return value;
-  } catch (error) {
-    const type = error instanceof Error ? error.name : "_OTHER";
-    point = { ...point, [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: type };
-    span.setAttributes(point);
-    span.setStatus({ code: SpanStatusCode.ERROR });
-    logs.getLogger(SCOPE).emit({ eventName: QUERY_NAMES_FAILURE_EVENT, severityNumber: SeverityNumber.ERROR, severityText: "ERROR", body: `The operation ${operation} of a query failed: ${type}`, attributes: point, context: active });
-    throw error;
-  } finally {
-    span.end();
-    namesDuration().record((now() - started) / 1000, point, active);
-  }
+    return { outcome, counts: { [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.steps]: steps } };
+  });
 }
