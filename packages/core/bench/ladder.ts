@@ -16,7 +16,9 @@
  * more than a level of the chain, thus these walks take a quarter of the levels, as the walks of `check` do (D209).
  *
  * Four walks read a wide document of n parts at one level (K267, D278): `prepare` of a function with n parameters, of an
- * operator with n terms and of a `let` with n bindings, and `check` of a panel with n children.
+ * operator with n terms and of a `let` with n bindings, and `check` of a panel with n children. A parameter costs less than
+ * a term or a binding, thus the function has 8 n parameters. With n parameters, the constant part of `prepare` had the
+ * cost of 83 parameters, and the linear walk read a slope of 0.86 to 0.89.
  *
  * All rungs run in one process, in turns. Each round has some passes, and each pass measures each arm one time. The
  * order of the arms turns by one place in each pass, and it goes back to front in each second round. Thus no rung
@@ -568,7 +570,7 @@ async function measure(): Promise<void> {
     // The compilation of a document with n parts at one level (K267, PLAN.WIDE).
     ...(["fn", "operator", "let"] as const).map((form): Walk => ({
       name: `prepare wide ${form}`,
-      make: (n) => wide(form, n),
+      make: (n) => wide(form, form === "fn" ? 8 * n : n),
       call: (doc) => {
         kernel.prepare(wideFormulas, doc);
         return 1;

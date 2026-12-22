@@ -7839,7 +7839,7 @@ Two walks also used the stack of the host with no limit. One is the split of a d
 **Limits.**
 
 - A list with `distinct` that holds many lists or records takes the square of their count.
-- The rungs of the ladder have at most 2000 parts. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
+- The rungs of the ladder have at most 2000 parts, and 16,000 parameters for the function. A parameter costs little, thus the constant part of `prepare` lowers the slope of a short function below 1. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
 
 **SemVer.** PATCH: the time is shorter. A list with an equal item and an item of a wrong shape gives the reason of the shape.
 
@@ -8688,6 +8688,16 @@ The tests compare each result, error, read and host call with the closures. Six 
 **The cost.** A plan of `prepare` has no counter, because the compiler adds the counters only for a watch. A tuned plan has one more call for each evaluation.
 
 **The speed gate.** `bench/tune.ts` compares a tuned plan with the plan of `prepare` on 1,000 rows. The limit of the ratio is 0.7 for a formula with two settings that do not change. It is 1.1 for the same formula with settings that change. A local measure gave 0.43 to 0.52 for the first formula. It gave 1.03 in two of three reads for the second one, and 1.48 in a read with noise.
+
+**The history of the process.** V8 keeps the call targets of a piece of code for all plans of a process. A process with only one formula has one target at some calls, and its plan is then faster. A local measure of the second formula compares each case with a process that has only the plan of `prepare`:
+
+| The process ran before | Ratio |
+| --- | --- |
+| A counting plan, and then a new plan of `prepare` | 1.18 |
+| Two other formulas, and then a new plan of `prepare` | 1.20 |
+| A counting plan, and then its tuned plan | 1.21 |
+
+Thus the counters cost a host with one formula approximately 18 % after the change, when no name is fixed. A host with two or more formulas has this cost without `/tune`. The gate gives the two arms the same history, and its limit stays 1.1.
 
 **Telemetry.** Each change has one span `coeval.tune`, one point of the histogram `coeval.tune.duration`, and a log record for a thrown error. They have counts and no name of the document. The code of `/query` for one observed operation moved to `telemetry.ts`, and the two entries share it.
 

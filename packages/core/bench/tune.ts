@@ -7,6 +7,10 @@
  * The two arms give the same column. The first rung is the gain: a part of the formula reads two settings that do not
  * change. The second rung is the cost: no name has one value, thus the tuned plan has only one more call. The limit of
  * each rung is a ratio `tuned / plain`.
+ *
+ * The two arms have the same history: each process first runs a counting plan until it changes. V8 keeps the call targets of a
+ * piece of code for all plans of a process. Thus a process with one formula only is faster than a process with two, also
+ * without this entry (D310). Without the same history, the gate reads that difference and not the cost of the call.
  */
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -51,7 +55,8 @@ export function tunedOf(rung: TuneRung): TunedPlan {
 
 /** This function gives the evaluation of the rows of one arm of a rung. The plan and the contexts exist before the first call. */
 export function rowsOf(arm: TuneArm, rung: TuneRung): () => readonly Result[] {
-  const plan = arm === "tuned" ? tunedOf(rung) : prepare(machine, rung.doc);
+  const tuned = tunedOf(rung);
+  const plan = arm === "tuned" ? tuned : prepare(machine, rung.doc);
   const contexts = contextsOf(rung);
   return () => contexts.map((each) => plan.evaluate(each));
 }

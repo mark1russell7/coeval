@@ -8,8 +8,11 @@ import { gateLine, limitVerdict, timeArm, writeGateLine, type LimitOutcome, type
 import { freshRun } from "@mark1russell7/rigor-bench/fresh";
 import { SAMPLES, TARGET_MS } from "./settings.ts";
 
-/** The rounds of a gate. An interval of the level 0.95 needs 6 rounds or more. */
-export const GATE_ROUNDS = 8;
+/**
+ * The rounds of a gate. An interval of the level 0.95 needs 6 rounds or more. With 6 to 8 rounds, its ends are the lowest
+ * and the highest round, thus one slow round gives a rung no read. With 12 rounds, the interval leaves out two rounds at each end.
+ */
+export const GATE_ROUNDS = 12;
 
 /** The name of a rung, and the limit of its ratio `candidate / base`. */
 export interface LimitRung {
