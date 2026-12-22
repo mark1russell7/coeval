@@ -103,12 +103,14 @@ describe("encodeValue", () => {
     expect([terms, doc]).toEqual([LEVELS, encodeValue(STD_MACHINE, Number.NaN)]);
   });
 
-  it("[EXT.DEEP] a value of 100,000 levels goes through its document and back, and a deep term has the depth limit of a document", () => {
+  it("[EXT.DEEP] a value of 100,000 levels goes through its document and back, also with a leaf that is not JSON", () => {
     const machine = formulaMachine({});
     const value = bury(1, LEVELS, random(3));
     const back = decodeValue(machine, encodeValue(machine, value));
     expect(leaves(back.ok ? back.value : undefined, value, LEVELS)).toEqual([1, 1]);
-    expect(decodeValue(machine, encodeValue(machine, bury(Number.NaN, LEVELS, random(3))))).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    const odd = bury(Number.NaN, LEVELS, random(3));
+    const again = decodeValue(machine, encodeValue(machine, odd));
+    expect(leaves(again.ok ? again.value : undefined, odd, LEVELS)).toEqual([Number.NaN, Number.NaN]);
   });
 
   it("[EXT.DEEP] a cycle under 100,000 levels throws the error of a cycle", () => {

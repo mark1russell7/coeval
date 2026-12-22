@@ -106,7 +106,7 @@ index 1e35e1a..e38be9c 100644
    # The site of .github/site.json: the build, the site check and the probe, with no deploy (CI.md of the
    # template, "The site config"). The Pages workflow deploys the same site from main.
 diff --git a/.github/workflows/lean.yml b/.github/workflows/lean.yml
-index 08f61a2..9b37a09 100644
+index 08f61a2..6a22439 100644
 --- a/.github/workflows/lean.yml
 +++ b/.github/workflows/lean.yml
 @@ -1,4 +1,5 @@
@@ -129,7 +129,7 @@ index 08f61a2..9b37a09 100644
    pull_request:
  
  permissions:
-@@ -42,7 +43,26 @@ jobs:
+@@ -42,7 +43,27 @@ jobs:
          with:
            paths: |
              .github/workflows/lean.yml
@@ -152,11 +152,12 @@ index 08f61a2..9b37a09 100644
 +            packages/core/src/stdlib.ts
 +            packages/core/src/types.ts
 +            packages/core/src/typing.ts
++            packages/core/src/waits.ts
 +            packages/core/src/world.ts
              proofs/**
  
    lean:
-@@ -75,8 +95,9 @@ jobs:
+@@ -75,8 +96,9 @@ jobs:
          working-directory: packages/core
          env:
            COEVAL_LEAN_MODEL: ${{ github.workspace }}/proofs/.lake/build/bin/coeval-model

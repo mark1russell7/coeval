@@ -80,6 +80,13 @@ describe("a formula language over the positions of a space", () => {
     expect(run(ref("self", move(ref("names", "n")), "v"), 0, { n: 1 })).toEqual(ok(20));
   });
 
+  it("[PLAN.EACH] the language asks for a whole column: one plan evaluates at each row, also with a computed move", () => {
+    const plan = prepare(machine, { type: ["ops", "add"], value: [ref("self", "v"), ref("self", move(ref("self", "next")), "v")] });
+    const column = rows.map((_, row) => new Row(row));
+    expect(plan.evaluateEach([...column, new Row(9)])).toMatchObject([ok(30), ok(30), { ok: false }]);
+    expect(plan.evaluateEach(column)).toEqual(column.map((self) => plan.evaluate(context({ self }))));
+  });
+
   it("[DEREF.WALK-CODE] a walker can give the code of its failure, and the default code is #N/A", () => {
     expect(run(ref("self", move(5), "v"))).toMatchObject({ ok: false, error: { code: "#REF!", reason: "The space has no row 5." } });
     expect(run(ref("self", move("x"), "v"))).toMatchObject({ ok: false, error: { code: "#VALUE!" } });

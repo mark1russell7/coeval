@@ -175,6 +175,7 @@ export {
   type TraceNode,
   JOURNAL,
   capKeys,
+  capOf,
   evaluate,
   failures,
   flatten,

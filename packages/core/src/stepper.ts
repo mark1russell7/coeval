@@ -1,12 +1,13 @@
-import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, isEnvelope, isRecord, typeName } from "./doc.ts";
+import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, isEnvelope, isKey, isRecord, typeName } from "./doc.ts";
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
 import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
-import { type Effect, type EvalInput, type Machine, type Part, type Perform, WORK_LIMIT, intersectCaps, makeContext, permits, placeText, workFailure } from "./evaluate.ts";
+import { type Effect, type EvalInput, type Machine, type Part, type Perform, WORK_LIMIT, intersectCaps, makeContext, narrow, permits, placeText, workFailure } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
 import type { World } from "./ladder.ts";
 import { pathMatches } from "./parts.ts";
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
 import { STD_EVALUATORS } from "./stdlib.ts";
+import { isThenable, unread } from "./waits.ts";
 import { type CapsRule, type Kind, type Shape, type WorldEntry, isAlias, isKind, isNamespace } from "./world.ts";
 
 /**
@@ -240,11 +241,6 @@ function keysOf(type: TypeRef): readonly Key[] | undefined {
   return steps.every(isKey) ? (steps as readonly Key[]) : undefined;
 }
 
-/** A key is a text, or a whole number from 0. */
-function isKey(step: unknown): step is Key {
-  return typeof step === "string" || (typeof step === "number" && Number.isInteger(step) && step >= 0);
-}
-
 /** The judgment 2: the lookup of a kind, with the rules K-FALLBACK to K-NOT-A-KIND. */
 function lookup(world: World, type: TypeRef): { readonly kind: Kind; readonly path: readonly Key[] } | undefined {
   const start = keysOf(type);
@@ -445,8 +441,7 @@ function capsOf(rules: readonly CapsRule[] | undefined, path: readonly Key[], ca
 /** H-CONTEXT: the context of a part. */
 function contextOf(site: Site, slot: Slot, given: Context | undefined): Context {
   const parent = site.ctx;
-  const narrow = (context: Context): Context => (context.caps.every((cap) => permits(parent.caps, cap)) ? context : { ...context, caps: intersectCaps(parent.caps, context.caps) });
-  const base = given === undefined || given === parent ? parent : narrow(given);
+  const base = given === undefined ? parent : narrow(parent, given);
   const caps = capsOf(site.rules, slot.path, base.caps);
   return caps === base.caps ? base : { ...base, caps };
 }
@@ -946,12 +941,12 @@ function answer(perform: Perform | undefined, effect: Effect, place: readonly Ke
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return ok(given);
   } catch (error) {
     if (error instanceof Failure) return placed({ ok: false, error: error.error }, place);
     return fail("#CALC!", `The host failed the effect ${effect.kind}: ${describe(error)}`, { place, cause: error });
   }
-  if (!(given instanceof Promise)) return ok(given);
-  void given.catch(() => undefined);
+  unread(given);
   return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
 }
 
@@ -1303,7 +1298,10 @@ export function decodeConfiguration(data: Json): Configuration {
  * This function evaluates a document with an explicit stack (K95, D158). It gives the result of `reference` for each
  * document of the kernel and the formula kit (AGREE.STEPPER). The nesting of a document does not use the stack of the
  * host (STEPPER.DEEP). A host evaluator is opaque: one step starts it, and each of its handles starts a nested
- * stepper. The stepper does no effects and no runs.
+ * stepper.
+ *
+ * An effect of a host evaluator gets the answer of the mock `perform` of the options, or its payload, as in `reference`. The
+ * effect goes in the list `effects` (STEPPER.EFFECT). The stepper has no runners and no runs: a runner gives `#NOEVAL`.
  *
  * @param machine - The world, the evaluators and the other code.
  * @param doc - The document.

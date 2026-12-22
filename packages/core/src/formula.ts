@@ -7,7 +7,7 @@ import { type MachinePart, mergeMachines } from "./merge.ts";
 import { type Domain, type Proof, type ValueType, STD_DOMAINS, callable, fieldTypeOf, fits, fnOf, isPrecise, isUnknown, join, member, typeIssues, typeText } from "./types.ts";
 import { LIST_RULE, REF_RULE, ifRule } from "./rules.ts";
 import type { Declared, PartType, Proven, TypeInput, TypeRule } from "./typing.ts";
-import { decodeDomain, domainTypeOf } from "./codec.ts";
+import { decodeDomain, domainTypeOf, decodeNumber } from "./codec.ts";
 import { type StaticRead, factsOf } from "./facts.ts";
 
 /** An operation of a formula language: a function of the values of its arguments. */
@@ -160,13 +160,7 @@ type Clocked = Runtime & { applying?: number; active?: number; top?: Clocked | u
  */
 export const STD_EXT: Readonly<Record<string, ExtFn>> = {
   undefined: () => ok(undefined),
-  number: (data) => {
-    if (data === "NaN") return ok(Number.NaN);
-    if (data === "Infinity") return ok(Number.POSITIVE_INFINITY);
-    if (data === "-Infinity") return ok(Number.NEGATIVE_INFINITY);
-    if (data === "-0") return ok(-0);
-    return fail("#VALUE!", "The value of ext.number is NaN, Infinity, -Infinity or -0.");
-  },
+  number: decodeNumber,
   domain: (data, _context, domains) => decodeDomain(data, domains),
 };
 

@@ -1,6 +1,6 @@
 import type { Key } from "./doc.ts";
 import type { Cap } from "./deref.ts";
-import { type Machine, capKeys, permits } from "./evaluate.ts";
+import { type Machine, addKind, capText, permits } from "./evaluate.ts";
 import { type DocVisit, type Issue, type Typing, declaredEffects, permitsOf, typeCheck, walk } from "./static.ts";
 import type { Kind } from "./world.ts";
 
@@ -73,17 +73,12 @@ export function reaching(machine: Machine, doc: unknown, options: EffectsOptions
  * @param machine - The world and its contracts, and the hook `permits`.
  * @param doc - The document, as JSON.
  * @param options - The type of a bare root value and the capabilities at the root.
- * @returns The kinds of the effects, as texts with dots, each one time, in the order of the document.
+ * @returns The kinds of the effects, each one time, in the order of the document. A kind is a text with dots, or the
+ *   list of its keys when a key holds a dot (`capOf`). The result is a list of capabilities for a run.
  */
-export function effectsOf(machine: Machine, doc: unknown, options: EffectsOptions = {}): readonly string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const { kind } of reaching(machine, doc, options)) {
-    const text = kind.join(".");
-    if (seen.has(text)) continue;
-    seen.add(text);
-    out.push(text);
-  }
+export function effectsOf(machine: Machine, doc: unknown, options: EffectsOptions = {}): readonly Cap[] {
+  const out: Cap[] = [];
+  for (const { kind } of reaching(machine, doc, options)) addKind(out, kind);
   return out;
 }
 
@@ -103,11 +98,11 @@ export function effectsOf(machine: Machine, doc: unknown, options: EffectsOption
  */
 export function checkLatent(machine: Machine, declared: readonly Cap[], body: unknown, options: Omit<EffectsOptions, "caps"> = {}): readonly Issue[] {
   const issues: Issue[] = [];
-  const list = declared.map((cap) => capKeys(cap).join(".")).join(", ");
+  const list = declared.map(capText).join(", ");
   const head = declared.length === 0 ? "The procedure declares no latent effect" : `The procedure declares the latent effects ${list}`;
   for (const { kind, visit } of reaching(machine, body, options.declaredType === undefined ? {} : { declaredType: options.declaredType })) {
     if (permits(declared, kind)) continue;
-    issues.push({ code: "#CAP!", place: visit.place, reason: `${head}, and its body can cause the effect ${kind.join(".")} here.`, at: visit.at });
+    issues.push({ code: "#CAP!", place: visit.place, reason: `${head}, and its body can cause the effect ${capText(kind)} here.`, at: visit.at });
   }
   return issues;
 }

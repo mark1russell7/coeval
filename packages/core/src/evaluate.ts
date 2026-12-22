@@ -5,6 +5,7 @@ import type { CapsRule, Kind, KindFacts, Side } from "./world.ts";
 import { type Domain, type ValueType, member, typeText } from "./types.ts";
 import type { Boundary, TypeRule } from "./typing.ts";
 import type { StaticRead } from "./facts.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
 import { type ErrorCode, type EvalError, type Result, Failure, fail, ok, placed, thrown, describe } from "./errors.ts";
 import {
   type Cap,
@@ -55,6 +56,35 @@ export function capKeys(kind: Cap): readonly string[] {
 }
 
 /**
+ * This function gives the capability with the given keys: the inverse of `capKeys` (CAP.KEYS). The result is a text
+ * with dots when the text gives the keys back. Else a key holds a dot, or there is no key, and the result is the list
+ * of the keys. Thus two kinds of effects give two capabilities.
+ *
+ * @param keys - The keys of the kind.
+ * @returns The text, or the list of the keys.
+ */
+export function capOf(keys: readonly Key[]): Cap {
+  const texts = keys.map(String);
+  return texts.length === 0 || texts.some((key) => key.includes(".")) ? texts : texts.join(".");
+}
+
+/**
+ * This function gives the text of a capability for a reason: the text with dots, or the JSON of its keys. The form
+ * follows `capOf`, thus two kinds have two texts.
+ */
+export function capText(kind: Cap): string {
+  const cap = capOf(capKeys(kind));
+  return typeof cap === "string" ? cap : JSON.stringify(cap);
+}
+
+/** This function adds the kind with the given keys to a list of kinds, one time. */
+export function addKind(kinds: Cap[], keys: readonly Key[]): void {
+  const cap = capOf(keys);
+  if (typeof cap === "string" ? kinds.includes(cap) : kinds.some((kind) => typeof kind !== "string" && kind.length === cap.length && kind.every((key, index) => key === cap[index]))) return;
+  kinds.push(cap);
+}
+
+/**
  * This function tells if the capabilities permit an effect. A capability permits the kind of its name, and each kind
  * under it: `store` permits `store.update`. The comparison is key by key, thus `fs.read` does not permit the
  * kind with the keys `fs` and `read.json`.
@@ -93,8 +123,12 @@ const NO_CAPS: readonly Cap[] = /* @__PURE__ */ Object.freeze([]);
 const NO_RULES: readonly CapsRule[] = /* @__PURE__ */ Object.freeze([]);
 
 /**
- * This function gives the capabilities that two lists both permit. An effect is permitted by the result when each
- * list permits it. When the list `b` permits each capability of `a`, the result is the list `a` itself.
+ * This function gives the capabilities that two lists both permit: the meet (CAP.MEET). An effect is permitted by the
+ * result when each list permits it. Each tier uses this one function, thus a read of the root `caps` gives one list.
+ *
+ * When the list `b` permits each capability of `a`, the result is the list `a` itself. Else, when `a` permits each
+ * capability of `b`, the result is the list `b` itself. Each other result has each capability of the two lists that
+ * both permit, first those of `b` and then those of `a`. It has no capability that another one of the result permits.
  *
  * @param a - The first list, for example the capabilities of a document.
  * @param b - The second list, for example the list of a rule `only`.
@@ -102,9 +136,12 @@ const NO_RULES: readonly CapsRule[] = /* @__PURE__ */ Object.freeze([]);
  */
 export function intersectCaps(a: readonly Cap[], b: readonly Cap[]): readonly Cap[] {
   if (a.every((cap) => permits(b, cap))) return a;
-  const out: Cap[] = [];
-  for (const cap of b) if (permits(a, cap)) out.push(cap);
-  for (const cap of a) if (permits(b, cap) && !permits(out, cap)) out.push(cap);
+  if (b.every((cap) => permits(a, cap))) return b;
+  let out: readonly Cap[] = NO_CAPS;
+  for (const cap of [...b, ...a]) {
+    if (!permits(a, cap) || !permits(b, cap) || permits(out, cap)) continue;
+    out = [...out.filter((finer) => !permits([cap], finer)), cap];
+  }
   return out;
 }
 
@@ -138,10 +175,20 @@ export function partCaps(rules: readonly CapsRule[] | undefined, path: readonly 
   return capsUnder(rulesFor(rules, path), caps);
 }
 
+/**
+ * This function tells if a value names a kind of effects: a text, or a list of keys (CAP.KEYS).
+ *
+ * @param value - The value.
+ * @returns `true` for a text or a list of keys.
+ */
+export function isCap(value: unknown): value is Cap {
+  return typeof value === "string" || (Array.isArray(value) && value.every(isKey));
+}
+
 /** This function collects the values at a path in a value. The key `"*"` steps into each item of a list. */
 function collectAt(value: unknown, path: readonly Key[], index: number, out: Cap[]): void {
   if (index === path.length) {
-    if (typeof value === "string" || (Array.isArray(value) && value.every((key) => typeof key === "string" || typeof key === "number"))) out.push(value as Cap);
+    if (isCap(value)) out.push(value);
     return;
   }
   const key = path[index] as Key;
@@ -162,13 +209,41 @@ function collectAt(value: unknown, path: readonly Key[], index: number, out: Cap
  * @returns The capabilities that the rules add, or an empty list.
  */
 export function partGrants(rules: readonly CapsRule[] | undefined, path: readonly Key[], value: unknown): readonly Cap[] {
-  if (rules === undefined) return NO_CAPS;
+  return grantsOf(rules, path, value) ?? NO_CAPS;
+}
+
+/**
+ * This function gives the kinds that a runner can answer in one part (HANDLE.PART). The plan, the reference and
+ * `conforms` give the function `handled` only to a part that has them.
+ *
+ * @param rules - The capability rules of the kind (`Kind.caps`).
+ * @param path - The path of the part in the value of the document.
+ * @param value - The value of the document.
+ * @returns The kinds that the rules `grant` read from the document, or `undefined` when no rule `grant` covers the part.
+ */
+export function grantsOf(rules: readonly CapsRule[] | undefined, path: readonly Key[], value: unknown): readonly Cap[] | undefined {
+  if (rules === undefined) return undefined;
   let out: Cap[] | undefined;
   for (const rule of rules) {
     if (rule.rule !== "grant" || (rule.in !== undefined && !rule.in.some((pattern) => pathMatches(path, pattern)))) continue;
     collectAt(value, rule.from, 0, (out ??= []));
   }
-  return out ?? NO_CAPS;
+  return out;
+}
+
+/**
+ * This function gives the clause kinds of a part under a new frame (CAP.GRANT). They are the clause kinds of the
+ * document, and the kinds that both a clause answers and the rule `grant` reads from the document. Thus a clause for a
+ * kind that the document does not name permits no effect.
+ *
+ * @param own - The clause kinds of the document.
+ * @param grants - The kinds of `grantsOf`.
+ * @param clauses - The clauses of the frame.
+ * @returns The clause kinds of the part, before the rules of the kind narrow them.
+ */
+export function clauseKinds(own: readonly Cap[] | undefined, grants: readonly Cap[], clauses: readonly Clause[]): readonly Cap[] {
+  const added = intersectCaps(clauses.map((clause) => clause.op), grants);
+  return own === undefined ? added : [...own, ...added.filter((kind) => !permits(own, kind))];
 }
 
 /**
@@ -518,8 +593,8 @@ function isFree(root: Context, ctx: Context, path: readonly unknown[]): boolean 
 }
 
 /**
- * The host side of a run: it does one effect, and gives its result. A throw or a rejection is an error value, and a
- * `Failure` gives its own error value. In an evaluation, this function is a mock: it answers at once, and a promise
+ * The host side of a run: it does one effect, and gives its result. A promise or another thenable makes the run wait
+ * (RUN.THENABLE). A throw or a rejection is an error value, and a `Failure` gives its own error value. In an evaluation, this function is a mock: it answers at once, and a promise
  * from it gives `#CALC!` (RUN.MOCK).
  */
 export type Perform = (effect: Effect) => unknown;
@@ -689,7 +764,8 @@ export interface Runtime {
 /**
  * The options of a drive of parts at the same time.
  *
- * - `concurrency`: the most parts that run at the same time. The default is each part.
+ * - `concurrency`: the most parts that run at the same time. The default is each part. A value that is not a finite
+ *   number of 1 or more gives the default (RUN.LIMIT).
  * - `failFast`: `true` stops at the first part that fails. The parts that did not start do not start, the parts that
  *   run stop at their wait, and the results come at once. Each part without a result gives `#ABORT`.
  */
@@ -837,8 +913,9 @@ export interface RunPart {
    */
   evaluate(context?: Context): Steps;
   /**
-   * This function evaluates the part under clauses that answer its effects (D146). The kernel sets it on each part of
-   * a kind with a rule `grant`. A part that a runner makes itself has none, and a compiled runner gets no such part.
+   * This function evaluates the part under clauses that answer its effects (D146). The kernel sets it on each part that
+   * a rule `grant` of the kind covers (HANDLE.PART). A part that a runner makes itself has none, and a compiled runner
+   * gets no such part. A clause answers only the kinds that the rule reads from the document (CAP.GRANT).
    *
    * @param clauses - The clauses, in order. An effect goes to the first clause that names its kind.
    * @returns The steps of the evaluation of the part.
@@ -1355,6 +1432,15 @@ class Session implements Runtime {
     if (work > limit) throw new Failure(workFailure(limit));
   }
 
+  /**
+   * `true` when the runtime is as new after an evaluation, thus the next position of a list can use it (PLAN.EACH). No
+   * code counted work, caused an effect or started a scope. The plan did not mark the end, thus no value of the
+   * evaluation keeps the runtime (WORK.KEEPS).
+   */
+  get fresh(): boolean {
+    return this.top === undefined && this.work === undefined && this.list === undefined && this.scope === undefined;
+  }
+
   /** The effects of the evaluation, in their order. */
   get effects(): Effect[] {
     return (this.list ??= []);
@@ -1520,12 +1606,12 @@ class Session implements Runtime {
     let done: unknown;
     try {
       done = perform(effect);
+      if (!isThenable(done)) return (effect.outcome = ok(done));
     } catch (error) {
       return (effect.outcome = hostFailed(effect.kind, place, error));
     }
-    if (!(done instanceof Promise)) return (effect.outcome = ok(done));
     // The evaluation does not read the promise, thus its rejection must not be unhandled.
-    void done.catch(() => undefined);
+    unread(done);
     return (effect.outcome = fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place }));
   }
 
@@ -1563,23 +1649,25 @@ class Session implements Runtime {
     if (clause !== undefined) return "ok" in clause ? clause : yield* clause.answer(payload);
     const made = this.record(ctx, kind, payload, place);
     if ("ok" in made) return made;
-    const perform = this.perform;
-    if (!this.running || perform === undefined) return this.answer(made, place);
+    if (!this.running) return this.answer(made, place);
     if (this.held > 0) {
-      // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD).
+      // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD). The test comes
+      // before the test of `perform`: a run without a host gives the same result as a run with one.
       made.outcome = fail("#CALC!", heldReason(made.kind), { place });
       // The drive stops at this wait, and gives the #CALC! of the runner.
       yield HELD;
       return made.outcome;
     }
+    const perform = this.perform;
+    if (perform === undefined) return this.answer(made, place);
     let done: unknown;
     try {
       done = perform(made);
+      if (!isThenable(done)) return (made.outcome = ok(done));
     } catch (error) {
       return (made.outcome = hostFailed(made.kind, place, error));
     }
-    if (!(done instanceof Promise)) return (made.outcome = ok(done));
-    const result = (yield done.then(
+    const result = (yield Promise.resolve(done).then(
       (value: unknown) => ok(value),
       (error: unknown) => hostFailed(made.kind, place, error),
     )) as Result;
@@ -1589,7 +1677,7 @@ class Session implements Runtime {
 
   *all(list: readonly (() => Steps)[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
     const results: Result[] = new Array<Result>(list.length);
-    const limit = Math.max(1, options.concurrency ?? list.length);
+    const limit = limitOf(options.concurrency, list.length);
     const failFast = options.failFast === true;
     // The address of this call, and a scope for each item (RUN.ADDRESS). The journal of a replay reads the address.
     const outer = (this.scope ??= { prefix: "", counts: undefined, alls: 0 });
@@ -1780,7 +1868,7 @@ const HELD: Promise<unknown> = /* @__PURE__ */ Promise.resolve(undefined);
 function drive(steps: Steps, kindText: string): Result {
   const step = steps.next();
   if (step.done === true) return step.value;
-  void step.value.catch(() => undefined);
+  unread(step.value);
   const waited = fail("#CALC!", waitedReason(kindText));
   void steps.return(waited);
   return waited;
@@ -1915,6 +2003,17 @@ export interface Plan {
    */
   evaluate(context?: Context, options?: EvalOptions): Result;
   /**
+   * This function evaluates the document at many positions, for example in each row of a sheet column (PLAN.EACH). The
+   * root `self` is the position, and each other root comes from one context. The results are the same as those of one
+   * `evaluate` for each position with the context `{ ...context, self }`. The document does not compile again.
+   *
+   * @param positions - The value of the root `self` at each position.
+   * @param context - The other roots of each position.
+   * @param options - The options of `evaluate`. Each position adds to the same lists, and the same mock answers it.
+   * @returns The result of each position, in the order of the positions.
+   */
+  evaluateEach(positions: readonly unknown[], context?: Context, options?: EvalOptions): readonly Result[];
+  /**
    * This function runs the document: the host does each effect, and the run waits when the host waits.
    *
    * @param context - The names and the capabilities at the root.
@@ -1923,6 +2022,21 @@ export interface Plan {
    */
   run(context?: Context, options?: PlanRunOptions): Promise<Result>;
 }
+
+/** The counts of one part of a watched plan. The code of the part calls it only in an evaluation or a run (TUNE.COUNT). */
+export interface PartCounter {
+  /** The function gets the context of the part at the start of each call. It must not throw. */
+  enter(ctx: Context): void;
+  /** The function gets the result of each call that ends without an exception. It must not throw. */
+  leave(result: Result): void;
+}
+
+/**
+ * This function gives the counter of a part, or `undefined` for a part that needs no counts. The compiler calls it one
+ * time for each part, with the names that the part reads and does not bind. The names are `undefined` when the part
+ * cannot fold (PLAN.FOLD).
+ */
+export type PartWatch = (place: readonly Key[], free: readonly string[] | undefined) => PartCounter | undefined;
 
 interface Compiler {
   readonly machine: Machine;
@@ -1940,10 +2054,37 @@ interface Compiler {
   readonly guards: ReadonlyMap<string, ValueType> | undefined;
   /** The compiler of regions, or `undefined` for closures only (PLAN.REGION). */
   readonly regions: RegionCompiler | undefined;
+  /** The watch of the parts, or `undefined` when the plan counts nothing (TUNE.COUNT). */
+  readonly watch: PartWatch | undefined;
   /** The runtime of the folds of this compilation. The first fold makes it. */
   probe?: Probe;
   /** `true` when a document of this compilation can use its runtime after the end of the evaluation (WORK.KEEPS). */
   keeps?: boolean;
+}
+
+/**
+ * This function gives a compiled part with its counter. The probe of a fold is not an evaluation, thus it adds nothing.
+ * A plan without a watch gets the part as it is.
+ */
+function watched(c: Compiler, own: Compiled, place: readonly Key[]): Compiled {
+  const counter = c.watch?.(place, own.free);
+  if (counter === undefined) return own;
+  const { code, run } = own;
+  const counted: Code = (ctx, rt) => {
+    if (rt instanceof Probe) return code(ctx, rt);
+    counter.enter(ctx);
+    const result = code(ctx, rt);
+    counter.leave(result);
+    return result;
+  };
+  if (run === undefined) return { ...own, code: counted };
+  const steps: RunCode = function* (ctx, rt) {
+    counter.enter(ctx);
+    const result = yield* run(ctx, rt);
+    counter.leave(result);
+    return result;
+  };
+  return { ...own, code: counted, run: steps };
 }
 
 function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode, reason: string): Compiled {
@@ -2057,7 +2198,8 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   let parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
+    const at = place.concat(slot.path);
+    const own = watched(c, compileNode(c, item, at, slot.of, depth + 1, slot.address === true), at);
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
     // The gate of a part is code of its own, thus a region starts under it.
@@ -2100,7 +2242,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
     c.keeps = true;
     let inner: RunCode;
     try {
-      inner = isCompiledRunner(runner) ? runner.compileRun(input) : interpretRun(runner, input, split.fill, kind?.caps?.some((rule) => rule.rule === "grant") === true);
+      inner = isCompiledRunner(runner) ? runner.compileRun(input) : interpretRun(runner, input, split.fill, kind?.caps);
     } catch (error) {
       return failingWith(c, meta, placed(thrown(error, `the runner ${name}`), place));
     }
@@ -2410,7 +2552,7 @@ function fixedNamesOf(given: Readonly<Record<string, unknown>> | undefined): Rea
  * This function tells if a value is plain data, as `sharedCopy` reads it, and if each of its objects is frozen. The walk
  * keeps its own stack, thus a value of any depth gets an answer (PLAN.DEEP).
  */
-function frozenPlain(value: unknown): boolean {
+export function frozenPlain(value: unknown): boolean {
   const seen = new Set<object>();
   const stack: unknown[] = [value];
   try {
@@ -2796,11 +2938,10 @@ function interpret(fn: EvalFn, input: CompileInput, fill: <P>(handles: readonly 
  * kinds of the clauses as clause kinds, not as capabilities (CAP.GRANT, D198). A rule around an effect narrows them as
  * it narrows a capability (HANDLE.NARROW). The frame ends with the steps.
  */
-function* handling(given: Context, clauses: readonly Clause[], rt: Runtime, run: (ctx: Context) => Steps): Steps {
+function* handling(given: Context, grants: readonly Cap[], clauses: readonly Clause[], rt: Runtime, run: (ctx: Context) => Steps): Steps {
   const ctx = granted(given);
   const frame: Frame = { clauses, outer: frameOf(ctx), owner: rt, ended: false };
-  const handles = [...((ctx as Handling)[HANDLES] ?? NO_CAPS)];
-  for (const clause of clauses) if (!permits(handles, clause.op)) handles.push(clause.op);
+  const handles = clauseKinds((ctx as Handling)[HANDLES], grants, clauses);
   const inner: Handling & Framed = { ...ctx, [FRAME]: frame, [HANDLES]: handles };
   try {
     return yield* run(inner);
@@ -2809,19 +2950,32 @@ function* handling(given: Context, clauses: readonly Clause[], rt: Runtime, run:
   }
 }
 
-function interpretRun(fn: RunFn, input: CompileInput, fill: <P>(handles: readonly P[]) => unknown, grants: boolean): RunCode {
+/**
+ * This function gives the field `handled` of a part, or no field (HANDLE.PART). A part has it only when a rule `grant` of
+ * its kind covers the part.
+ *
+ * @param grants - The kinds of `grantsOf`.
+ * @param run - The steps of the part under a frame, with the kinds of the rule and the clauses.
+ * @returns An object to spread into the part.
+ */
+export function handledPart(grants: readonly Cap[] | undefined, run: (grants: readonly Cap[], clauses: readonly Clause[]) => Steps): Pick<RunPart, "handled"> {
+  return grants === undefined ? {} : { handled: (clauses) => run(grants, clauses) };
+}
+
+function interpretRun(fn: RunFn, input: CompileInput, fill: <P>(handles: readonly P[]) => unknown, rules: readonly CapsRule[] | undefined): RunCode {
   const { kind, typePath, doc, data, place, machine } = input;
   const refill = input.fill;
   const compiled = input.parts;
   const hasParts = compiled.length > 0;
+  // Only a kind with a rule grant pays for the kinds of its parts: most runners stay as fast as before.
+  const grants = rules?.some((rule) => rule.rule === "grant") === true ? compiled.map((part) => grantsOf(rules, part.path, doc.value)) : undefined;
   return (ctx, rt) => {
-    const parts: RunPart[] = compiled.map((part) => ({
+    const parts: RunPart[] = compiled.map((part, index) => ({
       key: part.key,
       path: part.path,
       ...(part.name === undefined ? {} : { name: part.name }),
       evaluate: (override?: Context) => part.run(override === undefined ? ctx : handed(ctx, override), rt),
-      // Only a kind with a rule grant pays for this function: most runners stay as fast as before.
-      ...(grants ? { handled: (clauses: readonly Clause[]) => handling(ctx, clauses, rt, (inner) => part.run(inner, rt)) } : {}),
+      ...handledPart(grants?.[index], (kinds, clauses) => handling(ctx, kinds, clauses, rt, (inner) => part.run(inner, rt))),
     }));
     return fn({
       kind,
@@ -2866,6 +3020,26 @@ export function rootContext(machine: Machine, ctx: Context): Context {
   return root;
 }
 
+/** The count of the keys of a root context without extra fields: the roots, the capabilities and the grant. */
+const ROOT_KEYS = 6;
+
+/**
+ * This function gives the function that makes the root context of a position (PLAN.EACH): the root of the list of
+ * positions with another `self`. The grant and the epoch stay, because each position has the capabilities of the host.
+ *
+ * The function reads the fields of the root one time. A root with only the fields of the kernel gives each position in
+ * one object literal, which is faster than a spread. A root with another field gives a spread, thus no field gets lost.
+ *
+ * @param root - The root context of the list.
+ * @returns The function that gives the context of a position.
+ */
+function positionsOf(root: Context): (self: unknown) => Context {
+  const { event, names, world, caps } = root;
+  const plain = Reflect.ownKeys(root).length === ROOT_KEYS && ["self", "event", "names", "world", "caps", GRANT].every((key) => Object.hasOwn(root, key));
+  if (!plain) return (self) => ({ ...root, self });
+  return (self): Granted => ({ self, event, names, world, caps, [GRANT]: caps });
+}
+
 /**
  * This function compiles a document into a plan. The ladder, the kinds and the parts are known after it. A plan
  * evaluates many times. A document that does not compile gives a plan that fails with the reason, when it evaluates.
@@ -2880,16 +3054,24 @@ export function rootContext(machine: Machine, ctx: Context): Context {
  * @returns The plan.
  */
 export function prepare(machine: Machine, doc: unknown, options: PrepareOptions = {}): Plan {
+  return prepareWatched(machine, doc, options, undefined);
+}
+
+/**
+ * This function is `prepare` with a watch of the parts (TUNE.COUNT). The entry `/tune` uses it, and the main entry does
+ * not export it.
+ */
+export function prepareWatched(machine: Machine, doc: unknown, options: PrepareOptions, watch: PartWatch | undefined): Plan {
   const verb = options.verb ?? "eval";
   const noAnswer: Answer = verb === "eval" ? NO_ANSWER : { verb, error: "no-answer", steps: [] };
   const traced = options.trace === true;
   const fold = !traced && options.fold !== false;
   const fixed = fold ? fixedNamesOf(options.fixed?.names) : undefined;
   const guards = options.guards === undefined || options.guards.length === 0 ? undefined : new Map(options.guards.map((each) => [guardKey(each.place), each.type]));
-  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, regions: traced ? undefined : options.regions };
+  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, watch, regions: traced || watch !== undefined ? undefined : options.regions };
   let root: Compiled;
   try {
-    root = regioned(c, compileNode(c, doc, [], options.declaredType, 0));
+    root = watched(c, regioned(c, compileNode(c, doc, [], options.declaredType, 0)), []);
   } catch (error) {
     const result = placed(thrown(error, "the compilation"), []);
     root = { code: () => result, run: undefined };
@@ -2954,6 +3136,23 @@ class CompiledPlan implements Plan {
     const ctx = rootContext(machine, context);
     const s = new Session(machine, ctx.caps, false, this.traced, evalOptions?.perform, undefined, evalOptions?.effects, readingOf(evalOptions?.reads, ctx));
     return this.code(ctx, s);
+  }
+
+  evaluateEach(positions: readonly unknown[], context: Context = makeContext(), evalOptions: EvalOptions = {}): readonly Result[] {
+    const { machine, code, traced } = this;
+    const { perform, effects, reads } = evalOptions;
+    const at = positionsOf(rootContext(machine, context));
+    const results: Result[] = [];
+    // One runtime serves each position while it stays as new. A trace, a mock and a list need one for each position.
+    const shares = !traced && perform === undefined && effects === undefined && reads === undefined;
+    let shared: Session | undefined;
+    for (let index = 0; index < positions.length; index += 1) {
+      const ctx = at(positions[index]);
+      const s = shared ?? new Session(machine, ctx.caps, false, traced, perform, undefined, effects, readingOf(reads, ctx));
+      results.push(code(ctx, s));
+      shared = shares && s.fresh ? s : undefined;
+    }
+    return results;
   }
 
   run(context: Context = makeContext(), runOptions: PlanRunOptions = {}): Promise<Result> {

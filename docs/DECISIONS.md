@@ -8711,3 +8711,146 @@ The tests compare each result, error, read and host call with the closures. Six 
 - The outcome of a call whose append failed, with no entry in the record, gives a doubt. A later look can find the entry. Then `settle` opens the run again with no question.
 
 **SemVer.** MINOR for `@mark1russell7/workflow-runner`. `WorkflowRunner` has the new function `close`, so an implementation of the type must give it. The `name` of the error of a moved run changes from `RecordConflict` to `RunMoved`.
+
+## D305 (2026-12-22): each tier reads a promise, the limit of all and a held effect in one way
+
+**Context.** Each tier had its own reading of three things. The test for a promise was `instanceof Promise`, thus a thenable of a library became the value of its effect. A limit of `NaN` in `all` started no part. A run without `perform` gave the payload of an effect under a parent that cannot wait, and a run with `perform` gave `#CALC!`.
+
+**The decision.**
+
+- The module `waits.ts` has the three readings, and each tier uses it: the plan, the reference, the stepper, `conforms` and the recorder.
+- A value waits when it is an object or a function with a function `then`. The kernel calls `Promise.resolve` one time on it, and only when it waits.
+- The recorder only tests the answer. A lazy thenable thus starts its work one time.
+- An evaluation does not read a promise. It handles the rejection of a promise, and it does not call the `then` of another thenable, because that call can start work.
+- A `then` that throws on its read is a throw of the host.
+- The limit of `all` is a finite number of 1 or more, rounded down. Each other value gives the default: each part.
+- The test of a held effect comes before the test of `perform`. A run thus gives one result for a document with a held effect, with or without a host.
+
+**Alternatives.**
+
+- A limit of 0 or less runs one part at a time, as before. Rejected. The reading of a bad number is then two rules, one for `NaN` and one for the rest.
+- An error for a bad limit. Rejected. The runner is code of the language, and its author gets no more from an error than from the default.
+
+**Limits.** A host that gives an object with a function `then` as plain data makes the run wait for it. JSON has no functions, thus no JSON value changes.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.
+
+## D306 (2026-12-22): the tiers share one meet, one rule for the parts of a handler and one test of a key
+
+**Context.** Three functions calculated the meet of two lists of capabilities. They gave another order and other repeats, and a document can read the root `caps`. The plan and the reference had two rules for the function `handled` of a part. A clause of a runner permitted its kind also when the document did not name it, thus `check` refused a document that ran. A world with an alias to the key `-1` had a kind in two tiers and none in the stepper. `stepOf` read a misspelt step as the lowest step.
+
+**The decision.**
+
+- `intersectCaps` is the one meet. CAP.MEET states its canonical list, and a property test compares it with that definition.
+- When one list permits each capability of the other, the result is that other list itself. The common case thus makes no list.
+- `grantsOf` gives the kinds that a rule `grant` reads for a part, or nothing when no rule covers it. The plan, the reference and `conforms` give `handled` from it (HANDLE.PART).
+- `clauseKinds` gives the clause kinds of a part: the meet of the kinds of the document and the kinds of the clauses (CAP.GRANT).
+- `isKey` of the documents is the one test of a key. `lookupKind` and the stepper use it.
+- `stepOf` uses `stepRank`, which throws for an unknown step. The ladder is a declaration of the language, thus a wrong one is a defect and not a result.
+
+**Alternatives.**
+
+- The reference keeps its own meet, so that `agree` compares two functions (D15). Rejected. The two functions gave two correct lists with another order. A property test against the definition finds the same faults.
+- An unknown step counts as the highest step. Rejected. The refusal then names a step that is not in the ladder.
+- The clause kinds are the kinds of the document, also without a clause. Rejected. A kind without a clause then reaches a frame further out, past a rule `mask` between the two.
+
+**Limits.** The loop over the rules `mask` and `only` stays in each tier, because it is the reading of the contract that `agree` compares.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.
+
+## D307 (2026-12-22): a kind of effects keeps its keys in the static answers and in `conforms`
+
+**Context.** A kind of effects is a list of keys, and a key can hold a dot (CAP.KEYS). `permits` compares key by key. But `effectsOf`, the facts and the probe of `conforms` joined the keys with dots, and `permits` splits a text at each dot. Thus C2 passed code that causes `["fs", "read.json"]` under a declaration `fs.read`. A type with a dot in a key and the effects `"type"` gave a false finding. A host that granted the result of `effectsOf` refused the effect of the document.
+
+**The decision.**
+
+- `capOf(keys)` gives the text with dots when the text gives the keys back. Else it gives the list of the keys. It is the inverse of `capKeys`, and a property test examines this.
+- `effectsOf` and `factsOf` give a list of `Cap`. The result is still JSON, and a host can grant it as it is.
+- A contract can declare a kind as a list of keys. Without this, a contract has no form for a key with a dot, other than the type of the document.
+- The probe of `conforms` keeps the keys of each effect.
+
+**Alternatives.**
+
+- Always give the list of the keys. Rejected. Each kind in use has no such key, and a text is shorter to read and to compare.
+- Escape the dot in the text. Rejected. The result is then not a capability, and each reader needs the rule of the escape.
+
+**Limits.** The field `kind` of an effect stays the text with dots, and its field `path` has the keys. A replay log keeps only that text.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: the type of two results changes before 1.0.0.
+
+## D308 (2026-12-22): a log decodes by its own grammar, and it has one entry for each address
+
+**Context.** `decodeValue` evaluated each document as a term of the formula kit. A log can come from another program. Each of its values then had the full work limit of an evaluation, and a value could be a closure. A replay read the last of two effects at one address and gave no report. Such a log comes from a recorder of two runs, from two joined logs, or from effects without an address.
+
+**The decision.**
+
+- `decodeValue` is a reader of the forms of `encodeValue` (EXT.DECODE). The forms are JSON, `lit`, `list`, `record`, `ext.undefined`, `ext.number` and `ext.domain`. The walk is a loop over the document, with no evaluation.
+- Each other document gives `#VALUE!`. A domain without a codec stays `#NAME?`, because the document is correct and the machine has no reader for it.
+- A document of `encodeValue` is still a term of the formula kit. The property test of EXT.ROUNDTRIP compares the reader with an evaluation.
+- A log has one entry for each address (RUN.REPLAY-ONCE). `decodeLog` reports a second entry as data, and the functions for a log in memory throw.
+- A recorder throws before the host gets the second effect. A run turns the exception into an error at the place of the effect.
+
+**Alternatives.**
+
+- Evaluate the document with a small work limit. Rejected. The limit then refuses a large correct log, and a closure is still a value.
+- Clear a recorder at each new run. Rejected. The function `perform` does not know that a run starts, and a run at the same time breaks it.
+- Refuse a form that is not the shortest, for example a `list` of only JSON. Rejected. Such a document has one clear value, and a writer in another language can give it.
+
+**Limits.** A recorder of two runs whose addresses are all different gives one log with no report.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: `decodeValue` and the recorder refuse more before 1.0.0.
+
+## D309 (2026-12-22): one plan evaluates at many positions
+
+**Context.** K17, from R1 (P7). A language over positions evaluates one formula at each row of a sheet column, or at each node of a tree. A plan is such a formula for one context. For each row, the host made a context, the kernel copied it for the root of the evaluation, and the kernel made a runtime. For a column of one read, this work was approximately 40 percent of the time in a local measure.
+
+**Decision.** A plan has the method `evaluateEach(positions, context, options)`. A position is the value of the root `self`, as in a language over positions, and each other root comes from one context.
+
+- The results are those of one `evaluate` for each position with `{ ...context, self }`. The lists and the mock of the options work as in that loop.
+- The kernel reads the fields of the root context one time. It then makes the context of each position in one step.
+- Positions share one runtime only while the runtime is as new. A plan that marks the end of its evaluation (WORK.KEEPS) gets a new runtime at each position. Thus each position has its own limit of work, and a closure keeps its own position.
+- `agree` has the tier `each`, and it is a default tier. Thus each generated document of each language compares the list with the plan.
+
+**The speed gate.** `bench/positions.ts` compares the two arms on 1,000 rows in `bench.yml`. The limit of the ratio is 0.85 for a column of one read, and 0.97 for a column of two operations. The gate shares its code with the gate of the checkpoints (`bench/limit-gate.ts`).
+
+**Alternatives.** R1 gave `evaluateEach(contexts)`. A list of contexts keeps the copy of each context, and a local measure then showed a gain of only 2 to 6 percent. A compiler that works on a vector of positions, in the style of X100, needs a second code for each construct. It waits for a language that measures a need for it. An iterator of positions adds a call for each position, and a column is a list.
+
+**SemVer.** MINOR: the interface `Plan` has a new method, and `agree` has a new default tier. Code that makes its own `Plan` adds the method.
+
+**What is left.** The spreadsheet language of the family uses the method after a release of the kernel.
+
+## D310 (2026-12-22): a plan counts its parts and changes to a faster plan
+
+**Context.** K16, from R1 (P6). A compiled part can keep the kinds of the values that it saw. R1 found a low value in that state alone, and a real value as profile data. The option `fixed` of `prepare` (D60) makes a formula much faster, but the host must know its fixed names before the first evaluation.
+
+**Decision.** The new entry `/tune` has `prepareTuned(machine, doc, options)`. It gives a `Plan` with a profile.
+
+- **Counts.** Each part counts its calls, its errors, and the kinds of its inputs and of its values. An empty list, one kind and more kinds are the three states of R1. The counters read only data fields, thus they start no code of the host.
+- **Hot parts.** `hotParts(profile)` gives the places where hot code starts. A part is there when it has more calls than the part around it. Thus the list has the root and the body of a hot closure, and not each part inside them.
+- **The change.** After `after` evaluations (100 when the options give none), the document compiles again without counters. Each hot name that kept one value is a fixed name of that plan (PLAN.FIXED).
+
+**Why the results stay the same.** The counts select only the names. The code of PLAN.FIXED compares the value of each name at each evaluation, and another value gets the general code. Generated documents with contexts whose types change compare the two plans with a plan without folds (TUNE.SAME).
+
+**The cost.** A plan of `prepare` has no counter, because the compiler adds the counters only for a watch. A tuned plan has one more call for each evaluation.
+
+**The speed gate.** `bench/tune.ts` compares a tuned plan with the plan of `prepare` on 1,000 rows. The limit of the ratio is 0.7 for a formula with two settings that do not change. It is 1.1 for the same formula with settings that change. A local measure gave 0.43 to 0.52 for the first formula. It gave 1.03 in two of three reads for the second one, and 1.48 in a read with noise.
+
+**The history of the process.** V8 keeps the call targets of a piece of code for all plans of a process. A process with only one formula has one target at some calls, and its plan is then faster. A local measure of the second formula compares each case with a process that has only the plan of `prepare`:
+
+| The process ran before | Ratio |
+| --- | --- |
+| A counting plan, and then a new plan of `prepare` | 1.18 |
+| Two other formulas, and then a new plan of `prepare` | 1.20 |
+| A counting plan, and then its tuned plan | 1.21 |
+
+Thus the counters cost a host with one formula approximately 18 % after the change, when no name is fixed. A host with two or more formulas has this cost without `/tune`. The gate gives the two arms the same history, and its limit stays 1.1.
+
+**Telemetry.** Each change has one span `coeval.tune`, one point of the histogram `coeval.tune.duration`, and a log record for a thrown error. They have counts and no name of the document. The code of `/query` for one observed operation moved to `telemetry.ts`, and the two entries share it.
+
+**Alternatives.** An option of `prepare` puts the code of the counters and of the telemetry in the main entry. A state in each compiled node adds memory and a test to each plan (PLAN.LEAN). A change of one part in place needs a second code pointer at each part, and each call then loads it.
+
+**Limits.** A plan changes one time. A name that gets another value after the change keeps the cost of its comparison. A counter on each part uses more of the stack of the host. Thus a very deep recursion of closures gives `#DEPTH!` earlier in a counting plan.
+
+**SemVer.** PATCH: a new entry, and no change of the main entry.
+
+**What is left.** The compiler of generated JavaScript for hot regions is K15. It reads `hotParts` and the kinds when it is in the kernel.

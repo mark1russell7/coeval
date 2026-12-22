@@ -40,6 +40,9 @@ import {
   type Runtime,
   type Steps,
   capKeys,
+  capText,
+  grantsOf,
+  handledPart,
   intersectCaps,
   makeContext,
   permits,
@@ -49,6 +52,7 @@ import { type PartSlot, type Split, ScopeLayer, pathMatches, splitParts } from "
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
 import { STD_EVALUATORS } from "./stdlib.ts";
 import { sameValue } from "./agree.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
 import { type FormulaProfile, type ProfileReader, declaredTruthOf, profileReaderOf, signaturesOf } from "./formula.ts";
 import { type ValueType, falseCovers, member, membersOf, typeIssues, typeText } from "./types.ts";
 import { type Random, random } from "./generate.ts";
@@ -298,6 +302,9 @@ interface Call {
 
 /** One effect that the code caused. */
 interface Caused {
+  /** The keys of the kind. A key can hold a dot (CAP.KEYS). */
+  readonly keys: readonly string[];
+  /** The text of the kind for a reason. It differs for each two kinds, thus a comparison of two shots reads it. */
   readonly kind: string;
   readonly payload: unknown;
   readonly context: Context;
@@ -456,15 +463,15 @@ class Shot implements Runtime {
   }
 
   effect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Result {
-    const text = capKeys(kind).join(".");
-    this.caused.push({ kind: text, payload, context: ctx });
+    const text = capText(kind);
+    this.caused.push({ keys: capKeys(kind), kind: text, payload, context: ctx });
     if (this.running) return fail("#CALC!", `The effect ${text} needs a runner: in a run, the host does each effect.`, { place });
     return this.answer(ctx, kind, payload, place);
   }
 
   *runEffect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Steps {
-    const text = capKeys(kind).join(".");
-    this.caused.push({ kind: text, payload, context: ctx });
+    const text = capText(kind);
+    this.caused.push({ keys: capKeys(kind), kind: text, payload, context: ctx });
     if (!this.runner) this.problems.push(`The code of an evaluator starts the steps of the effect ${text}. Only a runner waits.`);
     const answered = this.answer(ctx, kind, payload, place);
     if (!answered.ok || !this.running) return answered;
@@ -478,17 +485,17 @@ class Shot implements Runtime {
     // The kernel keeps the capabilities that both the context and the document permit (H-GRANT, CAP.MEET).
     const caps = intersectCaps(ctx.caps, this.context.caps);
     const allowed = this.machine.permits === undefined ? permits(caps, keys) : this.machine.permits(caps, keys, { ...ctx, caps });
-    if (!allowed) return fail("#CAP!", `The context has no capability for the effect ${keys.join(".")}.`, { place });
+    if (!allowed) return fail("#CAP!", `The context has no capability for the effect ${capText(kind)}.`, { place });
     if (this.perform === undefined) return ok(payload);
     const effect: Effect = { index: this.caused.length - 1, kind: keys.join("."), path: keys, payload, node: -1, at: 0, place, context: { ...ctx, caps } };
     let answer: unknown;
     try {
       answer = this.perform(effect);
+      if (!isThenable(answer)) return ok(answer);
     } catch (error) {
       return placed(thrown(error, `the mock of the effect ${effect.kind}`), place);
     }
-    if (!(answer instanceof Promise)) return ok(answer);
-    void answer.catch(() => undefined);
+    unread(answer);
     return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
   }
 
@@ -499,7 +506,7 @@ class Shot implements Runtime {
   *all(list: readonly (() => Steps)[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
     if (!this.runner) this.problems.push("The code of an evaluator starts the steps of all. Only a runner waits.");
     const results: Result[] = new Array<Result>(list.length);
-    const limit = Math.max(1, options.concurrency ?? list.length);
+    const limit = limitOf(options.concurrency, list.length);
     const failFast = options.failFast === true;
     interface Active {
       readonly index: number;
@@ -821,7 +828,7 @@ function drive(shot: Shot, steps: Steps): Result {
           ? "The runner yields a promise that no part and no effect gave. A runner passes on only the waits of its parts and its effects."
           : `The runner yields the wait of ${wait.what} two times.`,
       );
-      if (step.value instanceof Promise) void step.value.catch(() => undefined);
+      if (isThenable(step.value)) unread(step.value);
       try {
         steps.return(STOPPED);
       } catch {
@@ -874,9 +881,11 @@ function instanceOf(env: Env, under: Under, doc: Envelope, split: SplitOk, sampl
       };
     }
     const fn = under.fn;
+    const found = lookupKind(env.machine.world, sample.typePath);
+    const grants = split.parts.map((slot) => grantsOf(found.ok ? found.kind.caps : undefined, slot.path, doc.value));
     return (shot) => {
       const ctx = shot.context;
-      const parts: RunPart[] = split.parts.map((slot, index) => ({ ...handleOf(slot), evaluate: (given?: Context) => shot.steps(index, "evaluate", given ?? ctx), handled: () => shot.steps(index, "evaluate", ctx) }));
+      const parts: RunPart[] = split.parts.map((slot, index) => ({ ...handleOf(slot), evaluate: (given?: Context) => shot.steps(index, "evaluate", given ?? ctx), ...handledPart(grants[index], () => shot.steps(index, "evaluate", ctx)) }));
       const input: RunInput = {
         ...base,
         value: fill(parts),
@@ -966,7 +975,7 @@ function resultText(result: Result): string {
 }
 
 function capsText(caps: readonly Cap[]): string {
-  return caps.length === 0 ? "no capabilities" : `the capabilities ${caps.map((cap) => capKeys(cap).join(".")).join(", ")}`;
+  return caps.length === 0 ? "no capabilities" : `the capabilities ${caps.map(capText).join(", ")}`;
 }
 
 /** This function tells if two results agree, as in `agree`: the same value, or errors with the same code and place. */
@@ -1053,10 +1062,6 @@ function report(env: BaseEnv, obligation: Obligation, reason: string, probe: () 
   if (!env.found.has(obligation)) env.found.set(obligation, { obligation, reason, probe: probe() });
 }
 
-function thenable(value: unknown): boolean {
-  return (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { readonly then?: unknown }).then === "function";
-}
-
 /** This function checks the record of one shot: the capabilities, the effects, the eager parts, the waits and the names. */
 function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scenario, shot: Shot): void {
   const probe = (): ConformProbe => probeOf(sample, scenario);
@@ -1076,7 +1081,7 @@ function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scena
   if (contract.declares) {
     // C2: only the declared effects of the verb (VERB.EFFECTS).
     for (const effect of shot.caused) {
-      if (!permits(contract.declared, effect.kind)) {
+      if (!permits(contract.declared, effect.keys)) {
         report(env, "C2", `The code causes the effect ${effect.kind}, and the contract of ${sample.type} declares ${contract.declared.length === 0 ? "no effects" : capsText(contract.declared)}${env.verb === "eval" ? "" : ` for the verb ${env.verb}`}.`, probe);
       }
     }
@@ -1095,7 +1100,7 @@ function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scena
   }
   // C6: only a runner waits, and it passes each wait through.
   for (const problem of shot.problems) report(env, "C6", problem, probe);
-  if (!env.runner && shot.result.ok && thenable(shot.result.value)) {
+  if (!env.runner && shot.result.ok && isThenable(shot.result.value)) {
     report(env, "C6", "The code of an evaluator gives a promise. Only a runner waits, with the steps of its parts and its effects.", probe);
   }
   // C7: the names of each part are the names of the scope rules.

@@ -4,7 +4,7 @@ import { type EvalError, type Result, describe, isStackOverflow, thrown } from "
 import { type CheckOptions, typeCheck } from "./static.ts";
 import { isPrecise, member, typeText } from "./types.ts";
 import { boundariesOf } from "./typing.ts";
-import { type Effect, type Machine, type Perform, type Read, type TraceNode, JOURNAL, evaluate, makeContext, prepare, run, sharedCopy } from "./evaluate.ts";
+import { type Effect, type Machine, type Perform, type Read, type TraceNode, JOURNAL, capText, evaluate, makeContext, prepare, run, sharedCopy } from "./evaluate.ts";
 import { type FormulaProfile, Held, isClosure } from "./formula.ts";
 import { type Definitions, reference, referenceRun } from "./reference.ts";
 import { jsRegions } from "./regions.ts";
@@ -22,9 +22,12 @@ import { type ReplaySettle, recorder, relay, replayer } from "./replay.ts";
  * - `fixed`: a plan that declares each name of plain data fixed (PLAN.FIXED). It evaluates with a frozen copy of
  *   each such name, and then with the context of `agree`. `agreeRun` does not have this tier.
  * - `regions`: a plan with the regions of generated JavaScript of `jsRegions` (PLAN.REGION).
+ * - `each`: the list evaluation of the same plan, `evaluateEach`, with the root `self` of the context as its positions
+ *   (PLAN.EACH-AGREES). Without a mock and without the option `observe`, the list has the position two times, thus the
+ *   two positions can share one runtime. `agreeRun` does not have this tier.
  * - `other`: the second tier of a language, from the option `other`.
  */
-export type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "regions" | "stepper" | "other";
+export type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "regions" | "each" | "stepper" | "other";
 
 /** What a second tier gives: its result, and its effects when it records them. */
 export interface TierResult {
@@ -53,8 +56,7 @@ export interface AgreeOptions {
   /** The definitional code of the compiled evaluators of the machine, for the reference. */
   readonly definitions?: Definitions;
   /**
-   * The tiers to compare with the plan. The default is the reference, the traced evaluation, a second evaluation, the
-   * plan with the other choice of folds and the plan with fixed names. The tier `stepper` is not a default.
+   * The tiers to compare with the plan. The default is each tier other than `stepper`.
    */
   readonly tiers?: readonly Exclude<Tier, "other">[];
   /** The profile of the formula kit, for the tier `stepper`. */
@@ -101,9 +103,9 @@ export interface AgreeOptions {
 }
 
 /** The tiers that `agree` compares when its options name none. */
-const DEFAULT_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "fixed", "regions"]);
+const DEFAULT_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "fixed", "regions", "each"]);
 
-/** The tiers that `agreeRun` has. A run has no tier with fixed names (PLAN.FIXED), and the stepper does no runs. */
+/** The tiers that `agreeRun` has. A run has no tier with fixed names (PLAN.FIXED) and no list of positions (PLAN.EACH), and the stepper does no runs. */
 const RUN_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "regions"]);
 
 /** What each tier did (AGREE.COMPLETE). Each tier of the options is in one of the lists, in the order of the options. */
@@ -213,7 +215,7 @@ function effectsDiffer(a: readonly Effect[], b: readonly Effect[], options: Agre
   for (let index = 0; index < a.length; index += 1) {
     const x = a[index] as Effect;
     const y = b[index] as Effect;
-    if (x.kind !== y.kind || !docEquals(x.place as readonly Key[], y.place as readonly Key[]) || !sameValue(x.payload, y.payload, options.equal)) {
+    if (capText(x.path) !== capText(y.path) || !docEquals(x.place as readonly Key[], y.place as readonly Key[]) || !sameValue(x.payload, y.payload, options.equal)) {
       return `The effect ${index} differs: ${x.kind} at [${x.place.join(", ")}] in the plan, and ${y.kind} at [${y.place.join(", ")}] in the tier.`;
     }
     if (x.address !== undefined && y.address !== undefined && x.address !== y.address) {
@@ -353,6 +355,15 @@ export function agree(machine: Machine, doc: unknown, context: Context = makeCon
       const refused = why === undefined ? undefined : waive(tier, why.other);
       if (refused !== undefined) return refused;
       continue;
+    } else if (tier === "each" && observe === undefined && options.perform === undefined) {
+      // Two positions without lists can share one runtime. Thus this tier compares only the results.
+      const [first, second] = plan.evaluateEach([context.self, context.self], context) as readonly [Result, Result];
+      const each = [first, second].find((one) => overflowed(one) || resultDiffers(result, one, options) !== undefined) ?? second;
+      const outcome = compare(tier, each, undefined, false);
+      if (outcome !== undefined) return outcome;
+      continue;
+    } else if (tier === "each") {
+      other = plan.evaluateEach([context.self], context, { effects: otherEffects, ...mock })[0] as Result;
     } else if (tier === "folds") {
       other = prepare(machine, doc, { ...declared, fold: !folds }).evaluate(context, { effects: otherEffects, ...mock });
     } else {

@@ -2,7 +2,7 @@ import { decodeValue, encodeValue } from "./codec.ts";
 import { type Json, type Key, equalWith, isKey, isRecord } from "./doc.ts";
 import { type ErrorCode, type EvalError, type Result, Failure, describe, fail, ok } from "./errors.ts";
 import { type Effect, type Journal, type Machine, type Perform, JOURNAL } from "./evaluate.ts";
-import { formulaMachine } from "./formula.ts";
+import { isThenable } from "./waits.ts";
 
 /*
  * Record and replay (R2 P2, D19). A recorder wraps the function `perform` of a host and keeps a log. The log has each
@@ -76,21 +76,29 @@ export interface ReplayOptions {
  * The recorder gives each call of its journal to the journal of the inner function, for example of a replayer. Thus a
  * recording of a replay settles the waits in the order of the replayer, and it gives the same log (RUN.REPLAY-ORDER).
  *
+ * A recorder serves one run. Each run gives its effects the same addresses, and a log has one entry for each address
+ * (RUN.REPLAY-ONCE). Thus the function `perform` throws for a second effect at an address, and the host does not get
+ * that effect. Make a recorder for each run.
+ *
  * @param perform - The function of the host. Without it, each effect gives its payload, as in a run without a host.
  * @returns The function `perform` for the run, and the log.
  */
 export function recorder(perform?: Perform): Recorder {
   const seen: { readonly effect: Effect; waited: boolean }[] = [];
+  const addresses = new Set<string>();
   const settles: ReplaySettle[] = [];
   // The journal of an inner replayer keeps the order of the waits, thus a recording of a replay keeps it (RUN.REPLAY-ORDER).
   const journal = relay(perform, (all, item) => {
     settles.push({ all, item });
   });
   const host = (effect: Effect): unknown => {
+    const address = effect.address ?? "";
+    if (addresses.has(address)) throw new TypeError(`A recorder serves one run, and its log has an effect at the address ${address} already.`);
+    addresses.add(address);
     const entry = { effect, waited: false };
     seen.push(entry);
     const answer = perform === undefined ? effect.payload : perform(effect);
-    if (answer instanceof Promise) entry.waited = true;
+    if (isThenable(answer)) entry.waited = true;
     return answer;
   };
   return {
@@ -120,12 +128,13 @@ export function recorder(perform?: Perform): Recorder {
  * @param log - The log of a recorder, or of `decodeLog`.
  * @param options - `wait: false` for an evaluation, and the rule of the host for payloads.
  * @returns The function `perform` for the replay.
+ * @throws {TypeError} Two effects of the log have the same address (RUN.REPLAY-ONCE).
  */
 export function replayer(log: ReplayLog, options: ReplayOptions = {}): Perform {
   const wait = options.wait !== false;
   const equal = options.equal;
-  const entries = new Map<string, ReplayEntry>();
-  for (const entry of log.effects) entries.set(entry.address, entry);
+  unrepeated("replayer", log.effects);
+  const entries = new Map(log.effects.map((entry) => [entry.address, entry]));
   const order = new Map<string, number[]>();
   for (const settle of log.settles) {
     const items = order.get(settle.all);
@@ -162,6 +171,18 @@ export function replayer(log: ReplayLog, options: ReplayOptions = {}): Perform {
     return value;
   };
   return Object.assign(perform, { [JOURNAL]: journal });
+}
+
+/** This function gives the index of the first effect of a log whose address an earlier effect has, or -1. */
+function repeatedAt(effects: readonly ReplayEntry[]): number {
+  const seen = new Set<string>();
+  return effects.findIndex(({ address }) => seen.size === seen.add(address).size);
+}
+
+/** This function throws for a log with two effects at one address (RUN.REPLAY-ONCE). */
+function unrepeated(name: string, effects: readonly ReplayEntry[]): void {
+  const at = repeatedAt(effects);
+  if (at >= 0) throw new TypeError(`${name} cannot use the log: more than one effect has the address ${effects[at]?.address ?? ""}.`);
 }
 
 /** This function gives the error of an effect that the log does not have at its address, or `undefined`. */
@@ -840,8 +861,10 @@ function errorJson(machine: Pick<Machine, "domains">, error: EvalError, what: ()
  * @returns The JSON form. `decodeLog` gives the log again.
  * @throws {TypeError} A value has no term document, for example a closure, a host thing, a symbol, or a value that no
  *   domain with a codec holds. The message names the effect and its address. A part of an exception is not a refusal.
+ *   Two effects with the same address also throw (RUN.REPLAY-ONCE).
  */
 export function encodeLog(machine: Pick<Machine, "domains">, log: ReplayLog): ReplayLogJson {
+  unrepeated("encodeLog", log.effects);
   const effects = log.effects.map((entry): ReplayEntryJson => {
     const at = (field: string) => (): string => `the ${field} of the effect ${entry.kind} at the address ${entry.address}`;
     const head = { address: entry.address, kind: entry.kind, payload: termOf(machine, entry.payload, at("payload")) };
@@ -895,14 +918,14 @@ function bad(place: readonly Key[], reason: string): { readonly ok: false; reado
   return fail("#VALUE!", `decodeLog cannot read the log: ${reason}`, { place });
 }
 
-/** This function reads a term document of a log again, with the formula kit and the domains of the machine. */
-function readTerm(kit: Machine, doc: unknown, place: readonly Key[]): Result {
-  const value = decodeValue(kit, doc);
+/** This function reads a term document of a log again, with the domains of the machine. */
+function readTerm(machine: Pick<Machine, "domains">, doc: unknown, place: readonly Key[]): Result {
+  const value = decodeValue(machine, doc);
   return value.ok ? value : bad(place, `the term document gives ${value.error.code}: ${value.error.reason}`);
 }
 
 /** This function reads the JSON form of an error value again. */
-function readError(kit: Machine, data: unknown, place: readonly Key[]): Result<EvalError> {
+function readError(machine: Pick<Machine, "domains">, data: unknown, place: readonly Key[]): Result<EvalError> {
   if (!isRecord(data) || typeof data["code"] !== "string" || !data["code"].startsWith("#") || typeof data["reason"] !== "string") {
     return bad(place, "an error is a record with a code that starts with # and a reason.");
   }
@@ -920,12 +943,12 @@ function readError(kit: Machine, data: unknown, place: readonly Key[]): Result<E
   if (links.length > 1) return bad(place, "an error has a cause, an exception or causeParts, not more than one.");
   const link = links[0];
   if (link === "cause") {
-    const cause = readTerm(kit, data["cause"], [...place, "cause"]);
+    const cause = readTerm(machine, data["cause"], [...place, "cause"]);
     if (!cause.ok) return cause;
     error.cause = cause.value;
   } else if (link !== undefined) {
     // The index 0 of a loop in causeParts is the first exception in it, because the error value is not an exception (D87).
-    const read = readCause(kit, link, data[link], [...place, link]);
+    const read = readCause(machine, link, data[link], [...place, link]);
     if (!read.ok) return read;
     error.cause = read.value;
   }
@@ -950,7 +973,7 @@ interface ReadTask {
  * gives the same exception. A list or a record of parts gives a new list or plain record (D82). A share gives the same
  * list or record as its earlier place (D88). The walk is a loop, thus a long chain does not overflow the stack.
  */
-function readCause(kit: Machine, kind: string, data: unknown, place: readonly Key[]): Result<unknown> {
+function readCause(machine: Pick<Machine, "domains">, kind: string, data: unknown, place: readonly Key[]): Result<unknown> {
   const chain: Error[] = [];
   // The lists and the records of parts in the order of the walk, for the part share (D88).
   const held: object[] = [];
@@ -965,7 +988,7 @@ function readCause(kit: Machine, kind: string, data: unknown, place: readonly Ke
       if (!isRecord(fields)) return bad([...where, "fields"], "the fields of an exception are a record.");
       for (const key of Object.keys(fields)) {
         if (ownField(key)) return bad([...where, "fields", key], `the field ${key} of an exception is not in its fields.`);
-        const value = readTerm(kit, fields[key], [...where, "fields", key]);
+        const value = readTerm(machine, fields[key], [...where, "fields", key]);
         if (!value.ok) return value;
         Object.defineProperty(made, key, { value: value.value, writable: true, enumerable: true, configurable: true });
       }
@@ -1041,7 +1064,7 @@ function readCause(kit: Machine, kind: string, data: unknown, place: readonly Ke
       for (let index = items.value.length - 1; index >= 0; index -= 1) tasks.push(items.value[index] as ReadTask);
       continue;
     }
-    const value = kind === "exception" ? open(part, where) : readTerm(kit, part, where);
+    const value = kind === "exception" ? open(part, where) : readTerm(machine, part, where);
     if (!value.ok) return value;
     task.put(value.value);
   }
@@ -1133,33 +1156,33 @@ const LINKS: readonly string[] = /* @__PURE__ */ Object.freeze(["cause", "except
 const PARTS: readonly string[] = /* @__PURE__ */ Object.freeze(["value", "exception", "loop", "record", "share"]);
 
 /** This function reads the JSON form of one effect again. */
-function readEntry(kit: Machine, data: unknown, place: readonly Key[]): Result<ReplayEntry> {
+function readEntry(machine: Pick<Machine, "domains">, data: unknown, place: readonly Key[]): Result<ReplayEntry> {
   if (!isRecord(data) || typeof data["address"] !== "string" || typeof data["kind"] !== "string" || typeof data["waited"] !== "boolean" || !Object.hasOwn(data, "payload")) {
     return bad(place, "an effect is a record with the texts address and kind, a payload, and the truth value waited.");
   }
   for (const key of Object.keys(data)) {
     if (key !== "address" && key !== "kind" && key !== "payload" && key !== "outcome" && key !== "waited") return bad(place, `an effect has no field ${key}.`);
   }
-  const payload = readTerm(kit, data["payload"], [...place, "payload"]);
+  const payload = readTerm(machine, data["payload"], [...place, "payload"]);
   if (!payload.ok) return payload;
   const head = { address: data["address"], kind: data["kind"], payload: payload.value, waited: data["waited"] };
   if (!Object.hasOwn(data, "outcome")) return ok(head);
   const raw = data["outcome"];
   const at = [...place, "outcome"];
   if (isRecord(raw) && raw["ok"] === true && Object.hasOwn(raw, "value") && Object.keys(raw).length === 2) {
-    const value = readTerm(kit, raw["value"], [...at, "value"]);
+    const value = readTerm(machine, raw["value"], [...at, "value"]);
     return value.ok ? ok({ ...head, outcome: ok(value.value) }) : value;
   }
   if (isRecord(raw) && raw["ok"] === false && Object.keys(raw).length === 2) {
-    const error = readError(kit, raw["error"], [...at, "error"]);
+    const error = readError(machine, raw["error"], [...at, "error"]);
     return error.ok ? ok({ ...head, outcome: { ok: false, error: error.value } }) : error;
   }
   return bad(at, "an outcome is a record with ok true and a value, or with ok false and an error.");
 }
 
 /**
- * This function reads the JSON form of a log again (RUN.REPLAY-JSON). It reads each term document with the formula kit
- * and the domains of the machine. A cause in the field `exception` becomes an exception with that name and message.
+ * This function reads the JSON form of a log again (RUN.REPLAY-JSON). It reads each term document with `decodeValue`
+ * and the domains of the machine, thus a log of another program causes no evaluation (EXT.DECODE). A cause in the field `exception` becomes an exception with that name and message.
  * The exception gets its fields and the chain of its causes again, also a cycle (RUN.REPLAY-CAUSES). A list gets a
  * hole at the place of the mark `dropped`, thus each later item keeps its index (D78). Each share of a list or a record
  * gives the same object (RUN.REPLAY-SHARED).
@@ -1173,14 +1196,14 @@ export function decodeLog(machine: Pick<Machine, "domains">, data: unknown): Res
   const list = data["effects"];
   const order = data["settles"];
   if (!Array.isArray(list) || !Array.isArray(order) || Object.keys(data).length !== 3) return bad([], "the form has only the version and the lists effects and settles.");
-  const domains = machine.domains;
-  const kit: Machine = { ...formulaMachine(), ...(domains === undefined ? {} : { domains }) };
   const effects: ReplayEntry[] = [];
   for (let index = 0; index < list.length; index += 1) {
-    const entry = readEntry(kit, list[index], ["effects", index]);
+    const entry = readEntry(machine, list[index], ["effects", index]);
     if (!entry.ok) return entry;
     effects.push(entry.value);
   }
+  const repeated = repeatedAt(effects);
+  if (repeated >= 0) return bad(["effects", repeated, "address"], `an earlier effect has the address ${effects[repeated]?.address ?? ""}.`);
   const settles: ReplaySettle[] = [];
   for (let index = 0; index < order.length; index += 1) {
     const settle: unknown = order[index];
