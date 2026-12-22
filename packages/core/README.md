@@ -285,7 +285,9 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - A total is `count`, `sum`, `min`, `max`, `mean`, `median` or `percentile`. `percentile` has a `percent` from 0 to 100.
 - `with` gives names to queries, and the other parts read them as tables (D341). A recursive part walks a tree. It has a limit on its steps.
 - `from`, a join, `$in` and `$nin` take a query in the place of a table or of a list.
-- The pipeline form does not have each part. The SQL form has each part.
+- `windows` adds a cell to each row (D342): `rank`, a running total with `sum`, or the row before with `lag`. Rows with equal values in the order are ties.
+- `unwind` gives a row for each element of a list. The field has the type `list`, with the type of its elements in `items`. `sqliteListOf` makes the stored text of a list.
+- The SQL form has each part but `unwind` and `windows`. The pipeline form has these two parts, and does not have each other part.
 
 ```ts
 import * as filters from "@procedures/client/query";

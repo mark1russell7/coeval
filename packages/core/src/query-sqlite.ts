@@ -21,6 +21,7 @@
  * | `number` | A `REAL` or an `INTEGER` |
  * | `yes-no` | `1` for true, `0` for false |
  * | `text`, `date`, `link`, `ref`, and the ids of the rows (`_id`) | A `TEXT`, in a column with the affinity `TEXT` or no affinity |
+ * | `list` | The JSON text of the list, as `sqliteListOf` gives it |
  * | A cell with no value | `NULL` |
  *
  * The SQL keeps the rules of the evaluator:
@@ -29,6 +30,8 @@
  * - The arithmetic is on `REAL` values, from left to right. A result that is not a finite number is `NULL`, and -0 becomes 0.
  * - Each condition of a filter is 0 or 1, and not `NULL`. Thus `$not` and `$nor` keep the rules of the filter language: a cell with no value passes `$ne`, and fails `$gt`.
  * - A total with no `by` gives one row, also with no row. `count` of no cell is 0, and each other total of no cell is `NULL`.
+ * - `unwind` reads the list with `json_each`. An element whose type in JSON is not the type of the column is `NULL`.
+ * - A window is a window function of SQLite. `SUM` with an order has the default frame, which has all the ties of a row. `LAG` has each column of the row after its order.
  * - A `right` or `full` join needs SQLite 3.39 or newer.
  *
  * These parts differ by design. A test shows each one:
@@ -74,12 +77,15 @@ import {
   type QueryDocument,
   type QueryExpression,
   type QueryFilter,
+  type QueryOrder,
   type QueryPart,
   type QueryProblem,
   type QueryStop,
   type QueryTable,
   type QueryTables,
   type QueryTotal,
+  type QueryUnwind,
+  type QueryWindow,
   type SetOperation,
 } from "./query-document.ts";
 import { compileSpan } from "./query-telemetry.ts";
@@ -125,6 +131,11 @@ export function sqliteCellOf(type: QueryColumnType, value: unknown): SqliteParam
   return typeof value === "boolean" ? Number(value) : value;
 }
 
+/** This function gives the stored cell of a list: its JSON text. A value that is not a list is `null`. */
+export function sqliteListOf(value: unknown): string | null {
+  return Array.isArray(value) ? JSON.stringify(value) : null;
+}
+
 /** This function gives the rows of the evaluator from the rows of SQLite. Each row of SQLite is the list of its cells, in the order of `columns`. */
 export function readSqliteRows(columns: readonly QueryColumn[], rows: readonly (readonly unknown[])[]): Readonly<Record<string, QueryCell | null>>[] {
   return rows.map((row) =>
@@ -161,6 +172,12 @@ const JOIN_WORDS: Readonly<Record<JoinKind, string>> = { inner: "JOIN", left: "L
 
 /** The words of SQL of each set operation. */
 const SET_WORDS: Readonly<Record<SetOperation, string>> = { union: "UNION", "union-all": "UNION ALL", intersect: "INTERSECT", except: "EXCEPT" };
+
+/** The words that `json_each` has for the elements of each type. */
+const JSON_WORDS: Readonly<Record<QueryColumnType, string>> = { number: "'integer', 'real'", "yes-no": "'true', 'false'", text: "'text'", date: "'text'", link: "'text'", ref: "'text'" };
+
+/** This function gives the SQL of the direction of an order. */
+const directionOf = ({ direction }: QueryOrder): string => (direction === "desc" ? "DESC" : "ASC");
 
 /** This function gives the SQL of a finite number or `NULL`. `9e999` is an infinity in SQLite, and NaN is `NULL`. The `+ 0` makes -0 into 0. */
 const finite = (sql: string): string => `(NULLIF(NULLIF(${sql}, 9e999), -9e999) + 0)`;
@@ -234,6 +251,8 @@ class SqliteCompile {
     const refs = [query.from, ...(query.joins ?? [])].map((ref, i) => {
       const { table, columns } = this.source(ref);
       for (const [name, column] of columns) stored.set(`${aliasOf(ref)}.${name}`, `t${i}.${column}`);
+      // A list is a column of the first layer only when the query unwinds it.
+      for (const { column } of query.unwind ?? []) if (column.startsWith(`${aliasOf(ref)}.`)) stored.set(column, `t${i}.${quoted(this.names.get(ref.table)!.fields[column.slice(aliasOf(ref).length + 1)]!)}`);
       return `${table} AS t${i}`;
     });
     const joins = (query.joins ?? []).map((join, i) => {
@@ -261,6 +280,42 @@ class SqliteCompile {
     if (op === "concat") return `(${value.args.map((arg) => this.expression(arg, scope)).join(" || ")})`;
     const real = value.args.map((arg) => `CAST(${this.expression(arg, scope)} AS REAL)`);
     return finite(real.reduce((left, right) => `(${left} ${SIGNS[op]} ${right})`));
+  }
+
+  /** This function adds one layer for each list: a row for each element. */
+  private unwind(from: string, lists: readonly QueryUnwind[], types: readonly QueryColumnType[], scope: Map<string, string>): string {
+    let last = from;
+    for (const [i, { column, as, keep }] of lists.entries()) {
+      const type = types[i]!;
+      const fresh = this.fresh();
+      const value = type === "number" ? "CAST(u.value AS REAL)" : "u.value";
+      last = this.layer(`SELECT ${last}.*, CASE WHEN u.type IN (${JSON_WORDS[type]}) THEN ${value} END AS ${fresh} FROM ${last} ${keep === true ? "LEFT JOIN" : "JOIN"} json_each(${last}.${scope.get(column)!}) AS u ON 1`);
+      scope.set(as, fresh);
+    }
+    return last;
+  }
+
+  /** This function gives the SQL of one window. `others` has the columns of the row, which decide the order of the ties of `lag`. */
+  private window({ fn, column, by = [], order = [] }: QueryWindow, others: readonly string[], scope: Scope): string {
+    const cells = order.map((one) => `${scope.get(one.column)!} ${directionOf(one)}`);
+    if (fn === "lag") cells.push(...others.filter((name) => !order.some((one) => one.column === name)).map((name) => scope.get(name)!));
+    const partition = by.length === 0 ? [] : [`PARTITION BY ${by.map((name) => scope.get(name)!).join(", ")}`];
+    const over = `OVER (${[...partition, ...(cells.length === 0 ? [] : [`ORDER BY ${cells.join(", ")}`])].join(" ")})`;
+    if (fn === "rank") return `RANK() ${over}`;
+    return fn === "lag" ? `LAG(${scope.get(column!)!}) ${over}` : finite(`SUM(CAST(${scope.get(column!)!} AS REAL)) ${over}`);
+  }
+
+  /** This function adds one layer for each window. */
+  private windows(from: string, windows: readonly QueryWindow[], columns: readonly string[], scope: Map<string, string>): string {
+    let last = from;
+    const others = [...columns];
+    for (const one of windows) {
+      const fresh = this.fresh();
+      last = this.layer(`SELECT *, ${this.window(one, others, scope)} AS ${fresh} FROM ${last}`);
+      scope.set(one.as, fresh);
+      others.push(one.as);
+    }
+    return last;
   }
 
   /** This function adds one layer for each computed column. */
@@ -400,7 +455,8 @@ class SqliteCompile {
   private body(query: QueryBody): { readonly last: string; readonly scope: ReadonlyMap<string, string> } {
     this.prepare(query);
     let scope = new Map<string, string>();
-    let last = this.first(query, scope);
+    const { elements, cells } = this.bodies.get(query)!;
+    let last = this.unwind(this.first(query, scope), query.unwind ?? [], elements, scope);
     last = this.compute(last, query.compute ?? [], scope);
     if (query.where !== undefined) last = this.layer(`SELECT * FROM ${last} WHERE ${this.filter(query.where, scope)}`);
     const { group } = query;
@@ -428,6 +484,7 @@ class SqliteCompile {
       last = this.compute(last, group.compute ?? [], scope);
       if (group.having !== undefined) last = this.layer(`SELECT * FROM ${last} WHERE ${this.filter(group.having, scope)}`);
     }
+    last = this.windows(last, query.windows ?? [], cells, scope);
     return { last, scope };
   }
 
@@ -447,7 +504,7 @@ class SqliteCompile {
     // With distinct or sets, the order reads the columns of the result. SQL names them by their places. Else the order can read each column.
     const onlyResult = query.distinct === true || query.sets !== undefined;
     const place = (column: string): string => (onlyResult ? String(sources.indexOf(column) + 1) : first.scope.get(column)!);
-    if (query.order !== undefined) text += ` ORDER BY ${query.order.map(({ column, direction }) => `${place(column)} ${direction === "desc" ? "DESC" : "ASC"}`).join(", ")}`;
+    if (query.order !== undefined) text += ` ORDER BY ${query.order.map((one) => `${place(one.column)} ${directionOf(one)}`).join(", ")}`;
     if (query.limit !== undefined) text += ` LIMIT ${this.value(query.limit)}`;
     return text;
   }
@@ -457,14 +514,15 @@ class SqliteCompile {
 function nameProblems(query: QueryDocument, tables: QueryTables, names: SqliteNames): QueryProblem[] {
   const problems: QueryProblem[] = [];
   const bad = (name: unknown): boolean => typeof name !== "string" || name === "" || name.includes("\0");
-  for (const { path: at, ref } of storedTables(query)) {
+  for (const { path: at, ref, body } of storedTables(query)) {
     const path = pointerText([...at, "table"]);
     const own = names.get(ref.table);
     if (own === undefined || bad(own.table) || bad(own.id)) {
       problems.push({ path, problem: `the name map has no good stored name for the table "${ref.table}" or for its column of ids. Give the stored names of the catalog.` });
       continue;
     }
-    for (const { name } of columnsOfTable(tables.get(ref.table)!)) {
+    const lists = body.unwind?.filter(({ column }) => column.startsWith(`${aliasOf(ref)}.`)).map(({ column }) => ({ name: column.slice(aliasOf(ref).length + 1) })) ?? [];
+    for (const { name } of [...columnsOfTable(tables.get(ref.table)!), ...lists]) {
       if (!Object.hasOwn(own.fields, name) || bad(own.fields[name])) problems.push({ path, problem: `the name map has no good stored name for the field "${name}" of the table "${ref.table}". Give the stored names of the catalog.` });
     }
   }

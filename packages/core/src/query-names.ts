@@ -38,7 +38,7 @@
  * - A table with no `as` has its name as its short name, and in the stored form its id. After a rename, the short name is the new name.
  *   When another part of the query has that name, `nameQuery` gives the table a new short name in `as`.
  * - A column of the result with no `as` has the name of the column. Thus a rename changes that name, and the values stay.
- * - The short names, the named parts and their columns, the computed columns and the totals are names of the query. No function changes them to ids.
+ * - The short names, the named parts and their columns are names of the query. So are the computed columns, the elements of lists, the totals and the windows. No function changes them to ids.
  * - A problem has its place in the document that the caller gave.
  *
  * Each call makes one span and one point of a histogram (query-telemetry.ts). They have no name, no id and no value.
@@ -77,6 +77,7 @@ import {
   type QuerySet,
   type QueryTable,
   type QueryTables,
+  type QueryWindow,
 } from "./query-document.ts";
 import { observeNames, type QueryNameOperation } from "./query-telemetry.ts";
 
@@ -109,8 +110,10 @@ export interface QueryCatalogColumn extends QueryCatalogRecord {
   readonly table: string;
   /** The current name. A person can change it. */
   readonly name: string;
-  /** One of `QUERY_COLUMN_TYPES`, or the type of a column that a query cannot read. */
+  /** One of `QUERY_COLUMN_TYPES`, `QUERY_LIST_TYPE`, or the type of a column that a query cannot read. */
   readonly type: string;
+  /** The type of the elements of a list, one of `QUERY_COLUMN_TYPES`. */
+  readonly items?: string | undefined;
   /** The place of the column in its table. */
   readonly order?: number | undefined;
   /** For a `ref` column: the id of its link. */
@@ -355,7 +358,7 @@ class Respelling {
   readonly problems: QueryProblem[] = [];
   /** The ends of the steps, by their places in `joins`. */
   readonly steps = new Map<number, Followed>();
-  /** The names of the new form in small letters: the short names, the computed columns and the totals. */
+  /** The names of the new form in small letters: the short names, and the names of the new columns. */
   readonly taken = new Set<string>();
   /** The tables of the query, by their short names in the document of the caller. An unknown table has undefined, and its columns give no more problems. */
   readonly bound = new Map<string, Bound | undefined>();
@@ -504,6 +507,15 @@ class Respelling {
     return list.map((one, i) => (one.column === undefined ? one : { ...one, column: this.column(one.column, [...path, i, "column"]) }));
   }
 
+  private window(window: QueryWindow, path: Path): QueryWindow {
+    return {
+      ...window,
+      ...(window.column !== undefined && { column: this.column(window.column, [...path, "column"]) }),
+      ...(window.by && { by: window.by.map((one, i) => this.column(one, [...path, "by", i])) }),
+      ...(window.order && { order: this.named(window.order, [...path, "order"]) }),
+    };
+  }
+
   private group(group: QueryGroup): QueryGroup {
     return {
       ...group,
@@ -522,7 +534,7 @@ class Respelling {
     const refs = [query.from, ...(query.joins ?? []).flatMap((join): QueryTable[] => (isStep(join) ? [] : [join]))].filter((ref) => !this.isOwn(ref));
     const defaults = new Set(refs.filter((ref) => ref.as === undefined).map((ref) => ref.table));
     for (const alias of this.bound.keys()) if (!defaults.has(alias)) this.taken.add(alias);
-    for (const [path, list] of [[["compute"], query.compute], [["group", "totals"], query.group?.totals], [["group", "compute"], query.group?.compute]] as const) {
+    for (const [path, list] of [[["unwind"], query.unwind], [["compute"], query.compute], [["windows"], query.windows], [["group", "totals"], query.group?.totals], [["group", "compute"], query.group?.compute]] as const) {
       for (const [i, { as }] of (list ?? []).entries()) {
         if (this.bound.has(as.toLowerCase())) this.report([...path, i, "as"], `the query has the name "${as}" two times. Give each table, computed column and total its own name with "as".`);
         this.taken.add(as.toLowerCase());
@@ -575,9 +587,11 @@ class Respelling {
           return { ...tableOf(join, ["joins", i]), on: join.on.map((pair, n) => ({ left: this.column(pair.left, ["joins", i, "on", n, "left"]), right: this.column(pair.right, ["joins", i, "on", n, "right"]) })) };
         }),
       }),
+      ...(query.unwind && { unwind: this.named(query.unwind, ["unwind"]) }),
       ...(query.compute && { compute: this.compute(query.compute, ["compute"]) }),
       ...(query.where && { where: this.filter(query.where, ["where"]) }),
       ...(query.group && { group: this.group(query.group) }),
+      ...(query.windows && { windows: query.windows.map((one, i) => this.window(one, ["windows", i])) }),
       ...(query.order && { order: this.named(query.order, ["order"]) }),
       ...(query.select && { select: this.named(query.select, ["select"]) }),
       ...(sets && { sets }),
@@ -637,7 +651,7 @@ function plainJoins(query: AnyQuery, spelling: QuerySpelling, catalog: LiveCatal
   // With no select, the result has each column of each table. Thus the select here keeps the hidden join tables out of it.
   const select: QuerySelect[] = [
     ...tables.filter(([alias]) => !hidden.has(alias)).flatMap(([alias, table]) => catalog.columnsOf(table!).filter(isReadable).map((one) => ({ column: `${alias}.${spell(spelling, one)}` }))),
-    ...(query.compute ?? []).map((one) => ({ column: one.as })),
+    ...[...(query.unwind ?? []), ...(query.compute ?? []), ...(query.windows ?? [])].map((one) => ({ column: one.as })),
   ];
   if (select.length > MAX_QUERY_SELECT) return { ok: false, problems: [{ path: "", problem: `the result has ${select.length} columns, and a query with a hidden join table has ${MAX_QUERY_SELECT} at most. Name the columns in "select".` }] };
   return { ok: true, query: { ...plain, select } };
@@ -740,7 +754,7 @@ export function tablesOfCatalog(catalog: QueryCatalog, spelling: QuerySpelling):
       live.columnsOf(table).map((column): QueryField => {
         const side = column.side && links.get(column.link ?? "")?.[column.side];
         const target = side && live.table("ids", side.table);
-        return { name: spell(spelling, column), type: column.type, ...(target && { table: spell(spelling, target) }) };
+        return { name: spell(spelling, column), type: column.type, ...(column.items !== undefined && { items: column.items }), ...(target && { table: spell(spelling, target) }) };
       }),
     ]),
   );

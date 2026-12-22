@@ -8,11 +8,13 @@
  * | `with` | The named parts: queries whose rows the other parts read as a table. | `[{ "as": "late", "query": { "from": { "table": "orders" }, "select": [{ "column": "orders.part", "as": "part" }] } }]` |
  * | `from` | The first table. `as` gives it a short name. | `{ "table": "orders", "as": "o" }` |
  * | `joins` | Each join adds the columns of one more table, where the columns are equal. | `[{ "table": "parts", "as": "p", "kind": "left", "on": [{ "left": "o.part", "right": "p.name" }] }]` |
+ * | `unwind` | One row for each element of a list of the row. | `[{ "column": "o.tags", "as": "tag" }]` |
  * | `compute` | New columns of each row. A column can read the columns before it. | `[{ "as": "cost", "value": { "op": "multiply", "args": [{ "column": "o.count" }, { "column": "p.price" }] } }]` |
  * | `where` | The filter of the rows. | `{ "o.day": { "$gte": "2026-12-01" }, "cost": { "$gt": 10 } }` |
  * | `group` | One row for each group of equal values of `by`, with its totals. | `{ "by": ["o.part"], "totals": [{ "as": "spent", "fn": "sum", "column": "cost" }, { "as": "orders", "fn": "count" }] }` |
  * | `group.compute` | New columns of each group. | `[{ "as": "each", "value": { "op": "divide", "args": [{ "column": "spent" }, { "column": "orders" }] } }]` |
  * | `group.having` | The filter of the groups. | `{ "spent": { "$gte": 100 } }` |
+ * | `windows` | New columns that read the other rows of the result: a rank, a running total, or a cell of the row before. | `[{ "as": "place", "fn": "rank", "by": ["o.part"], "order": [{ "column": "o.cost", "direction": "desc" }] }]` |
  * | `order` | The order of the rows. The first column sorts first. | `[{ "column": "spent", "direction": "desc" }]` |
  * | `limit` | The most rows of the result. | `10` |
  * | `select` | The columns of the result, in order, with a new name for a column. | `[{ "column": "o.part", "as": "part" }, { "column": "spent" }]` |
@@ -69,8 +71,21 @@
  * - `query` gives the first rows. `recursive.query` is the step: it reads the rows of the step before it by the name of the part, and gives new rows.
  *   The part has the rows of all the steps. The steps end when a step gives no new row.
  * - With `union`, a row that the part has is not a new row. Thus a cycle in the data ends. With `union-all`, each row is new.
- * - The step names the part one time, in `from` or in an `inner` join. It has no `group`, no `distinct` and no `right` or `full` join.
+ * - The step names the part one time, in `from` or in an `inner` join. It has no `unwind`, `group`, `windows` or `distinct`, and no `right` or `full` join.
  * - A part with more than `MAX_QUERY_STEPS` steps stops the query, with `stopped: "steps"`.
+ *
+ * The elements of a list:
+ * - A field of the type `list` has a list in its cell, and `items` is the type of its elements. No other part of a query reads a list, so `unwind` names it first.
+ * - Each element gives one row with the other cells of its row. `as` is the column with the element. An element of a wrong type has no value.
+ * - A row with no list, or with an empty list, gives no row. With `keep: true`, it gives one row with no value in the column `as`.
+ *
+ * The windows:
+ * - A window adds a cell to each row, and it removes no row. It operates after `where` and `group`, so it reads the rows that they keep.
+ *   It reads each column at that part of the query, and the windows before it. A filter on its column reads the query as a table.
+ * - `by` divides the rows into partitions, and a window reads only the rows of the partition of its row. With no `by`, all the rows are one partition.
+ * - `rank` is the place of the row in `order`, from 1. Rows with equal values of `order` are ties: they have one rank, and the next rank leaves a gap.
+ * - `sum` with `order` is a running total: the sum from the first row to this row. Ties have one total, which has all of them. With no `order`, it is the total of the partition.
+ * - `lag` is the cell of the row before this row in `order`. The first row has no value. The other columns of the row, in their order, decide the order of ties.
  *
  * The kinds of a join: `inner` drops each row with no match. `left` keeps those of the tables before the join, and `right` those of the new table.
  * `full` keeps those of the two sides. A row with no match has no values in the columns of the other side.
@@ -78,7 +93,7 @@
  * The names of the columns:
  * - A column of a table is `<table>.<column>`, with the short name of the table when it has one. `<table>._id` is the id of the row.
  * - A computed column and a total have a name with no dot. Thus the two kinds of names are always different.
- * - After `group`, only the columns of `by`, the totals and the columns of `group.compute` exist.
+ * - After `group`, only the columns of `by`, the totals, the columns of `group.compute` and those of `windows` exist.
  *
  * A join through a `ref` column reads the columns of the linked row:
  * - A field of the type `ref` names the table of its rows in `table`. For example, the field `part` of `orders` has `"table": "parts"`.
@@ -110,13 +125,18 @@ export const QUERY_COLUMN_TYPES = ["text", "number", "date", "yes-no", "link", "
 /** One type of a column. */
 export type QueryColumnType = (typeof QUERY_COLUMN_TYPES)[number];
 
+/** The type of a field whose cell is a list. Only `unwind` reads it. */
+export const QUERY_LIST_TYPE = "list";
+
 /** One field of a table: its name and its type. The caller gives the fields, so a table of each store fits. */
 export interface QueryField {
   readonly name: string;
-  /** One of `QUERY_COLUMN_TYPES`, or the type of a field that a query cannot read. */
+  /** One of `QUERY_COLUMN_TYPES`, `QUERY_LIST_TYPE`, or the type of a field that a query cannot read. */
   readonly type: string;
-  /** The id of the table whose rows a field of the type `ref` links to. A join of the field with the `_id` of that table follows the link. */
+  /** The id of the table whose rows a field of the type `ref`, or a list of them, links to. A join of the field with the `_id` of that table follows the link. */
   readonly table?: string | undefined;
+  /** The type of the elements of a list, one of `QUERY_COLUMN_TYPES`. */
+  readonly items?: string | undefined;
 }
 
 /** The name of the column that has the id of a row. No field of a table can have it, because a field starts with a letter. */
@@ -145,6 +165,12 @@ export const SET_OPERATIONS = ["union", "union-all", "intersect", "except"] as c
 
 /** One operation on the rows of two queries. */
 export type SetOperation = (typeof SET_OPERATIONS)[number];
+
+/** The functions of a window. `sum` with an order is a running total. */
+export const WINDOW_FUNCTIONS = ["rank", "sum", "lag"] as const;
+
+/** One function of a window. */
+export type WindowFunction = (typeof WINDOW_FUNCTIONS)[number];
 
 /** The operators that a filter of a query can use. A cell is not a list, so the operators of lists are not here. */
 export const FILTER_OPERATORS = ["$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$exists", "$not", "$and", "$or", "$nor"] as const;
@@ -204,6 +230,12 @@ export const MAX_QUERY_SETS: number = 8;
 /** The most named parts of `with`. */
 export const MAX_QUERY_PARTS: number = 8;
 
+/** The most lists that one query unwinds. */
+const MAX_UNWINDS = 4;
+
+/** The most windows of one query. */
+const MAX_WINDOWS = 20;
+
 /** The most steps of a recursive part. A step goes one level down in a tree. */
 export const MAX_QUERY_STEPS: number = 1000;
 
@@ -235,6 +267,16 @@ export interface QueryJoin extends QueryTable {
   readonly kind?: JoinKind | undefined;
   /** `left` is a column of a table before this one, and `right` is a column of this table. Each pair must agree. */
   readonly on: readonly { readonly left: string; readonly right: string }[];
+}
+
+/** One list of the rows whose elements become rows. */
+export interface QueryUnwind {
+  /** A field of the type `list` of a table of the query. */
+  readonly column: string;
+  /** The name of the column with the element. */
+  readonly as: string;
+  /** With true, a row with no element stays, with no value in `as`. */
+  readonly keep?: boolean | undefined;
 }
 
 /** The value of a computed column: a column, a fixed value, or an operation on two values or more. */
@@ -269,6 +311,18 @@ export interface QueryOrder {
   readonly direction?: "asc" | "desc" | undefined;
 }
 
+/** One window: a new column that reads the other rows of its partition. */
+export interface QueryWindow {
+  readonly as: string;
+  readonly fn: WindowFunction;
+  /** The column that `sum` adds and `lag` reads. `rank` has none. */
+  readonly column?: string | undefined;
+  /** The columns whose equal values make a partition. The default is one partition with all the rows. */
+  readonly by?: readonly string[] | undefined;
+  /** The order of the rows in a partition. `rank` and `lag` must have it. */
+  readonly order?: readonly QueryOrder[] | undefined;
+}
+
 /** One column of the result. The default name is the name of the column in the query. */
 export interface QuerySelect {
   readonly column: string;
@@ -279,9 +333,11 @@ export interface QuerySelect {
 export interface QueryBody {
   readonly from: QueryTable;
   readonly joins?: readonly QueryJoin[] | undefined;
+  readonly unwind?: readonly QueryUnwind[] | undefined;
   readonly compute?: readonly QueryCompute[] | undefined;
   readonly where?: QueryFilter | undefined;
   readonly group?: QueryGroup | undefined;
+  readonly windows?: readonly QueryWindow[] | undefined;
   readonly select?: readonly QuerySelect[] | undefined;
   /** With true, the query gives one row for equal rows of its result. */
   readonly distinct?: boolean | undefined;
@@ -353,11 +409,13 @@ interface SchemaChanges {
 export function documentSchema({ title, join, fields }: SchemaChanges): Schema {
   const list = (items: unknown, maxItems: number, minItems = 1): Schema => ({ type: "array", items, minItems, maxItems });
   const part = objectSchema;
+  const order = list(part(["column"], { column: COLUMN, direction: { enum: ["asc", "desc"] } }), 10);
   const table: Schema = { table: TABLE, as: TABLE, query: { $ref: "#/$defs/query" } };
   /** The parts of one query. `joinOf` gives the schema of an item of its joins. */
   const bodyOf = (joinOf: SchemaChanges["join"]): Schema => ({
     from: part(["table"], table),
     joins: list(joinOf(part(["table", "on"], { ...table, kind: { enum: JOIN_KINDS }, on: list(part(["left", "right"], { left: COLUMN, right: COLUMN }), 4) })), MAX_QUERY_JOINS),
+    unwind: list(part(["column", "as"], { column: COLUMN, as: NAME, keep: { type: "boolean" } }), MAX_UNWINDS),
     compute: { $ref: "#/$defs/compute" },
     where: FILTER,
     group: part([], {
@@ -366,6 +424,7 @@ export function documentSchema({ title, join, fields }: SchemaChanges): Schema {
       compute: { $ref: "#/$defs/compute" },
       having: FILTER,
     }),
+    windows: list(part(["as", "fn"], { as: NAME, fn: { enum: WINDOW_FUNCTIONS }, column: COLUMN, by: list(COLUMN, 10), order }), MAX_WINDOWS),
     select: list(part(["column"], { column: COLUMN, as: NAME }), MAX_QUERY_SELECT),
     distinct: { type: "boolean" },
   });
@@ -379,7 +438,7 @@ export function documentSchema({ title, join, fields }: SchemaChanges): Schema {
       with: list(part(["as", "query"], { as: TABLE, query: { $ref: "#/$defs/query" }, recursive: part(["op", "query"], { op: { enum: RECURSIVE_OPERATIONS }, query: { $ref: "#/$defs/query" } }) }), MAX_QUERY_PARTS),
       ...body,
       sets: list(part(["op", "query"], { op: { enum: SET_OPERATIONS }, query: part(["from"], body) }), MAX_QUERY_SETS),
-      order: list(part(["column"], { column: COLUMN, direction: { enum: ["asc", "desc"] } }), 10),
+      order,
       limit: { type: "integer", minimum: 1, maximum: MAX_QUERY_ROWS },
     }),
     $defs: {
@@ -474,6 +533,8 @@ function ownBodies(query: QueryDocument): PlacedBody[] {
 export interface PlacedTable {
   readonly path: Path;
   readonly ref: QueryTable;
+  /** The query that reads the table. */
+  readonly body: QueryBody;
 }
 
 /** This function gives each place of a document that reads a table of the store. A named part and a query in the place of a table are not in it. */
@@ -481,7 +542,7 @@ export function storedTables(query: QueryDocument): PlacedTable[] {
   const parts = new Set(query.with?.map((one) => one.as));
   const refs = ownBodies(query)
     .flatMap(bodiesIn)
-    .flatMap(({ path, body }) => [{ path: [...path, "from"], ref: body.from }, ...(body.joins ?? []).map((ref, i) => ({ path: [...path, "joins", i], ref }))]);
+    .flatMap(({ path, body }) => [{ path: [...path, "from"], ref: body.from, body }, ...(body.joins ?? []).map((ref, i) => ({ path: [...path, "joins", i], ref, body }))]);
   return refs.filter(({ ref }) => ref.query === undefined && !parts.has(ref.table));
 }
 
@@ -609,6 +670,10 @@ export function isCellOf(type: QueryColumnType, value: unknown): value is QueryC
 export interface CheckedBody {
   readonly columns: readonly QueryColumn[];
   readonly sources: readonly string[];
+  /** The type of the elements of each item of `unwind`. */
+  readonly elements: readonly QueryColumnType[];
+  /** The columns before the windows. They decide the order of the ties of `lag`. */
+  readonly cells: readonly string[];
 }
 
 /** The tables that a query can name: those of the store, and the named parts before it. */
@@ -630,6 +695,8 @@ class QueryCheck {
   private readonly unknown = new Set<string>();
   /** The table of the rows that each `ref` column links to, and the table of each `_id` column. A `ref` field with no `table` has undefined. */
   private readonly rowsOf = new Map<string, string | undefined>();
+  /** The fields with a list, by their names in the query. */
+  private readonly lists = new Map<string, QueryField>();
   private readonly tables: KnownTables;
   private readonly filters: FilterLanguage;
   /** The columns of each query of the document, which the evaluator and the compiler read. */
@@ -703,8 +770,9 @@ class QueryCheck {
     }
     for (const { name, type } of columnsOfTable(fields)) scope.set(`${alias}.${name}`, type);
     for (const field of fields) if (field.type === "ref") this.rowsOf.set(`${alias}.${field.name}`, field.table);
-    // The rows of a part and of a query have no id.
+    // The rows of a part and of a query have no id and no list.
     if (own !== undefined) return;
+    for (const field of fields) if (field.type === QUERY_LIST_TYPE) this.lists.set(`${alias}.${field.name}`, field);
     scope.set(`${alias}.${ROW_ID_COLUMN}`, "text");
     this.rowsOf.set(`${alias}.${ROW_ID_COLUMN}`, ref.table);
   }
@@ -743,6 +811,20 @@ class QueryCheck {
       if (left !== undefined && right !== undefined) this.pair({ name: pair.left, type: left }, { name: pair.right, type: right }, [...path, "on", i]);
     }
     for (const [name, type] of own) scope.set(name, type);
+  }
+
+  /** This function adds the column of an element of a list to the scope, and gives its type. */
+  private unwind(scope: Scope, { column, as }: QueryUnwind, path: Path): QueryColumnType | undefined {
+    const list = this.lists.get(column);
+    const type = QUERY_COLUMN_TYPES.find((one) => one === list?.items);
+    if (list === undefined) {
+      if (!this.unknown.has(column.split(".")[0]!)) this.report([...path, "column"], `"${column}" is not a list of a table of the query. ${this.lists.size === 0 ? "The tables of the query have no list." : `Use one of: ${[...this.lists.keys()].join(", ")}.`}`);
+    } else if (type === undefined) this.report([...path, "column"], `"${column}" does not tell the type of its elements. Give its field that type in "items".`);
+    this.claim(as, [...path, "as"]);
+    if (type === undefined) this.unknown.add(as);
+    else scope.set(as, type);
+    if (type === "ref") this.rowsOf.set(as, list?.table);
+    return type;
   }
 
   /** This function gives the type of an expression, or reports its problem. */
@@ -892,27 +974,55 @@ class QueryCheck {
     return undefined;
   }
 
+  /** This function checks one window, and adds its column to the scope. */
+  private window(scope: Scope, { as, fn, column, by = [], order = [] }: QueryWindow, path: Path): void {
+    for (const [i, name] of by.entries()) {
+      this.column(scope, name, [...path, "by", i]);
+      if (by.indexOf(name) < i) this.report([...path, "by", i], `"by" has the column "${name}" two times. Remove one.`);
+    }
+    for (const [i, one] of order.entries()) this.column(scope, one.column, [...path, "order", i, "column"]);
+    if (fn !== "sum" && order.length === 0) this.report([...path, "order"], `"${fn}" needs an order of the rows. Give one column or more in "order".`);
+    let type: QueryColumnType | undefined;
+    if (fn === "rank") {
+      if (column === undefined) type = "number";
+      else this.report([...path, "column"], '"rank" reads the columns of "order" only. Remove "column".');
+    } else if (column === undefined) this.report([...path, "column"], `"${fn}" needs a column.`);
+    else type = this.column(scope, column, [...path, "column"]);
+    if (fn === "sum" && type !== undefined && type !== "number") {
+      this.report([...path, "column"], `"sum" needs a column of the type number, and "${column}" is of the type ${type}.`);
+      type = undefined;
+    }
+    this.claim(as, [...path, "as"]);
+    if (type === undefined) this.unknown.add(as);
+    else scope.set(as, type);
+    // The row before has a row of the same table in this cell.
+    if (fn === "lag" && column !== undefined && this.rowsOf.has(column)) this.rowsOf.set(as, this.rowsOf.get(column));
+  }
+
   /**
    * This function checks the parts that give the rows of one query. It gives the columns that `order` can name and the columns of the result.
    * For each column of the result, it gives the column of the query with its cells.
    */
-  body(query: QueryBody): { readonly scope: Scope; readonly columns: QueryColumn[]; readonly sources: string[] } {
+  body(query: QueryBody): CheckedBody & { readonly scope: Scope } {
     const checked = this.parts(query);
     this.bodies.set(query, checked);
     return checked;
   }
 
-  private parts(query: QueryBody): { readonly scope: Scope; readonly columns: QueryColumn[]; readonly sources: string[] } {
+  private parts(query: QueryBody): CheckedBody & { readonly scope: Scope } {
     let scope: Scope = new Map();
     this.bind(scope, query.from, ["from"]);
     for (const [i, join] of (query.joins ?? []).entries()) this.join(scope, join, ["joins", i]);
+    const elements = (query.unwind ?? []).flatMap((one, i) => this.unwind(scope, one, ["unwind", i]) ?? []);
     this.compute(scope, query.compute ?? [], ["compute"]);
     if (query.where !== undefined) this.filter(scope, query.where, ["where"]);
     if (query.group !== undefined) scope = this.group(scope, query.group, ["group"]);
+    const cells = [...scope.keys()];
+    for (const [i, one] of (query.windows ?? []).entries()) this.window(scope, one, ["windows", i]);
     // With no select, the result has each column but the ids of the rows. A group by an id keeps that id.
     if (query.select === undefined) {
       const columns = [...scope].filter(([name]) => query.group !== undefined || !name.endsWith(`.${ROW_ID_COLUMN}`)).map(([name, type]) => ({ name, type }));
-      return { scope, columns, sources: columns.map((column) => column.name) };
+      return { scope, columns, sources: columns.map((column) => column.name), elements, cells };
     }
     const columns: QueryColumn[] = [];
     for (const [i, one] of query.select.entries()) {
@@ -921,7 +1031,7 @@ class QueryCheck {
       const type = this.column(scope, one.column, ["select", i, "column"]);
       if (type !== undefined) columns.push({ name, type });
     }
-    return { scope, columns, sources: query.select.map((one) => one.column) };
+    return { scope, columns, sources: query.select.map((one) => one.column), elements, cells };
   }
 
   /** This function reports a query of `sets` whose columns are not those of the first query. An id and a `ref` column of one table are of one type here. */
@@ -937,6 +1047,8 @@ class QueryCheck {
   private step(name: string, query: QueryBody, path: Path): void {
     const why = "because each new row comes from one row before it";
     if (query.group !== undefined) this.report([...path, "group"], `a recursive step has no "group", ${why}. Group the rows of the part "${name}" after it.`);
+    if (query.unwind !== undefined) this.report([...path, "unwind"], `a recursive step has no "unwind". Unwind the list in a part before "${name}", and join that part in the step.`);
+    if (query.windows !== undefined) this.report([...path, "windows"], `a recursive step has no "windows", ${why}. Give the windows to a query that reads the part "${name}".`);
     if (query.distinct === true) this.report([...path, "distinct"], 'a recursive step has no "distinct". Use the operation "union".');
     const joins = query.joins ?? [];
     for (const [i, { kind }] of joins.entries()) if (kind === "right" || kind === "full") this.report([...path, "joins", i, "kind"], `a recursive step has no ${kind} join, ${why}. Use "inner" or "left".`);

@@ -57,6 +57,7 @@
  * - With a set operation, ORDER BY reads the names of the columns of the first SELECT.
  * - With `SELECT *`, SQL also compares the ids of the rows, and `query/1` does not. Thus `distinct` or `sets` with `*` can give other rows.
  *   Name the columns for the same rows.
+ * - `unwind` and `windows` have no text in this form. `printSql` refuses them, and the parser refuses `OVER`. The pipeline form has the two.
  * - `median` is `MEDIAN(x)`, and `percentile` is `PERCENTILE(x, 90)`. These two need a SQLite with its percentile functions.
  */
 
@@ -828,6 +829,7 @@ interface SelectText {
  */
 function selectText(query: QueryBody, order: readonly QueryOrder[], compound: boolean): SelectText {
   const { from, joins = [], compute = [], where, group } = query;
+  for (const part of ["unwind", "windows"] as const) if (query[part] !== undefined) throw new RangeError(`the SQL form does not have "${part}". Use the pipeline form of the document.`);
   const names = new Map<string, ValueText>();
   for (const { as, value } of compute) names.set(as, valueText(value, names));
   for (const total of group?.totals ?? []) names.set(total.as, totalText(total, names));
@@ -874,7 +876,7 @@ function selectText(query: QueryBody, order: readonly QueryOrder[], compound: bo
 /**
  * This function gives the SQL text of a document. The document must be good: `checkQuery` or `parseQuery` gives such a document.
  *
- * @throws RangeError when the text is longer than `MAX_QUERY_TEXT`, which no parser reads.
+ * @throws RangeError for a document with `unwind` or `windows`, and when the text is longer than `MAX_QUERY_TEXT`, which no parser reads.
  */
 export function printSql(query: QueryDocument): string {
   const { sets = [], order = [], limit } = query;

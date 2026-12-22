@@ -7784,3 +7784,31 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** SQLite does not read a part whose rows can change nothing. The evaluator can thus stop a query that SQLite completes. The printed SQL text has no limit on a recursive part.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document, new exports and one optional parameter of `compileSqlite`. Before 1.0.0, a feature is a PATCH.
+
+## D342 (2026-12-22): a query has windows with a rule for ties, and a row for each element of a list
+
+**Context.** A group gives one row for many rows. A document of `query/1` had no part that reads the other rows of a group and keeps each row. Examples are the place of a row in its group, a running total and the change from the row before. A field with a list was not a column of a query, so no query counted the tags of the rows.
+
+**The decision.**
+
+- `windows` is a list. Each window has a name, one of the functions `rank`, `sum` and `lag`, its partition in `by` and its sequence in `order`.
+- The windows operate after `where` and `group`, and before `order`, `limit` and `select`. A window reads the windows before it. To filter on a window, a query reads the query with the window as a table (D341).
+- Two rows are ties when no column of `order` tells them apart. `rank` and `sum` give ties one value. These are the rules of `RANK()` and of the usual frame of `SUM()` in SQL.
+- `lag` needs one sequence of the rows, so it puts ties in the sequence of all their other columns. Rows that are equal in each column give the same result in each sequence.
+- `rank` and `lag` need an `order`. `sum` with no `order` is the total of the partition. A `sum` with no value in its rows has no value.
+- `unwind` operates after the joins. It gives a row for each element of a list, and `keep` keeps a row with no element. The element is a new column, and the list is not a column.
+- A field with the type `list` tells the type of its elements in `items`. An element of another type is a cell with no value, and not an error, because the lists of a store are free data.
+- SQLite keeps a list as a JSON text, and `sqliteListOf` makes that text. `compileSqlite` reads it with `json_each`.
+- The pipeline form has `$unwind` and `$setWindowFields`. The SQL form and the Cypher form refuse the two parts.
+- The span of an evaluation has the count of the unwound rows and the count of the windows.
+
+**Alternatives.**
+
+- A `lag` that takes the sequence of the store for ties. Rejected. The evaluator and SQLite then give different rows, and a change of the store changes the result.
+- A `row number` function. Rejected. It gives ties different numbers, and nothing tells which row is first.
+- Frames with free bounds. Rejected. The three functions answer the known questions, and each frame is one more rule in each form.
+- A window in `compute`. Rejected. An expression of `compute` reads one row.
+
+**Limits.** A document has 4 lists in `unwind` and 20 windows at most. The recursive step of a part has no `unwind` and no `windows`. The pipeline form has no `rank` and no running total with more than one column in `order`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document and new exports. Before 1.0.0, a feature is a PATCH.

@@ -856,6 +856,14 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.PARTS-SAME | A document with queries in a query gives the same rows in the evaluator, in SQLite and through the SQL form. The data has trees and cycles. |
 | QUERY.PARTS-TEXT | The SQL form prints and reads `WITH`, `WITH RECURSIVE`, a SELECT in the place of a table, and `IN (SELECT …)`. |
 | QUERY.PARTS-NAMES | A change to ids and back also changes the names in each query in a query. |
+| QUERY.UNWIND | `unwind` gives one row for each element of a list. A row with no element goes away, and stays one time with `keep`. An element of another type is a cell with no value. |
+| QUERY.WINDOW | A window adds one cell to each row and removes no row. It operates after `where` and `group`, in the partitions of `by` and in the sequence of `order`. A later window can read it. |
+| QUERY.WINDOW-TIES | Rows that `order` does not tell apart are ties. `rank` gives ties one number, with a gap after them. `sum` gives ties one total. `lag` puts ties in the sequence of their other columns. |
+| QUERY.WINDOW-CHECK | A list that is not a column of a stored table, a window with a wrong column and a window out of its place give a problem with their path. A recursive step has no list and no window. |
+| QUERY.WINDOW-SAME | A document with lists and windows gives the same rows in the evaluator, in SQLite and through the pipeline form. The data has ties, cells with no value and bad lists. |
+| QUERY.PIPELINE-WINDOWS | The pipeline form prints and reads `$unwind` and `$setWindowFields` with `$rank`, `$sum` and `$shift`. A window that it cannot tell gives a typed problem. |
+| QUERY.WINDOW-FORMS | `printSql` and `printCypher` refuse a document with `unwind` or `windows`, and the message has the name of the part. |
+| QUERY.WINDOW-NAMES | A change to ids and back also changes the names in `unwind` and `windows`. |
 | QUERY.QUANTILE | `median` and `percentile` give the quantile of the linear method over the cells with a value, and SQLite gives the same value. With no such cell, they give no value. |
 | QUERY.PIPELINE-PARTS | The pipeline form has `union-all`, `median` and `percentile`. `printPipeline` refuses a document with another new part. |
 | QUERY.GROUP | The counts and the sums of the groups add to the totals of the full table. Each group has its own values of the columns of `by`. |
@@ -889,7 +897,7 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.CYPHER-REFUSE | A part of openCypher that the form does not have gives one problem with its place, and the problem names the part. A pattern has 8 steps at most. |
 | QUERY.CYPHER-NAMES | `checkCypher` gives a link, a column or a label that the catalog does not have, with its place in the text. A name that does not exist gets the near names. |
 | QUERY.CYPHER-TELEMETRY | Each check of a Cypher text makes one span and one point of the histogram of the names, with counts only. The span of its expand is a child of its span. |
-| QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. A query with a recursive part also has the count of its steps. The span has no name of a table or a column, and no value. |
+| QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. A query with a recursive part also has the count of its steps. A query with `unwind` has the count of the unwound rows, and a query with `windows` has the count of its windows. The span has no name of a table or a column, and no value. |
 
 ## The package
 

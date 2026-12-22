@@ -502,6 +502,7 @@ QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
 QUERY_COLUMN_TYPES: build/query.d.ts#QUERY_COLUMN_TYPES
 QUERY_COMPILE_SPAN: build/query.d.ts#QUERY_COMPILE_SPAN
 QUERY_FORMAT: build/query.d.ts#QUERY_FORMAT
+QUERY_LIST_TYPE: build/query.d.ts#QUERY_LIST_TYPE
 QUERY_NAMES_DURATION: build/query.d.ts#QUERY_NAMES_DURATION
 QUERY_NAMES_FAILURE_EVENT: build/query.d.ts#QUERY_NAMES_FAILURE_EVENT
 QUERY_SCHEMA: build/query.d.ts#QUERY_SCHEMA
@@ -546,6 +547,8 @@ type QueryTextPlaces: build/query.d.ts#QueryTextPlaces
 type QueryTextProblem: build/query.d.ts#QueryTextProblem
 type QueryTextProblemKind: build/query.d.ts#QueryTextProblemKind
 type QueryTotal: build/query.d.ts#QueryTotal
+type QueryUnwind: build/query.d.ts#QueryUnwind
+type QueryWindow: build/query.d.ts#QueryWindow
 RECURSIVE_OPERATIONS: build/query.d.ts#RECURSIVE_OPERATIONS
 ROW_ID_COLUMN: build/query.d.ts#ROW_ID_COLUMN
 type RecursiveOperation: build/query.d.ts#RecursiveOperation
@@ -565,6 +568,8 @@ type StoredQueryStep: build/query.d.ts#StoredQueryStep
 TOTAL_FUNCTIONS: build/query.d.ts#TOTAL_FUNCTIONS
 type TextPlace: build/query.d.ts#TextPlace
 type TotalFunction: build/query.d.ts#TotalFunction
+WINDOW_FUNCTIONS: build/query.d.ts#WINDOW_FUNCTIONS
+type WindowFunction: build/query.d.ts#WindowFunction
 bindProgram: build/query.d.ts#bindProgram
 bindQuery: build/query.d.ts#bindQuery
 checkCypher: build/query.d.ts#checkCypher
@@ -589,6 +594,7 @@ printSql: build/query.d.ts#printSql
 problemsInText: build/query.d.ts#problemsInText
 readSqliteRows: build/query.d.ts#readSqliteRows
 sqliteCellOf: build/query.d.ts#sqliteCellOf
+sqliteListOf: build/query.d.ts#sqliteListOf
 sqliteStopOf: build/query.d.ts#sqliteStopOf
 tablesOfCatalog: build/query.d.ts#tablesOfCatalog
 tablesOfQuery: build/query.d.ts#tablesOfQuery
@@ -3503,6 +3509,8 @@ export declare const QUERY_ATTRIBUTES: {
   readonly rowsRead: "coeval.query.rows_read";
   readonly rows: "coeval.query.rows";
   readonly recursiveSteps: "coeval.query.recursive_steps";
+  readonly rowsUnwound: "coeval.query.rows_unwound";
+  readonly windows: "coeval.query.windows";
   readonly operation: "coeval.query.operation";
   readonly steps: "coeval.query.steps";
   readonly parameters: "coeval.query.parameters";
@@ -3518,6 +3526,9 @@ export declare const QUERY_COMPILE_SPAN = "coeval.query.compile";
 
 ### build/query.d.ts#QUERY_FORMAT
 export declare const QUERY_FORMAT = "query/1";
+
+### build/query.d.ts#QUERY_LIST_TYPE
+export declare const QUERY_LIST_TYPE = "list";
 
 ### build/query.d.ts#QUERY_NAMES_DURATION
 export declare const QUERY_NAMES_DURATION = "coeval.query.names.duration";
@@ -3535,9 +3546,11 @@ export declare const QUERY_SPAN = "coeval.query.evaluate";
 interface QueryBody {
   readonly from: QueryTable;
   readonly joins?: readonly QueryJoin[] | undefined;
+  readonly unwind?: readonly QueryUnwind[] | undefined;
   readonly compute?: readonly QueryCompute[] | undefined;
   readonly where?: QueryFilter | undefined;
   readonly group?: QueryGroup | undefined;
+  readonly windows?: readonly QueryWindow[] | undefined;
   readonly select?: readonly QuerySelect[] | undefined;
   readonly distinct?: boolean | undefined;
 }
@@ -3554,6 +3567,7 @@ interface QueryCatalogColumn extends QueryCatalogRecord {
   readonly table: string;
   readonly name: string;
   readonly type: string;
+  readonly items?: string | undefined;
   readonly order?: number | undefined;
   readonly link?: string | undefined;
   readonly side?: LinkSide | undefined;
@@ -3627,6 +3641,7 @@ interface QueryField {
   readonly name: string;
   readonly type: string;
   readonly table?: string | undefined;
+  readonly items?: string | undefined;
 }
 
 ### build/query.d.ts#QueryFilter
@@ -3786,6 +3801,22 @@ interface QueryTotal {
   readonly percent?: number | undefined;
 }
 
+### build/query.d.ts#QueryUnwind
+interface QueryUnwind {
+  readonly column: string;
+  readonly as: string;
+  readonly keep?: boolean | undefined;
+}
+
+### build/query.d.ts#QueryWindow
+interface QueryWindow {
+  readonly as: string;
+  readonly fn: WindowFunction;
+  readonly column?: string | undefined;
+  readonly by?: readonly string[] | undefined;
+  readonly order?: readonly QueryOrder[] | undefined;
+}
+
 ### build/query.d.ts#RECURSIVE_OPERATIONS
 export declare const RECURSIVE_OPERATIONS: readonly ["union", "union-all"];
 
@@ -3880,6 +3911,12 @@ interface TextPlace {
 ### build/query.d.ts#TotalFunction
 type TotalFunction = (typeof TOTAL_FUNCTIONS)[number];
 
+### build/query.d.ts#WINDOW_FUNCTIONS
+export declare const WINDOW_FUNCTIONS: readonly ["rank", "sum", "lag"];
+
+### build/query.d.ts#WindowFunction
+type WindowFunction = (typeof WINDOW_FUNCTIONS)[number];
+
 ### build/query.d.ts#bindProgram
 export declare function bindProgram(program: unknown, table: string, catalog: QueryCatalog): RespelledProgram;
 
@@ -3951,6 +3988,9 @@ export declare function readSqliteRows(columns: readonly QueryColumn[], rows: re
 
 ### build/query.d.ts#sqliteCellOf
 export declare function sqliteCellOf(type: QueryColumnType, value: unknown): SqliteParameter | null;
+
+### build/query.d.ts#sqliteListOf
+export declare function sqliteListOf(value: unknown): string | null;
 
 ### build/query.d.ts#sqliteStopOf
 export declare function sqliteStopOf(error: unknown): QueryStop | undefined;

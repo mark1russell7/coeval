@@ -5,7 +5,7 @@
  * - The tracer comes from the global provider of `@opentelemetry/api`. A host starts the provider, for example with `@mark1russell7/otel-ts`.
  *   With no provider, the span does nothing. This module registers nothing.
  * - The span is a child of the active span of the host, for example the span of a procedure call.
- * - The span has the outcome and three counts, and the count of the steps for a recursive query. It has no name of a table or a column, no value and no message of an error.
+ * - The span has the outcome and three counts. A recursive query, a query with `unwind` and a query with `windows` have one more count for that part. It has no name of a table or a column, no value and no message of an error.
  *   Thus the data of a person stays out of the traces. The points and the log records keep the same rule.
  */
 
@@ -29,6 +29,10 @@ export const QUERY_ATTRIBUTES = {
   rows: "coeval.query.rows",
   /** The count of the steps of the recursive parts that gave new rows. Only a query with a recursive part has it. */
   recursiveSteps: "coeval.query.recursive_steps",
+  /** The count of the rows that `unwind` gave. Only a query that made such rows has it. */
+  rowsUnwound: "coeval.query.rows_unwound",
+  /** The count of the windows that the query evaluated. Only a query that evaluated a window has it. */
+  windows: "coeval.query.windows",
   /** The operation between names and ids, a `QueryNameOperation`. */
   operation: "coeval.query.operation",
   /** The count of the steps along links of a document. */
@@ -72,6 +76,8 @@ interface EvaluationFacts {
   readonly rowsRead: number;
   readonly rows: number;
   readonly recursiveSteps?: number | undefined;
+  readonly rowsUnwound?: number;
+  readonly windows?: number;
 }
 
 /** The open span of one evaluation. One of the two functions ends it. */
@@ -84,9 +90,11 @@ interface EvaluationSpan {
 export function evaluationSpan(): EvaluationSpan {
   const span = trace.getTracer(SCOPE).startSpan(QUERY_SPAN);
   return {
-    end: ({ outcome, tables, rowsRead, rows, recursiveSteps }) => {
+    end: ({ outcome, tables, rowsRead, rows, recursiveSteps, rowsUnwound = 0, windows = 0 }) => {
       span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: outcome, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.rowsRead]: rowsRead, [QUERY_ATTRIBUTES.rows]: rows });
       if (recursiveSteps !== undefined) span.setAttribute(QUERY_ATTRIBUTES.recursiveSteps, recursiveSteps);
+      if (rowsUnwound > 0) span.setAttribute(QUERY_ATTRIBUTES.rowsUnwound, rowsUnwound);
+      if (windows > 0) span.setAttribute(QUERY_ATTRIBUTES.windows, windows);
       span.end();
     },
     fail: (error) => {

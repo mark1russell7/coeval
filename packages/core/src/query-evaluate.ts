@@ -4,7 +4,7 @@
  * This code is the oracle of each other evaluator, for example a compiler to SQL. Thus a reader can follow each step, and speed is not its goal.
  * These rules decide the result:
  *
- * - The steps go in this order: `from`, `joins`, `compute`, `where`, `group` (its totals, its `compute`, its `having`), `order`, `limit`, `select`.
+ * - The steps go in this order: `from`, `joins`, `unwind`, `compute`, `where`, `group` (its totals, its `compute`, its `having`), `windows`, `order`, `limit`, `select`.
  *   With `distinct` or `sets`, the order is: the rows of each query, its `select` and its `distinct`, then `sets`, `order` and `limit`.
  * - The named parts of `with` come first, in their order. A query in a query reads no row of the query around it, so it is evaluated one time.
  * - A recursive part keeps the rows of its first query. Then its step reads only the rows of the step before it, again and again, and the part keeps the new rows.
@@ -22,6 +22,9 @@
  *   A division of two whole numbers keeps its fraction.
  * - A total reads only the cells that have a value. With none, `count` gives 0 and each other total gives no value.
  * - With no `by`, all the rows are one group, also when there is no row.
+ * - `unwind` gives the elements of a list in their order, in the place of their row.
+ * - A window keeps the order of the rows. Two rows are ties when no column of its `order` tells them apart. `sum` adds the cells with a value, and with none it gives no value.
+ * - The ties of `lag` go in the ascending order of the other columns, from the first column to the last one. Rows that are equal in each column can change places with no effect.
  * - `median` and `percentile` are the quantiles of the linear method of `@mark1russell7/rigor-statistics`. `median` is the place 50.
  * - The order of values is `compareStorageValues` of the filter language: no value first, and texts by their UTF-16 code units.
  * - A step that makes more rows than the limit stops the query. The result is then a problem, and it has no rows.
@@ -40,11 +43,13 @@ import {
   MAX_QUERY_ROWS,
   MAX_QUERY_STEPS,
   plainFilter,
+  QUERY_LIST_TYPE,
   ROW_ID_COLUMN,
   tablesOfQuery,
   type CheckedBody,
   type FilterLanguage,
   type QueryBody,
+  type QueryColumnType,
   type QueryCell,
   type QueryColumn,
   type QueryCompute,
@@ -60,6 +65,8 @@ import {
   type QueryStop,
   type QueryTable,
   type QueryTotal,
+  type QueryUnwind,
+  type QueryWindow,
   type SetOperation,
 } from "./query-document.ts";
 import { evaluationSpan } from "./query-telemetry.ts";
@@ -200,6 +207,10 @@ class Evaluation {
   recursiveSteps = 0;
   /** The count of the rows that the query read from its tables. A table that it reads two times counts two times. */
   rowsRead = 0;
+  /** The count of the rows that the lists of the query gave. */
+  rowsUnwound = 0;
+  /** The count of the windows that the query evaluated. */
+  windows = 0;
 
   constructor(tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits: QueryLimits, bodies: ReadonlyMap<QueryBody, CheckedBody>, named: readonly QueryPart[]) {
     this.named = new Map(named.map((part) => [part.as, part]));
@@ -274,12 +285,13 @@ class Evaluation {
     }
     const { fields, rows } = this.tables.get(ref.table)!;
     const columns = columnsOfTable(fields);
+    const lists = fields.filter((field) => field.type === QUERY_LIST_TYPE).map((field) => field.name);
     this.guard(rows.length);
     return rows.map((row) => {
       this.guard();
       this.rowsRead += 1;
       const cells = columns.map((column) => [column.name, fieldOf(row.values, column.name)] as const).filter(([, cell], i) => isCellOf(columns[i]!.type, cell));
-      return { [aliasOf(ref)]: { ...Object.fromEntries(cells), [ROW_ID_COLUMN]: row.id } };
+      return { [aliasOf(ref)]: { ...Object.fromEntries([...cells, ...lists.map((name) => [name, fieldOf(row.values, name)] as const)]), [ROW_ID_COLUMN]: row.id } };
     });
   }
 
@@ -304,6 +316,20 @@ class Evaluation {
       for (const row of table) if (!matched.has(row)) result.push(row);
       this.guard(result.length);
     }
+    return result;
+  }
+
+  /** This function gives one row for each element of a list. A cell that is not a list has no element. */
+  unwind(rows: readonly Cells[], { column, as, keep }: QueryUnwind, type: QueryColumnType): Cells[] {
+    const result: Cells[] = [];
+    for (const row of rows) {
+      const list: unknown = cellAt(row, column);
+      const elements: readonly unknown[] = Array.isArray(list) ? list : [];
+      if (elements.length === 0 && keep === true) result.push(row);
+      for (const element of elements) result.push(withCell(row, as, isCellOf(type, element) ? element : undefined));
+      this.guard(result.length);
+    }
+    this.rowsUnwound += result.length;
     return result;
   }
 
@@ -336,6 +362,31 @@ class Evaluation {
     return this.filter(this.compute(totals, group.compute ?? []), group.having);
   }
 
+  /** This function adds the cell of a window to each row. `others` has the columns of the row, which decide the order of the ties of `lag`. */
+  window(rows: readonly Cells[], { as, fn, column, by = [], order = [] }: QueryWindow, others: readonly string[]): Cells[] {
+    this.windows += 1;
+    const { compareStorageValues: compare } = this.filters;
+    const cells: (QueryCell | undefined)[] = [];
+    const placed = rows.map((row, place) => ({ row, place }));
+    const cellOf = (one: (typeof placed)[number], name: string): QueryCell | undefined => cellAt(one.row, name);
+    const sorted = fn === "lag" ? [...order, ...others.map((name) => ({ column: name }))] : order;
+    for (const partition of Map.groupBy(placed, ({ row }) => keyOf(row, by)).values()) {
+      const all = this.order(partition, sorted, cellOf);
+      let sum: number | undefined;
+      for (let start = 0, end = 0; start < all.length; start = end) {
+        // The rows from start to end are ties.
+        while (end < all.length && order.every((one) => compare(cellOf(all[start]!, one.column), cellOf(all[end]!, one.column)) === 0)) end += 1;
+        const ties = all.slice(start, end);
+        if (fn === "sum") for (const one of ties) sum = cellOf(one, column!) === undefined ? sum : (sum ?? 0) + (cellOf(one, column!) as number);
+        for (const [i, { place }] of ties.entries()) {
+          const before = all[start + i - 1];
+          cells[place] = fn === "rank" ? start + 1 : fn === "sum" ? sum === undefined ? undefined : finite(sum) : before && cellOf(before, column!);
+        }
+      }
+    }
+    return rows.map((row, i) => withCell(row, as, cells[i]));
+  }
+
   /** This function sorts rows. `cellOf` gives the cell of a column of `order` in one row. */
   order<T>(rows: readonly T[], order: readonly QueryOrder[], cellOf: (row: T, column: string) => QueryCell | undefined): T[] {
     this.guard();
@@ -348,13 +399,21 @@ class Evaluation {
     });
   }
 
-  /** This function gives the rows of one query before its order: `from`, `joins`, `compute`, `where` and `group`. */
+  /** This function gives the rows of one query before its order: `from`, `joins`, `unwind`, `compute`, `where`, `group` and `windows`. */
   rows(query: QueryBody): readonly Cells[] {
     let rows: readonly Cells[] = this.read(query.from);
     for (const join of query.joins ?? []) rows = this.join(rows, join);
+    const { elements, cells } = this.bodies.get(query)!;
+    for (const [i, one] of (query.unwind ?? []).entries()) rows = this.unwind(rows, one, elements[i]!);
     rows = this.compute(rows, query.compute ?? []);
     rows = this.filter(rows, query.where);
-    return query.group === undefined ? rows : this.group(rows, query.group);
+    if (query.group !== undefined) rows = this.group(rows, query.group);
+    const columns = [...cells];
+    for (const one of query.windows ?? []) {
+      rows = this.window(rows, one, columns);
+      columns.push(one.as);
+    }
+    return rows;
   }
 
   /** This function gives the rows of the result of one query: the cells of its columns, one time for equal rows with `distinct`. */
@@ -402,6 +461,8 @@ export function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryT
       rowsRead: steps.rowsRead,
       rows: result.ok ? result.rows.length : 0,
       recursiveSteps: recursive ? steps.recursiveSteps : undefined,
+      rowsUnwound: steps.rowsUnwound,
+      windows: steps.windows,
     });
     return result;
   } catch (error) {
