@@ -1977,9 +1977,9 @@ type Root = (typeof ROOTS)[number];
 ### build/index.d.ts#RootTypes
 interface RootTypes {
   readonly names?: Readonly<Record<string, ValueType>>;
-  readonly self?: ValueType;
+  readonly self?: ValueType | PathTypes;
   readonly world?: ValueType | PathTypes;
-  readonly event?: ValueType;
+  readonly event?: ValueType | PathTypes;
 }
 
 ### build/index.d.ts#Run
@@ -2586,6 +2586,7 @@ interface TypeRule {
   readonly synth: (input: TypeInput, report: (problem: TypeProblem) => void) => ValueType;
   readonly declared?: () => readonly Declared[];
   readonly first?: string;
+  readonly attributes?: true;
   readonly usesProofs?: boolean;
   readonly reads?: (input: TypeInput) => readonly string[] | undefined;
   readonly proves?: (input: TypeInput) => Proven;

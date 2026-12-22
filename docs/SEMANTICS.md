@@ -998,7 +998,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | CLASSIFY.*, GEN.*, CODEC.*, SYNTAX.*, STEPS.*, LAYERS.*, VER.*, QUERY.*, PKG.* | They are tools beside the evaluation: they make, read, write or compare documents. |
 | STATIC.*, TYPE.*, FACTS.*, ORDER.*, GRAPH.*, EXT.TYPE | They are the static kit. Each one is an abstract version of a rule of this page. |
 | VERB.CHECK, VERB.EFFECTS, RUN.DRIVES, RUN.CAN-WAIT, CAP.DECLARED, CAP.PERMITS, CAP.EFFECTS-OF, CAP.EFFECTS-SOUND, CAP.OWN-EFFECTS | They tell what `check` finds about effects and waits before a run. |
-| TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK | They tell what `check` finds about a tree before a run. |
+| TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
 | TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, FORMULA.SPEED, WORK.KEEPS | They tell when the plan compiles, what it keeps and how fast it is. SIM-PLAN gives its meaning. |

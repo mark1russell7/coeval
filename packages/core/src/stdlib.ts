@@ -35,7 +35,8 @@ import {
   equationType,
   lookupKind,
 } from "./world.ts";
-import { STD_DOMAINS } from "./types.ts";
+import { type ValueType, STD_DOMAINS, plainType } from "./types.ts";
+import type { PathTypes, TypeInput, TypeRule } from "./typing.ts";
 import type { SyntaxProfile } from "./syntax.ts";
 
 /**
@@ -274,6 +275,58 @@ function dataOf(type: "number" | "string" | "boolean"): Evaluator {
       : fail("#VALUE!", `The value must be a ${type === "string" ? "text" : type}.`);
 }
 
+/** The names of `ownParts`, for each document of a check. */
+const OWN_PARTS = /* @__PURE__ */ new WeakMap<TypeInput, ReadonlySet<string>>();
+
+/**
+ * This function gives the names of the own parts of a node whose type is the type of each read. A demand in a cycle gets
+ * an approximation of a circular attribute, and its start value can have another type. Thus such a part is not in it.
+ */
+function ownParts(input: TypeInput): ReadonlySet<string> {
+  let names = OWN_PARTS.get(input);
+  if (names === undefined) {
+    const { tree } = contractOf(input.machine, input.typePath);
+    const all = input.paths.flatMap((path) => (path.length === 1 ? [String(path[0])] : []));
+    names = new Set(all.filter((name) => entryOf(tree?.attributes, name)?.circular === undefined));
+    OWN_PARTS.set(input, names);
+  }
+  return names;
+}
+
+/**
+ * The type rule of a node of the decorated tree (TREE.TYPE-SELF, D287). Each part reads the types of the node from
+ * `self` on demand. An own part has the type that the check gave it before. The path `parent` has the types of the
+ * `self` around the node. A path to each other attribute has the type `unknown`.
+ *
+ * Inside an attribute of an open tree, the node gives its host thing. Thus the document has a type only when its `self`
+ * is not a node. The type is then the record of the JSON of its own parts (TREE.TYPE-RESULT).
+ */
+const NODE_RULE: TypeRule = /* @__PURE__ */ Object.freeze({
+  attributes: true,
+  part: (input) => {
+    const own = ownParts(input);
+    const self: PathTypes = (path) => {
+      const [step, ...rest] = path;
+      // A path to the node gives its JSON, and only a run knows the values of the parts.
+      if (step === undefined) return undefined;
+      if (step === "type") return "text";
+      if (step === "parent") {
+        const above = input.rootPath(["self", ...rest]);
+        return above.keys === 0 ? undefined : "missing" in above ? { missing: above.missing } : above.type;
+      }
+      return own.has(step) ? input.typeOf([step]) : "unknown";
+    };
+    return { roots: { self } };
+  },
+  synth: (input) => {
+    const domains = input.machine.domains;
+    if (plainType(input.rootType("self"), domains) === "unknown" || input.paths.some((path) => path.length !== 1)) return "unknown";
+    const fields: Record<string, ValueType> = {};
+    for (const path of input.paths) putField(fields, String(path[0]), plainType(input.typeOf(path), domains));
+    return { record: fields, closed: true };
+  },
+} satisfies TypeRule);
+
 /** The code of the evaluators of the standard world, by name. */
 export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
   "data.number": /* @__PURE__ */ dataOf("number"),
@@ -315,7 +368,7 @@ export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
       };
     },
   },
-  "tree.node": (input) => treeNode(input, undefined),
+  "tree.node": /* @__PURE__ */ Object.assign((input: EvalInput) => treeNode(input, undefined), { type: NODE_RULE }),
 };
 
 /*
@@ -448,7 +501,7 @@ export interface TreeOptions {
  */
 export function treeNodeEvaluator(options: TreeOptions = {}): Evaluator {
   const host = options.cell;
-  return host === undefined ? (STD_EVALUATORS["tree.node"] as Evaluator) : (input: EvalInput) => treeNode(input, host);
+  return host === undefined ? (STD_EVALUATORS["tree.node"] as Evaluator) : Object.assign((input: EvalInput) => treeNode(input, host), { type: NODE_RULE });
 }
 
 /**

@@ -7778,20 +7778,20 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** None: the package code does not change.
 
-## D286 (2026-12-22): a function gives the types of the paths into the world on demand
+## D286 (2026-12-22): a function gives the types of the paths into a root on demand
 
 **Context.** D28 has one type for the whole root `world`, and it left a function of a path for later. A large store has a schema of many tables. A host then makes and examines the type of each table for a check that reads one of them.
 
 **The decision.**
 
-- The type of `world` in `rootTypes` is a value type, as before, or a function `PathTypes`. A value type is JSON data, thus a function is not a value type.
-- The check asks for the keys below `world` from the shortest path to the full path. It stops at the first answer. The rules of D28 decide each step after the answer.
+- The type of `self`, `world` or `event` in `rootTypes` is a value type, as before, or a function `PathTypes`. A value type is JSON data, thus a function is not a value type.
+- The check asks for the keys below the root from the shortest path to the full path. It stops at the first answer. The rules of D28 decide each step after the answer.
 - The answer `undefined` asks for one more key. The answer `{ missing }` tells that the path reaches nothing, and the reference gets the issue of TYPE.CLOSED.
-- A check keeps each answer, thus it asks one time for each path. A document without a reference into the world asks nothing.
+- A check keeps each answer, thus it asks one time for each path. A document without a reference into the root asks nothing.
 - A bad type and an error of the function give one issue at the first reference that asks. The path then reads as `unknown`.
 - A proof of a branch narrows each answer at its path or above it (STATIC.OCCURRENCE). A proof of a shorter path has no type to narrow.
-- A rule reads such a type with `TypeInput.rootPath`. For a world on demand, `rootType("world")` gives `unknown`. Thus a rule from before this decision stays sound.
-- A rule can also give its parts a function as the type of `world` in `PartType.roots`.
+- A rule reads such a type with `TypeInput.rootPath`. For a root on demand, `rootType` gives `unknown`. Thus a rule from before this decision stays sound.
+- A rule can also give its parts a function as the type of a root in `PartType.roots`. The rule of a node of the tree does this (D287).
 
 **Limits.**
 
@@ -7802,7 +7802,35 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Alternatives.**
 
 - One question with the full path. Rejected. Each path of a table then needs its own answer, and the function repeats the rules of lists, unions and domains.
-- A function for each root. Rejected. The values of `self` and `event` are small, and no host asked for it.
+- A function for `world` only. Rejected. The type rule of the tree gives the types of `self` on demand too (D287).
 - A question that gives a promise. Rejected. `check` gives its result at once, and an editor calls it for each key press.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a new type, a new method of `TypeInput` and a wider option. Before 1.0.0, a feature is a PATCH.
+
+## D287 (2026-12-22): a node of the tree gives its parts the types of `self`
+
+**Context.** The parts of a node had `unknown` roots, because the tree kit had no type rule. Thus a formula in an attribute knew no type of a different attribute, and the check found no error there.
+
+**The decision.**
+
+- The evaluator `tree.node` has a type rule. The rule gives each part a function `PathTypes` as the type of `self` (D286).
+- A path to a part of the same node has the type of that part. The path `type` has the type text.
+- A path through `parent` has the types of the `self` around the node. At the top, that is the type of `self` that the host gives.
+- A type rule can have `attributes: true`. The check then types each part after the parts that it reads from `self`. The pass stays linear in the size of the document.
+- The node has a type only when its `self` has a type that is not a node. The document then gives the JSON of the node, a closed record of its parts.
+- A kind of an application that uses `tree.node` or `treeNodeEvaluator` gets the rule with no change.
+
+**Limits.** These paths have the type `unknown`, and the check finds no issue there.
+
+- An attribute that an equation, a copy, a fold, a default, a collection or a forwarded node gives.
+- A circular attribute, because a demand in the cycle can read its start value. A cycle of other parts leaves one part of the cycle `unknown`.
+- A node as a value: `children`, a part of `children` that the check did not type before, and the result of a walker.
+- The steps `nearest`, `tree.named` and `tree.at`. They have no type rule.
+
+**Alternatives.**
+
+- A closed record of the parts as the type of `self`. Rejected. The contract of a kind, its equations and the ladder give more names, thus a correct document gets an issue.
+- The types of the equations of a contract. Later. An equation belongs to the machine, and the check of one document does not type it.
+- A second pass for a cycle of parts. Rejected. A cycle that is not circular is `#CYCLE!` in a run.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. A check with `types: true` can give an issue in a node that it accepted before. Before 1.0.0, such a change is a MINOR.

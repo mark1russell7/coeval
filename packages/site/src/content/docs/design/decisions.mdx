@@ -239,7 +239,8 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D273 | The builder and the run view are catalog components. Each has a record and a mount, and each edit of the builder is an event with the typed change and the new document (W57). |
 | D274 | Each workflow run has a span tree of its jobs and steps, and a resume continues the trace of the run (W60). |
 | D285 | The semantics page names each row of `SPEC.md` without a rule, and the laws of the merge state three limits of a nested merge (K291). |
-| D286 | A function gives the types of the paths into the world on demand. The check asks only for the paths that a reference reads (K71). |
+| D286 | A function gives the types of the paths into a root on demand. The check asks only for the paths that a reference reads (K71). |
+| D287 | A node of the tree gives its parts the types of `self`: its own parts, and the types of the `self` around it at `parent` (K74). |
 
 ## Open
 
