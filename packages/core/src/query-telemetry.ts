@@ -1,5 +1,5 @@
 /**
- * The telemetry of the entry `/query`: one span for each evaluation, and one span for each compile to SQL for SQLite.
+ * The telemetry of the entry `/query`: one span for each evaluation, each change of an incremental plan, and each compile to SQL for SQLite.
  * Each change between names and ids (query-names.ts) has one span and one point of a histogram, and a log record for a thrown error.
  *
  * - The tracer comes from the global provider of `@opentelemetry/api`. A host starts the provider, for example with `@mark1russell7/otel-ts`.
@@ -9,7 +9,7 @@
  *   Thus the data of a person stays out of the traces. The points and the log records keep the same rule.
  */
 
-import { context, logs, metrics, SeverityNumber, SpanStatusCode, trace, type Attributes, type Histogram, type MeterProvider } from "@opentelemetry/api";
+import { context, logs, metrics, SeverityNumber, SpanStatusCode, trace, type Attributes, type Histogram, type MeterProvider, type Span } from "@opentelemetry/api";
 
 /** The name of the tracer, the meter and the logger of the entry. */
 const SCOPE = "@mark1russell7/coeval";
@@ -33,6 +33,12 @@ export const QUERY_ATTRIBUTES = {
   rowsUnwound: "coeval.query.rows_unwound",
   /** The count of the windows that the query evaluated. Only a query that evaluated a window has it. */
   windows: "coeval.query.windows",
+  /** The count of the joined rows that a change of an incremental plan added, replaced or removed. */
+  rowsJoined: "coeval.query.rows_joined",
+  /** The count of the groups that a change of an incremental plan computed again. */
+  groups: "coeval.query.groups",
+  /** This value is true when an incremental plan read all the rows of its tables: at its start, and after a stop. */
+  full: "coeval.query.full",
   /** The operation between names and ids, a `QueryNameOperation`. */
   operation: "coeval.query.operation",
   /** The count of the steps along links of a document. */
@@ -44,6 +50,9 @@ export const QUERY_ATTRIBUTES = {
   /** The class of a thrown error, as in the semantic conventions of OpenTelemetry. */
   error: "error.type",
 } as const;
+
+/** The name of the span of one change of an incremental plan. */
+export const QUERY_APPLY_SPAN = "coeval.query.apply";
 
 /** The name of the span of one compile to SQL for SQLite. */
 export const QUERY_COMPILE_SPAN = "coeval.query.compile";
@@ -80,6 +89,13 @@ interface EvaluationFacts {
   readonly windows?: number;
 }
 
+/** This function ends the span of an operation that threw. The span has the class of the error, and not its message. */
+function failed(span: Span, error: unknown): void {
+  span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: error instanceof Error ? error.name : "_OTHER" });
+  span.setStatus({ code: SpanStatusCode.ERROR });
+  span.end();
+}
+
 /** The open span of one evaluation. One of the two functions ends it. */
 interface EvaluationSpan {
   readonly end: (facts: EvaluationFacts) => void;
@@ -97,11 +113,36 @@ export function evaluationSpan(): EvaluationSpan {
       if (windows > 0) span.setAttribute(QUERY_ATTRIBUTES.windows, windows);
       span.end();
     },
-    fail: (error) => {
-      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: error instanceof Error ? error.name : "_OTHER" });
-      span.setStatus({ code: SpanStatusCode.ERROR });
+    fail: (error) => failed(span, error),
+  };
+}
+
+/** The facts of a change of an incremental plan that came to its end. */
+interface ApplyFacts {
+  readonly outcome: "done" | "stopped";
+  readonly tables: number;
+  readonly rowsRead: number;
+  readonly rows: number;
+  readonly rowsJoined: number;
+  readonly groups: number;
+  readonly full: boolean;
+}
+
+/** The open span of one change of an incremental plan. One of the two functions ends it. */
+interface ApplySpan {
+  readonly end: (facts: ApplyFacts) => void;
+  readonly fail: (error: unknown) => void;
+}
+
+/** This function starts the span of one change of an incremental plan. The span has counts only, as the span of an evaluation. */
+export function applySpan(): ApplySpan {
+  const span = trace.getTracer(SCOPE).startSpan(QUERY_APPLY_SPAN);
+  return {
+    end: (facts) => {
+      for (const [name, value] of Object.entries(facts)) span.setAttribute(QUERY_ATTRIBUTES[name as keyof ApplyFacts], value);
       span.end();
     },
+    fail: (error) => failed(span, error),
   };
 }
 
@@ -126,11 +167,7 @@ export function compileSpan(): CompileSpan {
       span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: outcome, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.parameters]: parameters });
       span.end();
     },
-    fail: (error) => {
-      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: error instanceof Error ? error.name : "_OTHER" });
-      span.setStatus({ code: SpanStatusCode.ERROR });
-      span.end();
-    },
+    fail: (error) => failed(span, error),
   };
 }
 

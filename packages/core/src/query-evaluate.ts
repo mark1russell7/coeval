@@ -94,7 +94,7 @@ export interface QueryLimits {
 }
 
 /** The cells of one row during the query: a record for each table, and a cell for each computed column and total. A cell with no value has no key. */
-type Cells = Readonly<Record<string, unknown>>;
+export type Cells = Readonly<Record<string, unknown>>;
 
 class Stopped extends Error {
   readonly limit: QueryStop;
@@ -129,24 +129,24 @@ function unique(rows: readonly Tuple[]): Tuple[] {
 }
 
 /** This function gives the cell of a column, for example `parts.name` or `cost`. No value gives undefined. */
-function cellAt(row: Cells, column: string): QueryCell | undefined {
+export function cellAt(row: Cells, column: string): QueryCell | undefined {
   return column.split(".").reduce<unknown>((value, key) => fieldOf(value, key), row) as QueryCell | undefined;
 }
 
 /** This function gives a row with one more cell. No value adds no key. */
-function withCell(row: Cells, column: string, cell: QueryCell | undefined): Cells {
+export function withCell(row: Cells, column: string, cell: QueryCell | undefined): Cells {
   if (cell === undefined) return row;
   const [first, second] = column.split(".") as [string, string?];
   return { ...row, [first]: second === undefined ? cell : { ...(fieldOf(row, first) as Cells | undefined), [second]: cell } };
 }
 
 /** This function gives one text for equal lists of cells. A cell with no value is `null` in it. */
-function keyOf(row: Cells, columns: readonly string[]): string {
+export function keyOf(row: Cells, columns: readonly string[]): string {
   return JSON.stringify(columns.map((column) => cellAt(row, column) ?? null));
 }
 
 /** This function gives a number that JSON can hold, or no value. The value -0 becomes 0. */
-function finite(value: number): number | undefined {
+export function finite(value: number): number | undefined {
   return Number.isFinite(value) ? value + 0 : undefined;
 }
 
@@ -169,7 +169,7 @@ function valueOf(expression: QueryExpression, row: Cells): QueryCell | undefined
 }
 
 /** This function gives a total of a group. The checks of the document hold the types: `sum`, `mean`, `median` and `percentile` read only numbers. */
-function totalOf(total: QueryTotal, rows: readonly Cells[], compare: FilterLanguage["compareStorageValues"]): QueryCell | undefined {
+export function totalOf(total: QueryTotal, rows: readonly Cells[], compare: FilterLanguage["compareStorageValues"]): QueryCell | undefined {
   const { column, fn, percent } = total;
   if (column === undefined) return rows.length;
   const cells = rows.map((row) => cellAt(row, column)).filter((cell) => cell !== undefined);
@@ -191,8 +191,11 @@ function totalOf(total: QueryTotal, rows: readonly Cells[], compare: FilterLangu
   }
 }
 
-/** The steps of one query. Each step examines the two limits. */
-class Evaluation {
+/**
+ * The steps of one query. Each step examines the two limits.
+ * The incremental plan (query-incremental.ts) uses the same steps on the rows that changed, so the rules of a query have one copy.
+ */
+export class Evaluation {
   private readonly tables: ReadonlyMap<string, QueryTableData>;
   private readonly filters: FilterLanguage;
   private readonly limits: QueryLimits;
@@ -221,7 +224,7 @@ class Evaluation {
   }
 
   /** This function stops the query when its time is at its end, or when a step has too many rows. */
-  private guard(rows = 0): void {
+  guard(rows = 0): void {
     if (rows > (this.limits.rows ?? MAX_QUERY_ROWS)) throw new Stopped("rows");
     if (this.limits.expired?.() === true) throw new Stopped("time");
   }
@@ -284,15 +287,20 @@ class Evaluation {
       });
     }
     const { fields, rows } = this.tables.get(ref.table)!;
+    this.guard(rows.length);
+    return rows.map(this.readerOf(ref, fields));
+  }
+
+  /** This function gives the read of one row of a table of the store. */
+  readerOf(ref: QueryTable, fields: readonly QueryField[]): (row: QueryRow) => Cells {
     const columns = columnsOfTable(fields);
     const lists = fields.filter((field) => field.type === QUERY_LIST_TYPE).map((field) => field.name);
-    this.guard(rows.length);
-    return rows.map((row) => {
+    return (row) => {
       this.guard();
       this.rowsRead += 1;
       const cells = columns.map((column) => [column.name, fieldOf(row.values, column.name)] as const).filter(([, cell], i) => isCellOf(columns[i]!.type, cell));
       return { [aliasOf(ref)]: { ...Object.fromEntries([...cells, ...lists.map((name) => [name, fieldOf(row.values, name)] as const)]), [ROW_ID_COLUMN]: row.id } };
-    });
+    };
   }
 
   join(rows: readonly Cells[], join: QueryJoin): Cells[] {
@@ -351,6 +359,7 @@ class Evaluation {
     });
   }
 
+  /** This function gives one row for each group: the cells of `by` and the totals. */
   group(rows: readonly Cells[], group: QueryGroup): readonly Cells[] {
     const by = group.by ?? [];
     const groups = by.length === 0 ? [rows] : [...Map.groupBy(rows, (row) => keyOf(row, by)).values()];
@@ -359,7 +368,7 @@ class Evaluation {
       const key = by.reduce<Cells>((cells, column) => withCell(cells, column, cellAt(members[0]!, column)), {});
       return (group.totals ?? []).reduce<Cells>((cells, total) => withCell(cells, total.as, totalOf(total, members, this.filters.compareStorageValues)), key);
     });
-    return this.filter(this.compute(totals, group.compute ?? []), group.having);
+    return totals;
   }
 
   /** This function adds the cell of a window to each row. `others` has the columns of the row, which decide the order of the ties of `lag`. */
@@ -403,12 +412,22 @@ class Evaluation {
   rows(query: QueryBody): readonly Cells[] {
     let rows: readonly Cells[] = this.read(query.from);
     for (const join of query.joins ?? []) rows = this.join(rows, join);
-    const { elements, cells } = this.bodies.get(query)!;
+    rows = this.passed(query, rows);
+    return this.finished(query, query.group === undefined ? rows : this.group(rows, query.group));
+  }
+
+  /** This function does the steps on each joined row alone: `unwind`, `compute` and `where`. */
+  passed(query: QueryBody, joined: readonly Cells[]): readonly Cells[] {
+    const { elements } = this.bodies.get(query)!;
+    let rows = joined;
     for (const [i, one] of (query.unwind ?? []).entries()) rows = this.unwind(rows, one, elements[i]!);
-    rows = this.compute(rows, query.compute ?? []);
-    rows = this.filter(rows, query.where);
-    if (query.group !== undefined) rows = this.group(rows, query.group);
-    const columns = [...cells];
+    return this.filter(this.compute(rows, query.compute ?? []), query.where);
+  }
+
+  /** This function does the steps after the totals: the `compute` and the `having` of the groups, and `windows`. */
+  finished(query: QueryBody, grouped: readonly Cells[]): readonly Cells[] {
+    let rows = query.group === undefined ? grouped : this.filter(this.compute(grouped, query.group.compute ?? []), query.group.having);
+    const columns = [...this.bodies.get(query)!.cells];
     for (const one of query.windows ?? []) {
       rows = this.window(rows, one, columns);
       columns.push(one.as);
@@ -417,9 +436,9 @@ class Evaluation {
   }
 
   /** This function gives the rows of the result of one query: the cells of its columns, one time for equal rows with `distinct`. */
-  result(query: QueryBody): Tuple[] {
+  result(query: QueryBody, all: readonly Cells[] = this.rows(query)): Tuple[] {
     const { sources } = this.bodies.get(query)!;
-    const rows = this.rows(query).map((row) => sources.map((column) => cellAt(row, column)));
+    const rows = all.map((row) => sources.map((column) => cellAt(row, column)));
     return query.distinct === true ? unique(rows) : rows;
   }
 
@@ -453,7 +472,7 @@ export function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryT
     }
     const { query, columns, bodies } = checked;
     const steps = new Evaluation(tables, filters, limits, bodies, query.with ?? []);
-    const result = resultOf(query, columns, bodies.get(query)!.sources, steps, limits);
+    const result = resultOf(query, columns, bodies.get(query)!.sources, steps, limits, () => steps.rows(query));
     const recursive = query.with?.some((part) => part.recursive !== undefined) === true;
     span.end({
       outcome: result.ok ? "done" : "stopped",
@@ -472,22 +491,22 @@ export function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryT
 }
 
 /** This function gives the rows of the result of a good document, each with the cells of its columns. `own` has the source of each column. */
-function tuplesOf(query: QueryDocument, own: readonly string[], steps: Evaluation): readonly Tuple[] {
+function tuplesOf(query: QueryDocument, own: readonly string[], steps: Evaluation, all: readonly Cells[]): readonly Tuple[] {
   const order = query.order ?? [];
   if (query.distinct !== true && query.sets === undefined) {
     // The order can read a column that the result does not have, so it comes before the columns of the result.
-    const rows = steps.order(steps.rows(query), order, cellAt).slice(0, query.limit);
+    const rows = steps.order(all, order, cellAt).slice(0, query.limit);
     return rows.map((row) => own.map((column) => cellAt(row, column)));
   }
-  let rows = steps.result(query);
+  let rows = steps.result(query, all);
   for (const set of query.sets ?? []) rows = steps.combine(rows, set.op, steps.result(set.query));
   return steps.order(rows, order, (row, column) => row[own.indexOf(column)]).slice(0, query.limit);
 }
 
-/** This function does the steps of a good document. A limit that stops a step gives a problem. */
-function resultOf(query: QueryDocument, columns: readonly QueryColumn[], sources: readonly string[], steps: Evaluation, limits: QueryLimits): QueryResult {
+/** This function does the last steps of a good document on the rows of `rowsOf`: `distinct`, `sets`, `order`, `limit` and `select`. A limit that stops a step, also a step of `rowsOf`, gives a problem. */
+export function resultOf(query: QueryDocument, columns: readonly QueryColumn[], sources: readonly string[], steps: Evaluation, limits: QueryLimits, rowsOf: () => readonly Cells[]): QueryResult {
   try {
-    const rows = tuplesOf(query, sources, steps);
+    const rows = tuplesOf(query, sources, steps, rowsOf());
     return { ok: true, columns, rows: rows.map((row) => Object.fromEntries(columns.map((column, i) => [column.name, row[i] ?? null]))) };
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;

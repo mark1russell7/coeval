@@ -7812,3 +7812,31 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** A document has 4 lists in `unwind` and 20 windows at most. The recursive step of a part has no `unwind` and no `windows`. The pipeline form has no `rank` and no running total with more than one column in `order`.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document and new exports. Before 1.0.0, a feature is a PATCH.
+
+## D343 (2026-12-22): a kept query changes with its rows, and the evaluator stays its oracle
+
+**Context.** A page keeps the result of a query and shows it again after each change of a row. A full evaluation reads all the rows for that, and its time grows with the table. A plan for one table with groups is known, but most kept queries join two tables or more.
+
+**The decision.**
+
+- `startIncremental` gives a plan with the state of one query. `apply` takes the changed rows of each table and gives the new result.
+- Each join keeps its two sides by the key of the join. A changed row finds its partners there, on each side of the join.
+- A left join also keeps the rows with no partner. The first partner replaces such a row, and the row comes back after the last partner goes.
+- Each group keeps its joined rows and the state of its totals. A total goes forward and back while it stays exact. Else the plan reads the rows of that group again.
+- The steps on one row and the steps after the totals are functions of the evaluator. The plan calls them, so `where`, `compute`, `having` and `windows` have one copy of their rules.
+- The result is equal to `evaluateQuery` over the rows in the order of their ids. A set of rows has no other order that a change keeps.
+- A limit stops the plan when it stops the evaluator. The next change then computes the result again from all the rows, so a caller has no repair to make.
+- The plan has no I/O. The filter language and the rows are inputs, as in the evaluator.
+- Each change makes the span `coeval.query.apply`, with counts only.
+- The bench `bench/incremental.ts` has a gate for one changed row against the full evaluation. The limits of the ratio are 0.25 at 1,000 rows and 0.01 at 100,000 rows.
+
+**Alternatives.**
+
+- A plan that evaluates the query again for the groups of a changed row. Rejected. It must find the rows of a group in each table, and that is the index of the join again.
+- A tree of general operators with counts for each row. Rejected. It also needs an order for the rows, and the state of the groups does the same work with less code.
+- A sum that always goes forward and back. Rejected. A sum of fractions depends on the order of the rows, so the result differs from the evaluator in its last digits.
+- A limit of time in place of a ratio. Rejected. It depends on the machine.
+
+**Limits.** The plan has no `with`, no `sets`, no query in a query, no right or full join and no `unwind`. It needs a `group`. The plan keeps all the rows of its tables and all the joined rows in memory. A sum with fractions reads all the rows of the changed group. The limits of the ratio come from one local run (0.02 and 0.0002), and the first runs in CI confirm or change them.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports of the entry `/query`. Before 1.0.0, a feature is a PATCH.

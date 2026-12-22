@@ -481,6 +481,9 @@ FILTER_POLICY: build/query.d.ts#FILTER_POLICY
 type FilterLanguage: build/query.d.ts#FilterLanguage
 type FilterOperator: build/query.d.ts#FilterOperator
 type FilterPolicy: build/query.d.ts#FilterPolicy
+type IncrementalFit: build/query.d.ts#IncrementalFit
+type IncrementalQuery: build/query.d.ts#IncrementalQuery
+type IncrementalStart: build/query.d.ts#IncrementalStart
 JOIN_KINDS: build/query.d.ts#JOIN_KINDS
 type JoinKind: build/query.d.ts#JoinKind
 LINK_SIDES: build/query.d.ts#LINK_SIDES
@@ -498,6 +501,7 @@ type ParsedCypher: build/query.d.ts#ParsedCypher
 type ParsedQuery: build/query.d.ts#ParsedQuery
 type ParsedQueryText: build/query.d.ts#ParsedQueryText
 type ParsedText: build/query.d.ts#ParsedText
+QUERY_APPLY_SPAN: build/query.d.ts#QUERY_APPLY_SPAN
 QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
 QUERY_COLUMN_TYPES: build/query.d.ts#QUERY_COLUMN_TYPES
 QUERY_COMPILE_SPAN: build/query.d.ts#QUERY_COMPILE_SPAN
@@ -535,6 +539,7 @@ type QueryProblem: build/query.d.ts#QueryProblem
 type QueryRecursion: build/query.d.ts#QueryRecursion
 type QueryResult: build/query.d.ts#QueryResult
 type QueryRow: build/query.d.ts#QueryRow
+type QueryRowChange: build/query.d.ts#QueryRowChange
 type QuerySelect: build/query.d.ts#QuerySelect
 type QuerySet: build/query.d.ts#QuerySet
 type QuerySpelling: build/query.d.ts#QuerySpelling
@@ -577,6 +582,7 @@ checkQuery: build/query.d.ts#checkQuery
 compileSqlite: build/query.d.ts#compileSqlite
 evaluateQuery: build/query.d.ts#evaluateQuery
 expandQuery: build/query.d.ts#expandQuery
+incrementalFit: build/query.d.ts#incrementalFit
 isCellOf: build/query.d.ts#isCellOf
 joinOfLink: build/query.d.ts#joinOfLink
 linksOfQuery: build/query.d.ts#linksOfQuery
@@ -593,9 +599,11 @@ printPipeline: build/query.d.ts#printPipeline
 printSql: build/query.d.ts#printSql
 problemsInText: build/query.d.ts#problemsInText
 readSqliteRows: build/query.d.ts#readSqliteRows
+rowChangesOf: build/query.d.ts#rowChangesOf
 sqliteCellOf: build/query.d.ts#sqliteCellOf
 sqliteListOf: build/query.d.ts#sqliteListOf
 sqliteStopOf: build/query.d.ts#sqliteStopOf
+startIncremental: build/query.d.ts#startIncremental
 tablesOfCatalog: build/query.d.ts#tablesOfCatalog
 tablesOfQuery: build/query.d.ts#tablesOfQuery
 
@@ -3422,6 +3430,35 @@ interface FilterPolicy {
   readonly operators: readonly FilterOperator[];
 }
 
+### build/query.d.ts#IncrementalFit
+type IncrementalFit = {
+  readonly ok: true;
+} | {
+  readonly ok: false;
+  readonly part: string;
+};
+
+### build/query.d.ts#IncrementalQuery
+interface IncrementalQuery {
+  readonly query: QueryDocument;
+  readonly columns: readonly QueryColumn[];
+  readonly result: QueryResult;
+  readonly rowsOf: (table: string) => ReadonlyMap<string, QueryRow>;
+  readonly apply: (changes: ReadonlyMap<string, readonly QueryRowChange[]>, limits?: QueryLimits) => QueryResult;
+}
+
+### build/query.d.ts#IncrementalStart
+type IncrementalStart = {
+  readonly ok: true;
+  readonly plan: IncrementalQuery;
+} | {
+  readonly ok: false;
+  readonly part: string;
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryProblem[];
+};
+
 ### build/query.d.ts#JOIN_KINDS
 export declare const JOIN_KINDS: readonly ["inner", "left", "right", "full"];
 
@@ -3502,6 +3539,9 @@ type ParsedText<T> = {
   readonly problems: readonly QueryTextProblem[];
 };
 
+### build/query.d.ts#QUERY_APPLY_SPAN
+export declare const QUERY_APPLY_SPAN = "coeval.query.apply";
+
 ### build/query.d.ts#QUERY_ATTRIBUTES
 export declare const QUERY_ATTRIBUTES: {
   readonly outcome: "coeval.query.outcome";
@@ -3511,6 +3551,9 @@ export declare const QUERY_ATTRIBUTES: {
   readonly recursiveSteps: "coeval.query.recursive_steps";
   readonly rowsUnwound: "coeval.query.rows_unwound";
   readonly windows: "coeval.query.windows";
+  readonly rowsJoined: "coeval.query.rows_joined";
+  readonly groups: "coeval.query.groups";
+  readonly full: "coeval.query.full";
   readonly operation: "coeval.query.operation";
   readonly steps: "coeval.query.steps";
   readonly parameters: "coeval.query.parameters";
@@ -3736,6 +3779,12 @@ interface QueryRow {
   readonly values: Readonly<Record<string, unknown>>;
 }
 
+### build/query.d.ts#QueryRowChange
+interface QueryRowChange {
+  readonly id: string;
+  readonly row: QueryRow | undefined;
+}
+
 ### build/query.d.ts#QuerySelect
 interface QuerySelect {
   readonly column: string;
@@ -3938,6 +3987,9 @@ export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string
 ### build/query.d.ts#expandQuery
 export declare function expandQuery(value: unknown, catalog: QueryCatalog): RespelledQuery<QueryDocument>;
 
+### build/query.d.ts#incrementalFit
+export declare function incrementalFit(query: QueryDocument): IncrementalFit;
+
 ### build/query.d.ts#isCellOf
 export declare function isCellOf(type: QueryColumnType, value: unknown): value is QueryCell;
 
@@ -3986,6 +4038,9 @@ export declare function problemsInText(places: QueryTextPlaces, problems: readon
 ### build/query.d.ts#readSqliteRows
 export declare function readSqliteRows(columns: readonly QueryColumn[], rows: readonly (readonly unknown[])[]): Readonly<Record<string, QueryCell | null>>[];
 
+### build/query.d.ts#rowChangesOf
+export declare function rowChangesOf(before: ReadonlyMap<string, QueryRow>, after: readonly QueryRow[]): QueryRowChange[];
+
 ### build/query.d.ts#sqliteCellOf
 export declare function sqliteCellOf(type: QueryColumnType, value: unknown): SqliteParameter | null;
 
@@ -3994,6 +4049,9 @@ export declare function sqliteListOf(value: unknown): string | null;
 
 ### build/query.d.ts#sqliteStopOf
 export declare function sqliteStopOf(error: unknown): QueryStop | undefined;
+
+### build/query.d.ts#startIncremental
+export declare function startIncremental(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits?: QueryLimits): IncrementalStart;
 
 ### build/query.d.ts#tablesOfCatalog
 export declare function tablesOfCatalog(catalog: QueryCatalog, spelling: QuerySpelling): QueryTables;

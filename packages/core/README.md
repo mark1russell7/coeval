@@ -287,6 +287,7 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - `from`, a join, `$in` and `$nin` take a query in the place of a table or of a list.
 - `windows` adds a cell to each row (D342): `rank`, a running total with `sum`, or the row before with `lag`. Rows with equal values in the order are ties.
 - `unwind` gives a row for each element of a list. The field has the type `list`, with the type of its elements in `items`. `sqliteListOf` makes the stored text of a list.
+- `startIncremental` keeps the result of a query with joins and groups (D343). `apply` takes the changed rows, and computes only their groups again. `incrementalFit` tells if a query fits.
 - The SQL form has each part but `unwind` and `windows`. The pipeline form has these two parts, and does not have each other part.
 
 ```ts
