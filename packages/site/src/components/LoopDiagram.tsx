@@ -3,6 +3,8 @@ import { durable, evaluate, makeContext, type Durable, type DurableCounts, type 
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { useReducedMotion } from "../lib/motion.ts";
 import { createSequence, type Sequence, type Step } from "../lib/sequence.ts";
+import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 type Phase = "idle" | "event" | "run1" | "run2" | "run3" | "store" | "derive" | "view";
 
@@ -95,7 +97,7 @@ function rotated(pass: number): readonly DeriveKey[] {
  * store. The store change makes the derive side compute again through a durable cache, in any order, and the view shows
  * the new values. A write from another tab skips the run.
  */
-export default function LoopDiagram() {
+function LoopDiagram() {
   const reduced = useReducedMotion();
   const [cache] = useState(() => durable(SITE_MACHINE));
   const [initial] = useState(() => {
@@ -180,7 +182,7 @@ export default function LoopDiagram() {
           {counts.evaluations === 1 ? "time" : "times"} and kept {counts.reuses} {counts.reuses === 1 ? "result" : "results"}.
         </span>
       </div>
-      <div className="ce-stage ce-scroll scroll-cue">
+      <ScrollBox label="The picture of the loop" className="ce-stage">
         <svg className="ce-svg" viewBox="0 0 720 330" style={{ minWidth: "34rem" }} role="img" aria-label="Store, derive, view, event and run in a loop">
           <defs>
             <marker id="ce-loop-derive" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
@@ -232,7 +234,7 @@ export default function LoopDiagram() {
           })}
 
           <g>
-            <rect x="40" y="118" width="160" height="84" rx="6" style={{ fill: phase === "store" ? "var(--color-accent-wash)" : "var(--color-surface)", stroke: "var(--color-ink)" }} strokeWidth={phase === "store" ? 2.5 : 1.5} />
+            <rect x="40" y="118" width="160" height="84" rx="6" style={{ fill: phase === "store" ? "var(--ce-current-wash)" : "var(--color-surface)", stroke: phase === "store" ? "var(--ce-current)" : "var(--color-ink)" }} strokeWidth={phase === "store" ? 2.5 : 1.5} />
             <text x="120" y="146" textAnchor="middle" fontSize="15" fontWeight="700">
               Store
             </text>
@@ -245,7 +247,7 @@ export default function LoopDiagram() {
           </g>
 
           <g>
-            <rect x="520" y="118" width="160" height="84" rx="6" style={{ fill: phase === "view" ? "var(--color-accent-wash)" : "var(--color-surface)", stroke: "var(--color-ink)" }} strokeWidth={phase === "view" ? 2.5 : 1.5} />
+            <rect x="520" y="118" width="160" height="84" rx="6" style={{ fill: phase === "view" ? "var(--ce-current-wash)" : "var(--color-surface)", stroke: phase === "view" ? "var(--ce-current)" : "var(--color-ink)" }} strokeWidth={phase === "view" ? 2.5 : 1.5} />
             <text x="600" y="146" textAnchor="middle" fontSize="15" fontWeight="700">
               View
             </text>
@@ -263,7 +265,7 @@ export default function LoopDiagram() {
             </text>
           </g>
         </svg>
-      </div>
+      </ScrollBox>
       <figcaption className="ce-caption">
         <strong>Click a card</strong> starts the full loop. The event starts a run, the run writes the store, and the derive
         side computes again. <strong>Write from another tab</strong> changes the store directly. The derive side computes
@@ -273,3 +275,5 @@ export default function LoopDiagram() {
     </figure>
   );
 }
+
+export default island(LoopDiagram);

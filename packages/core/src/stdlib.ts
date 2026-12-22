@@ -1,12 +1,15 @@
 import { type Json, type Key, docEquals, field, isKey, isRecord } from "./doc.ts";
 import {
+  type EvalFn,
   type EvalInput,
   type Evaluator,
   type Clause,
   type InputWithRuntime,
   type Machine,
+  type Part,
   type Plan,
   type Result,
+  type RunInput,
   type RunPart,
   type Runner,
   type Runtime,
@@ -35,7 +38,9 @@ import {
   equationType,
   lookupKind,
 } from "./world.ts";
-import { STD_DOMAINS } from "./types.ts";
+import { DATA_RULE, EFFECT_RULE, HANDLE_RULE, LIST_RULE, ONLY_RULE, REF_RULE, SEQ_RULE, ifRule, numbersRule, withType } from "./rules.ts";
+import { type ValueType, STD_DOMAINS, plainType } from "./types.ts";
+import type { PathTypes, TypeInput, TypeRule } from "./typing.ts";
 import type { SyntaxProfile } from "./syntax.ts";
 
 /**
@@ -181,6 +186,8 @@ export const STD_WORLD: World = {
       parts: { shape: "record", fields: ["value"] },
       side: "run",
       effects: ["write"],
+      // Two writes to different keys leave the same store in both orders. A write and a line of the log keep their order.
+      commutes: [{ with: "write", apart: ["key"] }],
       summary: "It writes the result of its part to the store, at its key. This is an effect.",
     },
   },
@@ -267,32 +274,84 @@ function numbers(values: readonly unknown[], kind: string): readonly number[] | 
   return values.filter(isNumber);
 }
 
-function dataOf(type: "number" | "string" | "boolean"): Evaluator {
+function dataOf(type: "number" | "string" | "boolean"): EvalFn {
   return ({ data }) =>
     typeof data === type && (type !== "number" || isNumber(data))
       ? ok(data)
       : fail("#VALUE!", `The value must be a ${type === "string" ? "text" : type}.`);
 }
 
+/** The names of `ownParts`, for each document of a check. */
+const OWN_PARTS = /* @__PURE__ */ new WeakMap<TypeInput, ReadonlySet<string>>();
+
+/**
+ * This function gives the names of the own parts of a node whose type is the type of each read. A demand in a cycle gets
+ * an approximation of a circular attribute, and its start value can have another type. Thus such a part is not in it.
+ */
+function ownParts(input: TypeInput): ReadonlySet<string> {
+  let names = OWN_PARTS.get(input);
+  if (names === undefined) {
+    const { tree } = contractOf(input.machine, input.typePath);
+    const all = input.paths.flatMap((path) => (path.length === 1 ? [String(path[0])] : []));
+    names = new Set(all.filter((name) => entryOf(tree?.attributes, name)?.circular === undefined));
+    OWN_PARTS.set(input, names);
+  }
+  return names;
+}
+
+/**
+ * The type rule of a node of the decorated tree (TREE.TYPE-SELF, D287). Each part reads the types of the node from
+ * `self` on demand. An own part has the type that the check gave it before. The path `parent` has the types of the
+ * `self` around the node. A path to each other attribute has the type `unknown`.
+ *
+ * Inside an attribute of an open tree, the node gives its host thing. Thus the document has a type only when its `self`
+ * is not a node. The type is then the record of the JSON of its own parts (TREE.TYPE-RESULT).
+ */
+const NODE_RULE: TypeRule = /* @__PURE__ */ Object.freeze({
+  attributes: true,
+  part: (input) => {
+    const own = ownParts(input);
+    const self: PathTypes = (path) => {
+      const [step, ...rest] = path;
+      // A path to the node gives its JSON, and only a run knows the values of the parts.
+      if (step === undefined) return undefined;
+      if (step === "type") return "text";
+      if (step === "parent") {
+        const above = input.rootPath(["self", ...rest]);
+        return above.keys === 0 ? undefined : "missing" in above ? { missing: above.missing } : above.type;
+      }
+      return own.has(step) ? input.typeOf([step]) : "unknown";
+    };
+    return { roots: { self } };
+  },
+  synth: (input) => {
+    const domains = input.machine.domains;
+    if (plainType(input.rootType("self"), domains) === "unknown" || input.paths.some((path) => path.length !== 1)) return "unknown";
+    const fields: Record<string, ValueType> = {};
+    for (const path of input.paths) putField(fields, String(path[0]), plainType(input.typeOf(path), domains));
+    return { record: fields, closed: true };
+  },
+} satisfies TypeRule);
+
 /** The code of the evaluators of the standard world, by name. */
 export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
-  "data.number": /* @__PURE__ */ dataOf("number"),
-  "data.text": /* @__PURE__ */ dataOf("string"),
-  "data.bool": /* @__PURE__ */ dataOf("boolean"),
-  "data.quote": ({ data }) => ok(data ?? null),
-  "math.add": ({ parts }) => {
+  "data.number": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("number"), DATA_RULE),
+  "data.text": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("string"), DATA_RULE),
+  "data.bool": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("boolean"), DATA_RULE),
+  "data.quote": /* @__PURE__ */ withType(({ data }: EvalInput) => ok(data ?? null), DATA_RULE),
+  "math.add": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
     const values = numbers(all.values, "add");
     return Array.isArray(values) ? ok(values.reduce((sum, value) => sum + value, 0)) : (values as Result);
-  },
-  "math.multiply": ({ parts }) => {
+  }, /* @__PURE__ */ numbersRule("number")),
+  "math.multiply": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
     const values = numbers(all.values, "multiply");
     return Array.isArray(values) ? ok(values.reduce((product, value) => product * value, 1)) : (values as Result);
-  },
-  "math.greater": ({ parts }) => {
+  }, /* @__PURE__ */ numbersRule("number")),
+  "math.greater": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     if (parts.length !== 2) return fail("#VALUE!", "greater needs exactly two parts.");
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
@@ -300,9 +359,10 @@ export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
     if (!Array.isArray(values)) return values as Result;
     const [a, b] = values as readonly number[];
     return ok((a ?? 0) > (b ?? 0));
-  },
+  }, /* @__PURE__ */ numbersRule("bool")),
   // The path is data of the document, thus it compiles one time for the machine of the plan (PLAN.PATH-STD, D133).
   "ref.resolve": {
+    type: REF_RULE,
     compile: ({ data, machine }) => {
       if (!Array.isArray(data) || data.length === 0) {
         const bad = fail("#VALUE!", "The value of ref is a path: a list that starts with a root, for example [\"names\", \"a\"].");
@@ -315,7 +375,7 @@ export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
       };
     },
   },
-  "tree.node": (input) => treeNode(input, undefined),
+  "tree.node": /* @__PURE__ */ Object.assign((input: EvalInput) => treeNode(input, undefined), { type: NODE_RULE }),
 };
 
 /*
@@ -383,14 +443,10 @@ interface NodeState extends LoopNode {
    * @returns The record, or `undefined` before the end of the demand.
    */
   trace(key: string): AttributeTrace | undefined;
-  /**
-   * This function gives the JSON of the node: each attribute in the order of the parts, with the JSON of each node in
-   * its value.
-   *
-   * @param path - The nodes and the containers whose JSON is in progress. A node on it gives `#CYCLE!`.
-   * @returns The JSON, or the first error.
-   */
-  json(path: JsonWalk): Result;
+  /** The own parts, in the order of the document. The JSON of the node has them in this order. */
+  readonly parts: readonly Part[];
+  /** The evaluation that made the node. The JSON of the node counts its work there (WORK.SHARED). */
+  readonly runtime: Runtime | undefined;
 }
 
 /** The answer of the ladder for one attribute of one node (TREE.CELL, D108). */
@@ -448,7 +504,7 @@ export interface TreeOptions {
  */
 export function treeNodeEvaluator(options: TreeOptions = {}): Evaluator {
   const host = options.cell;
-  return host === undefined ? (STD_EVALUATORS["tree.node"] as Evaluator) : (input: EvalInput) => treeNode(input, host);
+  return host === undefined ? (STD_EVALUATORS["tree.node"] as Evaluator) : Object.assign((input: EvalInput) => treeNode(input, host), { type: NODE_RULE });
 }
 
 /**
@@ -924,50 +980,86 @@ function putField(target: Record<string, unknown>, key: string, value: unknown):
  */
 type JsonWalk = Map<object, boolean>;
 
+/** A node, a list or a record whose JSON is in progress. */
+interface JsonFrame {
+  readonly source: object;
+  /** The state of a node. A list and a record have none. */
+  readonly state: NodeState | undefined;
+  /** The keys of a record. A list and a node have none: the walk reads the indexes, or the parts of the node. */
+  readonly keys: readonly string[] | undefined;
+  readonly size: number;
+  /** The evaluation that counts the second visits. */
+  readonly runtime: Runtime | undefined;
+  at: number;
+  /** The JSON of a node, or the copy of a container. A copy exists after the first item that changes. */
+  out: Record<string, unknown> | unknown[] | undefined;
+}
+
 /**
- * This function gives a value with the JSON of each node of a tree in it. A list or a plain record is new only when
- * it holds a node. A container that holds itself stays as it is.
+ * This function gives the JSON of a node (TREE.RESULT). It holds each attribute in the order of the parts, with the
+ * JSON of each node in its value. A list or a plain record is new only when it holds a node. A container that holds itself stays
+ * as it is there, and a node that holds itself gives `#CYCLE!`. The first error ends the walk. The walk keeps its own
+ * stack, thus a value of any depth gets its JSON (TREE.DEEP).
  */
-function plainOf(value: unknown, path: JsonWalk, runtime: Runtime | undefined): Result {
-  if (typeof value !== "object" || value === null) return ok(value);
-  const state = stateOf(value);
-  const open = path.get(value);
-  if (state !== undefined) {
-    if (open === true) return fail("#CYCLE!", `The JSON of the node ${state.type} at [${state.place.join(", ")}] holds the node itself.`);
-    if (open === false) runtime?.spend?.(1);
-    return state.json(path);
-  }
-  if (open === true || isHostThing(value)) return ok(value);
-  if (!Array.isArray(value) && !isRecord(value)) return ok(value);
-  // WORK.SHARED: a second visit of a container counts one point, because a chain of shared containers doubles the walk.
-  if (open === false) runtime?.spend?.(1);
-  path.set(value, true);
-  try {
-    if (Array.isArray(value)) {
-      let list: unknown[] | undefined;
-      for (let index = 0; index < value.length; index += 1) {
-        const item = plainOf(value[index], path, runtime);
-        if (!item.ok) return item;
-        if (item.value !== value[index]) (list ??= [...(value as readonly unknown[])])[index] = item.value;
-      }
-      return ok(list ?? value);
+function jsonOf(root: HostThing): Result {
+  const path: JsonWalk = new Map();
+  const stack: JsonFrame[] = [jsonFrame(root, stateOf(root), undefined, path)];
+  for (;;) {
+    const top = stack[stack.length - 1] as JsonFrame;
+    if (top.at === top.size) {
+      path.set(top.source, false);
+      stack.pop();
+      const parent = stack[stack.length - 1];
+      if (parent === undefined) return ok(top.out);
+      putJson(parent, top.source, top.out ?? top.source);
+      continue;
     }
-    const record = value as Readonly<Record<string, unknown>>;
-    let out: Record<string, unknown> | undefined;
-    for (const key of Object.keys(record)) {
-      const item = plainOf(record[key], path, runtime);
-      if (!item.ok) return item;
-      if (item.value === record[key]) continue;
-      if (out === undefined) {
-        out = {};
-        for (const other of Object.keys(record)) putField(out, other, record[other]);
-      }
-      putField(out, key, item.value);
+    let item: unknown;
+    if (top.state !== undefined) {
+      const result = top.state.read((top.state.parts[top.at] as Part).key as string) as Result;
+      if (!result.ok) return result;
+      item = result.value;
+    } else item = top.keys === undefined ? (top.source as readonly unknown[])[top.at] : (top.source as Readonly<Record<string, unknown>>)[top.keys[top.at] as string];
+    if (typeof item !== "object" || item === null) {
+      putJson(top, item, item);
+      continue;
     }
-    return ok(out ?? value);
-  } finally {
-    path.set(value, false);
+    const state = stateOf(item);
+    const open = path.get(item);
+    if (state !== undefined) {
+      if (open === true) return fail("#CYCLE!", `The JSON of the node ${state.type} at [${state.place.join(", ")}] holds the node itself.`);
+    } else if (open === true || isHostThing(item) || (!Array.isArray(item) && !isRecord(item))) {
+      putJson(top, item, item);
+      continue;
+    }
+    // WORK.SHARED: a second visit counts one point, because a chain of shared containers doubles the walk.
+    if (open === false) top.runtime?.spend?.(1);
+    stack.push(jsonFrame(item, state, top.runtime, path));
   }
+}
+
+/** This function starts the JSON of a node, a list or a record. A container counts its work where its node does. */
+function jsonFrame(source: object, state: NodeState | undefined, runtime: Runtime | undefined, path: JsonWalk): JsonFrame {
+  path.set(source, true);
+  if (state !== undefined) return { source, state, keys: undefined, size: state.parts.length, runtime: state.runtime, at: 0, out: {} };
+  const keys = Array.isArray(source) ? undefined : Object.keys(source);
+  return { source, state, keys, size: keys === undefined ? (source as readonly unknown[]).length : keys.length, runtime, at: 0, out: undefined };
+}
+
+/** This function puts the JSON of the item at the index of a frame into the frame, and steps on. */
+function putJson(frame: JsonFrame, before: unknown, item: unknown): void {
+  if (frame.state !== undefined) putField(frame.out as Record<string, unknown>, (frame.state.parts[frame.at] as Part).key as string, item);
+  else if (item !== before) {
+    if (frame.keys === undefined) ((frame.out ??= [...(frame.source as readonly unknown[])]) as unknown[])[frame.at] = item;
+    else {
+      if (frame.out === undefined) {
+        frame.out = {};
+        for (const key of frame.keys) putField(frame.out, key, (frame.source as Readonly<Record<string, unknown>>)[key]);
+      }
+      putField(frame.out as Record<string, unknown>, frame.keys[frame.at] as string, item);
+    }
+  }
+  frame.at += 1;
 }
 
 /**
@@ -1372,22 +1464,8 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
       const rungs = ATTRIBUTE_RUNGS.slice(0, end);
       return cell.by === undefined ? { attribute: key, rungs } : { attribute: key, rungs, by: cell.by };
     },
-    json(path) {
-      path.set(node, true);
-      try {
-        const out: Record<string, unknown> = {};
-        for (const part of parts) {
-          const result = read(part.key) as Result;
-          if (!result.ok) return result;
-          const value = plainOf(result.value, path, runtime);
-          if (!value.ok) return value;
-          putField(out, part.key, value.value);
-        }
-        return ok(out);
-      } finally {
-        path.set(node, false);
-      }
-    },
+    parts,
+    runtime,
   };
   const node: HostThing & { readonly type: string; readonly [TREE_NODE]: NodeState } = {
     [THING]: true,
@@ -1409,7 +1487,7 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
       return cell !== undefined && !cell.busy && cell.result !== undefined;
     },
     toJson(): unknown {
-      const result = state.json(new Map());
+      const result = jsonOf(node);
       if (!result.ok) throw new Failure(result.error);
       return result.value;
     },
@@ -1468,7 +1546,7 @@ function treeNode(input: EvalInput, host: AttributeCell | undefined): Result {
   build.open = true;
   const root = treeThing(input, place, build, outer, host);
   try {
-    return (stateOf(root) as NodeState).json(new Map());
+    return jsonOf(root);
   } finally {
     build.open = false;
   }
@@ -1598,11 +1676,17 @@ function isOp(value: unknown): value is Cap {
  * language with the function `truthy` of a profile does not need a copy of `if`. A missing test and a test without a
  * truth give `#VALUE!`, a failed test gives its failure, and a missing branch gives `null`.
  *
+ * The runner has the type rule of an `if` (TYPE.RUNNER).
+ *
  * @param truth - The function that gives the truth of a value, or `undefined` for a value without a truth.
+ * @param truthType - The value type of a truth, for a check of types. Without it, the check accepts each test.
  * @returns The runner.
  */
-export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner {
-  return function* ({ parts }) {
+export function ifRunner(truth: (value: unknown) => boolean | undefined, truthType?: ValueType): Runner {
+  const rule = ifRule((input) => (truthType === undefined ? {} : { expect: input.contract(truthType, "truth type of the runner"), what: "test of if" }), "null", () =>
+    truthType === undefined ? [] : [{ at: ["truthType"], type: truthType, what: "truth type of the runner" }],
+  );
+  return withType(function* ({ parts }: RunInput): Steps {
     const test = parts.find((part) => part.key === "test");
     if (test === undefined) return fail("#VALUE!", "if needs a test.");
     const chosen = yield* test.evaluate();
@@ -1611,7 +1695,7 @@ export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner
     if (held === undefined) return fail("#VALUE!", "The test of if must give a truth value.");
     const branch = parts.find((part) => part.key === (held ? "then" : "else"));
     return branch === undefined ? ok(null) : yield* branch.evaluate();
-  };
+  }, rule);
 }
 
 /**
@@ -1619,7 +1703,7 @@ export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner
  * order. In a run, an effect ends before the next step starts.
  */
 export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
-  "control.seq": function* ({ parts, context }): Steps {
+  "control.seq": /* @__PURE__ */ withType(function* ({ parts, context }: RunInput): Steps {
     let names: Record<string, unknown> = { ...context.names };
     let last: unknown = null;
     for (const part of parts) {
@@ -1630,15 +1714,15 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
       last = result.value;
     }
     return ok(last);
-  },
+  }, SEQ_RULE),
   // The contract of pure masks the capabilities of its part, and the kernel applies it. Thus the runner does not.
-  "control.pure": function* ({ parts }) {
+  "control.pure": /* @__PURE__ */ withType(function* ({ parts }: RunInput): Steps {
     const only = parts[0];
     if (only === undefined || parts.length > 1) return fail("#VALUE!", "pure needs exactly one part.");
     return yield* only.evaluate();
-  },
+  }, ONLY_RULE),
   // A clause gets the context of the handle document, thus it has no more authority than its parent (HANDLE.CLAUSE).
-  "control.handle": function* ({ value, context }) {
+  "control.handle": /* @__PURE__ */ withType(function* ({ value, context }: RunInput): Steps {
     const { with: list, return: after, body } = value as HandleValue;
     if (body?.handled === undefined) return fail("#VALUE!", "handle needs a body.");
     let stopped: Result | undefined;
@@ -1662,18 +1746,18 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
     if (stopped !== undefined) return stopped;
     if (!result.ok || after === undefined) return result;
     return yield* after.evaluate({ ...context, names: { ...context.names, result: result.value } });
-  },
-  "control.if": /* @__PURE__ */ ifRunner((value) => (typeof value === "boolean" ? value : undefined)),
-  "list.all": function* ({ parts }) {
+  }, HANDLE_RULE),
+  "control.if": /* @__PURE__ */ ifRunner((value) => (typeof value === "boolean" ? value : undefined), "bool"),
+  "list.all": /* @__PURE__ */ withType(function* ({ parts }: RunInput): Steps {
     const all = yield* inOrder(parts);
     return "error" in all ? all.error : ok(all.values);
-  },
-  "effect.log": function* ({ parts, effect }) {
+  }, LIST_RULE),
+  "effect.log": /* @__PURE__ */ withType(function* ({ parts, effect }: RunInput): Steps {
     const all = yield* inOrder(parts);
     if ("error" in all) return all.error;
     return yield* effect("log", all.values.length === 1 ? (all.values[0] ?? null) : all.values);
-  },
-  "effect.write": function* ({ parts, data, effect }) {
+  }, EFFECT_RULE),
+  "effect.write": /* @__PURE__ */ withType(function* ({ parts, data, effect }: RunInput): Steps {
     const key = isRecord(data) ? field(data, "key") : undefined;
     if (typeof key !== "string") return fail("#VALUE!", "write needs a text key.");
     const value = parts.find((part) => part.key === "value");
@@ -1681,7 +1765,7 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
     const result = yield* value.evaluate();
     if (!result.ok) return result;
     return yield* effect("write", { key, value: result.value });
-  },
+  }, EFFECT_RULE),
 };
 
 /** The machine of the examples: the standard world, its evaluators, its runners, its walkers and the domains of the kernel. */

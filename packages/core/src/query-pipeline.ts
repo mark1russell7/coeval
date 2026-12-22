@@ -128,6 +128,18 @@ function oneField(node: PipelineNode, what: string): PipelineField {
 /** This function gives the path of a field text, for example `o.part` of `"$o.part"`. Each other value gives undefined. */
 const pathOf = (node: PipelineNode): string | undefined => (node.kind === "value" && typeof node.value === "string" && /^\$[^$]/.test(node.value) ? node.value.slice(1) : undefined);
 
+/**
+ * This function gives the field of the other table in a condition of a `$lookup`: `name` of `"$name"`.
+ * MongoDB reads `"$$name"` as a variable. Thus `{ $getField: { $literal: "$name" } }` is the form for a field whose name starts with `$`.
+ */
+function foreignOf(node: PipelineNode): string | undefined {
+  const field = node.kind === "object" && node.fields.length === 1 ? node.fields[0]! : undefined;
+  if (field?.key !== "$getField") return pathOf(node);
+  const { value } = field;
+  const literal = value.kind === "object" && value.fields.length === 1 && value.fields[0]!.key === "$literal" ? value.fields[0]!.value : value;
+  return literal.kind === "value" && typeof literal.value === "string" && literal.value !== "" ? literal.value : undefined;
+}
+
 /** The meaning of one text: it makes the document of its stages. */
 class PipelineMeaning {
   private readonly marks: Marks;
@@ -331,7 +343,7 @@ class PipelineMeaning {
     return all.map((one) => {
       const sides = only(one, "$eq", condition);
       if (sides.kind !== "list" || sides.items.length !== 2) throw other(sides);
-      const right = sides.items.find((side) => pathOf(side) !== undefined);
+      const right = sides.items.find((side) => foreignOf(side) !== undefined);
       const variable = sides.items.find((side) => side !== right);
       const name = variable?.kind === "value" && typeof variable.value === "string" && variable.value.startsWith("$$") ? variable.value.slice(2) : undefined;
       if (right === undefined || variable === undefined || name === undefined) throw other(sides);
@@ -339,7 +351,7 @@ class PipelineMeaning {
       if (left === undefined) throw new TextFault(variable, `let has no field "${name}".`);
       const leftPath = pathOf(left);
       if (leftPath === undefined) throw new TextFault(left, `"${name}" of let needs a field, for example "$o.part".`);
-      return { left, leftPath, right, rightPath: pathOf(right)! };
+      return { left, leftPath, right, rightPath: foreignOf(right)! };
     });
   }
 
@@ -716,7 +728,9 @@ function joinOf(join: QueryJoin): unknown[] {
   };
   if (join.kind === "right" || join.kind === "full") throw absentPart(`a ${join.kind} join`);
   const [pair] = join.on;
-  const equal = join.on.map(({ right }, i) => ({ $eq: [`$${foreign(right)}`, `$$v${i + 1}`] }));
+  // MongoDB reads "$$name" as a variable, so a name that starts with "$" needs $getField.
+  const columnExpr = (name: string): unknown => (name.startsWith("$") ? { $getField: { $literal: name } } : `$${name}`);
+  const equal = join.on.map(({ right }, i) => ({ $eq: [columnExpr(foreign(right)), `$$v${i + 1}`] }));
   const lookup =
     join.on.length === 1
       ? { from: join.table, localField: pair!.left, foreignField: foreign(pair!.right), as }
@@ -724,12 +738,15 @@ function joinOf(join: QueryJoin): unknown[] {
   return [{ $lookup: lookup }, { $unwind: join.kind === undefined ? `$${as}` : { path: `$${as}`, preserveNullAndEmptyArrays: join.kind === "left" } }];
 }
 
-/** This function gives the paths of the columns of `by` after `$group`: `o.part` is `_id.part`. A second column `part` has its table in front. */
+/**
+ * This function gives the paths of the columns of `by` after `$group`: `o.part` is `_id.part`. A second column `part` has its table in front.
+ * A name loses each `_` and `$` at its start, because a key that starts with `$` is an operator.
+ */
 function groupPaths(by: readonly string[]): Map<string, string> {
   const names = new FreshNames();
   return new Map(
     by.map((column) => {
-      const name = column.split(".").at(-1)!.replace(/^_+/, "");
+      const name = column.split(".").at(-1)!.replace(/^[_$]+/, "") || "value";
       const free = names.make(name);
       return [column, `_id.${free === name || !column.includes(".") ? free : names.make(column.replaceAll(/[^A-Za-z0-9]+/g, "_"))}`];
     }),

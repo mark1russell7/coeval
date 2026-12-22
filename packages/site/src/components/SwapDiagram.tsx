@@ -4,6 +4,7 @@ import Evaluated from "../glyphs/Evaluated.tsx";
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { View } from "../glyphs/View.tsx";
 import { SealedPart } from "../glyphs/Panels.tsx";
+import { island } from "../glyphs/Island.tsx";
 
 const PARTS: readonly { readonly id: "A" | "B"; readonly doc: Envelope }[] = [
   { id: "A", doc: typed("add", [2, 3]) },
@@ -22,7 +23,7 @@ function valueOf(doc: Envelope): Json {
  * parent that inspects its part can, and then a part cannot be replaced by an equal part. The kernel gives each
  * evaluator sealed parts, thus the second parent cannot exist.
  */
-export default function SwapDiagram() {
+function SwapDiagram() {
   const [mode, setMode] = useState<Mode>("evaluate");
   const [current, setCurrent] = useState<"A" | "B">("A");
   const part = PARTS.find((item) => item.id === current)?.doc ?? typed("number", 5);
@@ -120,3 +121,5 @@ export default function SwapDiagram() {
     </figure>
   );
 }
+
+export default island(SwapDiagram);

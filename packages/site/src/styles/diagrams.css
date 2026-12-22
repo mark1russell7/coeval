@@ -1,9 +1,13 @@
 /*
  * The diagrams of coeval. Each color has one meaning on every page, and a label or a shape always goes
  * with it. Derive (pure) is cyan, run (effects) is magenta. The five parts of a context have five colors.
- * Slate is a move of a path: a solid arrow with the text of its step.
+ * Slate is a move of a path: a solid arrow with the text of its step. The card that a path reaches is slate too.
  * Three more colors are the directions of data in a tree. Orange goes down, teal goes up and fuchsia goes sideways.
  * Each direction also has its own line: solid, dotted or dashed.
+ * Four tokens are the states of a picture, and each has its own shape. The answer is ink with a solid line. The
+ * current step is lime with a double ring. The selected item is gray with a dashed outline around it. The reached
+ * node is slate with a dashed border. The accent blue is only for the controls: links, buttons and the focus ring.
+ * The table of the glyph key (src/lib/tokens.ts) gives the meaning of each token, and tokens.test.ts examines it.
  * Each figure root has the class not-content, so the Markdown styles of Starlight do not apply in it.
  */
 
@@ -17,12 +21,17 @@
   --ce-world: #a16207;
   --ce-event: #dc2626;
   --ce-caps: #7c3aed;
-  --ce-move: #475569;
+  --ce-move: #4b5563;
   --ce-flow-down: #c2410c;
   --ce-flow-up: #0f766e;
   --ce-flow-side: #a21caf;
-  --ce-answer: var(--color-accent);
-  --ce-answer-wash: var(--color-accent-wash);
+  --ce-answer: var(--color-ink);
+  --ce-answer-wash: var(--color-surface-sunken);
+  --ce-current: #65a30d;
+  --ce-current-wash: color-mix(in srgb, var(--ce-current) 14%, var(--color-surface));
+  --ce-selected: var(--color-control-border);
+  --ce-reached: var(--ce-move);
+  --ce-reached-wash: color-mix(in srgb, var(--ce-reached) 14%, var(--color-surface));
   --ce-stop: var(--color-mark);
   --ce-stop-wash: var(--color-mark-wash);
 }
@@ -37,7 +46,8 @@
   --ce-world: #f2c14e;
   --ce-event: #ff8a8a;
   --ce-caps: #b69cff;
-  --ce-move: #cbd5e1;
+  --ce-move: #94a3b8;
+  --ce-current: #bef264;
   --ce-flow-down: #fb923c;
   --ce-flow-up: #2dd4bf;
   --ce-flow-side: #e879f9;
@@ -54,7 +64,8 @@
     --ce-world: #f2c14e;
     --ce-event: #ff8a8a;
     --ce-caps: #b69cff;
-    --ce-move: #cbd5e1;
+    --ce-move: #94a3b8;
+    --ce-current: #bef264;
     --ce-flow-down: #fb923c;
     --ce-flow-up: #2dd4bf;
     --ce-flow-side: #e879f9;
@@ -340,8 +351,8 @@
   height: 1.15rem;
   margin-top: -0.575rem;
   border-radius: 50%;
-  background: var(--ce-answer);
-  box-shadow: 0 0 0 4px var(--ce-answer-wash);
+  background: var(--ce-current);
+  box-shadow: 0 0 0 3px var(--ce-current-wash), 0 0 0 4.5px var(--ce-current);
   transition: top 380ms cubic-bezier(0.3, 0.7, 0.2, 1), background-color 200ms;
 }
 
@@ -422,7 +433,7 @@
 }
 
 .ce-rung[data-state="answers"] .ce-rung-outcome {
-  color: var(--color-accent-strong);
+  color: var(--ce-answer);
   font-weight: 700;
 }
 
@@ -547,7 +558,9 @@
 }
 
 .ce-matrix tbody tr[aria-selected="true"] {
-  background: var(--color-accent-wash);
+  background: var(--color-surface-sunken);
+  outline: 2px dashed var(--ce-selected);
+  outline-offset: -2px;
 }
 
 .ce-matrix-cell {
@@ -565,6 +578,17 @@
 .ce-scroll {
   --scroll-cue-bg: var(--color-surface);
   overflow-x: auto;
+}
+
+/* A table of a page is a scroll box of its own in Starlight, and that box has no cue. In this box, the table does not scroll. */
+.ce-scroll.scroll-cue > table {
+  display: table;
+  overflow: visible;
+}
+
+.ce-scroll:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
 }
 
 /* ------------------------------------------------------------------------ sequences, trees, loops */
@@ -603,8 +627,8 @@
 
 .ce-node[data-state="target"] rect,
 .ce-node[data-state="target"] circle {
-  fill: var(--ce-answer-wash);
-  stroke: var(--ce-answer);
+  fill: var(--ce-reached-wash);
+  stroke: var(--ce-reached);
   stroke-width: 2.5;
   stroke-dasharray: 5 3;
 }
@@ -675,7 +699,8 @@
 }
 
 .ce-step[aria-current="true"] {
-  background: var(--ce-answer-wash);
+  background: var(--ce-current-wash);
+  box-shadow: inset 4px 0 0 var(--ce-current);
 }
 
 .ce-step[data-state="read"] {
@@ -778,7 +803,8 @@
 }
 
 .ce-table td[data-lit="true"] {
-  background: var(--ce-answer-wash);
+  background: var(--ce-current-wash);
+  box-shadow: inset 4px 0 0 var(--ce-current);
   font-weight: 700;
 }
 
@@ -802,7 +828,7 @@
 /* ---------------------------------------------------------------------------------------- merge */
 
 /*
- * The merge diagram. Red (stop) is a conflict, with the glyph ✕ and the word. Blue (answer) is the entry that
+ * The merge diagram. Red (stop) is a conflict, with the glyph ✕ and the word. A solid ink border (answer) is the entry that
  * replaces another entry, with the stamp "replaces". Each other state is ink, with its glyph and its word.
  */
 
@@ -955,7 +981,7 @@
   padding: 0 0.35rem;
   border: 1px solid var(--ce-answer);
   border-radius: 999px;
-  color: var(--color-accent-strong);
+  color: var(--ce-answer);
   font-size: 0.9em;
 }
 
@@ -978,7 +1004,7 @@
 }
 
 .ce-merge-state[data-state="replaced"] {
-  color: var(--color-accent-strong);
+  color: var(--ce-answer);
 }
 
 .ce-merge-state[data-state="removed"],
@@ -1163,7 +1189,7 @@
 
 /*
  * The attribute diagram. A number in a circle is the order of evaluation. An arrow is a read. Red (stop) marks an
- * error value and the chain of a cycle, always with the code of the error. Blue (answer) marks the selected attribute.
+ * error value and the chain of a cycle, always with the code of the error. A dashed gray outline marks the selected attribute.
  */
 
 @container (min-width: 44rem) {
@@ -1211,8 +1237,9 @@
 }
 
 .ce-attr-row[data-selected="true"] .ce-attr-band {
-  stroke: var(--ce-answer);
+  stroke: var(--ce-selected);
   stroke-width: 2;
+  stroke-dasharray: 5 3;
 }
 
 .ce-attr-row:focus-visible .ce-attr-band {

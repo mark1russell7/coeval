@@ -112,6 +112,16 @@ An expression is a document of the formula kit of the kernel: `lit`, `ref`, `if`
 
 A reference reads a name or the event. The names are `inputs`, `env`, `matrix`, `job`, `steps` (only the earlier steps of the job), `needs` (only the jobs in `needs`) and `jobs` (only in the outputs of the workflow).
 
+### Formulas of another language (W15)
+
+A formula is the document `{ type: ["formula", engine], value: { program, inputs } }`. It stands in each place of an expression: a condition, an input, an output or the test of a repeat (D322).
+
+- The program is data in the language of the engine. The check of the workflow does not read its names.
+- Each input is an expression of the workflow. The program reads only these inputs. Thus the graph has an edge for each value that the program can read.
+- The host gives each engine. `vexFormulas(vex, domains)` makes the engine `vex` from the module of Vex, so this package has no dependency on it.
+- The runner evaluates a formula in the process, with no step and no entry in the record. A resumed run evaluates it again.
+- The export to GitHub has no text for a formula, and it throws a `TypeError`.
+
 ### Secrets
 
 A secret is the document `{ type: "secret", value: "NAME" }`. Its value is a frozen reference `{ secret: "NAME" }`, not the value of the secret. These rules keep the value out of each record:
@@ -131,6 +141,7 @@ A secret is the document `{ type: "secret", value: "NAME" }`. Its value is a fro
 - Each need names a job, and no cycle of needs exists (the kernel `cycles`).
 - Each reference reads a name that its position can read. A step reads only the earlier steps, and a job reads only the jobs that it needs.
 - Each secret is declared, and only an input of a call holds it.
+- With the engines of formulas, each program is valid for its engine, and the document gives each input that the program reads.
 - Each cron line has five fields.
 - With a catalog of procedures, each call names a known procedure and gives the inputs that the procedure must have.
 - With a catalog of starts (option `starts`), each trigger is a start of the catalog. Each type of an event is a type of that event. The level is a warning, or an error with `unknownStart: "error"`.
@@ -215,7 +226,8 @@ The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one c
 - The record is also the log of a resume. A resume answers each recorded effect from the record, then it runs live.
 - The address of an effect is the job, the hash of the matrix row, the step id, the try and the address of the kernel.
 - Each call gets an idempotency key: the run id, the step and the address. The key has no try number.
-- A call with a start and no end is in doubt. Only a procedure with `idempotent: true` gets a second call. Else the run ends as `in-doubt`.
+- A call with a start and no end is in doubt. Only a procedure with `idempotent: true` gets a second call. Else the runner asks the `reconcile` port of the host, and with no answer the run ends as `in-doubt`.
+- A later answer of the host or of a person ends the doubt. `settle` opens the run again, and the step goes on in the same try (D323).
 - The workspace of a run comes from the host. Each effect asks the grant check for each workspace input of its procedure, and the record holds each answer.
 - An unknown procedure or a refused grant makes no call, and the run ends as `refused`.
 - A feed trigger asks for a read of its source workspace before the first effect. Example: a join workspace reads one workspace and writes in a second workspace. It can copy a record and send a notice. It can do nothing more. A test of the runner holds this case.
@@ -234,7 +246,7 @@ The package `@mark1russell7/workflow-runner` runs a workflow. Each step is one c
 | `failed` | A step failed or timed out, and no `continue` covered it. |
 | `refused` | The owner, a trigger or a grant refused the run. |
 | `invalid` | The document has an error. No effect happened. |
-| `in-doubt` | A call has no outcome, and its procedure does not remove a second call. |
+| `in-doubt` | A call has no outcome, and its procedure does not remove a second call. An answer to `settle` opens the run again. |
 
 ## The run graph (W29)
 
@@ -259,7 +271,7 @@ One critic read the facts before the design was final. These are the points agai
 | A YAML round trip loses comments and the form of block texts. The corpus has 1197 comment lines and 163 block texts. | The add-on keeps the tree of the source and changes only the edited nodes. |
 | `${{ github.event.* }}` in a `run:` script is a script injection. | `checkGitHub` gives the error `script-injection`, and `moveToEnv` moves such a value to `env:`. The script reads the variable (D224). The corpus has no such script. |
 | A visual builder with a graph is hard to use at the width of a phone. | The builder leads with a form of blocks. The graph stays simple. |
-| A second reader of GitHub expressions exists in the conventions package. Two readers drift. | The coeval profile is the one home of the grammar. The reader stays for its install weight, and a parity test holds the two readers (D240). W41 ends the copy. |
+| A second reader of GitHub expressions exists in the conventions package. Two readers drift. | The coeval profile is the one home of the grammar. The reader stays for its install weight, and a parity test holds the two readers (D240). The package `@mark1russell7/coeval-syntax` has the reader with no dependencies (D321). The copy ends when the linter uses it (W41). |
 | A secret can leak through a text, a log or a replay. | Only an input of a call holds a secret, as a reference. A test searches each output of a run for a canary secret. |
 
 ## The rows
@@ -297,3 +309,4 @@ One critic read the facts before the design was final. These are the points agai
 | W31 | A waiting run releases its lease, and a nonce finds two processes with one runner id. |
 | W32 | A run budget for each workspace stops a loop through a feed. |
 | W38 | A later answer ends the doubt of a run, and the reconcile port also answers at a time limit. |
+| W39 | A close releases the leases before a planned restart, and a recovery tries again at the end of a lease. A run that moved gives its own error. |

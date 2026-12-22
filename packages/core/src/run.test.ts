@@ -27,6 +27,7 @@ import {
   typesOf,
 } from "./index.ts";
 import { heldReason } from "./evaluate.ts";
+import { seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 
@@ -277,14 +278,14 @@ describe("one meaning of a run and an evaluation", () => {
     let drives = 0;
     const differ: string[] = [];
     for (let index = 0; index < 400; index += 1) {
-      const doc = generate(world, { seed: 7_100_000 + index, types, names: ["a"], malformed: 0.02 });
+      const doc = generate(world, { seed: seedAt(7_100_000, index), types, names: ["a"], malformed: 0.02 });
       // A document without effects: its runners do not wait (C6).
       if (effectsOf(STD_MACHINE, doc).length > 0) continue;
       const evaluation = evaluate(STD_MACHINE, doc, ctx);
       const done = await run(STD_MACHINE, doc, ctx);
       compared += 1;
       if (nested(evaluation.trace, runners, true)) drives += 1;
-      if (!sameResult(done.result, evaluation.result)) differ.push(`seed ${7_100_000 + index}: ${JSON.stringify(done.result)} for ${JSON.stringify(evaluation.result)}
+      if (!sameResult(done.result, evaluation.result)) differ.push(`seed ${seedAt(7_100_000, index)}: ${JSON.stringify(done.result)} for ${JSON.stringify(evaluation.result)}
   doc ${JSON.stringify(doc)}`);
     }
     expect(differ.slice(0, 3)).toEqual([]);

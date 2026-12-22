@@ -2,10 +2,12 @@ import { useMemo, useRef } from "react";
 import { STD_CAPS, evaluate, flatten, makeContext, type Json, type TraceNode } from "@mark1russell7/coeval";
 import { SITE_MACHINE } from "./Explorer.tsx";
 import RefArrows from "./RefArrows.tsx";
-import { View, SITE_WORLD, WorldContext } from "./View.tsx";
-import { OverlayContext, pathKey, type Overlay } from "./overlay.ts";
+import { CardTree } from "./CardTree.tsx";
+import { SITE_WORLD, WorldContext } from "./View.tsx";
+import { OverlayContext, type Overlay } from "./overlay.ts";
 import { links } from "../lib/scope.ts";
 import { moveLinks } from "../lib/moves.ts";
+import { pathKey } from "../lib/path-key.ts";
 
 const NO_NAMES: Readonly<Record<string, Json>> = {};
 
@@ -29,7 +31,7 @@ export interface PictureProps {
  */
 export default function Picture({ doc, names = NO_NAMES, evaluated = true, arrows = true, selected, onSelect }: PictureProps) {
   const box = useRef<HTMLDivElement>(null);
-  const refLinks = useMemo(() => links(doc), [doc]);
+  const refLinks = useMemo(() => links(SITE_WORLD, doc), [doc]);
   const moves = useMemo(() => (arrows ? moveLinks(doc, names, SITE_MACHINE) : []), [doc, names, arrows]);
   const overlay = useMemo<Overlay>(() => {
     if (!evaluated) return { tick: 0, showRungs: false };
@@ -44,10 +46,11 @@ export default function Picture({ doc, names = NO_NAMES, evaluated = true, arrow
     ...(onSelect === undefined ? {} : { onSelect }),
   };
   return (
-    <div className="cv-picture" ref={box}>
+    // A picture with no card to select has no focus in it. The box then takes the focus, thus the arrow keys scroll it.
+    <div className="cv-picture" ref={box} {...(onSelect === undefined ? { role: "region", "aria-label": "The picture of the document", tabIndex: 0 } : {})}>
       <WorldContext.Provider value={SITE_WORLD}>
         <OverlayContext.Provider value={withSelection}>
-          <View doc={doc} />
+          <CardTree doc={doc} />
         </OverlayContext.Provider>
       </WorldContext.Provider>
       {arrows && <RefArrows container={box} links={refLinks} moves={moves} version={selected ?? ""} />}

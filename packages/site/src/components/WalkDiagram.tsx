@@ -21,6 +21,7 @@ import { View, SITE_WORLD, WorldContext } from "../glyphs/View.tsx";
 import ValueGlyph from "../glyphs/Value.tsx";
 import { useStepper } from "../lib/motion.ts";
 import { TREE } from "../lib/programs.ts";
+import { island } from "../glyphs/Island.tsx";
 
 interface Walk {
   readonly id: string;
@@ -154,7 +155,7 @@ const BY_TEXT: Readonly<Record<Hop["by"], string>> = {
  * The walk diagram. A reader picks a reference. The diagram resolves it with the model and draws each hop: the
  * step, the rung that answered it, and what it reached.
  */
-export default function WalkDiagram() {
+function WalkDiagram() {
   const all = useMemo(walks, []);
   const [id, setId] = useState("names");
   const walk = all.find((item) => item.id === id) ?? all[0];
@@ -239,3 +240,5 @@ export default function WalkDiagram() {
     </figure>
   );
 }
+
+export default island(WalkDiagram);

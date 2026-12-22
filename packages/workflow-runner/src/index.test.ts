@@ -1160,8 +1160,11 @@ describe("the reconcile port (W18)", () => {
 
   test.each(noAnswer)("$name ends the run in doubt, with no call and no outcome, also with a retry rule", async ({ reconcile, why }) => {
     const { run, store } = await inDoubt(write({ retry: { tries: 3, delay: 1 } }));
-    const { runner, calls } = host({ store, ...(reconcile === undefined ? {} : { reconcile }) });
-    const result = await runner.resume(run);
+    const { runner, calls, clock } = host({ store, ...(reconcile === undefined ? {} : { reconcile }) });
+    const pending = runner.resume(run);
+    // After a throw, the runner asks again in the limit `reconcile`.
+    for (let i = 0; i < 30; i++) await clock.advance(1000);
+    const result = await pending;
     expect(result.status).toBe("in-doubt");
     expect(result.why).toContain(why);
     expect(calls).toEqual([]);

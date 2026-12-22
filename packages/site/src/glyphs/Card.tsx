@@ -1,7 +1,8 @@
 import { createContext, useContext, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { isHostThing, typeName, type Envelope, type Json, type Result, type Rung, type Side } from "@mark1russell7/coeval";
 import ValueGlyph, { valueText } from "./Value.tsx";
-import { pathKey, stateAt, useOverlay } from "./overlay.ts";
+import { stateAt, useOverlay } from "./overlay.ts";
+import { pathKey } from "../lib/path-key.ts";
 
 /** The letter of each rung, for the tab of a card when the picture shows the rungs. */
 export const RUNG_LETTER: Readonly<Record<Rung, string>> = { own: "O", kind: "K", default: "D" };
@@ -109,14 +110,17 @@ export default function Card({ doc, declared, path, rung, side = "derive", unkno
       data-unknown={unknown}
       data-type-issue={overlay.typeIssues?.has(key) === true}
       data-path={key}
-      role={selectable ? "button" : undefined}
-      tabIndex={selectable ? 0 : undefined}
+      role={selectable ? "treeitem" : "group"}
+      aria-selected={selectable ? overlay.selected === key : undefined}
+      aria-current={state === "current" ? "step" : undefined}
+      // The tree of the cards gives the tab key to one card.
+      tabIndex={selectable ? -1 : undefined}
       aria-label={`${typeName(doc.type)}${doc.name === undefined ? "" : `, name ${doc.name}`}`}
       onClick={selectable ? select : undefined}
       onKeyDown={
         selectable
           ? (event) => {
-              if (event.key === "Enter" || event.key === " ") {
+              if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
                 event.preventDefault();
                 select(event);
               }
@@ -163,7 +167,9 @@ export default function Card({ doc, declared, path, rung, side = "derive", unkno
         </span>
       )}
       {editor !== undefined && <span className="cv-tools">{editor.toolsFor(path, doc, declared)}</span>}
-      <div className="cv-body">{children}</div>
+      <div className="cv-body" role={selectable ? "group" : undefined}>
+        {children}
+      </div>
       {state === "done" && result !== undefined && <Port result={result} />}
       {state === "skipped" && <span className="cv-skip">not evaluated</span>}
     </div>

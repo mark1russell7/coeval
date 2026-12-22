@@ -68,7 +68,8 @@ import {
 import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
-import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type WorkflowStarter } from "./starters.ts";
+import { blankPlaces, STARTERS, startersByTask, type WorkflowStarter } from "../starters.ts";
+import { starterDoc, starterMode } from "./starters.ts";
 import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type SimpleBlock, blockOutputs, hiddenParts, jobIds, newBlockStep, outputText, simpleBlocks } from "./simple.ts";
 import {
   BUILDER_SPANS,
@@ -2587,7 +2588,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             </optgroup>
           </select>
           <button type="button" className="wfb-btn" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
-            {`Starters (${String(WORKFLOW_STARTERS.length)})`}
+            {`Starters (${String(STARTERS.length)})`}
           </button>
           <button type="button" className="wfb-btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
             Paste YAML

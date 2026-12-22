@@ -94,6 +94,12 @@ describe("the names", () => {
     expect(partsOf("SELECT count + 1 AS count FROM orders")).toEqual({ from, compute: [{ as: "count", value: { op: "add", args: [{ column: "orders.count" }, { value: 1 }] } }], select: [{ column: "count" }] });
   });
 
+  it("gives a total of a column with other characters a good name", () => {
+    expect(partsOf('SELECT part FROM orders GROUP BY part HAVING SUM("$tag") > 1 AND MAX("net-cost") > 1')).toMatchObject({
+      group: { totals: [{ as: "sum_tag", fn: "sum", column: "orders.$tag" }, { as: "max_net_cost", fn: "max", column: "orders.net-cost" }] },
+    });
+  });
+
   it("does not read a name of SELECT in WHERE, as in standard SQL", () => {
     expect(partsOf("SELECT count * 2 AS part FROM orders WHERE part = 'bolt'").where).toEqual({ "orders.part": "bolt" });
   });

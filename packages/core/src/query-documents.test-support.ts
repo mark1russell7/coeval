@@ -23,8 +23,8 @@ export interface Column {
 }
 type Expression = query1.QueryExpression;
 
-// Some names are words of SQL, and some have capitals or a hyphen. Thus the printers must put quotes around them.
-export const FIELDS: readonly query1.QueryField[] = [{ name: "word", type: "text" }, { name: "Size", type: "number" }, { name: "order", type: "number" }, { name: "day", type: "date" }, { name: "done", type: "yes-no" }];
+// Some names are words of SQL, and some have capitals, a hyphen or a "$" at the start. Thus the printers must put quotes around them.
+export const FIELDS: readonly query1.QueryField[] = [{ name: "word", type: "text" }, { name: "Size", type: "number" }, { name: "order", type: "number" }, { name: "day", type: "date" }, { name: "done", type: "yes-no" }, { name: "$tag", type: "text" }];
 export const TABLES = ["orders", "my-parts", "group"] as const;
 
 
