@@ -1,4 +1,4 @@
-import type { Json } from "./doc.ts";
+import { type Json, isRecord } from "./doc.ts";
 import { type Domain, type Form, type ValueType, MAX_TYPE_DEPTH, STD_DOMAINS, fits, formOf, isPrecise, isUnknown, join, member } from "./types.ts";
 
 /*
@@ -219,7 +219,7 @@ class Solver {
         if (field !== undefined) this.match(want.fields[key] as ValueType, field, gives, depth + 1);
         else if (!have.closed) this.open(want.fields[key] as ValueType, gives, depth + 1);
       }
-    } else if (want.t === "record" && have.t === "one" && have.values.every(isPlain)) {
+    } else if (want.t === "record" && have.t === "one" && have.values.every((value) => isRecord(value))) {
       for (const key of Object.keys(want.fields)) {
         const values = (have.values as readonly Readonly<Record<string, Json>>[]).flatMap((value) => (Object.hasOwn(value, key) ? [value[key] as Json] : []));
         if (values.length > 0) this.match(want.fields[key] as ValueType, { one: values }, gives, depth + 1);
@@ -263,11 +263,6 @@ class Solver {
     const [first, ...others] = bounds.takes;
     return first !== undefined && others.every((item) => fits(item, first, this.domains) && fits(first, item, this.domains)) ? first : "unknown";
   }
-}
-
-/** This function tells if a JSON value is a plain record. */
-function isPlain(value: Json): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** This function gives the names of the variables that a type gives, or that a function in it gives as its result. */
