@@ -729,8 +729,8 @@ function joinOf(join: QueryJoin): unknown[] {
   if (join.kind === "right" || join.kind === "full") throw absentPart(`a ${join.kind} join`);
   const [pair] = join.on;
   // MongoDB reads "$$name" as a variable, so a name that starts with "$" needs $getField.
-  const fieldOf = (name: string): unknown => (name.startsWith("$") ? { $getField: { $literal: name } } : `$${name}`);
-  const equal = join.on.map(({ right }, i) => ({ $eq: [fieldOf(foreign(right)), `$$v${i + 1}`] }));
+  const columnExpr = (name: string): unknown => (name.startsWith("$") ? { $getField: { $literal: name } } : `$${name}`);
+  const equal = join.on.map(({ right }, i) => ({ $eq: [columnExpr(foreign(right)), `$$v${i + 1}`] }));
   const lookup =
     join.on.length === 1
       ? { from: join.table, localField: pair!.left, foreignField: foreign(pair!.right), as }
