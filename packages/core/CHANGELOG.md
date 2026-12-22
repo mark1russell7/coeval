@@ -2,6 +2,49 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.41.0
+
+### Minor Changes
+
+- 8b9d193: `conforms` finds more faults. The check C4 of a pure kind also changes the world and the capabilities of the context.
+  A parameter of a signature with no member gives the new finding `samples`. Give a member in the option `results`, or in the list `samples` of the domain. A signature with more than 64 combinations gets lists of arguments that hold each member of each parameter. The option `seed` gives these lists.
+  
+  MINOR: `Obligation` has the new member `samples`, and code that passed before can get a finding. Before 1.0.0, a breaking change is a MINOR.
+- 8b9d193: `checkSteps` gives the new problem `duplicate-id` for a step with the ID of an earlier step. `checkSteps`, `dataEdges`, `layers` and `isAllowedOrder` take linear time, and a step can read 300000 names. This is a MINOR before 1.0.0: `OrderProblem` has a new value that a caller can meet.
+- 8b9d193: The parser of a syntax profile keeps the precedence of two symbols of one flat kind, for example `&&` and `and`. `maxDepth` of a profile counts the depth of the document. Thus a left chain with more than 255 steps, for example `1 - 1 - ...`, gives an issue with the default limit. Set `maxDepth` for longer chains. Each span of an issue is inside the text. `checkSyntax` also reads the second symbols of a kind.
+  
+  MINOR: before 1.0.0, a change of behaviour that callers can rely on raises MINOR.
+- 8b9d193: A node of the tree gives its parts the types of `self`. With `types: true`, a formula in an attribute knows the types of the other parts of the node and of the `self` at `parent`. A type rule can have `attributes: true`: the check then types a part after the parts that it reads. MINOR: a check with `types: true` can give an issue in a node that it accepted before.
+- 8b9d193: The run side has types. A runner holds a type rule in its field `type`, and the standard evaluators and runners have rules. `Kind.input` gives the type of the value of a document, and `checkProcedure` compares the body of a procedure with its entry. `PartType.names` can be a function. The result of a kind with an effect is a boundary for guards. This is a MINOR before 1.0.0: a check with `types: true` can find new issues in a document of the standard world.
+
+### Patch Changes
+
+- 8b9d193: The ok result of `agree` lists the tiers that it compared, waived and skipped, in the fields of the new type `TierReport`. The new option `complete` refuses a waived or a skipped tier. `agree` also reads the host observer after a waived tier, thus the next tier does not disagree for that reason. This is a PATCH before 1.0.0: a new option and new fields.
+- 8b9d193: `refsOf` gives the place of the binding of each reference that is not free, in the new field `binding` of `RefUse`. The scope rules of the kinds give it. Thus it is correct for a step of `seq`, a binding of `let`, a clause of `handle` and a kind of a host.
+- 8b9d193: A schedule gives no stale value after a read through a bound name. A reference in the bound value can lead to a root of the host, and the list of the reads did not show that read. The evaluation adds a read of each whole root for it. PATCH: a fix.
+- 8b9d193: `schedule` has the option `dataEdges`. The graph then has an edge for each reference in the data of the host and in a literal. Thus a host finds a cycle through data before a run. The default keeps the graph. PATCH: before 1.0.0, a new option with a default is a PATCH.
+- 8b9d193: A walk of a host value does not use the stack of the host for its depth. `encodeValue`, `defineLanguage`, `mergeMachines`, `argsKey`, `documentKey`, the JSON of a tree, `stepper` and the codec of its configurations accept a value of 100,000 levels. A cycle in the data half of a language gives an error with its path.
+- 8b9d193: The text forms of `query/1` keep a column whose name starts with `$`. `printPipeline` writes `{ $getField: { $literal: "$tag" } }` for such a column in a join on two pairs or more, and `parsePipeline` reads this form. Before, the text had `"$$tag"`, which is a variable. A key of `_id` has no `$` at its start. `parseSql` gives a total of such a column a correct name, for example `sum_tag`.
+- 8b9d193: `mapRefs` and `mapDocs` build the new document one time. Many changes in one list take linear time, and a deep change does not overflow. `mapRefs` does not go into the steps of a reference that got a change. `check` gives the correct JSON path for a step of a bare path.
+  
+  PATCH: this change corrects faults, and it adds no export.
+- 8b9d193: A contract declares which effects commute, in the new field `commutes`. `stepsOf` gives the steps of a document, and `effectEdges`, `isAllowedOrder` and `layers` take the relation of `stepsCommute`. `effectConflicts` finds parts that run at the same time and whose effects do not commute (D298).
+- 8b9d193: `generate` has two new options. `maxWidth` is the most parts of a list or a map. `alphabet` gives the names, the fields, the texts and the numbers. The new type `GenerateAlphabet` describes the alphabet. This is a PATCH before 1.0.0: two new options, and the defaults give the same documents.
+- 8b9d193: `generate` gives a clause of a handler an effect kind that the types declare, or a kind above it, and one part. Before, the kind was any JSON value, thus almost no clause answered an effect. A world without a kind with the rule `grant` gets the same documents for the same seed.
+- 8b9d193: `prepare` takes the option `regions`. The new export `jsRegions` joins formula documents that are next to each other into one function of generated JavaScript. Use it for a plan that evaluates many times. The results, the errors and the places stay the same. `agree` compares such a plan as its default tier `regions`.
+- 8b9d193: The new function `generateTreeKinds` gives tree kinds with random contracts for property tests, and the options of `generate` for them. The new option `paths` of `generate` gives the full paths that the references of a part prefer.
+- 8b9d193: The type of `self`, `world` or `event` in the option `rootTypes` can be a function (`PathTypes`). The check asks it only for the paths that a reference reads, and one time for each path. A type rule reads such a type with `TypeInput.rootPath`. PATCH: before 1.0.0, a new feature is a PATCH.
+- 8b9d193: The new entry `/reactions` has the reaction kit. `reactions` starts a run of a node at an event of the host. An event with an `id` starts each reaction at most one time, and a change of data repeats no run. `agreeReactions` compares an engine with fresh runs. Each run has a span, a duration and, after a failure, a log record. PATCH: before 1.0.0, a new entry is a PATCH.
+- 8b9d193: The README file shows an adapter from `@preact/signals-core` to the port of `/reactive`. The tests examine both reactive schedules on it with `agreeSchedule` (D297).
+- 8b9d193: The entry `/reactive` has `pushSchedule`, a push schedule by height. A host observes nodes, and `flush` evaluates only the changed nodes that they need. Each listener gets only changed results (D296).
+- 8b9d193: The new entry `/reactive` has `pushPullSchedule`, a schedule with dirty marks. A change marks the readers of a node, and a read then visits only marked nodes. It uses a small port to a library of signals. A signal inside a value of the host is a read of the node (D295).
+- 8b9d193: `fits` without `gradual` is reflexive for a function type whose parameter is a union with `unknown`. Thus `join` of such a type with itself gives the type, not a union of two equal types. This is a PATCH: a correction of a result.
+- 8b9d193: A syntax profile has five new options. `literals.data` reads JSON lists and records, `calls.quoted` reads a call name in backticks, and `args: "pairs"` reads `record("a", 1)`. `refs.dollar` puts `$` into names, and `literals.signed: "words"` reads `-Infinity`. A step of digits keeps its zeros, for example `a.007`. PATCH: before 1.0.0, a feature and a fix are a PATCH.
+- 8b9d193: A syntax profile has the option `literals.decimal`. A number then gives a document of that kind with its exact text, for example `{ type: "dec", value: "0.10" }`. PATCH: before 1.0.0, a feature is a PATCH.
+- 8b9d193: The package exports the readers of a value type for the type rules of a host: `isUnknown`, `itemOf`, `fieldTypeOf` and `fnOf`. `typeFromSamples` takes linear time for wide records, and a host object at many places does not double its work. `typeFromSchema` reads a 0 of `const` and `enum` as 0 and `-0`, as JSON Schema does.
+  
+  PATCH: before 1.0.0, a new export that is backward compatible raises PATCH.
+
 ## 0.40.0
 
 ### Minor Changes
