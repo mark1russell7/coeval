@@ -7865,3 +7865,50 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A new run after a failure. Rejected. The effects before the failure then occur two times.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a new entry. Before 1.0.0, a feature is a PATCH.
+
+## D289 (2026-12-22): a schedule can show the edges that references in data give, before a run
+
+**Context.** A read follows a reference in the data (DEREF.COLLAPSE). The static facts belong to a document (D24), thus the edges of D31 do not show the node behind such a reference. D135 named the cost of a walk of the data in each epoch as an open item. A host then finds a cycle through data only at a run, and no demand goes ahead of a long column.
+
+**The decision.**
+
+- `schedule` takes the option `dataEdges`. The default is `false`, thus a host without the option pays nothing, and its graph stays the same.
+- With the option, `graph()` follows each static read into the data of the host. It resolves the keys of the read with a root `world` that only notes the node and the field. It evaluates no node.
+- A reference on the path of a read gives an edge with the lazy mark of the read, because the evaluation does that read. Thus `checkCycles` can find a certain cycle through data.
+- A reference inside a value gives a lazy edge, because only a later step follows it. The literals of the document count as such values.
+- The value of a node can hold a reference to `self`. Each reader follows it with its own `self`, thus the search gives that reference to each reader.
+- Each edge through data has the mark `data: true`. A demand goes ahead along its eager edges, as along each other edge (D33).
+- The map of the graph stays for one data epoch.
+
+**The measure.** The gate SCHED.DATA-AGREES compares the graph with the nodes that an evaluation reads, for generated graphs. In a column of 2000 cells, the `self` of each cell refers to the cell above. A demand of the last cell demands 1999 cells ahead, with one evaluation for each cell.
+
+**Limits.**
+
+- A reference that code makes in an evaluation is not in the data, thus no edge shows it.
+- A run with an event of its own can read a reference in that event. The graph shows only the event of the context.
+- The search reads `toJson` of a host thing that a read reaches as a whole.
+- The code of a step document does not start. Each reference in the value before the step gives a lazy edge.
+- A reference in a value at a node gives an edge at that node, also when only a reader follows it. The node is then behind the edges of the reader.
+
+**Alternatives.**
+
+- The edges in `factsOf`. Rejected. The facts depend only on the document and the machine, and each change of data then computes them again.
+- The option as the default. Rejected. Each change of data then costs a walk of the data of each node.
+- The edges from the reads of the last evaluation. Rejected. They come after a run, and the first run is the one that needs them.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new option with a default that keeps the behavior. Before 1.0.0, a feature is a PATCH.
+
+## D290 (2026-12-22): a read that follows a reference in a bound value keeps the roots of the host
+
+**Context.** The gate SCHED.DATA-AGREES found a stale answer. A `let` binds a name to the value of a node, and that value holds a reference to `self` or to another node. A read of the name is not free (READS.FREE), thus `verifyReads` skips it. The reference leads that read to a root of the host, and no read in the list showed it. A change of the target then kept the old result.
+
+**The decision.** The record of the reads finds a followed reference with a count of the resolver. When a read is not free and it followed a reference, the evaluation adds a read of each whole root (READS.KEPT). A closure with an unknown document does the same. The list of the reads then holds each source of the value, and `verifyReads` stays the same.
+
+**Limits.** Such a node evaluates again after each change of the data, because the root `world` of a schedule is a new thing in each epoch. A document without a followed reference in a bound value keeps its reuse.
+
+**Alternatives.**
+
+- A read of only the target of the reference. Rejected for this step. The reference resolves in the context of the read, and a name in its path can have a binding of a kind.
+- The hops of each resolution in the list. Rejected. Each read of a bound name then makes a list of hops, and most reads follow no reference.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a fix.

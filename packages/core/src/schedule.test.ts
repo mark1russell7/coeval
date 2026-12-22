@@ -18,6 +18,7 @@ import {
   type ScheduleOptions,
   Held,
   STD_MACHINE,
+  THING,
   agreeSchedule,
   checkCycles,
   context,
@@ -1191,7 +1192,7 @@ interface Config {
   readonly options: AgreeScheduleOptions;
   /** `true`: some nodes are on the run side. */
   readonly runs: boolean;
-  /** `true`: a literal can hold a reference to a node (S1d). Then the static edges do not show each read of a node. */
+  /** `true`: a literal can hold a reference to a node. Then the edges without `dataEdges` do not show each read of a node (D289). */
   readonly inData: boolean;
 }
 
@@ -1216,7 +1217,7 @@ const CONFIGS: readonly Config[] = [
         maxSize: 16,
         types: [...typesOf(strictMachine.world), ...OP_TYPES, ["ext", "count"], ["ext", "here"], ...MORE_REFS, ["if"], ["and"], ["fn"], ["let"]],
         hints: (type, path) => (type[0] === "call" && path[0] === "fn" ? [["fn"], ["ref"]] : type[0] === "ops" && (type[1] === "map" || type[1] === "apply") ? [["fn"]] : undefined),
-        // A literal that holds a reference to a node: a read of the literal follows it (DEREF.COLLAPSE, S1d).
+        // A literal that holds a reference to a node: a read of the literal follows it (DEREF.COLLAPSE, D289).
         data: (type, rng) => (type.join(".") === "lit" && rng.chance(0.1) ? ref("names", rng.pick(NODES)) : undefined),
       },
       runs: false,
@@ -1255,7 +1256,7 @@ interface Watch {
 
 /**
  * This function makes demand schedules for `agreeSchedule`, and it watches each answer. Each node that gives `#CYCLE!`
- * is on a static cycle of `cycles`, unless a literal holds a reference to a node (S1d). The schedule agrees with the
+ * is on a static cycle of `cycles`, unless a literal holds a reference to a node (D289). The schedule agrees with the
  * evaluation from scratch, thus its answer is also the answer from scratch.
  */
 function watched(config: Config, watch: Watch, order: ScheduleOptions = {}): ScheduleEngineFactory {
@@ -1832,6 +1833,162 @@ describe("a context for each node", () => {
       expect(own.read("f").ok).toBe(true);
     }
   });
+
+  it("[SCHED.DATA-EDGES] with the option dataEdges the graph shows each node that a reference in data leads to, before a run, and it evaluates no node", () => {
+    const up: Json = op("add", ref("self", "above"), 1);
+    const edgesIn = (s: Schedule, id: string): unknown => s.graph().get(id)?.edges.map(({ to, field, lazy, data }) => ({ to, field, lazy, data }));
+    // The path of a read meets the reference, thus the evaluation does the read: the edge has the lazy mark of the read.
+    const selves: Readonly<Record<string, Json>> = { a: { above: ref("world", "b", "x") }, b: { above: ref("names", "alias") }, c: { above: ref("world", "d") }, d: { above: 0 } };
+    const s = schedule(strictMachine, { ...LIT, dataEdges: true, selfOf: cellsOf(selves), context: context({ names: { alias: ref("world", "a") } }) });
+    for (const id of Object.keys(selves)) s.set(id, up);
+    expect(edgesIn(s, "a")).toEqual([{ to: "b", field: ["x"], lazy: false, data: true }]);
+    expect(edgesIn(s, "b")).toEqual([{ to: "a", field: [], lazy: false, data: true }]);
+    expect(edgesIn(s, "d")).toEqual([]);
+    expect(s.graph().get("a")?.edges[0]?.read).toMatchObject({ root: "self", keys: ["above"], place: [0] });
+    expect(checkCycles(s)).toMatchObject([{ code: "#CYCLE!", nodes: ["a", "b"] }]);
+    expect(s.counts).toMatchObject({ evaluations: 0, compiles: 0 });
+    expect(s.read("a")).toEqual(cycle("a"));
+    expect(s.read("c")).toEqual(ok(2));
+    // The map stays for one data epoch, and new data gives new edges.
+    expect(s.graph()).toBe(s.graph());
+    const before = s.graph();
+    s.changeData(context({ names: { alias: 5 } }));
+    expect(s.graph()).not.toBe(before);
+    expect(edgesIn(s, "b")).toEqual([]);
+    expect(checkCycles(s)).toEqual([]);
+
+    // The keys after the reference are a part of the field, and a reference to the whole world has no target.
+    const names = { row: ref("world", "p", "x"), all: ref("world"), deep: { list: [{ of: ref("world", "q") }] }, thing: { [THING]: true, label: "box", deref: () => undefined, toJson: () => ({ of: ref("world", "r") }) } satisfies HostThing };
+    const one = (doc: Json, more: ScheduleOptions = {}): unknown => {
+      const own = schedule(strictMachine, { ...LIT, dataEdges: true, context: context({ names }), ...more });
+      own.set("n", doc);
+      return edgesIn(own, "n");
+    };
+    expect(one(ref("names", "row", "y"))).toEqual([{ to: "p", field: ["x", "y"], lazy: false, data: true }]);
+    expect(one(ref("names", "all", "z", "y"))).toEqual([{ to: "z", field: ["y"], lazy: false, data: true }]);
+    expect(one(ref("names", "all"))).toEqual([{ to: undefined, field: [], lazy: false, data: true }]);
+    expect(one(op("ifError", 1, ref("names", "row")))).toEqual([{ to: "p", field: ["x"], lazy: true, data: true }]);
+    // Only a later step follows a reference inside a value, thus such an edge is possible and not certain.
+    expect(one(ref("names", "deep"))).toEqual([{ to: "q", field: [], lazy: true, data: true }]);
+    expect(one(ref("names", "thing"))).toEqual([{ to: "r", field: [], lazy: true, data: true }]);
+    expect(one({ type: "lit", value: [ref("names", "deep", "list", 0)] })).toEqual([{ to: "q", field: [], lazy: true, data: true }]);
+    // A read that fails reaches no node, and an edge of the document has no second edge.
+    expect(one(ref("names", "none"))).toEqual([]);
+    expect(one(op("pair", ref("world", "q"), ref("names", "deep")))).toEqual([{ to: "q", field: [], lazy: false, data: undefined }]);
+    // A machine with plain data follows no reference, thus the graph has only the edges of the document.
+    const plain = schedule({ ...strictMachine, plain: true }, { ...LIT, dataEdges: true, context: context({ names }) });
+    plain.set("n", ref("names", "row"));
+    expect(edgesIn(plain, "n")).toEqual([]);
+
+    // A reader resolves a reference to `self` in a value with its own self.
+    const relative = schedule(strictMachine, { ...LIT, dataEdges: true, selfOf: cellsOf({ reader: { x: ref("world", "z") }, middle: { x: 1 } }) });
+    relative.set("reader", ref("world", "middle"));
+    relative.set("middle", ref("world", "holder"));
+    relative.set("holder", { type: "lit", value: ref("self", "x") });
+    relative.set("z", 7);
+    expect(edgesIn(relative, "reader")).toEqual([{ to: "middle", field: [], lazy: false, data: undefined }, { to: "z", field: [], lazy: true, data: true }]);
+    expect(edgesIn(relative, "middle")).toEqual([{ to: "holder", field: [], lazy: false, data: undefined }]);
+
+    // A demand goes ahead along the edges through data, thus a long column needs no walk after an overflow.
+    const LENGTH = 2000;
+    const cells = column(LENGTH);
+    const long = schedule(strictMachine, { ...LIT, dataEdges: true, selfOf: (id) => cells.get(id) });
+    for (const id of cells.keys()) long.set(id, up);
+    expect(long.read(`r${LENGTH - 1}`)).toEqual(ok(LENGTH));
+    expect(long.counts).toMatchObject({ ahead: LENGTH - 1, evaluations: LENGTH, compiles: 1 });
+  });
+
+  it("[SCHED.DATA-AGREES] for generated graphs each node that an evaluation reads is behind the edges with dataEdges, each #CYCLE! is on a cycle of the graph, and each value stays the same", () => {
+    const wire = (rng: Random, node: () => Json): Json => {
+      const own = rng.pick([ref("self"), ref("self", "a"), ref("self", "b"), ref("names", "a"), ref("names", "b", "a")]);
+      const roll = rng.int(5);
+      if (roll === 0) return own;
+      if (roll === 1) return op("pair", own, op("ifError", node(), 0));
+      if (roll === 2) return op("ifError", own, node());
+      if (roll === 3) return { type: "lit", value: rng.pick([own, { a: own }]) };
+      return { type: "let", value: { bind: { v: node() }, body: ref("names", "v", "a") } };
+    };
+    const target = (rng: Random): Json => rng.pick([ref("world", rng.pick(NODES)), ref("self", rng.pick(["a", "b"])), { a: ref("world", rng.pick(NODES)) }, ref("names", "b")]);
+    const values = random(7);
+    const family: Config = {
+      name: "data",
+      options: {
+        machines: [strictMachine, looseMachine],
+        declaredType: "lit",
+        generate: { declaredType: "lit", maxSize: 8, types: [...OP_TYPES, ["ref"], ["lit"]] },
+        runs: false,
+        value: (rng) => (rng.chance(0.6) ? target(rng) : rng.pick<unknown>([0, 1, 2])),
+        selves: [undefined, { a: 1 }, ...Array.from({ length: 8 }, () => ({ a: target(values), b: target(values) }))],
+        wire,
+        wired: 0.6,
+      },
+      runs: false,
+      inData: false,
+    };
+    for (const config of [family, { ...(CONFIGS[0] as Config), inData: false }]) {
+      const watch = newWatch();
+      const hidden: string[] = [];
+      const counts = { reads: 0, through: 0, issues: 0 };
+      const engine: ScheduleEngineFactory = (machine, start) => {
+        let host = { machine, context: start.context };
+        const s = watched(config, watch, { dataEdges: true })(machine, start) as Schedule;
+        const inner = watch.schedules[watch.schedules.length - 1] as Schedule;
+        return {
+          ...s,
+          changeData(next) {
+            if (next !== undefined) host = { ...host, context: next };
+            s.changeData(next);
+          },
+          changeMachine(next) {
+            host = { ...host, machine: next };
+            s.changeMachine(next);
+          },
+          read(id) {
+            const graph = inner.graph();
+            // A new schedule without the option tells which nodes this demand evaluates.
+            const met = new Set<string>();
+            const spy = schedule(host.machine, {
+              ...start,
+              context: host.context,
+              selfOf: (node, base) => {
+                met.add(node);
+                return start.selfOf?.(node, base);
+              },
+            });
+            for (const [node, info] of graph) spy.set(node, info.doc);
+            const result = spy.read(id);
+            const reach = (all: boolean): ReadonlySet<string> => {
+              const seen = new Set([id]);
+              for (const node of seen) {
+                for (const edge of graph.get(node)?.edges ?? []) {
+                  if (!all && edge.data === true) continue;
+                  for (const to of edge.to === undefined ? graph.keys() : [edge.to]) seen.add(to);
+                }
+              }
+              return seen;
+            };
+            const behind = reach(true);
+            const direct = reach(false);
+            for (const node of met) {
+              counts.reads += 1;
+              if (!direct.has(node)) counts.through += 1;
+              if (!behind.has(node)) hidden.push(`${id} reads ${node}: docs ${show([...graph].map(([key, info]) => [key, info.doc]))}`);
+            }
+            const issue = checkCycles(inner).some((each) => each.nodes.includes(id));
+            if (issue) counts.issues += 1;
+            if (issue && result.ok) hidden.push(`${id} has a value on a certain cycle`);
+            return s.read(id);
+          },
+        };
+      };
+      const outcome = agreeSchedule(engine, { ...config.options, count: COUNT, steps: STEPS, equal });
+      expect(told(outcome), config.name).toEqual([]);
+      expect(watch.missed.slice(0, 3), config.name).toEqual([]);
+      expect(hidden.slice(0, 3), config.name).toEqual([]);
+      expect(counts.issues, config.name).toBeGreaterThan(COUNT / 4);
+      if (config === family) expect(counts.through, show(counts)).toBeGreaterThan(COUNT / 2);
+    }
+  }, 120_000);
 
   it("[SCHED.NODE-AGREES] agreeSchedule finds no stale answer for nodes with their own self and shared documents, and it finds an engine that keeps an old self", () => {
     const wire = (rng: Random, node: () => Json): Json => {

@@ -2450,6 +2450,7 @@ interface NodeEdge {
   readonly field: readonly Key[];
   readonly lazy: boolean;
   readonly read: StaticRead;
+  readonly data?: true;
 }
 
 ### build/meaning.chunk.d.ts#NodeGraph
@@ -2792,6 +2793,7 @@ interface ScheduleEngineStart {
 interface ScheduleOptions extends DurableOptions {
   readonly context?: Context;
   readonly selfOf?: (id: string, host: Context) => Thing;
+  readonly dataEdges?: boolean;
 }
 
 ### build/meaning.chunk.d.ts#ScopeRule

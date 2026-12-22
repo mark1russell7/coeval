@@ -30,6 +30,7 @@ import {
   refsOf,
   run,
   sameResult,
+  schedule,
   typesOf,
   verifyReads,
 } from "./index.ts";
@@ -765,6 +766,36 @@ describe("the reads of an evaluation", () => {
     expect(verifyReads(plan, reads, names({ hop: ref("names", "c"), a: 2, c: 1 }))).toEqual({ same: true });
     // factsOf counts the same read: the reference, not its target.
     expect(factsOf(machine, ref("names", "hop")).reads.map((read) => read.keys)).toEqual([["hop"]]);
+  });
+
+  it("[READS.BOUND-DATA] a bound value whose reference leads to a root of the host keeps each whole root, thus a change of the target is a changed read", () => {
+    const body = { type: "let", value: { bind: { v: ref("names", "box") }, body: ref("names", "v", "a") } };
+    const box = { a: ref("names", "b") };
+    const plan = prepare(machine, body);
+    const reads: Read[] = [];
+    expect(plan.evaluate(names({ box, b: 1 }), { reads })).toEqual(ok(1));
+    expect(reads.map((read) => [read.path, read.free, read.kept === true])).toEqual([
+      [["names", "box"], true, false],
+      ...["self", "names", "world", "event", "caps"].map((root) => [[root], true, true]),
+      [["names", "v", "a"], false, false],
+    ]);
+    expect(verifyReads(plan, reads, names({ box, b: 1 }))).toEqual({ same: true });
+    expect(verifyReads(plan, reads, names({ box, b: 2 }))).toMatchObject({ same: false, index: 2 });
+    // A failed read that followed a reference keeps the roots too, and a bound value without a reference keeps none.
+    const failed: Read[] = [];
+    expect(plan.evaluate(names({ box }), { reads: failed })).toMatchObject({ ok: false });
+    expect(verifyReads(plan, failed, names({ box, b: 1 }))).toMatchObject({ same: false });
+    const short: Read[] = [];
+    expect(plan.evaluate(names({ box: { a: 1 }, b: 1 }), { reads: short })).toEqual(ok(1));
+    expect(short).toHaveLength(2);
+    // In a schedule, a change of the node behind the reference gives the new value.
+    const nodes = schedule(machine, { declaredType: "lit" });
+    nodes.set("data", { type: "lit", value: { a: ref("world", "target") } });
+    nodes.set("target", 1);
+    nodes.set("reader", { type: "let", value: { bind: { v: ref("world", "data") }, body: ref("names", "v", "a") } });
+    expect(nodes.read("reader")).toEqual(ok(1));
+    nodes.set("target", 2);
+    expect(nodes.read("reader")).toEqual(ok(2));
   });
 
   it("[READS.IN-PLACE] with the prints of printReads, verifyReads finds a host value that changed in place, and without them the change stays hidden", () => {

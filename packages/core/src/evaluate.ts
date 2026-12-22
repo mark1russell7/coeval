@@ -19,6 +19,7 @@ import {
   ROOTS,
   context as makeRootContext,
   derefStep,
+  followCount,
   isHostThing,
   isRef,
   resolve,
@@ -1382,13 +1383,18 @@ class Session implements Runtime {
     if (!free && path[0] === "self" && !reading.self) this.keep(reading, ["self"]);
     // A free read of the whole root self already holds what a kept read of self holds, as the root of a tree reads it.
     else if (free && path.length === 1 && path[0] === "self") reading.self = true;
+    const follows = free ? 0 : followCount();
     let found: Resolution;
     try {
       found = this.find(ctx, path, compiled, hops);
     } catch (error) {
+      if (!free && followCount() !== follows) this.keepsContext();
       reading.list.push({ path, reached: thrown(error, READ_FAILED), free });
       throw error;
     }
+    // The verification skips this read. A reference in the bound value can lead it to a root of the host, thus the
+    // evaluation keeps each whole root (READS.BOUND-DATA).
+    if (!free && followCount() !== follows) this.keepsContext();
     const asked = options?.hops === true;
     reading.list.push(asked ? { path, reached: reachedOf(found), free, hops: found.hops } : { path, reached: reachedOf(found), free });
     return found;
