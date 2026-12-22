@@ -7876,3 +7876,22 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 
 - Random limits without a measure. Rejected. Most limits are then far from the need of the document, and a fault by one point stays hidden.
 - More configurations with fixed sizes. Rejected, because each one examines only one point.
+
+## D291 (2026-12-22): The functions of a sequence work by index, and two steps with one ID give a finding
+
+**Context.** The functions of `order.ts` searched each name in the list of the steps. Thus a sequence of 2000 steps cost 1000 searches for each step. `layers` gave each edge to `Math.max` as an argument, and a step with 300000 reads filled the stack. Two steps with one ID gave no finding.
+
+**The decision.**
+
+- One map gives the place of each ID. `checkSteps`, `dataEdges`, `layers` and `isAllowedOrder` read it, and each takes linear time.
+- `layers` keeps the layer after the last step with an effect. It needs no list of edges.
+- `checkSteps` gives the problem `duplicate-id` for each step with the ID of an earlier step. A read of that ID reaches the first step, as before.
+- A test counts the reads of the IDs, thus the gate does not measure time.
+- The general functions of graphs go to `@mark1russell7/collections`: the heights and the cycles of components, the reach and the postorder.
+
+**Limits.** The core keeps its copies of the graph functions until the release of `collections` that has them. The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
+
+**Alternatives.**
+
+- An error for a repeated ID. Rejected, because `checkSteps` gives findings as data.
+- `criticalPath` of `collections` for the layers. Rejected. It has times and finds cycles, and a written sequence has no cycle.

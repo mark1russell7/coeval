@@ -1662,7 +1662,7 @@ type OpFn = (...args: never[]) => unknown;
 interface OrderProblem {
   readonly step: string;
   readonly reads: string;
-  readonly problem: "unknown-name" | "read-before-defined";
+  readonly problem: "unknown-name" | "read-before-defined" | "duplicate-id";
 }
 
 ### build/index.d.ts#Outcome

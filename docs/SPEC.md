@@ -370,6 +370,8 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | ORDER.ALLOWED | Each order that obeys the edges is permitted. |
 | ORDER.LAYERS | Independent steps are in one layer. |
 | ORDER.CHECK | A check finds a read of a later step and a read of an unknown name. |
+| ORDER.DUPLICATE | A check gives a finding for a step with the ID of an earlier step. A read of that ID reaches the first step with it, and no order of the IDs is permitted. |
+| ORDER.LINEAR | The check, the data edges, the layers and the examination of an order take linear time in the steps and their reads. |
 
 ## The static kit
 
