@@ -7793,3 +7793,21 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** An assertion can still examine too little. The mutation lane shows that, and a reader decides. The lane has no gate, because no full run gave a baseline. A plan on one computer estimates 57 minutes for `evaluate.ts`, with 2099 mutants. The runner starts the tests in a thread with a larger stack, thus SCHED.DEEP-CYCLE-BOUND shows as skipped in the lane.
 
 **SemVer.** No release: only tests and CI change.
+
+## D277 (2026-12-22): the generator gives a clause of a handler an effect kind of the world
+
+**Context.** From a review. The value at `op` of `handle` has no shape, thus `generate` gave it any JSON. Such a value names no effect kind, and only the empty list answers an effect. Most clauses also had both `do` and `abort`, or neither. The test GEN.REACH counted the kind `handle` as reached, but in the generated documents almost no clause answered an effect.
+
+**Decision.**
+
+- The rule `grant` of a kind names the path of the effect kinds of its clauses (CAP.GRANT). The generator reads that path, thus it needs no name of a kind.
+- An effect kind comes from the field `effects` of the types, or it is a kind above such a kind. It is a text or a list of keys (GEN.CLAUSES). The kind of an earlier clause can occur again, and then the first clause must answer.
+- The record around the effect kind is the clause. The clause gets one of its optional parts, because they are alternatives.
+- A part under the clauses prefers a kind that declares effects.
+- GEN.REACH counts the answers of the clauses in seven tiers: the plan, the plan without folds, the traced evaluation, the reference, and the three runs. Each tier of an evaluation gives one list of answers, and each tier of a run gives one list.
+
+**Alternatives.** An option of `generate` for the values at a path. Each caller then writes the same table for `handle`, and a new handler kind gets no clauses. A shape for effect kinds in the contract. A contract with the shape `none` permits each value on purpose, because the code gives `#VALUE!` for a bad one (HANDLE.VALUE).
+
+**Limits.** An effect that only the code of a runner causes, without a declaration in `effects`, gets no clause of its own kind.
+
+**SemVer.** PATCH: `generate` gives other documents for a world with a handler. The signature does not change.

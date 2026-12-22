@@ -24,6 +24,8 @@ import {
   type Random,
   type Read,
   type Result,
+  type RunPart,
+  type Runner,
   type Runtime,
   type StaticRead,
   type Steps,
@@ -34,12 +36,14 @@ import {
   JOURNAL,
   STD_DEFINITIONS,
   STD_MACHINE,
+  STD_RUNNERS,
   THING,
   agree,
   agreeRun,
   attributeGraph,
   type AttributeGraph,
   attributeVertexId,
+  capKeys,
   check,
   context,
   docEquals,
@@ -287,6 +291,34 @@ const WIDENING_OPTIONS: Omit<GenerateOptions, "seed"> = {
   hints: (type) => (WIDENING_KINDS.has(String(type[0])) ? [["log"], ["write"], ["shout"], ["seq"], ["ref"]] : undefined),
 };
 
+/*
+ * Handlers of effects (GEN.CLAUSES, D277). The kind `trace` causes an effect with two keys, thus a clause can name the
+ * kind above it. Most documents are handlers and effects.
+ */
+
+const handlers: Machine = {
+  ...waiting,
+  world: { ...waiting.world, kinds: { ...waiting.world.kinds, trace: { verbs: { eval: "test.trace" }, parts: { shape: "list", of: "text" }, side: "run", effects: ["log.trace"] } } },
+  runners: {
+    ...waiting.runners,
+    "test.trace": function* ({ parts, effect }): Steps {
+      const values: unknown[] = [];
+      for (const part of parts) {
+        const result = yield* part.evaluate();
+        if (!result.ok) return result;
+        values.push(result.value);
+      }
+      return yield* effect("log.trace", values);
+    },
+  },
+};
+
+const HANDLER_OPTIONS: Omit<GenerateOptions, "seed"> = {
+  ...STD_OPTIONS,
+  malformed: 0.01,
+  types: [...Array.from({ length: 10 }, () => "handle"), "log", "trace", "write", "seq", "pure", "if", "add", "ref", "number", "text", "text"].map((kind) => [kind]),
+};
+
 /* The formula kit, with test profiles. */
 
 const calls: unknown[] = [];
@@ -520,6 +552,7 @@ const CONFIGS: readonly Config[] = [
   { name: "standard", machine: waiting, options: STD_OPTIONS, agree: { strict: true } },
   { name: "standard, a mock of the host", machine: waiting, options: STD_OPTIONS, agree: { strict: true, perform: hostMock } },
   { name: "standard, compiled code that widens", machine: widening, options: WIDENING_OPTIONS, agree: { strict: true, definitions: WIDENING_DEFINITIONS } },
+  { name: "standard, handlers of effects", machine: handlers, options: HANDLER_OPTIONS, agree: { strict: true } },
   { name: "trees", machine: STD_MACHINE, options: TREE_OPTIONS, agree: { strict: true } },
   {
     name: "standard, depth 3 and a rule of the host",
@@ -575,7 +608,7 @@ let unknownReads = 0;
 const STATIC_CODES = new Set(["#KIND?", "#PART?", "#NOEVAL", "#CAP!", "#DEPTH!"]);
 
 /** The reason of the clock of `call`. A run finds it, and `check` does not (FORMULA.CALL-DEPTH, D125). */
-const CALL_DEPTH = /^The applications of functions nest deeper than d+ levels.$/;
+const CALL_DEPTH = /^The applications of functions nest deeper than \d+ levels\.$/;
 
 /**
  * This function tells if `check` must give the error of a run at the same place (STATIC.AGREES). An unknown
@@ -887,6 +920,67 @@ describe("one meaning", () => {
     const trees = outcomeOf(CONFIGS.find((config) => config.name === "trees") as Config);
     expect(trees.codes.get("#CYCLE!") ?? 0, show(Object.fromEntries(trees.codes))).toBeGreaterThan(0);
   });
+
+  it("[GEN.REACH] [GEN.CLAUSES] the clauses of the generated handlers answer effects in each tier, and each tier gives the same answers", async () => {
+    /** The answers of one tier: the clause, by its op and its place in the list, and the payload. */
+    let answers: string[] = [];
+    const reach = { do: 0, abort: 0, above: 0, each: 0, second: 0 };
+    const counting: Runner = function* (input): Steps {
+      const value = input.value as { readonly with: readonly { readonly op: Cap; readonly do?: unknown }[]; readonly body: RunPart };
+      const body: RunPart = {
+        ...value.body,
+        handled: (clauses) =>
+          (value.body.handled as NonNullable<RunPart["handled"]>)(
+            clauses.map((clause, index) => ({
+              ...clause,
+              answer: (payload) => {
+                const keys = capKeys(clause.op);
+                answers.push(show([clause.op, index, payload]));
+                reach[value.with[index]?.do === undefined ? "abort" : "do"] += 1;
+                if (keys.length === 0) reach.each += 1;
+                else if (keys.length === 1 && keys[0] === "log" && Array.isArray(payload)) reach.above += 1;
+                if (clauses.slice(index + 1).some((later) => permits([later.op], clause.op))) reach.second += 1;
+                return clause.answer(payload);
+              },
+            })),
+          ),
+      };
+      return yield* (STD_RUNNERS["control.handle"] as Extract<Runner, (...args: never[]) => unknown>)({ ...input, value: { ...value, body } });
+    };
+    const machine: Machine = { ...handlers, runners: { ...handlers.runners, "control.handle": counting } };
+    const tiers: Readonly<Record<string, (doc: unknown, ctx: Context) => unknown>> = {
+      plan: (doc, ctx) => prepare(machine, doc).evaluate(ctx),
+      "plan without folds": (doc, ctx) => prepare(machine, doc, { fold: false }).evaluate(ctx),
+      traced: (doc, ctx) => evaluate(machine, doc, ctx),
+      reference: (doc, ctx) => reference(machine, doc, ctx),
+      run: (doc, ctx) => prepare(machine, doc).run(ctx, { perform: hostMock }),
+      "traced run": (doc, ctx) => run(machine, doc, ctx, { perform: hostMock }),
+      "reference run": (doc, ctx) => referenceRun(machine, doc, ctx, { perform: hostMock }),
+    };
+    const answered = new Map<string, number>(Object.keys(tiers).map((tier) => [tier, 0]));
+    const differ: string[] = [];
+    for (let index = 0; index < COUNT; index += 1) {
+      const seed = SEED * 1_000_003 + index;
+      const doc = generate(machine.world, { ...HANDLER_OPTIONS, seed });
+      const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
+      const wants = new Map<boolean, string>();
+      for (const [tier, evaluated] of Object.entries(tiers)) {
+        answers = [];
+        await evaluated(doc, ctx);
+        answered.set(tier, (answered.get(tier) ?? 0) + answers.length);
+        // An evaluation does not wait for the host, and a run does. Thus the tiers of each group have one list.
+        const group = tier.endsWith("run");
+        const got = answers.join("; ");
+        const want = wants.get(group);
+        if (want === undefined) wants.set(group, got);
+        else if (want !== got) differ.push(`seed ${seed}, ${tier}: ${got}, and not ${want}`);
+      }
+    }
+    expect(differ.slice(0, 3)).toEqual([]);
+    for (const [tier, count] of answered) expect(count, `${tier}: ${show([...answered])}`).toBeGreaterThan(COUNT / 10);
+    // The clauses of each form answer: do, abort, the kind above the effect, no keys, and the first of two clauses.
+    for (const [form, count] of Object.entries(reach)) expect(count, `${form}: ${show(reach)}`).toBeGreaterThan(0);
+  }, 300_000);
 
   // Few generated references reach a tree before an error, thus the harness takes more documents. The documents took
   // 13 s in CI at COUNT 2000, thus each test examines one part of 1000 documents (D96). The last test checks the totals.
@@ -2194,6 +2288,32 @@ describe("the generator", () => {
     }
     // The other kinds still get own entries.
     expect(owned).toBeGreaterThan(0);
+  });
+
+  it("[GEN.CLAUSES] a clause names a declared effect kind or a kind above it, and has one part", () => {
+    const seen = { clauses: 0, text: 0, keys: 0, above: 0, each: 0, twice: 0, do: 0, abort: 0 };
+    for (let seed = 0; seed < 500; seed += 1) {
+      const doc = generate(handlers.world, { ...HANDLER_OPTIONS, seed, malformed: 0 });
+      walk(handlers.world, doc, (visit) => {
+        if (typeName(visit.doc.type) !== "handle") return undefined;
+        const clauses = (visit.doc.value as { readonly with: readonly { readonly op: Cap; readonly do?: Json; readonly abort?: Json }[] }).with;
+        const kinds = clauses.map((clause) => JSON.stringify(capKeys(clause.op)));
+        expect(clauses.length).toBeGreaterThan(0);
+        if (new Set(kinds).size < kinds.length) seen.twice += 1;
+        for (const clause of clauses) {
+          const keys = capKeys(clause.op);
+          expect(["log", "write", "log.trace"].some((kind) => permits([clause.op], kind)), show(clause.op)).toBe(true);
+          expect([clause.do, clause.abort].filter((part) => part !== undefined)).toHaveLength(1);
+          seen.clauses += 1;
+          seen[typeof clause.op === "string" ? "text" : "keys"] += 1;
+          seen[clause.do === undefined ? "abort" : "do"] += 1;
+          if (keys.length === 0) seen.each += 1;
+          if (keys.length === 1 && keys[0] === "log") seen.above += 1;
+        }
+        return undefined;
+      });
+    }
+    for (const [form, count] of Object.entries(seen)) expect(count, `${form}: ${show(seen)}`).toBeGreaterThan(10);
   });
 
   it("[GEN.MALFORMED] malformed choices give unknown kinds, unknown operations, bad shapes, values without a type and names that nothing binds", () => {

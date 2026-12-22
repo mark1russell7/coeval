@@ -1,6 +1,7 @@
 import { type Json, type Key, docEquals, isEnvelope, typePath } from "./doc.ts";
-import { type Kind, type ScopeRule, type Shape, type World, type WorldEntry, isAlias, isKind, isNamespace, lookupKind } from "./world.ts";
+import { type CapsRule, type Kind, type ScopeRule, type Shape, type World, type WorldEntry, isAlias, isKind, isNamespace, lookupKind } from "./world.ts";
 import { pathMatches } from "./parts.ts";
+import { capKeys } from "./evaluate.ts";
 import { mulberry32 } from "@mark1russell7/rigor-generators";
 import { ROOTS, type Root } from "./deref.ts";
 
@@ -110,6 +111,23 @@ interface Position {
   readonly hint: readonly (readonly Key[])[] | undefined;
 }
 
+/** A capability rule that gives the parts the kinds of the clauses of its document (CAP.GRANT). */
+type Grant = Extract<CapsRule, { readonly rule: "grant" }>;
+
+/**
+ * This function lists the effect kinds that the types of a generator declare, each kind one time and as keys. The
+ * clauses of a handler answer these kinds (GEN.CLAUSES).
+ */
+function effectKindsOf(world: World, types: readonly (readonly Key[])[]): readonly (readonly string[])[] {
+  const out = new Map<string, readonly string[]>();
+  for (const type of types) {
+    const found = lookupKind(world, type);
+    const effects = found.ok ? (found.kind.effects ?? []) : [];
+    for (const kind of effects === "type" ? [type.map(String)] : effects.map(capKeys)) out.set(JSON.stringify(kind), kind);
+  }
+  return [...out.values()];
+}
+
 /** The names that the scope rules of one document bind, and the parts that see them. */
 interface Scope {
   readonly rules: readonly ScopeRule[];
@@ -117,6 +135,10 @@ interface Scope {
   readonly names: string[][];
   /** The number of parts that each rule covered so far. */
   readonly covered: number[];
+  /** The capability rules `grant` of the kind: they name the kinds that its clauses answer. */
+  readonly grants: readonly Grant[];
+  /** The effect kinds of the clauses so far. */
+  readonly ops: Json[];
   /** The data of a source of names, by its path as one text. */
   readonly sources: Map<string, { readonly keys: readonly string[] } | { readonly list: readonly string[] } | { readonly text: string }>;
 }
@@ -154,6 +176,12 @@ export function generate(world: World, options: GenerateOptions): unknown {
       return isNamespace(entry) && entry.fallback !== undefined;
     })
     .map((key) => [key, "nope"]);
+  const effectKinds = effectKindsOf(world, types);
+  // A part under the clauses of a handler prefers a kind that causes an effect, thus the clauses have work.
+  const effectTypes = types.filter((type) => {
+    const found = lookupKind(world, type);
+    return found.ok && found.kind.effects !== undefined && found.kind.effects.length > 0;
+  });
   let size = 0;
 
   const kindOf = (type: readonly Key[]): Kind | undefined => {
@@ -233,12 +261,29 @@ export function generate(world: World, options: GenerateOptions): unknown {
     return path;
   };
 
-  const emptyScope = (): Scope => ({ rules: [], names: [], covered: [], sources: new Map() });
+  const emptyScope = (): Scope => ({ rules: [], names: [], covered: [], grants: [], ops: [], sources: new Map() });
+
+  /**
+   * The effect kind of a clause (GEN.CLAUSES): a kind that the types declare, or a kind above it, as a text or as
+   * keys. It can be the kind of an earlier clause of the same handler. Then the first clause must answer the effect.
+   */
+  const opFor = (scope: Scope): Json => {
+    if (rng.chance(malformed)) return rng.pick<Json>([3, null, ["a", null]]);
+    const again = scope.ops.length > 0 && rng.chance(0.3);
+    const kind = effectKinds.length === 0 ? ["a"] : rng.pick(effectKinds);
+    const above = rng.chance(0.3) ? kind.slice(0, rng.int(kind.length)) : kind;
+    // A key with a dot has no form as one text, and the text of no keys names the kind of one empty key.
+    const asText = above.length > 0 && !above.some((key) => key.includes(".")) && rng.chance(0.5);
+    const op: Json = again ? rng.pick(scope.ops) : asText ? above.join(".") : [...above];
+    scope.ops.push(op);
+    return op;
+  };
 
   /** This function decides the names of the scope rules before the parts, so that each part knows what it sees. */
   const scopeOf = (kind: Kind): Scope => {
     const rules = kind.scope ?? [];
-    const scope: Scope = { rules, names: [], covered: rules.map(() => 0), sources: new Map() };
+    const grants = (kind.caps ?? []).filter((rule) => rule.rule === "grant");
+    const scope: Scope = { rules, names: [], covered: rules.map(() => 0), grants, ops: [], sources: new Map() };
     for (const rule of rules) {
       const source = rule.names;
       let names: string[] = [];
@@ -284,13 +329,14 @@ export function generate(world: World, options: GenerateOptions): unknown {
   const partAt = (pos: Position, scope: Scope, path: readonly Key[], spec: Extract<Shape, { readonly shape: "term" }> | { readonly shape: "term"; readonly of?: string }, parentType: readonly Key[] | undefined): Json => {
     const seen = seenBy(scope, path);
     const header = seen.headers && rng.chance(0.5) ? rng.pick(NAMES) : undefined;
+    const handled = scope.grants.some((rule) => rule.in === undefined || rule.in.some((pattern) => pathMatches(path, pattern)));
     const part = docAt(
       {
         declared: spec.of,
         kinds: "kinds" in spec ? spec.kinds : undefined,
         names: seen.names.length === 0 ? pos.names : [...pos.names, ...seen.names],
         depth: pos.depth + 1,
-        hint: parentType === undefined ? undefined : options.hints?.(parentType, path),
+        hint: (parentType === undefined ? undefined : options.hints?.(parentType, path)) ?? (handled ? effectTypes : undefined),
       },
       header,
     );
@@ -305,12 +351,15 @@ export function generate(world: World, options: GenerateOptions): unknown {
     if (source !== undefined && "text" in source) return source.text;
     const term = (of: string | undefined): { readonly shape: "term"; readonly of?: string } => (of === undefined ? { shape: "term" } : { shape: "term", of });
     const small = (): number => (pos.depth >= maxDepth ? 0 : size >= maxSize ? rng.int(2) : rng.int(4));
+    // The value at the path from of a rule grant names the effect kind of a clause. The record around it is the clause.
+    const within = (steps: number): boolean => scope.grants.some((rule) => rule.from.length > steps && pathMatches(path, rule.from.slice(0, rule.from.length - steps)));
+    if ((shape === undefined || shape.shape === "none") && within(0)) return opFor(scope);
     if (shape === undefined || shape.shape === "none") return path.length === 0 && type !== undefined ? dataOf(type) : anyJson();
     switch (shape.shape) {
       case "term":
         return partAt(pos, scope, path, shape, type);
       case "list": {
-        const items = Array.from({ length: small() }, (_, index) => valueOf(shape.item ?? term(shape.of), [...path, index], pos, scope, type));
+        const items = Array.from({ length: within(2) ? 1 + rng.int(3) : small() }, (_, index) => valueOf(shape.item ?? term(shape.of), [...path, index], pos, scope, type));
         if (shape.distinct !== true || rng.chance(malformed)) return items;
         return items.filter((item, index) => !items.slice(0, index).some((before) => docEquals(before, item)));
       }
@@ -324,7 +373,11 @@ export function generate(world: World, options: GenerateOptions): unknown {
         const named: Readonly<Record<string, Shape>> = Array.isArray(shape.fields)
           ? Object.fromEntries((shape.fields as readonly string[]).map((name) => [name, term(shape.of)]))
           : (shape.fields as Readonly<Record<string, Shape>>);
-        const fieldKeys = new Set<string>([...(shape.required ?? []), ...Object.keys(named).filter(() => rng.chance(0.75))]);
+        const fieldKeys = new Set<string>(shape.required);
+        const free = Object.keys(named).filter((name) => !fieldKeys.has(name));
+        // The parts of a clause are alternatives, for example do and abort of handle. Thus a clause gets one of them.
+        if (within(1) && free.length > 0 && !rng.chance(malformed)) fieldKeys.add(rng.pick(free));
+        else for (const name of Object.keys(named)) if (rng.chance(0.75)) fieldKeys.add(name);
         if (shape.closed !== true && shape.rest === undefined && rng.chance(0.15)) fieldKeys.add("extra");
         const ordered = rng.chance(0.2) ? [...fieldKeys].reverse() : [...fieldKeys];
         const out: Record<string, Json> = {};

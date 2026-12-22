@@ -269,7 +269,8 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | GEN.SEED | `generate` gives the same document for the same seed and options. Its random numbers come from `mulberry32` of `@mark1russell7/rigor-generators` (D191). |
 | GEN.CONTRACTS | Without malformed choices, a generated document follows the contracts of its kinds: the shapes, the declared types and the names in scope. `check` finds no problem in it. An own entry goes only on a kind without scope rules, because other code binds none of their names (C7). |
 | GEN.MALFORMED | Malformed choices give unknown kinds, unknown names under a namespace with a fallback, values without their shape, bare values without a type, bad paths and names that nothing binds. |
-| GEN.REACH | The documents of the property test reach each kind of their world, and they give values and errors. |
+| GEN.REACH | The documents of the property test reach each kind of their world, and they give values and errors. The clauses of the generated handlers answer effects in each tier, and each tier gives the same answers in the same order. |
+| GEN.CLAUSES | A clause of a generated handler names an effect kind that the types declare, or a kind above it. The kind is a text or a list of keys, and a later clause can name the kind of an earlier clause. A clause has one part, for example `do` or `abort` of `handle`. A part under the clauses often causes an effect. The rules `grant` of a kind name its clauses, thus a kind without such a rule gets the same documents as before. |
 | GEN.PATHS | The option `roots` gives the roots of the paths, and the option `steps` gives their most steps. The defaults are each root and two steps. |
 | GEN.STEPS | A step document of a path has a kind with the verb `step`. When the world has a default for `step`, a step document can also have each other kind, and the default walks it. A world without that default gives the same documents as before. |
 
