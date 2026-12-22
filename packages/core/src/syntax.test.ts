@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fnv1a32 } from "@mark1russell7/rigor-generators";
 import { corpus } from "./corpus.test-support.ts";
 import {
   type Json,
@@ -837,7 +838,7 @@ describe("the syntax kit", () => {
     const summary = { texts: 0, most: 0, single: 0 };
     const cascades: string[] = [];
     const quoteCascades: string[] = [];
-    let digest = 2166136261;
+    const digested: string[] = [];
     for (const part of seeds.parts) {
       it("[SYNTAX.ISSUES-GENERATED] a damaged text gives a first issue as before, rising offsets and no cascade, " + part.name, () => {
         for (const index of part) {
@@ -850,7 +851,7 @@ describe("the syntax kit", () => {
             const result = parse(gen.profile, bad);
             if (result.ok) continue;
             const first = result.issues[0] as SyntaxIssue;
-            digest = hashText(digest, `${String(first.offset)} ${String(first.length)} ${first.message}`);
+            digested.push(`${String(first.offset)} ${String(first.length)} ${first.message}`);
             const offsets = result.issues.map((each) => each.offset);
             expect(offsets).toEqual([...new Set(offsets)].sort((x, y) => x - y));
             summary.texts += 1;
@@ -867,7 +868,7 @@ describe("the syntax kit", () => {
       expect(seeds.unfinished(), "parts that did not finish").toEqual([]);
       // A fault in a quote mark can pair with a mark inside a text that holds each mark (D138, Limits). A digest comes
       // from the parser before D138. A change to a generator or to `print` changes it.
-      expect({ ...summary, quoteCascades: quoteCascades.length, digest }).toEqual(GENERATED_PINS[name]);
+      expect({ ...summary, quoteCascades: quoteCascades.length, digest: fnv1a32(digested.join(""), { input: "utf16" }) }).toEqual(GENERATED_PINS[name]);
     });
   });
 });
@@ -1078,13 +1079,6 @@ function damaged(rng: Random, source: string, faults: number): string {
  */
 function quoteMarks(source: string): string {
   return source.replace(/\\[\s\S]/g, "").replace(/[^"`]/g, "");
-}
-
-/** This function adds a text to an FNV-1a hash. */
-function hashText(hash: number, source: string): number {
-  let out = hash;
-  for (let at = 0; at < source.length; at += 1) out = Math.imul(out ^ source.charCodeAt(at), 16777619) >>> 0;
-  return out;
 }
 
 /** This function builds a random document that the profile writes. Some documents get a header name. */

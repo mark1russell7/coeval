@@ -7755,3 +7755,23 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D275 (2026-12-22): `conforms` changes each root and the capabilities, and each member of a parameter gets a test
+
+**Context.** From a review. The check C4 changed the names, `self` and `event`, and it kept the world and the capabilities. Thus code of a pure kind that read `context.world` or `context.caps` got no finding, and a schedule kept an old result. The check of a signature made no call when a parameter had no member. With more than 64 combinations it used the first 64, in which the first parameter changes fastest. Thus most members of the last parameter got no test. The seed of the orders was a local copy of FNV-1a.
+
+**Decision.**
+
+- The world changes as `self` and `event` do: when no resolution read it (CONFORM.PURE).
+- No path reads the capabilities, thus they change in each comparison. A context with capabilities gets none. A context without them gets the capabilities of the other probes, and `conform.other`, which no probe needs. The walkers get the same change (CONFORM.WALKER-PURE).
+- The new obligation `samples` tells that a parameter of a signature has no member (CONFORM.PROFILE-MEMBERS). `codecLaws` has the same law with the same name (D130).
+- Up to 64 combinations, a signature gets each of them, as before. Above that count, the lists come from `coveringArray` of `@mark1russell7/rigor-generators`, and random lists fill the rest up to 64 (CONFORM.PROFILE-ARGUMENTS). The strength is 2 when a full table of the two longest parameters fits in 64 lists, and 1 for longer parameters.
+- `deriveSeed` of `@mark1russell7/rigor-generators` gives the seed of the orders (D128) and the seed of the lists. The copy of FNV-1a goes away.
+
+**Alternatives.** Only a new capability in the list of the context. Code that asks for one capability of the probes then gets no finding. The obligation `typed` for a parameter with no member. A reader of the finding then looks for a wrong operation, and the fault is in the palette. All pairs of members at each size. Two parameters of 17 members then need 289 calls for each signature.
+
+**Limits.** Code that asks only for a capability of its host, for example `fs`, gets no finding without that capability in the option `caps`.
+
+**Changed expected values.** `deriveSeed` reads the seed as text before the document, thus the four seeded orders of D128 are other orders for the same seed. No test holds an order. The reason of C4 also names the capabilities.
+
+**SemVer.** MINOR: the type `Obligation` has the new member `samples`, and `conforms` gives findings for code that passed before.

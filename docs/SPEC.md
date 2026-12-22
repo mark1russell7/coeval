@@ -721,7 +721,7 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | CONFORM.NARROW | Code that gives a part or an effect more capabilities than its document has breaks C1. A spread, a context from an earlier call and a function evaluator are found. |
 | CONFORM.EFFECTS | Code that causes an effect that its contract does not declare breaks C2. The effects `type` declare the type of the document. For a verb other than `eval`, the entry of the verb in `verbEffects` is the declaration (VERB.EFFECTS). |
 | CONFORM.LAZY | Code that skips an eager part, or that evaluates a lazy part whose result does not change the result, breaks C3. The check applies only to the verb `eval`. |
-| CONFORM.PURE | The code of a pure kind that causes an effect breaks C4. Code that reads a root of the context outside `resolve` breaks C4 too. |
+| CONFORM.PURE | The code of a pure kind that causes an effect breaks C4. Code that reads a name, a root or the capabilities of the context outside `resolve` breaks C4 too (D275). A read that tests only for one capability of the host, which no probe has, gives no finding. |
 | CONFORM.SEALED | Code whose result changes with the JSON of its parts, when the results of the parts stay the same, breaks C5. The names of the parts are permitted. |
 | CONFORM.WAIT | A runner that drops a wait, makes its own wait or evaluates a part with code that cannot wait breaks C6. An evaluator that gives a promise breaks it too. |
 | CONFORM.SCOPE | Code that binds another name for a part, does not bind a name of the scope rules, or hides a name of the document breaks C7. |
@@ -736,7 +736,7 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | CONFORM.WALKER-LOCAL | A walker that gives another outcome or other steps for the same input in a later call breaks `local`. A volatile kind gets no such test. |
 | CONFORM.WALKER-LADDER | A walker that reads a host thing outside `deref` and `has` of its input breaks `ladder` (R-WALKER, D137). |
 | CONFORM.WALKER-HOPS | A `visit` that names no step of the input breaks `hops`. A walk that changes without `visit` breaks it too (DEREF.HOPS). |
-| CONFORM.WALKER-PURE | The walker of a pure kind breaks C4 when other values in the roots of the context change its walk (FACTS.VERB). |
+| CONFORM.WALKER-PURE | The walker of a pure kind breaks C4 when other values in the roots or other capabilities of the context change its walk (FACTS.VERB, D275). |
 | CONFORM.WALKER-TYPE | A walker that reaches a thing outside the type of its rule breaks `typed` (TYPE.WALKER). The probes ask the rule for `unknown` and for the plain type of the thing before the step. A rule that throws gets no finding here. A reached reference gets no test. |
 | CONFORM.DEREF-STD | Correct code of a `deref` gives no finding, with a function `has` and without one (D137). |
 | CONFORM.DEREF-RESULT | Code of a `deref` or its `has` that throws breaks `result`, except a `Failure`. The probe of the finding names the key. |
@@ -745,6 +745,8 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | CONFORM.PROFILE-STD | The kit with a typed profile gives no finding, with the default types of each evaluator (D137). |
 | CONFORM.PROFILE-NAMES | The default types of `formula.op` and `formula.ext` hold each name that the tables of the profile list, except a volatile name. The option `types` replaces them. |
 | CONFORM.PROFILE-SIGNATURE | An operation that gives a value outside the result of a signature that its arguments match breaks `typed`. The value is the value after the hook `check`. A throw, an error and a bad type get no finding. |
+| CONFORM.PROFILE-MEMBERS | A signature with a parameter that has no member in the palette and in the lists `samples` breaks `samples`, because the check of that signature proves nothing (D275). The other signatures get their check. |
+| CONFORM.PROFILE-ARGUMENTS | Up to 64 combinations of the members, a signature gets each combination. Above that count, each member of each parameter is in one list of arguments or more, and the option `seed` gives the lists (D275). When a full table of the two longest parameters fits in 64 lists, each pair of members is in one list too. |
 | CONFORM.PROFILE-EXT | An extension that gives a value outside its entry in `extTypes` breaks `typed`. The data comes from the fixed list and from the option `values`. |
 | CONFORM.PROFILE-FORM | A function `ext`, `lazy`, `check`, `omit`, `missing` or `combine` that gives another form than its type breaks `result`. A throw gets no finding here (E-THROW). |
 

@@ -746,7 +746,7 @@ The plan reads a profile when it compiles, and the reference reads it when it ev
 | C1 | Each context that the code gives a part or an effect has only the capabilities of the document. The check sees the context before the kernel narrows it. | CONFORM.NARROW |
 | C2 | Each effect is one that the contract declares. | CONFORM.EFFECTS |
 | C3 | A result that is a value comes after each eager part evaluates. Each lazy part that evaluates has some result that changes the result. | CONFORM.LAZY |
-| C4 | A pure kind causes no effect. Other values in the roots, with the same answers of `resolve`, give the same result. | CONFORM.PURE |
+| C4 | A pure kind causes no effect. Other values in the roots and other capabilities, with the same answers of `resolve`, give the same result. | CONFORM.PURE |
 | C5 | Two documents whose parts have other JSON and the same results give the same result. | CONFORM.SEALED |
 | C6 | An evaluator does not wait. A runner gives each wait of its parts to the host, and it gives back the answer of the host. | CONFORM.WAIT |
 | C7 | Each part gets the names of its scope rules and the names of its document, and no other name. | CONFORM.SCOPE |
@@ -764,7 +764,7 @@ The checks of a walker examine the rule R-WALKER (D137). The check `result` test
 
 The checks of the code of a `deref` are `result`, `local` and `has` (CONFORM.DEREF-RESULT, CONFORM.DEREF-LOCAL, CONFORM.DEREF-HAS). This code gets no context, thus C1 and the roots do not apply to it.
 
-The checks `typed` and `result` call the functions of a formula profile directly (CONFORM.PROFILE-SIGNATURE, CONFORM.PROFILE-EXT, CONFORM.PROFILE-FORM, D137). An operation keeps each signature, and an extension keeps its entry in `extTypes`. Each function gives the form of its type.
+The checks `typed` and `result` call the functions of a formula profile directly (CONFORM.PROFILE-SIGNATURE, CONFORM.PROFILE-EXT, CONFORM.PROFILE-FORM, D137). An operation keeps each signature, and an extension keeps its entry in `extTypes`. Each function gives the form of its type. The check `samples` gives a finding for a parameter of a signature with no member (CONFORM.PROFILE-MEMBERS, D275).
 
 ## Facts that SPEC did not state
 
