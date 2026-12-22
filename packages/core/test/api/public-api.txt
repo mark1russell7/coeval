@@ -1383,6 +1383,7 @@ interface SyntaxLiterals {
   readonly words?: Readonly<Record<string, unknown>>;
   readonly envelopes?: SyntaxEnvelopes;
   readonly data?: boolean;
+  readonly decimal?: string;
 }
 
 ### build/index.d.ts#SyntaxOperator

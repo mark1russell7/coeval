@@ -1442,6 +1442,30 @@ describe("the index and filter steps of a profile", () => {
     expect(text(STD_SYNTAX, ref("names", "a", "007"))).toBe("a.`007`");
   });
 
+  it("[SYNTAX.DECIMAL] keeps the exact text of a number in a document of the kind", () => {
+    const exact: SyntaxProfile = { ...STD_SYNTAX, literals: { decimal: "dec", hex: true, words: { Infinity: Number.POSITIVE_INFINITY } }, refs: { index: "ops.at" } };
+    const dec = (value: string): Json => ({ type: "dec", value });
+    expect(checkSyntax(exact)).toEqual([]);
+    expect(doc(exact, "0.10 + 9007199254740993")).toEqual(op("add", dec("0.10"), dec("9007199254740993")));
+    expect([doc(exact, "-2.50"), doc(exact, "1e3"), doc(exact, "0xfF")]).toEqual([dec("-2.50"), dec("1e3"), dec("0xfF")]);
+    expect(doc(exact, "total = 1.0")).toEqual({ ...(dec("1.0") as object), name: "total" });
+    expect(doc(exact, "a[1]")).toEqual(op("at", ref("names", "a"), dec("1")));
+    for (const source of ["0.10 + 1.0", "-2.50", "1e3 * 0xfF", "total = 1.0", "a[1]", "-(5)", "list(1, 0)", "Infinity"]) expect(text(exact, doc(exact, source)), source).toBe(source);
+    // The sign of the option "words" goes into the text.
+    const signed: SyntaxProfile = { literals: { decimal: "dec", signed: "words", words: { Infinity: Number.POSITIVE_INFINITY } } };
+    expect([doc(signed, "- 0.10"), doc(signed, "-Infinity")]).toEqual([dec("-0.10"), { type: ["ext", "number"], value: "-Infinity" }]);
+    expect(text(signed, dec("-0.10"))).toBe("-0.10");
+    // A bare number, and a text that is not a number, have no text.
+    for (const value of [1, dec("01"), dec("1."), dec("+1"), dec("x"), dec(""), { type: "dec", value: 1 }, { type: ["ext", "number"], value: "-Infinity" }, { type: ["ext", "number"], value: "-0" }]) expect(print(exact, value).ok, JSON.stringify(value)).toBe(false);
+    expect(print({ literals: { decimal: "dec" } }, dec("0xff")).ok).toBe(false);
+    expect(print({ literals: { decimal: "dec", signed: false } }, dec("-1")).ok).toBe(false);
+    // The kind has one use, and a number has one rule.
+    expect(() => parse({ literals: { decimal: "dec", numbers: false } }, "1")).toThrow("needs the numbers");
+    expect(() => parse({ literals: { decimal: "dec", data: true } }, "1")).toThrow("takes no literals of data");
+    expect(() => parse({ literals: { decimal: "dec", envelopes: { number: "number" } } }, "1")).toThrow("takes no literals of data");
+    expect(() => parse({ ...STD_SYNTAX, literals: { decimal: "ops.add" } }, "1")).toThrow('The kind "ops.add" of a decimal has an operator');
+  });
+
   it("[SYNTAX.ROUNDTRIP] gives the same document back for 2000 seeded documents with literals of data and pairs", () => {
     expect(checkSyntax(CELLS)).toEqual([]);
     const data: Json[] = [1, -2, "s", "`\"", true, null, [], {}, [1, ["a"]], { a: [null], "b c": { type: "x" } }];

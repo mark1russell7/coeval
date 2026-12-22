@@ -56,6 +56,13 @@ export interface SyntaxLiterals {
    * and the form `{a: 1}` of `constructs.record` takes the same text. The default is `false`.
    */
   readonly data?: boolean;
+  /**
+   * The kind of a number as its exact text, with dots between the keys (D292). With `dec`, the text `0.10` gives the
+   * document `{ type: "dec", value: "0.10" }`. The code of the kind reads the text, for example as a rational number,
+   * thus no digit is lost. A bare number has no text in such a syntax. The field takes no `data` and no
+   * `envelopes.number`. Without this field, a number is a float.
+   */
+  readonly decimal?: string;
 }
 
 /** The kinds of the data envelopes of the literals (K159, D65). A literal without a kind stays bare, for example `null`. */
@@ -354,6 +361,8 @@ interface Compiled {
   readonly hex: boolean;
   /** `true` when lists and records of data are literals (D291). */
   readonly data: boolean;
+  /** The kind of a number as its exact text (D292). */
+  readonly decimal: EnvelopeKind | undefined;
   /** `true` when the name of a call is one name, plain or in backticks (D291). */
   readonly quoted: boolean;
   /** The pattern of a whole name of a reference, and its sticky form. */
@@ -380,6 +389,7 @@ const DOLLAR_DASH_NAME_AT = /[A-Za-z_$][A-Za-z0-9_$-]*/y;
 const HEX_AT = /0[xX][0-9a-fA-F]+/y;
 const DIGITS_AT = /[0-9]+/y;
 const NUMBER_AT = /(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
+const DECIMAL = /^(-?)(?:(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|(0[xX][0-9a-fA-F]+))$/;
 const SYMBOL = /^[^\sA-Za-z0-9_"'`()$.]+$/;
 const DEFAULT_WORDS: Readonly<Record<string, unknown>> = { true: true, false: false, null: null };
 const DEFAULT_ROOTS: readonly string[] = ["self", "world", "event", "caps"];
@@ -493,6 +503,16 @@ function compileData(given: SyntaxForm, wrap: boolean | ReadonlySet<string>): Re
   return new Set(data);
 }
 
+/** This function examines the field `decimal` of the literals (D292). A second rule for a number, or another use of the kind, throws. */
+function compileDecimal(literals: SyntaxLiterals, used: ReadonlySet<string>): EnvelopeKind | undefined {
+  if (literals.decimal === undefined) return undefined;
+  if (literals.numbers === false) throw new TypeError("The kind of a decimal needs the numbers.");
+  if (literals.data === true || literals.envelopes?.number !== undefined) throw new TypeError("The kind of a decimal takes no literals of data and no data envelope of a number.");
+  const kind = typeOfKind(literals.decimal);
+  if (used.has(kind.key)) throw new TypeError(`The kind "${literals.decimal}" of a decimal has an operator, a form, a construct or a step too.`);
+  return kind;
+}
+
 function compileEnvelopes(given: SyntaxEnvelopes | undefined): Compiled["envelopes"] {
   if (given === undefined) return undefined;
   const out: { number?: EnvelopeKind; text?: EnvelopeKind; bool?: EnvelopeKind } = {};
@@ -584,12 +604,16 @@ function compileProfile(profile: SyntaxProfile): Compiled {
   if (literals.signed === "words" && ops.prefix.has("-")) throw new TypeError('The prefix operator "-" takes the text of the minus sign of a number.');
   const steps = compileSteps(refs, ops, formsByKind, profile.constructs);
   const callNames = compileCallNames(calls, forms);
+  const constructs = compileConstructs(profile.constructs, ops);
+  const stepKeys = [steps.index, steps.filter].flatMap((step) => (step === undefined ? [] : [step.key]));
+  const decimal = compileDecimal(literals, new Set([...ops.byKind.keys(), ...formsByKind.keys(), ...constructs.constructKinds.keys(), ...stepKeys]));
   const compiled: Compiled = {
     ...ops,
     ...steps,
     callNames,
     hex: literals.hex ?? false,
     data,
+    decimal,
     quoted: calls.quoted ?? false,
     numbers: literals.numbers ?? true,
     signed: (literals.signed ?? true) !== false,
@@ -610,7 +634,7 @@ function compileProfile(profile: SyntaxProfile): Compiled {
     formsByKind,
     separator,
     bind: compileBind(profile.header?.bind, separator, ops.binary),
-    ...compileConstructs(profile.constructs, ops),
+    ...constructs,
     reserved: new Set([...words.keys(), ...ops.opWords, ...roots]),
     maxDepth: profile.maxDepth ?? 256,
     brackets,
@@ -907,6 +931,7 @@ class Parser {
     if (negative) this.pos += 1;
     const digits = (this.syn.hex ? this.at(HEX_AT) : undefined) ?? (this.at(NUMBER_AT) as string);
     this.pos += digits.length;
+    if (this.syn.decimal !== undefined) return { type: this.syn.decimal.type, value: negative ? `-${digits}` : digits };
     const value = Number(digits);
     return literalDoc(negative ? -value : value);
   }
@@ -918,6 +943,7 @@ class Parser {
     this.skip();
     if (/[0-9]/.test(this.text[this.pos] ?? "")) {
       const digits = this.number(false);
+      if (isEnvelope(digits) && this.syn.decimal !== undefined) return { ...digits, value: `-${digits.value as string}` };
       return literalDoc(typeof digits === "number" ? -digits : Number.NEGATIVE_INFINITY);
     }
     const word = this.at(this.syn.nameAt);
@@ -1561,14 +1587,22 @@ function textOfString(syn: Compiled, value: string): string | undefined {
 }
 
 function textOfNumber(syn: Compiled, value: number): string | undefined {
-  if (!syn.numbers) return wordFor(syn, value);
+  if (!syn.numbers || (syn.decimal !== undefined && Number.isFinite(value))) return wordFor(syn, value);
   const negative = value < 0 || Object.is(value, -0);
   if (negative && !syn.signed) return wordFor(syn, value);
   if (Number.isFinite(value)) return negative ? `-${String(-value)}` : String(value);
   const word = wordFor(syn, value);
   if (word !== undefined) return word;
   const positive = negative && syn.signedWords ? wordFor(syn, -value) : undefined;
-  return positive !== undefined ? `-${positive}` : (Number.isNaN(value) ? undefined : negative ? "-1e999" : "1e999");
+  return positive !== undefined ? `-${positive}` : (Number.isNaN(value) || syn.decimal !== undefined ? undefined : negative ? "-1e999" : "1e999");
+}
+
+/** This function gives the text of a number that the document holds as its exact text (D292). */
+function decimalShape(syn: Compiled, value: unknown): Shape {
+  const [, sign, hex] = (typeof value === "string" ? DECIMAL.exec(value) : null) ?? [];
+  if (sign === undefined || (hex !== undefined && !syn.hex)) return none("The value of a decimal is not the text of a number.");
+  if (sign !== "" && !syn.signed) return none("This syntax has no text for a decimal with a minus sign.");
+  return { tag: "text", text: value as string };
 }
 
 function literalShape(syn: Compiled, value: unknown): Shape {
@@ -1766,6 +1800,7 @@ function shapeOf(syn: Compiled, doc: unknown): Shape {
   }
   if (name === "ref") return refShape(syn, value);
   const key = JSON.stringify(path);
+  if (key === syn.decimal?.key) return decimalShape(syn, value);
   const step = Array.isArray(value) ? stepShape(syn, key, value) : undefined;
   if (step !== undefined) return step;
   const op = Array.isArray(value) ? opShape(syn, key, value) : undefined;
@@ -2098,8 +2133,8 @@ function checkLiterals({ profile, syn, report }: ProfileCheck): void {
     const back = parse(profile, word);
     if (!back.ok || !docEquals(back.doc, envelop(syn, literalDoc(value)))) report("word", ["literals", "words", word], word, `The word ${word} does not read as its value.`);
   }
-  for (const value of [0, -1, "a"]) {
-    const shape = literalShape(syn, value);
+  const numbers = syn.decimal === undefined ? [0, -1].map((value) => literalShape(syn, value)) : ["0", "-1"].map((value) => decimalShape(syn, value));
+  for (const shape of [...numbers, literalShape(syn, "a")]) {
     if (shape.tag === "text" && patternAt(syn, shape.text) >= 0) report("pattern", [], shape.text, `The literal ${shape.text} reads as a reference.`);
   }
 }

@@ -7940,3 +7940,26 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - The sign before a word in each profile. Rejected. Some texts with an issue then become valid in the profiles that exist, and the pinned issues of D138 change.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new options with defaults that keep the behavior, and a fix. Before 1.0.0, a feature is a PATCH.
+
+## D292 (2026-12-22): a syntax profile can keep the exact text of a number, and a test compares the timer arithmetic with its profile
+
+**Context.** M18. The timer arithmetic of the package `@mark1russell7/algebra` is one of the four languages of D41. It has a parser of its own, and its values are exact rational numbers. The kit read each number as a float. Thus `0.12345678901234567890123` lost digits, and no profile described the language.
+
+**The decision.**
+
+- `literals.decimal` is the kind of a number as its exact text (SYNTAX.DECIMAL). With the kind `dec`, `0.10` gives `{ type: "dec", value: "0.10" }`. The code of the kind reads the text.
+- The file `syntax-algebra.test.ts` holds the profile of the timer arithmetic. It reads 3000 generated texts with the kit and with the parser of the package. Each pair of trees is equal.
+- The package keeps its parser. `coeval` depends on `@mark1russell7/collections`, and `collections` depends on `algebra`. A dependency of `algebra` on `coeval` makes a cycle of packages across three repositories.
+
+**Limits.**
+
+- The profile also reads a number with an exponent, for example `1e3`. The parser of the package refuses it.
+- The parser of the package reads `007` as `7` and keeps the last dot of `a.` in the name. The profile gives an issue for each.
+- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue.
+
+**Alternatives.**
+
+- The syntax kit as a package without dependencies. The module imports only five modules of the kernel, thus this is possible. It needs a new package on npm, and one parser of 55 lines is a small gain. The decision stays open.
+- The float and its shortest text. Rejected. A number with more than 17 digits is then not exact.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new option, and the behavior without it stays. Before 1.0.0, a feature is a PATCH.
