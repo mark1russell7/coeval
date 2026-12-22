@@ -85,7 +85,7 @@ export declare function printExpression(doc: unknown): string;
 export declare function splitText(text: string): TextPart[] | undefined;
 
 ### build/syntax.chunk.d.ts#EvalError
-interface EvalError {
+export interface EvalError {
   readonly code: ErrorCode;
   readonly reason: string;
   readonly place?: readonly Key[];
@@ -93,18 +93,18 @@ interface EvalError {
 }
 
 ### build/syntax.chunk.d.ts#Json
-type Json = null | boolean | number | string | readonly Json[] | {
+export type Json = null | boolean | number | string | readonly Json[] | {
   readonly [key: string]: Json;
 };
 
 ### build/syntax.chunk.d.ts#Key
-type Key = string | number;
+export type Key = string | number;
 
 ### build/syntax.chunk.d.ts#MAX_SYNTAX_ISSUES
-declare const MAX_SYNTAX_ISSUES = 20;
+export declare const MAX_SYNTAX_ISSUES = 20;
 
 ### build/syntax.chunk.d.ts#ParseResult
-type ParseResult = {
+export type ParseResult = {
   readonly ok: true;
   readonly doc: Json;
 } | {
@@ -113,7 +113,7 @@ type ParseResult = {
 };
 
 ### build/syntax.chunk.d.ts#Result
-type Result<V = unknown> = {
+export type Result<V = unknown> = {
   readonly ok: true;
   readonly value: V;
 } | {
@@ -122,13 +122,13 @@ type Result<V = unknown> = {
 };
 
 ### build/syntax.chunk.d.ts#STD_SYNTAX
-declare const STD_SYNTAX: SyntaxProfile;
+export declare const STD_SYNTAX: SyntaxProfile;
 
 ### build/syntax.chunk.d.ts#SyntaxAssoc
-type SyntaxAssoc = "left" | "right" | "none" | "flat";
+export type SyntaxAssoc = "left" | "right" | "none" | "flat";
 
 ### build/syntax.chunk.d.ts#SyntaxCalls
-interface SyntaxCalls {
+export interface SyntaxCalls {
   readonly ops?: boolean | readonly string[];
   readonly forms?: readonly SyntaxForm[];
   readonly separator?: string;
@@ -137,7 +137,7 @@ interface SyntaxCalls {
 }
 
 ### build/syntax.chunk.d.ts#SyntaxConstructs
-interface SyntaxConstructs {
+export interface SyntaxConstructs {
   readonly record?: string;
   readonly let?: string;
   readonly fn?: string;
@@ -145,27 +145,27 @@ interface SyntaxConstructs {
 }
 
 ### build/syntax.chunk.d.ts#SyntaxEnvelopes
-interface SyntaxEnvelopes {
+export interface SyntaxEnvelopes {
   readonly number?: string;
   readonly text?: string;
   readonly bool?: string;
 }
 
 ### build/syntax.chunk.d.ts#SyntaxFinding
-interface SyntaxFinding {
+export interface SyntaxFinding {
   readonly code: SyntaxFindingCode;
   readonly place: readonly Key[];
   readonly reason: string;
 }
 
 ### build/syntax.chunk.d.ts#SyntaxFindingCode
-type SyntaxFindingCode = "invalid" | "operator" | "grouping" | "longest-match" | "word" | "root" | "pattern" | "form" | "call" | "separator" | "construct";
+export type SyntaxFindingCode = "invalid" | "operator" | "grouping" | "longest-match" | "word" | "root" | "pattern" | "form" | "call" | "separator" | "construct";
 
 ### build/syntax.chunk.d.ts#SyntaxFixity
-type SyntaxFixity = "prefix" | "infix" | "postfix";
+export type SyntaxFixity = "prefix" | "infix" | "postfix";
 
 ### build/syntax.chunk.d.ts#SyntaxForm
-interface SyntaxForm {
+export interface SyntaxForm {
   readonly name: string;
   readonly kind: string;
   readonly fields?: readonly string[];
@@ -177,22 +177,22 @@ interface SyntaxForm {
 }
 
 ### build/syntax.chunk.d.ts#SyntaxFormArgs
-type SyntaxFormArgs = "list" | "fields" | "named" | "literal" | "pairs";
+export type SyntaxFormArgs = "list" | "fields" | "named" | "literal" | "pairs";
 
 ### build/syntax.chunk.d.ts#SyntaxHeader
-interface SyntaxHeader {
+export interface SyntaxHeader {
   readonly bind?: string;
 }
 
 ### build/syntax.chunk.d.ts#SyntaxIssue
-interface SyntaxIssue {
+export interface SyntaxIssue {
   readonly offset: number;
   readonly length: number;
   readonly message: string;
 }
 
 ### build/syntax.chunk.d.ts#SyntaxLiterals
-interface SyntaxLiterals {
+export interface SyntaxLiterals {
   readonly numbers?: boolean;
   readonly signed?: boolean | "words";
   readonly hex?: boolean;
@@ -207,7 +207,7 @@ interface SyntaxLiterals {
 }
 
 ### build/syntax.chunk.d.ts#SyntaxOperator
-interface SyntaxOperator {
+export interface SyntaxOperator {
   readonly symbol: string;
   readonly fixity: SyntaxFixity;
   readonly prec: number;
@@ -216,7 +216,7 @@ interface SyntaxOperator {
 }
 
 ### build/syntax.chunk.d.ts#SyntaxProfile
-interface SyntaxProfile {
+export interface SyntaxProfile {
   readonly operators?: readonly SyntaxOperator[];
   readonly literals?: SyntaxLiterals;
   readonly refs?: SyntaxRefs;
@@ -227,14 +227,14 @@ interface SyntaxProfile {
 }
 
 ### build/syntax.chunk.d.ts#SyntaxRefPattern
-interface SyntaxRefPattern {
+export interface SyntaxRefPattern {
   readonly pattern: RegExp;
   readonly read: (text: string) => readonly Key[];
   readonly write: (path: readonly unknown[]) => string | undefined;
 }
 
 ### build/syntax.chunk.d.ts#SyntaxRefs
-interface SyntaxRefs {
+export interface SyntaxRefs {
   readonly bare?: string;
   readonly roots?: readonly string[];
   readonly fields?: boolean;
@@ -246,10 +246,10 @@ interface SyntaxRefs {
 }
 
 ### build/syntax.chunk.d.ts#checkSyntax
-declare function checkSyntax(profile: SyntaxProfile): readonly SyntaxFinding[];
+export declare function checkSyntax(profile: SyntaxProfile): readonly SyntaxFinding[];
 
 ### build/syntax.chunk.d.ts#parse
-declare function parse(profile: SyntaxProfile, text: string): ParseResult;
+export declare function parse(profile: SyntaxProfile, text: string): ParseResult;
 
 ### build/syntax.chunk.d.ts#print
-declare function print(profile: SyntaxProfile, doc: unknown): Result<string>;
+export declare function print(profile: SyntaxProfile, doc: unknown): Result<string>;

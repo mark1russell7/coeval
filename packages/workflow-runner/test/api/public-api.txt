@@ -119,25 +119,25 @@ runGraphOf: build/graph.d.ts#runGraphOf
 ## Declarations
 
 ### build/engine.chunk.d.ts#AccessAnswer
-interface AccessAnswer {
+export interface AccessAnswer {
   readonly ok: boolean;
   readonly why: string;
 }
 
 ### build/engine.chunk.d.ts#AccessRequest
-interface AccessRequest {
+export interface AccessRequest {
   readonly from: string;
   readonly access: "read" | "write";
   readonly target: string;
 }
 
 ### build/engine.chunk.d.ts#CloseOptions
-interface CloseOptions {
+export interface CloseOptions {
   readonly within?: number;
 }
 
 ### build/engine.chunk.d.ts#CloseReport
-interface CloseReport {
+export interface CloseReport {
   readonly released: readonly string[];
   readonly kept: readonly {
     readonly run: string;
@@ -147,7 +147,7 @@ interface CloseReport {
 }
 
 ### build/engine.chunk.d.ts#ProcedureCall
-interface ProcedureCall {
+export interface ProcedureCall {
   readonly procedure: readonly string[];
   readonly inputs: Readonly<Record<string, unknown>>;
   readonly key: string;
@@ -160,16 +160,16 @@ interface ProcedureCall {
 }
 
 ### build/engine.chunk.d.ts#RECONCILE_ANSWERS
-declare const RECONCILE_ANSWERS = "coeval.workflow.reconcile.answers";
+export declare const RECONCILE_ANSWERS = "coeval.workflow.reconcile.answers";
 
 ### build/engine.chunk.d.ts#RECONCILE_ATTRIBUTES
-declare const RECONCILE_ATTRIBUTES: {
+export declare const RECONCILE_ATTRIBUTES: {
   readonly answer: "coeval.workflow.reconcile.answer";
   readonly moment: "coeval.workflow.reconcile.moment";
 };
 
 ### build/engine.chunk.d.ts#ReconcileAnswer
-type ReconcileAnswer = {
+export type ReconcileAnswer = {
   readonly kind: "happened";
   readonly outcome: Outcome;
 } | {
@@ -186,13 +186,13 @@ type ReconcileAnswer = {
 };
 
 ### build/engine.chunk.d.ts#ReconcileKind
-type ReconcileKind = "happened" | "not-happened" | "running" | "unknown" | "error" | "none" | "invalid";
+export type ReconcileKind = "happened" | "not-happened" | "running" | "unknown" | "error" | "none" | "invalid";
 
 ### build/engine.chunk.d.ts#ReconcileMoment
-type ReconcileMoment = "resume" | "limit" | "settle";
+export type ReconcileMoment = "resume" | "limit" | "settle";
 
 ### build/engine.chunk.d.ts#ReconcileRequest
-interface ReconcileRequest {
+export interface ReconcileRequest {
   readonly run: string;
   readonly step: string;
   readonly at: string;
@@ -208,13 +208,13 @@ interface ReconcileRequest {
 }
 
 ### build/engine.chunk.d.ts#RecoverOptions
-interface RecoverOptions {
+export interface RecoverOptions {
   readonly concurrency?: number;
   readonly within?: number;
 }
 
 ### build/engine.chunk.d.ts#RecoverReport
-interface RecoverReport {
+export interface RecoverReport {
   readonly resumed: readonly {
     readonly run: string;
     readonly status: RunStatus;
@@ -238,14 +238,14 @@ interface RecoverReport {
 }
 
 ### build/engine.chunk.d.ts#RunBudget
-interface RunBudget {
+export interface RunBudget {
   readonly starts?: number;
   readonly startWindow?: number;
   readonly share?: number;
 }
 
 ### build/engine.chunk.d.ts#RunDoubt
-interface RunDoubt {
+export interface RunDoubt {
   readonly at: string;
   readonly step: string;
   readonly key: string;
@@ -257,7 +257,7 @@ interface RunDoubt {
 }
 
 ### build/engine.chunk.d.ts#RunResult
-interface RunResult {
+export interface RunResult {
   readonly run: string;
   readonly status: RunStatus;
   readonly why: string;
@@ -269,7 +269,7 @@ interface RunResult {
 }
 
 ### build/engine.chunk.d.ts#RunnerLimits
-interface RunnerLimits {
+export interface RunnerLimits {
   readonly matrix?: number;
   readonly tries?: number;
   readonly outcomeBytes?: number;
@@ -288,7 +288,7 @@ interface RunnerLimits {
 }
 
 ### build/engine.chunk.d.ts#RunnerOptions
-interface RunnerOptions {
+export interface RunnerOptions {
   readonly procedures: Readonly<Record<string, RunnerProcedure>>;
   readonly call: (call: ProcedureCall) => Promise<unknown>;
   readonly workflow?: (call: ProcedureCall) => WorkflowOfCall | undefined | Promise<WorkflowOfCall | undefined>;
@@ -308,12 +308,12 @@ interface RunnerOptions {
 }
 
 ### build/engine.chunk.d.ts#RunnerProcedure
-interface RunnerProcedure extends ProcedureInfo {
+export interface RunnerProcedure extends ProcedureInfo {
   readonly idempotent?: boolean;
 }
 
 ### build/engine.chunk.d.ts#RunnerWarning
-interface RunnerWarning {
+export interface RunnerWarning {
   readonly kind: "holder-in-use";
   readonly run: string;
   readonly holder: string;
@@ -322,7 +322,7 @@ interface RunnerWarning {
 }
 
 ### build/engine.chunk.d.ts#SettleRequest
-interface SettleRequest {
+export interface SettleRequest {
   readonly run: string;
   readonly answers?: readonly {
     readonly at: string;
@@ -332,7 +332,7 @@ interface SettleRequest {
 }
 
 ### build/engine.chunk.d.ts#StartRequest
-interface StartRequest {
+export interface StartRequest {
   readonly doc: unknown;
   readonly owner: string;
   readonly trigger: TriggerEvent;
@@ -341,7 +341,7 @@ interface StartRequest {
 }
 
 ### build/engine.chunk.d.ts#TriggerInputs
-type TriggerInputs = {
+export type TriggerInputs = {
   readonly ok: true;
   readonly inputs: Readonly<Record<string, unknown>>;
 } | {
@@ -350,7 +350,7 @@ type TriggerInputs = {
 };
 
 ### build/engine.chunk.d.ts#WORKFLOW_ATTRIBUTES
-declare const WORKFLOW_ATTRIBUTES: {
+export declare const WORKFLOW_ATTRIBUTES: {
   readonly name: "cicd.pipeline.name";
   readonly run: "cicd.pipeline.run.id";
   readonly result: "cicd.pipeline.result";
@@ -373,7 +373,7 @@ declare const WORKFLOW_ATTRIBUTES: {
 };
 
 ### build/engine.chunk.d.ts#WORKFLOW_SPANS
-declare const WORKFLOW_SPANS: {
+export declare const WORKFLOW_SPANS: {
   readonly run: "workflow.run";
   readonly job: "workflow.job";
   readonly step: "workflow.step";
@@ -382,7 +382,7 @@ declare const WORKFLOW_SPANS: {
 };
 
 ### build/engine.chunk.d.ts#WorkflowOfCall
-interface WorkflowOfCall {
+export interface WorkflowOfCall {
   readonly doc: unknown;
   readonly owner: string;
   readonly inputs?: Readonly<Record<string, unknown>>;
@@ -391,7 +391,7 @@ interface WorkflowOfCall {
 }
 
 ### build/engine.chunk.d.ts#WorkflowRunner
-interface WorkflowRunner {
+export interface WorkflowRunner {
   readonly runIdOf: (request: StartRequest) => string;
   readonly start: (request: StartRequest) => Promise<RunResult>;
   readonly resume: (run: string) => Promise<RunResult>;
@@ -401,16 +401,16 @@ interface WorkflowRunner {
 }
 
 ### build/engine.chunk.d.ts#doubtsOf
-declare function doubtsOf(entries: readonly RunEntry[], needsAnswer?: (procedure: string) => boolean): readonly RunDoubt[];
+export declare function doubtsOf(entries: readonly RunEntry[], needsAnswer?: (procedure: string) => boolean): readonly RunDoubt[];
 
 ### build/engine.chunk.d.ts#triggerInputs
-declare function triggerInputs(doc: unknown, triggerId: string, event: TriggerEvent, options?: {
+export declare function triggerInputs(doc: unknown, triggerId: string, event: TriggerEvent, options?: {
   readonly machine?: Machine;
   readonly formulas?: readonly FormulaEngine[];
 }): Promise<TriggerInputs>;
 
 ### build/engine.chunk.d.ts#workflowRunner
-declare function workflowRunner(options: RunnerOptions): WorkflowRunner;
+export declare function workflowRunner(options: RunnerOptions): WorkflowRunner;
 
 ### build/graph.d.ts#JobFacts
 export interface JobFacts {
@@ -641,12 +641,12 @@ export declare function retentionProblems(value: unknown): string[];
 export declare function runFactsOf(entries: readonly RunEntry[]): RunFacts | undefined;
 
 ### build/record.chunk.d.ts#EndEntry
-type EndEntry = RunEntry & {
+export type EndEntry = RunEntry & {
   readonly type: "end";
 };
 
 ### build/record.chunk.d.ts#Outcome
-type Outcome = {
+export type Outcome = {
   readonly ok: true;
   readonly value: unknown;
 } | {
@@ -656,16 +656,16 @@ type Outcome = {
 };
 
 ### build/record.chunk.d.ts#RecordConflict
-declare class RecordConflict extends Error {
+export declare class RecordConflict extends Error {
   readonly length: number;
   constructor(run: string, seq: number, length: number);
 }
 
 ### build/record.chunk.d.ts#RefusalCode
-type RefusalCode = "#RECURSION!";
+export type RefusalCode = "#RECURSION!";
 
 ### build/record.chunk.d.ts#RunEntry
-type RunEntry = {
+export type RunEntry = {
   readonly type: "start";
   readonly run: string;
   readonly docHash: string;
@@ -762,14 +762,14 @@ type RunEntry = {
 };
 
 ### build/record.chunk.d.ts#RunHeld
-declare class RunHeld extends Error {
+export declare class RunHeld extends Error {
   readonly holder: string;
   readonly until: number;
   constructor(run: string, holder: string, until: number);
 }
 
 ### build/record.chunk.d.ts#RunMoved
-declare class RunMoved extends RecordConflict {
+export declare class RunMoved extends RecordConflict {
   readonly run: string;
   readonly holder: string;
   readonly until: number;
@@ -777,24 +777,24 @@ declare class RunMoved extends RecordConflict {
 }
 
 ### build/record.chunk.d.ts#RunOrigin
-interface RunOrigin {
+export interface RunOrigin {
   readonly run: string;
   readonly workspace: string;
   readonly document: string;
 }
 
 ### build/record.chunk.d.ts#RunStart
-interface RunStart {
+export interface RunStart {
   readonly run: string;
   readonly time: number;
   readonly document?: string;
 }
 
 ### build/record.chunk.d.ts#RunStatus
-type RunStatus = "succeeded" | "failed" | "refused" | "invalid" | "in-doubt" | "cancelled";
+export type RunStatus = "succeeded" | "failed" | "refused" | "invalid" | "in-doubt" | "cancelled";
 
 ### build/record.chunk.d.ts#RunStore
-interface RunStore {
+export interface RunStore {
   readonly append: (run: string, seq: number, entry: RunEntry) => Promise<void> | void;
   readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
   readonly open?: () => Promise<readonly string[]> | readonly string[];
@@ -802,15 +802,15 @@ interface RunStore {
 }
 
 ### build/record.chunk.d.ts#RunnerClosed
-declare class RunnerClosed extends Error {
+export declare class RunnerClosed extends Error {
   constructor();
 }
 
 ### build/record.chunk.d.ts#StepStatus
-type StepStatus = "succeeded" | "skipped" | "failed" | "timed-out" | "refused" | "in-doubt" | "cancelled";
+export type StepStatus = "succeeded" | "skipped" | "failed" | "timed-out" | "refused" | "in-doubt" | "cancelled";
 
 ### build/record.chunk.d.ts#TriggerEvent
-interface TriggerEvent {
+export interface TriggerEvent {
   readonly kind: string;
   readonly id: string;
   readonly data?: unknown;
@@ -824,13 +824,13 @@ interface TriggerEvent {
 }
 
 ### build/record.chunk.d.ts#endOf
-declare function endOf(entries: readonly RunEntry[]): EndEntry | undefined;
+export declare function endOf(entries: readonly RunEntry[]): EndEntry | undefined;
 
 ### build/record.chunk.d.ts#isOpenRun
-declare function isOpenRun(entries: readonly RunEntry[]): boolean;
+export declare function isOpenRun(entries: readonly RunEntry[]): boolean;
 
 ### build/record.chunk.d.ts#memoryStore
-declare function memoryStore(): RunStore & {
+export declare function memoryStore(): RunStore & {
   readonly runs: () => readonly string[];
 };
 

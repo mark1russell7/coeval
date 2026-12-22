@@ -20,6 +20,8 @@ export default defineConfig([
     format: "esm",
     platform: "browser",
     clean: false,
+    // The types of React stay out of the bundle: rolldown finds no named export in the CommonJS form of @types/react.
+    deps: { dts: { neverBundle: ["react"] } },
     dts: { dtsOnly: true },
   },
   {
@@ -29,6 +31,8 @@ export default defineConfig([
     format: "esm",
     platform: "browser",
     clean: false,
+    // The types of React stay out of the bundle: rolldown finds no named export in the CommonJS form of @types/react.
+    deps: { dts: { neverBundle: ["react"] } },
     dts: { dtsOnly: true },
   },
 ]);
