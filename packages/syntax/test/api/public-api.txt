@@ -133,6 +133,7 @@ interface SyntaxCalls {
   readonly forms?: readonly SyntaxForm[];
   readonly separator?: string;
   readonly caseless?: boolean;
+  readonly quoted?: boolean;
 }
 
 ### build/syntax.chunk.d.ts#SyntaxConstructs
@@ -176,7 +177,7 @@ interface SyntaxForm {
 }
 
 ### build/syntax.chunk.d.ts#SyntaxFormArgs
-type SyntaxFormArgs = "list" | "fields" | "named" | "literal";
+type SyntaxFormArgs = "list" | "fields" | "named" | "literal" | "pairs";
 
 ### build/syntax.chunk.d.ts#SyntaxHeader
 interface SyntaxHeader {
@@ -193,7 +194,7 @@ interface SyntaxIssue {
 ### build/syntax.chunk.d.ts#SyntaxLiterals
 interface SyntaxLiterals {
   readonly numbers?: boolean;
-  readonly signed?: boolean;
+  readonly signed?: boolean | "words";
   readonly hex?: boolean;
   readonly strings?: false | {
     readonly quote?: "\"" | "'";
@@ -201,6 +202,8 @@ interface SyntaxLiterals {
   };
   readonly words?: Readonly<Record<string, unknown>>;
   readonly envelopes?: SyntaxEnvelopes;
+  readonly data?: boolean;
+  readonly decimal?: string;
 }
 
 ### build/syntax.chunk.d.ts#SyntaxOperator
@@ -237,6 +240,7 @@ interface SyntaxRefs {
   readonly fields?: boolean;
   readonly patterns?: readonly SyntaxRefPattern[];
   readonly dash?: boolean;
+  readonly dollar?: boolean;
   readonly index?: string;
   readonly filter?: string;
 }
