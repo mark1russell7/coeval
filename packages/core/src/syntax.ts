@@ -601,8 +601,10 @@ const UNDEFINED_KEY = '["ext","undefined"]';
 const NUMBER_KEY = '["ext","number"]';
 const REF_KEY = '["ref"]';
 
-/** The numbers that JSON does not write, by the value of their document `ext.number` (D40). */
-const NUMBERS: ReadonlyMap<unknown, number> = new Map([["NaN", Number.NaN], ["Infinity", Number.POSITIVE_INFINITY], ["-Infinity", Number.NEGATIVE_INFINITY], ["-0", -0]]);
+/** This function gives the number that JSON does not write, from the value of its document `ext.number` (D40). */
+function specialNumber(value: unknown): number | undefined {
+  return value === "NaN" || value === "Infinity" || value === "-Infinity" || value === "-0" ? Number(value) : undefined;
+}
 
 /** This function tells if a value is a list, a record or an envelope. Such a value of `lit` has no text. */
 function isContainer(value: unknown): boolean {
@@ -618,7 +620,10 @@ function isLiteral(value: unknown): value is string | number | boolean | null | 
 function literalOf(doc: Envelope): { readonly value: unknown } | undefined {
   const key = typeKey(doc.type);
   if (key === UNDEFINED_KEY) return { value: undefined };
-  if (key === NUMBER_KEY) return NUMBERS.has(doc.value) ? { value: NUMBERS.get(doc.value) } : undefined;
+  if (key === NUMBER_KEY) {
+    const special = specialNumber(doc.value);
+    return special === undefined ? undefined : { value: special };
+  }
   return key === LIT_KEY && isLiteral(doc.value) ? { value: doc.value } : undefined;
 }
 
@@ -1618,7 +1623,10 @@ function shapeOf(syn: Compiled, doc: unknown): Shape {
   const key = JSON.stringify(path);
   if (key === LIT_KEY) return isContainer(value) ? none("This syntax has no text for a list or a record literal.") : literalShape(syn, value);
   if (key === UNDEFINED_KEY) return literalShape(syn, undefined);
-  if (key === NUMBER_KEY) return NUMBERS.has(value) ? literalShape(syn, NUMBERS.get(value)) : none("The value of ext.number is not valid.");
+  if (key === NUMBER_KEY) {
+    const special = specialNumber(value);
+    return special === undefined ? none("The value of ext.number is not valid.") : literalShape(syn, special);
+  }
   if (key === REF_KEY) return refShape(syn, value);
   const step = Array.isArray(value) ? stepShape(syn, key, value) : undefined;
   if (step !== undefined) return step;

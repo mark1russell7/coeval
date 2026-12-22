@@ -25,7 +25,7 @@ const SCHEDULES: readonly { readonly id: ScheduleId; readonly title: string; rea
 ];
 
 /** This function gives the text of a result: its value, or the code of its error. */
-function textOf(result: Result | undefined): string {
+function answerText(result: Result | undefined): string {
   if (result === undefined) return "";
   return result.ok ? String(result.value) : result.error.code;
 }
@@ -58,7 +58,7 @@ export default function ScheduleDiagram() {
     setState({ schedules, view: schedules.read(id), action: `A reader reads the cell ${id}.` });
   };
 
-  const reads = SCHEDULES.map((schedule) => textOf(view.columns[schedule.id].read?.result));
+  const reads = SCHEDULES.map((schedule) => answerText(view.columns[schedule.id].read?.result));
   const lastRead = view.columns.push.read;
   const agree = lastRead !== undefined && reads.every((value) => value === reads[0]);
 
@@ -111,7 +111,7 @@ export default function ScheduleDiagram() {
                     Computations: <strong>{column.total}</strong>
                     {column.read !== undefined && (
                       <>
-                        . The read of {column.read.cell} gives <strong>{textOf(column.read.result)}</strong>
+                        . The read of {column.read.cell} gives <strong>{answerText(column.read.result)}</strong>
                       </>
                     )}
                   </p>
