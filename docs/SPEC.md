@@ -556,7 +556,7 @@ A host gives named documents to `schedule`. Each document is a node, and the roo
 | SCHED.OUTSIDE-ENGINE | The two reactive schedules on the signals of `@preact/signals-core` agree with `schedule` in the harness, with no change to that library. A changed signal of the library evaluates only its readers. A read of a node in an effect of the library adds no read to the effect. A long chain uses no stack of the host. |
 | SCHED.TELEMETRY | Each operation of a reactive schedule with work gives one span and one point of a histogram, with the strategy, the outcome and the counts. A thrown error and an overflow of the stack each give a log record in the trace. Nothing holds a name of a node, a value or a message. |
 | GRAPH.SCC | `components` gives the strongly connected components of a graph of nodes, by the algorithm of Tarjan. Each component comes after each component that it reads. The walk has its own stack, thus a chain or a ring of 100000 nodes does not overflow. |
-| GRAPH.SCC-SAME | The analyses give the answers of the old copy of the search of Tarjan in the core on 600 seeded graphs. The search of the strongly connected components is `strongComponentsCompact` of `@mark1russell7/collections` (K249). |
+| GRAPH.SCC-SAME | The analyses give the answers of the old copy of the search of Tarjan in the core on 600 seeded graphs. The walks come from `@mark1russell7/collections`: `strongComponentsCompact`, `componentHeights`, `cyclicComponents`, `reachableCompact` and `postorder` (K249). |
 | GRAPH.ORDER | `heights` gives the order of a push schedule. A node that reads no node outside its component has the height 0. Each other node is one higher than the highest node that it reads outside its component. |
 | GRAPH.LAYERS | `nodeLayers` puts the nodes of each height in one layer, in linear time. Two nodes of one layer read each other only inside one component. Each layer keeps the order of the graph. |
 | GRAPH.NECESSARY | `necessary` gives each observed node, and each node with a path of edges from an observed node. A name that is not a node adds nothing. |
@@ -800,10 +800,16 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | SYNTAX.SIGNED-WORD | With `literals.signed: "words"`, a minus sign can stand before a space and before the word of a number, for example `-Infinity` (D291). A minus sign before another term gives an issue. A profile with the prefix operator `-` does not take the field. |
 | SYNTAX.DIGITS-STEP | A step of digits that a number does not write again stays a text, for example `a.007` (D291). |
 | SYNTAX.DECIMAL | With `literals.decimal`, a number gives a document of that kind with its exact text (D292). Thus `0.10` keeps its zero, and a long number loses no digit. A minus sign that belongs to the number is in the text. A bare number has no text in such a syntax. |
+| SYNTAX.UNICODE | With `refs.unicode`, a name can hold each letter and digit of Unicode, for example `größe` (D382). The options for a dash and a dollar sign work with it. |
+| SYNTAX.BRACKET-NAME | With `refs.quotes: "brackets"`, the text `[Unit price]` is one name, also after a dot (D382). White space at its two ends is not a part of the name. A name with `]`, with white space at an end, or with no character has no text. |
+| SYNTAX.LOOSE-NUMBER | With `literals.numbers: "loose"`, a number can start with its point or with a zero, for example `.5` and `007` (D382). |
+| SYNTAX.WORD-CASE | With `caseless`, each word operator, each literal word and each root reads without case (D382). The document has the word of the profile. Two words that differ only in case throw. |
+| SYNTAX.CALL-STEP | With `refs.call`, a call after a dot is a step (D382). `a.f(x)` gives the kind of `refs.call` with the value `[a, f(x)]`. The name of a call then has no dots. |
+| SYNTAX.SPANS | `parseSpans` gives the document of `parse` and the place of each part (D382). The keys of the places are the keys of the place of an `EvalError`. `spanAt` gives the span at such a place, or the nearest part around it. Without a document, the result has the issues of `parse`. |
 | SYNTAX.CASELESS | A profile with `calls.caseless` reads a call name without case. The document has the name of the form or of `calls.ops`. |
 | SYNTAX.HEX | A profile with `literals.hex` reads a hexadecimal number, for example `0xff`. Without the field, the text is not valid. |
 | SYNTAX.STEP-PRINT | `print` writes each index step and filter step so that `parse` reads the same document. A literal key of a reference has no text. |
-| SYNTAX.STEP-PROFILE | A profile throws when it compiles if a filter has no index, a dash meets the operator `-`, or a step kind has another part. Calls without case need a list of operations. |
+| SYNTAX.STEP-PROFILE | A profile throws when it compiles if a filter has no index, a dash meets the operator `-`, or a step kind has another part. Calls without case need a list of operations. Names between brackets take no literals of data, and a call step needs the index and the field steps (D382). |
 
 ## Conformance
 
@@ -942,6 +948,7 @@ The entry `/tune` has `prepareTuned`, a plan that counts its parts and then chan
 | TUNE.COUNT | A counting plan has the counts of each part: its calls, its errors, and the kinds of its inputs and of its values. It also counts the calls and the kinds of each name that a pure part reads. An evaluation and a run add to the counts. A fold does not add to them. The counters start no code of a getter. |
 | TUNE.HOT | `hotParts` gives each part that has the least count of calls and more calls than the part around it. The part with the most calls is the first one. |
 | TUNE.CHANGE | After `after` evaluations, the plan changes to a plan without counters. A name of pure parts with `after` calls or more, one value in each call and deeply frozen plain data becomes a fixed name (PLAN.FIXED). The fixed names of the host stay. In `evaluateEach`, each position is one evaluation. |
+| TUNE.REGION | With the option `regions`, the faster plan gives the compiler only the parts that the counts select. A part needs a tenth of the evaluations or more. A reference needs a value that the quick read knows. A document with parts needs one part or more in the region. Each other document keeps its closure. `hotRegions` gives this compiler to a host that keeps the counts. |
 | TUNE.SAME | At each evaluation, before and after the change, a tuned plan gives the result, the effects and the reads of the plan of `prepare`. This is also true when the types of the context change between evaluations. |
 | TUNE.TELEMETRY | Each change has one span and one point of a histogram in the trace of the host. They have the outcome and counts, and no name, value or place of the document. |
 

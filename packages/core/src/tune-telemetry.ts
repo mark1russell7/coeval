@@ -27,6 +27,8 @@ export const TUNE_ATTRIBUTES = {
   hot: "coeval.tune.hot",
   /** The count of the names that the faster plan has as fixed names. */
   fixed: "coeval.tune.fixed",
+  /** The count of the regions of generated code in the faster plan. */
+  regions: "coeval.tune.regions",
 } as const;
 
 /** The outcome: the plan has fixed names, it only lost its counters, or the change threw. */
@@ -38,6 +40,7 @@ interface TuneFacts {
   readonly parts: number;
   readonly hot: number;
   readonly fixed: number;
+  readonly regions: number;
 }
 
 /** This function observes one change of a plan to its faster plan. */
@@ -49,8 +52,8 @@ export function observeTune(run: () => void, factsOf: () => TuneFacts): void {
     outcome: TUNE_ATTRIBUTES.outcome,
   };
   observe(names, run, () => {
-    const { evaluations, parts, hot, fixed } = factsOf();
+    const { evaluations, parts, hot, fixed, regions } = factsOf();
     const outcome: TuneOutcome = fixed > 0 ? "fixed" : "plain";
-    return { outcome, counts: { [TUNE_ATTRIBUTES.evaluations]: evaluations, [TUNE_ATTRIBUTES.parts]: parts, [TUNE_ATTRIBUTES.hot]: hot, [TUNE_ATTRIBUTES.fixed]: fixed } };
+    return { outcome, counts: { [TUNE_ATTRIBUTES.evaluations]: evaluations, [TUNE_ATTRIBUTES.parts]: parts, [TUNE_ATTRIBUTES.hot]: hot, [TUNE_ATTRIBUTES.fixed]: fixed, [TUNE_ATTRIBUTES.regions]: regions } };
   });
 }

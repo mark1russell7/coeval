@@ -228,6 +228,7 @@ type ScopeRule: build/evaluate.chunk.d.ts#ScopeRule
 type Shape: build/index.d.ts#Shape$1
 type Side: build/evaluate.chunk.d.ts#Side
 type Signature: build/index.d.ts#Signature
+type SpannedResult: build/index.d.ts#SpannedResult
 type Split: build/index.d.ts#Split
 type StaticRead: build/evaluate.chunk.d.ts#StaticRead
 type StdOps: build/index.d.ts#StdOps
@@ -259,6 +260,7 @@ type SyntaxOperator: build/index.d.ts#SyntaxOperator
 type SyntaxProfile: build/index.d.ts#SyntaxProfile
 type SyntaxRefPattern: build/index.d.ts#SyntaxRefPattern
 type SyntaxRefs: build/index.d.ts#SyntaxRefs
+type SyntaxSpan: build/index.d.ts#SyntaxSpan
 THING: build/evaluate.chunk.d.ts#THING
 type Thing: build/evaluate.chunk.d.ts#Thing
 type Tier: build/index.d.ts#Tier
@@ -411,6 +413,7 @@ nodeLayers: build/schedule.chunk.d.ts#nodeLayers
 normalForm: build/index.d.ts#normalForm
 ok: build/evaluate.chunk.d.ts#ok
 parse: build/index.d.ts#parse
+parseSpans: build/index.d.ts#parseSpans
 partCaps: build/evaluate.chunk.d.ts#partCaps
 partGrants: build/evaluate.chunk.d.ts#partGrants
 partsOf: build/index.d.ts#partsOf
@@ -437,6 +440,7 @@ run: build/evaluate.chunk.d.ts#run
 sameResult: build/index.d.ts#sameResult
 sameValue: build/index.d.ts#sameValue
 schedule: build/schedule.chunk.d.ts#schedule
+spanAt: build/index.d.ts#spanAt
 splitParts: build/index.d.ts#splitParts
 stepLadder: build/index.d.ts#stepLadder
 stepOf: build/index.d.ts#stepOf
@@ -726,6 +730,7 @@ type TuneOutcome: build/tune.d.ts#TuneOutcome
 TuneProfile: build/tune.d.ts#TuneProfile
 TunedPlan: build/tune.d.ts#TunedPlan
 hotParts: build/tune.d.ts#hotParts
+hotRegions: build/tune.d.ts#hotRegions
 prepareTuned: build/tune.d.ts#prepareTuned
 
 ## Declarations
@@ -2516,6 +2521,16 @@ interface Signature {
   readonly present?: boolean;
 }
 
+### build/index.d.ts#SpannedResult
+type SpannedResult = {
+  readonly ok: true;
+  readonly doc: Json;
+  readonly spans: SyntaxSpan;
+} | {
+  readonly ok: false;
+  readonly issues: readonly SyntaxIssue[];
+};
+
 ### build/index.d.ts#Split
 type Split = {
   readonly ok: true;
@@ -2660,7 +2675,7 @@ interface SyntaxIssue {
 
 ### build/index.d.ts#SyntaxLiterals
 interface SyntaxLiterals {
-  readonly numbers?: boolean;
+  readonly numbers?: boolean | "loose";
   readonly signed?: boolean | "words";
   readonly hex?: boolean;
   readonly strings?: false | {
@@ -2690,6 +2705,7 @@ interface SyntaxProfile {
   readonly calls?: SyntaxCalls;
   readonly header?: SyntaxHeader;
   readonly constructs?: SyntaxConstructs;
+  readonly caseless?: boolean;
   readonly maxDepth?: number;
 }
 
@@ -2708,8 +2724,18 @@ interface SyntaxRefs {
   readonly patterns?: readonly SyntaxRefPattern[];
   readonly dash?: boolean;
   readonly dollar?: boolean;
+  readonly unicode?: boolean;
+  readonly quotes?: "backticks" | "brackets";
   readonly index?: string;
   readonly filter?: string;
+  readonly call?: string;
+}
+
+### build/index.d.ts#SyntaxSpan
+interface SyntaxSpan {
+  readonly offset: number;
+  readonly length: number;
+  readonly parts?: Readonly<Record<string, SyntaxSpan>>;
 }
 
 ### build/index.d.ts#Tier
@@ -2927,6 +2953,9 @@ export declare function normalForm(profile: SyntaxProfile, doc: unknown): unknow
 ### build/index.d.ts#parse
 export declare function parse(profile: SyntaxProfile, text: string): ParseResult;
 
+### build/index.d.ts#parseSpans
+export declare function parseSpans(profile: SyntaxProfile, text: string): SpannedResult;
+
 ### build/index.d.ts#partsOf
 export declare function partsOf(world: World, value: unknown, declaredType?: string): DocParts;
 
@@ -2962,6 +2991,9 @@ export declare function sameResult(a: Result<unknown>, b: Result<unknown>, equal
 
 ### build/index.d.ts#sameValue
 export declare function sameValue(a: unknown, b: unknown, equal?: (a: unknown, b: unknown) => boolean | undefined): boolean;
+
+### build/index.d.ts#spanAt
+export declare function spanAt(spans: SyntaxSpan, place: readonly Key[]): SyntaxSpan;
 
 ### build/index.d.ts#splitParts
 export declare function splitParts(shape: Shape | undefined, value: Json): Split;
@@ -4384,6 +4416,7 @@ export declare const TUNE_ATTRIBUTES: {
   readonly parts: "coeval.tune.parts";
   readonly hot: "coeval.tune.hot";
   readonly fixed: "coeval.tune.fixed";
+  readonly regions: "coeval.tune.regions";
 };
 
 ### build/tune.d.ts#TUNE_DURATION
@@ -4409,6 +4442,7 @@ export interface TuneProfile {
   readonly parts: readonly PartCounts[];
   readonly names: readonly NameCounts[];
   readonly fixed: readonly string[];
+  readonly regions: number;
 }
 
 ### build/tune.d.ts#TunedPlan
@@ -4419,6 +4453,9 @@ export interface TunedPlan extends Plan {
 
 ### build/tune.d.ts#hotParts
 export declare function hotParts(profile: TuneProfile, least?: number): readonly PartCounts[];
+
+### build/tune.d.ts#hotRegions
+export declare function hotRegions(compiler: RegionCompiler, profile: Pick<TuneProfile, "evaluations" | "parts">, least?: number): RegionCompiler;
 
 ### build/tune.d.ts#prepareTuned
 export declare function prepareTuned(machine: Machine, doc: unknown, options?: TuneOptions): TunedPlan;

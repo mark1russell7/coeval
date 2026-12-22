@@ -247,6 +247,8 @@ The entry `@mark1russell7/coeval/tune` has a plan that counts its parts and then
 - The document then compiles again. Each name that kept one value is a fixed name, thus the pure parts that read only such names fold.
 - A folded part compares its names at each evaluation. Another value gets the general code, thus the results stay the same.
 - `hotParts` gives the places where hot code starts, for example the body of a closure.
+- With the option `regions: jsRegions`, the faster plan has generated JavaScript for its hot parts only (D380). A branch that no evaluation takes keeps its closures.
+- A profile is JSON. A host can keep it, and give `hotRegions(jsRegions, profile)` to `prepare` in another process.
 - Each change has the span `coeval.tune` and a point of the histogram `coeval.tune.duration`, from the global providers of OpenTelemetry.
 
 ```ts
@@ -267,6 +269,7 @@ hotParts(plan.profile()); // => the counts of the root: 10 calls, and the kind "
 | `TunedPlan` | A `Plan` with its `stage` and its `profile()` |
 | `TuneProfile`, `PartCounts`, `NameCounts` | The counts of the plan, of each part and of each name |
 | `hotParts` | The parts where hot code starts, the part with the most calls first |
+| `hotRegions` | A compiler of regions that reads the counts of a plan |
 | `SHAPES`, `Shape` | The kinds of values in the counts |
 | `TUNE_SPAN`, `TUNE_DURATION`, `TUNE_FAILURE_EVENT`, `TUNE_ATTRIBUTES`, `TuneOutcome` | The names of the telemetry |
 

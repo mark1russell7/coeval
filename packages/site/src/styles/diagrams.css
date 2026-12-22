@@ -16,13 +16,13 @@
   --ce-derive-wash: #e0f2f6;
   --ce-run: #be185d;
   --ce-run-wash: #fce7f1;
-  --ce-names: #2563eb;
-  --ce-focus: #15803d;
-  --ce-world: #a16207;
-  --ce-event: #dc2626;
+  --ce-names: #1d4ed8;
+  --ce-focus: #166534;
+  --ce-world: #854d0e;
+  --ce-event: #b91c1c;
   --ce-caps: #7c3aed;
   --ce-move: #4b5563;
-  --ce-flow-down: #c2410c;
+  --ce-flow-down: #9a3412;
   --ce-flow-up: #0f766e;
   --ce-flow-side: #a21caf;
   --ce-answer: var(--color-ink);
@@ -48,6 +48,7 @@
   --ce-caps: #b69cff;
   --ce-move: #94a3b8;
   --ce-current: #bef264;
+  --ce-current-wash: color-mix(in srgb, var(--ce-current) 10%, var(--color-surface));
   --ce-flow-down: #fb923c;
   --ce-flow-up: #2dd4bf;
   --ce-flow-side: #e879f9;
@@ -66,6 +67,7 @@
     --ce-caps: #b69cff;
     --ce-move: #94a3b8;
     --ce-current: #bef264;
+    --ce-current-wash: color-mix(in srgb, var(--ce-current) 10%, var(--color-surface));
     --ce-flow-down: #fb923c;
     --ce-flow-up: #2dd4bf;
     --ce-flow-side: #e879f9;
@@ -377,7 +379,7 @@
   border: 1px solid var(--color-rule);
   border-radius: var(--radius);
   background: var(--color-surface);
-  transition: border-color 200ms, background-color 200ms, opacity 200ms;
+  transition: border-color 200ms, background-color 200ms;
 }
 
 .ce-rung::before {
@@ -419,8 +421,22 @@
   color: var(--color-ink-muted);
 }
 
-.ce-rung[data-state="waiting"] {
-  opacity: 0.55;
+/*
+ * A quiet part: the evaluation did not reach it, or the reader did not select it. It is gray and it has a dashed border.
+ * It has no opacity, because each text keeps a contrast of 4.5:1 (contrast.test.ts).
+ */
+.ce-rung[data-state="waiting"],
+.ce-step[data-state="later"],
+.ce-node[data-state="dim"],
+[data-quiet="true"] {
+  color: var(--color-ink-muted);
+  filter: grayscale(1);
+}
+
+.ce-rung[data-state="waiting"],
+[data-quiet="true"] .cv-card {
+  border-style: dashed;
+  background: var(--color-surface-sunken);
 }
 
 .ce-rung[data-state="passed"] .ce-rung-outcome {
@@ -633,8 +649,14 @@
   stroke-dasharray: 5 3;
 }
 
-.ce-node[data-state="dim"] {
-  opacity: 0.4;
+.ce-node[data-state="dim"] rect,
+.ce-node[data-state="dim"] circle {
+  fill: var(--color-surface-sunken);
+  stroke-dasharray: 2 4;
+}
+
+.ce-node[data-state="dim"] text {
+  fill: var(--color-ink-muted);
 }
 
 .ce-edge {
@@ -708,7 +730,7 @@
 }
 
 .ce-step[data-state="later"] {
-  opacity: 0.45;
+  background: var(--color-surface-sunken);
 }
 
 .ce-step-index {
@@ -930,7 +952,7 @@
 }
 
 .ce-merge-cell[data-empty="true"] {
-  color: var(--color-rule-strong);
+  color: var(--color-ink-muted);
   text-align: center;
 }
 

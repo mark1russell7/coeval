@@ -8007,7 +8007,9 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 - A test counts the reads of the IDs, thus the gate does not measure time.
 - The general functions of graphs go to `@mark1russell7/collections`: the heights and the cycles of components, the reach and the postorder.
 
-**Limits.** The core keeps its copies of the graph functions until the release of `collections` that has them. The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
+**The graph functions.** `collections` 0.12.8 has them, and `graph.ts` calls them: `componentHeights`, `cyclicComponents`, `reachableCompact` and `postorder`. The core has no copy of a walk of a graph. The test GRAPH.SCC-SAME pins the answers on 600 seeded graphs.
+
+**Limits.** The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
 
 **Alternatives.**
 
@@ -8241,7 +8243,7 @@ The count goes up one time for each resolution, when the resolution opens its li
 
 - The profile also reads a number with an exponent, for example `1e3`. The parser of the package refuses it.
 - The parser of the package reads `007` as `7` and keeps the last dot of `a.` in the name. The profile gives an issue for each.
-- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue.
+- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue. D382 adds them.
 
 **Alternatives.**
 
@@ -8974,3 +8976,73 @@ Thus the counters cost a host with one formula approximately 18 % after the chan
 - The outcome of a call whose append failed, with no entry in the record, gives a doubt. A later look can find the entry. Then `settle` opens the run again with no question.
 
 **SemVer.** MINOR for `@mark1russell7/workflow-runner`. `WorkflowRunner` has the new function `close`, so an implementation of the type must give it. The `name` of the error of a moved run changes from `RecordConflict` to `RunMoved`.
+## D380 (2026-12-22): generated code reads the counts of a plan
+
+**Context.** K16 and K15, from R1 (P5 and P6). `jsRegions` writes code for each document of a plan, also for a branch that no evaluation takes. `prepareTuned` has the counts of each part, and nothing read them.
+
+**Decision.** The entry `/tune` has `hotRegions(compiler, profile, least)`. It gives a compiler of regions that refuses the cold parts. `prepareTuned` uses it for its faster plan when the host gives the option `regions`.
+
+- **A part needs calls.** The least count is a tenth of the evaluations. A colder part is one call of its closure in the text of the region.
+- **A reference needs a value that the quick read knows.** A reference that gave only lists, records or functions always leaves the quick read, thus the read is lost work.
+- **A document with parts needs a part in the region.** A new function for one document alone gives no gain.
+- **The host can keep the counts.** A profile is JSON, and a second process gives it to `prepare` with the same document. The places connect the two. A place that the counts do not have goes to the given compiler.
+
+**Why the results stay the same.** A compiler of regions can refuse each document, and the closure is the definition (D316). The generated documents of TUNE.SAME compare a tuned plan with `jsRegions` to a plan without folds.
+
+**The speed gate.** `bench/tune.ts` has a third rung: a formula with a hot branch and a cold branch. The limit of the ratio to the plan of `prepare` is 0.4. Three local measures gave 0.21 to 0.23.
+
+**Telemetry.** The span `coeval.tune` has the count of the regions, and the profile has it too.
+
+**Alternatives.** Generated code by default stops at a content security policy, thus the host gives the compiler. Generated code only at the places of `hotParts` also compiles the cold branches inside a hot part.
+
+**SemVer.** PATCH: a new function of an entry.
+
+## D381 (2026-12-22): the site check runs each rule of axe-core, with the contrast, in the two themes
+
+**Context.** K276. The probe of D283 examines the names of the controls and the keyboard, and it has no other rule of accessibility. Nothing measured the contrast of a text.
+
+**Decision.**
+
+- `axe-probe.ts` runs each rule of `axe-core` on a page, one time in the light theme and one time in the dark theme. The site check starts it at each width, thus also at the width of a phone.
+- It runs on each page of the guide, on the playground, on the home page, on the model page and on the workflow builder. On a page with buttons, it runs after the first probe selected each button.
+- A fault fails the check, with the rule, the element and the cause. A rule that stops, and a page where the contrast did not run, fail the check too.
+- The build writes the probes with the text of `axe-core` into `packages/site/build/probes`. The folder is not a part of the site, thus no reader loads the rules.
+- `axe-probe.test.tsx` runs the same probe on each component in a DOM with no browser. The rules that need no layout run there.
+- `tokens.test.ts` holds each color of a text at a contrast of 4.5 or more on each ground, in the two themes. It also refuses an opacity on a text.
+
+**The faults that it found.** On six pages, a heading skipped a level. The two views of the builder had the role of a tab and the state of a button. Two panels of one page had one name, and a table had an empty head. A quiet card had an opacity of 0.45 to 0.55, thus its text had a contrast below 3. A quiet card is gray, with a dashed border and full colors. Five light colors are darker.
+
+**Alternatives.** A report with no failure: the faults that a local run can find are corrected, thus the gate can fail from the start. A copy of `axe-core` in the public folder of the site: each reader can then load a file that no page uses. The package `@axe-core/playwright`: the site check has its own browser.
+
+**Limits.** A program finds only a part of the faults of accessibility. The contrast of a text above a gradient has no result, and `axe-core` gives it to a person. The pages of the design are not in the site check.
+
+**SemVer.** PATCH for `workflow-github`: attributes and default colors of the builder. The site is private.
+
+## D382 (2026-12-22): the syntax kit reads a formula language of tables, and it gives the place of each part
+
+**Context.** M18. D292 named five additions that the formula language of a spreadsheet package needs. Its own reader had a tokenizer and a parser. Its compiler puts each error at the text of a part, but `parse` gave a span only to an issue.
+
+**The decision.**
+
+- `refs.unicode` puts the letters and digits of Unicode into a name (SYNTAX.UNICODE).
+- `refs.quotes: "brackets"` reads `[Unit price]` as one name, and `this.[Unit price]` as a step (SYNTAX.BRACKET-NAME).
+- `literals.numbers: "loose"` reads `.5` and `007` (SYNTAX.LOOSE-NUMBER).
+- `caseless` reads the words of the profile without case (SYNTAX.WORD-CASE). `calls.caseless` stays the option for the names of the calls.
+- `refs.call` reads `row(-1).cost` and `table("Parts").row("bolt")` as steps (SYNTAX.CALL-STEP). D292 did not name this addition.
+- `parseSpans` gives the place of each part, and `spanAt` finds the text of a part that failed (SYNTAX.SPANS).
+
+**Why the places are not in the document.** A document is data: two texts with one meaning give one document, and its hash is the key of a plan. A place in the document breaks this. The places are a second tree with the same keys, thus the place of an `EvalError` finds its text with no other table.
+
+**The cost.** `parse` calls two empty methods for the places, and only `parseSpans` keeps them.
+
+**The proof.** `syntax-spreadsheet.test.ts` holds a profile of such a language. 2000 generated documents come back from their text. For 400 of them, the text at the place of each expression reads alone as the same document. The formula package has a change that uses the kit. Its old parser and the kit gave the same tree with the same places for 18863 valid texts.
+
+**Limits.**
+
+- A word operator is a word at each place. A column with the name `where` needs its brackets.
+- The kit has one parser for each option, thus a page loads all of them. For the component of a sheet, the kit adds 41 kB of code that is not minified, or 11 kB with gzip.
+- The timer arithmetic keeps its own parser. The package `@mark1russell7/coeval-syntax` has no dependencies, thus it makes no cycle. It is not on npm, and the decision of D292 stays open until then.
+
+**Alternatives.** A place on each envelope, for example a field `span`: rejected, because literals have no envelope and the document then changes with its white space. A tokenizer that the host gives: rejected, because the printer cannot then write the text back.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new options and new functions, and the behavior without them stays. Before 1.0.0, a feature is a PATCH.
