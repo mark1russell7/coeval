@@ -98,7 +98,7 @@ describe.each(SEEDS)("a live query, seed %i", (seed) => {
         // A new query over the last tables has the same rows: the state has no trace of the path.
         expect(started(query, tables, options).result()).toEqual(live.result());
       }),
-      scaled(500),
+      500,
     );
     // The property is empty if the documents never reach a mode.
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(floorOf(40));
@@ -117,7 +117,7 @@ describe.each(SEEDS)("a live query, seed %i", (seed) => {
         expect(twice.result()).toEqual(once.result());
         expect([once.position, twice.position]).toEqual([batches.length, batches.length]);
       }),
-      scaled(200),
+      200,
     );
   });
 });

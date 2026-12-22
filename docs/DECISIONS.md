@@ -5843,6 +5843,44 @@ The old verdict asked for an interval that contains the point 1. A narrow interv
 
 **SemVer.** No export of the package changes.
 
+## D206 (2026-11-12): the short path follows each form of a reference, and it asks a host thing one time
+
+**Context.** K261, from a review. The short path of a resolution (DEREF.QUICK) found a reference only by the text type `ref`. `isRef` also accepts the type `["ref"]` and a reference to the kind `ref`. At the end of a path, the short path gave such a document, and the full algorithm followed it. Thus a plan and a traced evaluation gave two results for one document (PLAN.PATH-SAME, DEREF.COLLAPSE).
+
+A host thing can also answer the keys with a reference. The short path then stopped, and the full algorithm asked the thing again for the same keys.
+
+**Decision.**
+
+- The test `mayBeRef` of the short path accepts the text type `ref`, and the collapse tests the rest. For each type that is not a text, `isRef` decides.
+- A reference at the end of the short path goes to the full algorithm, with the thing that the short path reached. The full algorithm only follows it (collapse). It does not walk the path again.
+- Thus one resolution without hops asks a host thing one time for the keys of its path. A reference in the answer has its own path, and the resolution asks for those keys one time.
+- `resolveQuick` and each compiled path keep one step function, `walkQuick`. Thus the two get the rule together.
+
+**Alternatives.**
+
+- Give each value whose type is not a text to the full algorithm. The result is correct, but an envelope with a list type at the end of a path then loses the short path.
+- Follow the reference in the short path. Then the short path has a second copy of the collapse, with its test of a cycle and its bound of 64.
+- Keep the second read, and state it in DEREF.QUICK. A store then reads the keys two times for each reference that it gives.
+
+**Why.** The full algorithm gives the meaning of a path, thus the short path must give its result. At the end of the short path, the full algorithm has no hops, no collapse and no open reference. The handoff starts the collapse in that state. Thus the result does not change, and the host sees one read less.
+
+**Limits.**
+
+- The short path still stops at a reference in the middle of a path. The full algorithm then walks the path again from its root. A host thing ends the short path, thus the short path asked no host thing before that stop. The second walk asks no host thing again.
+- A plain navigation reads each form of a reference as data, as before (DEREF.PLAIN).
+
+**Results.** The first Speed run (43355708743) held one case on both CPU models: a reference with a step document, +3.5 % and +5.7 %. On the Intel job, three more cases of references read slower (+1.4 % to +9.8 %). The other job could not decide them.
+
+These cases do not take the new handoff. They see only a larger `walkQuick` with six parameters, and a `resolveFully` that gets five of its six arguments. Thus `walkQuick` gets its four parameters back. At a reference at its end, it gives a small `QuickEnd`, and the caller starts the collapse. Each call of `resolveFully` gives all six arguments. The Speed run of the next head tells if the cost goes.
+
+The second Speed run (43371656319) held three cases on both jobs:
+
+- a reference with a step document: +9.3 % and +4.4 %
+- resolve without hops, five steps: +2.1 % and +2.1 %
+- PLAN.FIXED a formula with a fixed name and a free name: +6.5 % and +1.5 %
+
+The two short cases call `walkQuick` and then test its answer with `instanceof QuickEnd`. Thus the third design has no class. At a reference at its end, `walkQuick` puts the thing in a variable of the module and gives the frozen answer `QUICK_END`. The caller tests the identity of the answer, and it takes and clears the thing. `resolveFully` gets the thing directly. The case with a step document does not call `walkQuick`. When it stays slower, an accepted record holds its cost with the reason of D206.
+
 ## D209 (2026-11-12): the two walks of the type check in the ladder take a quarter of the levels
 
 **Context.** K300, from K257 (D201). K257 added two walks to the ladder: the type check of a sequence of named steps, and the type check of a nest of binders. Both used the levels of the chain, N to 8N with N = 250.
@@ -5979,6 +6017,67 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - `prettyJson` gives an empty text for a value with no JSON text, for example `undefined`. The old function threw an error.
 
 **SemVer.** `packages/site` is private, thus no version changes.
+
+## D211 (2026-11-13): `check` splits the value of each document one time in each walk
+
+**Context.** K297, after D205. The ladder arm `check shared` allocated approximately 35 KB for each node at 2000 levels. A larger heap gives more work to the collector of the heap, and its share grew with the size (D205).
+
+A sampling profile of the heap found the sources of the bytes. The profile used Node 24 without tsx, and one check of that document at 2000 levels allocated 24.3 MB.
+
+| Source of the bytes | Share |
+| --- | ---: |
+| `partsOf` and `splitParts`: the closures, the templates and the parts of each split | 54.6 % |
+| The second split of each node, in `enter` of `selvesOf` (a part of the row above) | 21.2 % |
+| The records of `walk`: its items, visits and trails | approximately 15 % |
+| `ask`: the record of the rungs for each document | 7.2 % |
+| The maps of `build` and of the graph, and their growth | 7.7 % |
+| `cycles` of the graph | 6.5 % |
+| `nodeGraph`, `jsonEdges` and `nodeIssues` | 6.4 % |
+
+`check` walks the document two times: one walk for the issues and one walk for the graph of attribute instances. Each walk split the value of each node two times, in `walk` and in `selvesOf`. Thus each node got four splits in one check.
+
+Each split made five closures. The ladder in CI uses tsx, and tsx gives each closure a name through a helper function. Thus a closure costs more there.
+
+**Decision.**
+
+- A visit of `walk` keeps the parts of its split. `selvesOf` reads them. It splits the value again only for a visit that another walk made.
+- `checkAll`, the visit of `build` and `termRefs` get the evaluator from the new internal function `visitAnswer`. It reads the rungs of `ask` in the same order with `answerOf`, without the record of the rungs.
+- The functions of `splitParts` are module functions. Thus a split makes no closure for each value.
+- A record shape with a list of field names keeps its table of the field shapes in a `WeakMap`. A split makes the table only at the first value of the shape.
+- A part gets its optional fields `of`, `address` and `expect` with an assignment, not with a spread copy.
+- In `build`, only a list document gets a map of its items. A place gets its map of the instances with parameters at the first instance.
+- `walk` uses one frozen list for the key `value`, and a module function for the test of a grant. `nodeIssues` makes no function for each node, and no set for a kind without needs.
+
+**Alternatives.**
+
+- A cache of the splits by value, in a `WeakMap`. A split depends on the shape and on the value, and a value can be a number or a text. Thus the cache needs two keys, and it keeps the bytes longer.
+- A lazy `data` of a split. `walk` does not read it. But `splitParts` is public, and its result is a plain record. A getter changes that record for each caller.
+- One walk for the issues and for the graph. The two visitors stop at different documents. Thus that change is larger, and this decision keeps the two walks.
+
+**Why.** Each change removes whole allocations on the path of each node, and no result changes. The parts that `selvesOf` reads come from the split of the same value with the same type. `visitAnswer` gives the evaluator and the rung that `ask` gives. A visit gets `#KIND?` when `ask` gives `unknown-kind`: the visit has no kind, and no own entry answers.
+
+**Limits.**
+
+- The counts are local counts of one machine. A bench run in the pull request measures the gain in CI.
+- This decision has no local time measure. The speed gate in CI shows if a case is slower.
+- The table of a record shape is correct while the list `fields` of the shape does not change. The types of a world declare that list as read-only.
+- After the change, one check of `check shared` at 2000 levels allocates 12.8 MB in the same profile. Each share includes the calls of the function. `build` takes 50 %, the templates of the splits take 22 %, and `cycles` takes 12 %.
+
+**Results.** The bytes that one call allocates, from the median of 7 measures after 3 warm calls, on the base commit and after the change. The arm `check shared` gets `quarter(levels)` boxes and the same count of readers. The table also shows the other arms at 2000 levels.
+
+| Arm | Levels | tsx, before | tsx, after | Change | Node 24, before | Node 24, after | Change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `check shared` | 250 | 4,669,240 | 2,252,240 | -51.8 % | 3,605,384 | 1,928,352 | -46.5 % |
+| `check shared` | 500 | 9,073,656 | 4,013,816 | -55.8 % | 7,038,104 | 3,807,640 | -45.9 % |
+| `check shared` | 1000 | 17,660,688 | 7,456,992 | -57.8 % | 13,479,992 | 6,744,632 | -50.0 % |
+| `check shared` | 2000 | 34,510,216 | 14,357,248 | -58.4 % | 26,565,520 | 12,981,512 | -51.1 % |
+| `attributeGraph` of the same document | 2000 | 22,435,936 | 11,893,440 | -47.0 % | 18,451,848 | 11,534,656 | -37.5 % |
+| `walk` of the same document | 2000 | 7,448,248 | 3,862,232 | -48.1 % | 5,282,848 | 3,178,664 | -39.8 % |
+| `check tree` | 2000 | 18,614,624 | 6,815,096 | -63.4 % | 13,094,280 | 6,250,464 | -52.3 % |
+
+At 2000 levels under tsx, `check shared` allocated approximately 34 KB for each node before the change, and approximately 14 KB after it. The issues and the graph of 5 documents with issues and without issues have the same digests before and after.
+
+**SemVer.** PATCH. No export of the package changes, and no result changes.
 
 ## D215 (2026-11-14): the ladder reads the interval of the median slope, with a fixed young generation
 
@@ -7756,6 +7855,196 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
 
+## D343 (2026-12-22): the ladder gate prints its margin, and a walk that passes by chance fails the plain ladder
+
+**Context.** The weekly job `ladder-plain` blocked on 2026-12-01 with no change of the code. The time interval of `typeCheck of steps` ended at 1.201, and the bound is 1.2. Two more runs of the same morning ended at 1.207 and 1.195. Thus one commit passed and blocked. D215 removed the cause one day later: the interval reads the median slope, and the young generation has a fixed size. But no line of the gate told that a walk was near its edge. The next walk near an edge then also shows only at a random block.
+
+**Decision.**
+
+- The mode `merge` prints the margin of each walk, in spreads of its runs. The margin is the distance of the pooled interval to the nearest edge of the verdict. The spread is the standard deviation of the medians of the counted runs.
+- The time verdict has three edges: the top and the bottom of the band of D205, and the bound 1.2. The memory verdict has only its bound.
+- With `LADDER_BLOCK=1`, a walk that passes with a margin under 1 spread gives the exit code 4. The linear row of `ladder-plain` expects the exit code 0, so that job fails before a block by chance.
+- A block keeps the exit code 3. One counted run has no spread, thus the rows of `ladder-flip` do not read the margin.
+
+**Why.** A pass near an edge is not a stable read. The spread of the runs tells how far the next pool can move, so the distance in spreads has the same meaning for each walk.
+
+**Alternatives.**
+
+- More rounds for one walk. The rounds of one runner share that runner, so more rounds do not make the difference between runners smaller. The margin shows if a walk needs a change.
+- A margin only to the bound 1.2. The time verdict also blocks when the low end leaves the band. A walk near that edge has the same fault.
+- A warning with no exit code. Nobody reads the summary of a green weekly job.
+
+**Limits.** Five runs give a rough spread. A pool of runs that are near each other by chance reads a margin that is too large. The pull request job `ladder-verdict` prints the margin, and it does not fail on it.
+
+## D344 (2026-12-22): a closure with a step document keeps each root when its data can lead to another root
+
+**Context.** A closure adds a kept read of each static read of its body (READS.CLOSURE). A step document can walk outside the keys of its path, so such a read kept its whole root. But a reference in the data of that root can read another root. The list had no read of the other root. Thus `verifyReads` kept an old closure after a change of the other root.
+
+**Decision.** The kernel walks the data of the root one time, when it adds the kept read. The closure keeps only the root when no value can lead to another root. In each other case it keeps each whole root, as an exact path through a reference does (READS.CLOSURE-WALK).
+
+- A reference to the same root with keys only stays in the root, thus it does not count.
+- The walk runs no code of a host. A host thing, a getter and a document whose kind has a `deref` count as a reference.
+- The walk reads at most 1000 values. A larger root counts as a root with a reference.
+
+**Why.** A cache must not give an old result. An extra kept root only costs a new evaluation.
+
+**Alternatives.**
+
+- Each closure with a step document keeps each root. It is simpler, but a change of the event then discards a closure that reads only names.
+- The closure keeps only the roots that the references name. A reference can lead to a second reference in another root, so the walk then follows each of them. The case is rare.
+
+**Limits.** The path of an exact kept read still ends at a host thing (READS.CLOSURE). A host thing that gives a reference to another root must be a new thing when that root changes.
+
+**SemVer.** PATCH: a cache discards a closure that it kept in error. No export changes.
+
+## D345 (2026-12-22): a closed part that a document holds at many places compiles two times at most
+
+**Context.** A host can build a document that holds one object at two places. A chain of n levels, where each level holds the level under it two times, has n objects and 2^n ways. `prepare` compiled each way. `decodeValue` compiled and evaluated each way, thus a small document stopped the host.
+
+**Decision.**
+
+- A compilation keeps each object with parts that it read. At the second place, the object compiles again, and the compiler then watches if its code depends on its place. If not, each later place gets the same code (PLAN.SHARED-PART).
+- Code does not depend on its place when the part is closed and pure, and its fold gave a value with no error. An evaluator that reads the field `place` of its input depends on it. The rules of PLAN.FOLD give the first two conditions.
+- The watch also reads each region of the plan. An error in the code of a region tells the watch that the part keeps one compilation for each place.
+- The compiler keeps the height of the part, thus the limit of the depth gives the same answer at each place.
+- Each other compilation of an object at one more place counts one point. Past the limit, the plan fails with `#WORK!` (PLAN.SHARED-WORK). An object without parts counts nothing.
+- The limit is the larger one of `maxWork` and `WORK_LIMIT`. A host sets a small `maxWork` for the closures of an evaluation, and a usual document must compile there.
+- `decodeValue` evaluates its document one time. Thus a closed part keeps the value of its fold also when that value is not plain data, for example a date (EXT.SHARED).
+
+**Why.** An error, a trace and the address of an effect hold a place. Shared code gives the place of its first way. The watch at the second place finds each such case, and a document without shared objects pays only for the map.
+
+**Alternatives.**
+
+- The code of the first place for each later place. The first compilation then needs the watch for each document, also without a shared object.
+- One code for each object, and a new place for its errors. An evaluator can put its place in a value, thus this does not find each case.
+- Only the count of work. A document that shares a large literal then fails, and its value is small.
+
+**Limits.** A part with a free name compiles one time for each place, and its evaluation also reads each way. The count stops the compilation. The reference interpreter and the stepper read each way to a shared part.
+
+**SemVer.** MINOR: a document with more than 200000 repeated open parts gives `#WORK!`. Before 1.0.0 a change of a result raises MINOR.
+
+## D346 (2026-12-22): a domain can have a content id, and two copies with one id merge
+
+**Context.** Two languages with a domain of one name merge only when the functions of the domain are the same objects (D80). A package manager can install two copies of one module. Each copy makes its own functions, thus the two languages did not merge.
+
+**Decision.**
+
+- A domain gets the optional field `id`, the content id of its definition. Two domains with one id are the same domain, when their parents, steps and covers are equal.
+- One name with two ids is a conflict, and its reason names both ids. This is true also for the same functions.
+- When one of the two domains has no id, the functions decide, as in D80.
+- `extendDomain` keeps the id. An extension changes only the parents, the steps and the covers, thus the merge still compares these fields.
+- The kernel compares the text of the id. It does not read a format and does not make a hash.
+
+**Why.** A function has no content that the kernel can compare. The module that defines the domain knows its source, thus it can name it.
+
+**Alternatives.**
+
+- The kernel hashes the text of each function. A build step can change the text, and a closure hides its state.
+- The kernel fixes the format of the id. A generator of types then depends on the kernel for its format, and the merge needs only the equality.
+
+**Limits.** The id is a claim of the module, as `values` and `covers` are. A wrong id merges two different domains. The merge keeps the functions of the first part. A test with `instanceof` then refuses the members that the class of the other copy makes.
+
+**SemVer.** PATCH: a new optional field. A domain without an id merges as before.
+
+## D347 (2026-12-22): the builder offers the values that are not in scope, by their source, and the diagram shows the outputs
+
+**Context.** The core gives the values of the other jobs (D255) and of the other workflows (D265), with the edits that bring each one into scope. The builder offered only the values in scope. A person added the need, the output and the call by hand. The diagram showed the needs and no value, and the picker offered the open workflow, which makes a cycle.
+
+**The decision.**
+
+- The tray has the group "From another job or workflow". It has one fold for each source: a job, or a workflow of the workspace. A person opens the source, then picks the value.
+- Each pick shows its edits before the click, for example "release waits for build". The click is one operation of the table, `takeOutput` or `takeWorkflowValue`. Thus one undo takes all of its edits back, and the span of the edit names the operation.
+- A value in scope with no edit stays in the groups of the tray. It is not a second time in the new group.
+- A new call step goes before the step of the value. The tray then follows the value to its new place.
+- A GitHub workflow offers the outputs of the other jobs only at the keys that give the context `needs` or `jobs`. It offers no workflow of the workspace, because GitHub cannot call one.
+- `callableEntries(doc, catalog, { self })` is the one rule for the procedures that a document can call. It leaves out the open workflow and the workflows of another workspace. The picker of a step and `workflowValueChoices` both use it.
+- The picker of a step shows the workflows of the workspace as its first group.
+- `jobDiagram` takes the catalog as an option. Then each output is a pill between its job and its readers, and each move of a value is a dashed route. The button "Values" hides them. The board export keeps only the jobs and the needs.
+
+**Alternatives.**
+
+- All values in one flat list. Rejected. A catalog with 50 workflows gives some hundreds of chips, and the source is the first question of a person.
+- A dialog that asks before the edits. Rejected. The edits are visible before the click, and one undo removes them.
+- The data edges between steps in the diagram. Rejected. The diagram has one box for each job, and the steps are in the form below it.
+
+**The limits.** The id of the open workflow comes from the store. A workflow that a host gives in the property `doc` has no id before its first save, thus the pickers then offer it too. The host refuses the cycle at the save (D255).
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the new function `callableEntries`. `@mark1russell7/workflow-github` gets PATCH: the new function `githubOutputChoicesAt` and the new parts of the builder.
+
+## D348 (2026-12-22): a fixed point belongs to one evaluation, and it has the largest limit of its members
+
+**Context.** K287, from a review. The open fixed point and the chain of demands were state of the module. A host operation can start an evaluation while a circular attribute evaluates. The circular attributes of that evaluation then joined the fixed point around it. Thus the host operation got the value of the first round, not the value of its own fixed point. Also, only the limit of the leader counted. Two circular attributes with the limits 2 and 50 gave a value or `#CYCLE!`, by the order of the fields.
+
+**The decision.**
+
+- Each evaluation has its own fixed point. The plan finds the evaluation by the runtime of its root, thus a tree and its equations share it. The reference keeps it next to the count of the work.
+- Each demand in the list of open demands has its evaluation. A chain, a `#CYCLE!` reason and a mark of an approximation use only the demands of one evaluation.
+- A node belongs to the evaluation of its tree. A nested evaluation can read an attribute of the open tree around it. That demand joins the fixed point of that tree, thus no memo keeps an approximation as a final value.
+- A new tree in the fixed point of another evaluation does not use the cells of a host. Its values can come from an approximation, and a cell keeps only final values (TREE.CIRCULAR-CELL).
+- The limit of a fixed point is the largest limit of the circular attributes that its rounds reached. An attribute that joins can raise it.
+
+**Why the largest limit.** Each limit says that so many rounds are normal for that attribute. The smallest limit gives `#CYCLE!` for a cycle that one of its attributes permits. The largest limit also has an end, because each limit is a number.
+
+**Alternatives.**
+
+- A count of rounds that does not depend on the leader. A round then reads only the values of the round before. Rejected. A cycle of 150 attributes then needs 150 rounds, not two or three.
+- One fixed point for each strongly connected part of the demands. Not in this change. It needs the algorithm of Tarjan at each demand of an open fixed point. TREE.CIRCULAR-ORDER states what stays open.
+- A table from each runtime to its state. Rejected. The open demands already hold the state, thus an evaluation without a nested one pays nothing for a table.
+
+**The limits.** The order of the fields can still decide when the limit is near the count of the rounds. An attribute that only reads a cycle also gives its limit to the fixed point.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: two corrections, and no change of the API.
+
+## D349 (2026-12-22): the order of the fields changes no depth, and a long chain of demands gives its value
+
+**Context.** K288, from a review. Two results depended on the order of the fields of a tree. First, the generation of a node came from the first demand that reached it. A forward through 70 nodes of the document gave a value in one order and `#DEPTH!` in the other order. Second, a chain of demands nests on the stack of the host. A field at the start of a list fills the memo one box at a time. A field that reads the last of 2000 boxes first needs the whole chain at one time, and the stack ends.
+
+**The decision.**
+
+- A node gets its generation when an equation makes it: the generation of the node of that equation, plus 1. A node of the document has the generation of its parent. No demand changes it. The plan and the reference use the same rule.
+- After an overflow of the stack, the plan evaluates the root of the tree a second time, with a walk of the demands ahead. At most 64 demands nest. The demand at the limit is a cut: the walk puts it in its own list and demands it with an empty chain. Then the walk demands the start again, and the memo has the value.
+- No memo keeps a result that read a cut.
+- A demand that waits for itself is a cycle, and the walk stops. It also stops after 100 cuts at one attribute, because an equation can make a new node in each evaluation. The tree then keeps the first `#DEPTH!`.
+- The count of the overflows stays after a good second time. A schedule can keep a `#DEPTH!` from the first time, and it corrects that value only when it sees the overflow (SCHED.DEEP-CYCLE).
+- A tree with the cells of a host does not evaluate again, because the host sees each computation. A tree that caused an effect does not evaluate again, because the effect then occurs two times.
+
+**Why a second time.** The first time has the speed of before for each tree that fits the stack. Only a tree that had an error pays for the walk.
+
+**Alternatives.**
+
+- The walk for each tree. Rejected. Each demand then pays for a counter and a function, and almost no tree needs them.
+- A larger stack. Rejected. A library does not control the stack of its host, and each size has a longer chain.
+- An evaluator without recursion for each kind. The stepper has that form for documents. A tree calls the evaluators of a host, and they call `resolve` as a function.
+
+**The limits.** An attribute of a long chain can evaluate two or more times, and the count of the work shows it. A chain through the open fixed point of a circular attribute does not use the walk. The reference has no walk, and `agree` permits that difference (VALUE.DEPTH).
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a correction of results that were errors, and no change of the API.
+
+## D350 (2026-12-22): a signature can have type variables, and the check solves them from the arguments
+
+**Context.** K30, from the research R5 P9. A signature had only fixed types. Thus the signature of `map` had `unknown` for the items, and the parameter of its function argument had no type. A wrong use of an item in that function gave no issue.
+
+**The decision.**
+
+- `Signature.vars` names the variables. A text of that list in `params`, `rest` or `to` is the variable. A signature without `vars` does not change.
+- The check types the function arguments last. A type rule tells it with the new field `waits`. The index of an argument does not change its place in the issues.
+- Each value that an argument gives adds its type to the variable, and the solution is the join. Without such a value, the solution is the type that the functions take, when there is one type. Each other variable is `unknown`.
+- A function argument gets the solution for its parameters only when no later type can change it. The function of `reduce` gives the variable that it also takes. Thus its first parameter is `unknown`, and its second parameter has the type of the items.
+- After the solution, each argument must fit the signature without variables. This test makes the check sound, not the search for the solution.
+- `conforms` tests an operation with `number`, `text` and `bool` for the variables. An operation that keeps its signature keeps it for each type.
+- `checkWorld` reports a variable with the name of a base type of the kernel, because it hides that type.
+
+**Why unknown for the first parameter of `reduce`.** The type of the start value is a guess. A start of `null` with a function that gives a number is a correct document. The guess `null` gives an issue there, and a document has no text to correct the guess. An `unknown` finds fewer problems, and it gives no false issue.
+
+**Alternatives.**
+
+- Unification with constraints for a full document. Rejected. The types have unions and subtypes, and the check then needs more than one pass (STATIC.LINEAR).
+- A new term for a variable, for example `{ var: "A" }`. Rejected. Each reader of a type then needs a rule for it. With `vars`, only the signature knows its variables.
+- A second pass over the function of `reduce` with the join. Rejected for the same reason as the first alternative.
+
+**The limits.** The type that the position of the call needs does not give a variable a type. A type rule with `first` does not use `waits`. A union with more than one member that holds a variable gives `unknown`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional fields before 1.0.0.
 ## D333 (2026-12-22): the static kit builds a changed document one time, from the leaves
 
 **Context.** `mapRefs` and `mapDocs` applied each change from the root of the document. Thus many changes in one list made many copies of the list, and a deep change overflowed the stack. `mapRefs` also applied a change inside a reference that already had a new document, by a path of the old document.

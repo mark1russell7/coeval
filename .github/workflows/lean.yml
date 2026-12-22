@@ -51,6 +51,7 @@ jobs:
             packages/core/src/facts.ts
             packages/core/src/formula.ts
             packages/core/src/generate.ts
+            packages/core/src/generics.ts
             packages/core/src/graph.ts
             packages/core/src/instances.ts
             packages/core/src/ladder.ts

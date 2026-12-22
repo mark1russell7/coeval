@@ -82,6 +82,13 @@ export interface Domain {
    * names this domain or a name that is not under it, does not count. `conforms` tests each cover from samples (D94).
    */
   readonly covers?: readonly (readonly string[])[];
+  /**
+   * The content id of the definition, for example a hash of its generated source (TYPE.CONTENT-ID, D346). Two copies of one
+   * module give two function objects with one id, thus their domains merge. The kernel compares the text and does not
+   * read its format. The language gives a new id for each change of the test, the codec, the summary, the values or
+   * the samples. An empty text is no id.
+   */
+  readonly id?: string;
 }
 
 /**
@@ -127,7 +134,7 @@ export const STD_DOMAINS: Readonly<Record<string, Domain>> = {
 };
 
 /** The deepest term that a value type can have. A deeper term reads as `unknown`, thus a check stays total. */
-const MAX_TYPE_DEPTH = 256;
+export const MAX_TYPE_DEPTH = 256;
 
 /** The most values that the finite rule of `fits` reads for one type (TYPE.FITS-FINITE). A type with more values is not finite for the rule. */
 const MAX_FINITE_VALUES = 64;
@@ -230,7 +237,7 @@ const TERM_KEYS: Readonly<Record<string, readonly string[]>> = {
 const TERMS = /* @__PURE__ */ Object.keys(TERM_KEYS);
 
 /** The form of a value type that the rules read. `top` is `unknown`, and also each term that is not a value type. */
-type Form =
+export type Form =
   | { readonly t: "top" }
   | { readonly t: "bottom" }
   | { readonly t: "base"; readonly name: string }
@@ -262,7 +269,7 @@ function termOf(term: Readonly<Record<string, unknown>>): string | undefined {
 }
 
 /** This function reads one level of a value type. A part of a term reads only when a rule asks for it. */
-function formOf(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): Form {
+export function formOf(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): Form {
   if (typeof type === "string") {
     if (type === "unknown") return TOP;
     if (type === "never") return BOTTOM;

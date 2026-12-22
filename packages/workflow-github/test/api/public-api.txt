@@ -33,6 +33,7 @@ fromGitHub: build/index.d.ts#fromGitHub
 githubChoicesAt: build/index.d.ts#githubChoicesAt
 githubContextIssues: build/index.d.ts#githubContextIssues
 githubMachine: build/index.d.ts#githubMachine
+githubOutputChoicesAt: build/index.d.ts#githubOutputChoicesAt
 moveToEnv: build/index.d.ts#moveToEnv
 parseExpression: build/index.d.ts#parseExpression
 printExpression: build/index.d.ts#printExpression
@@ -679,6 +680,9 @@ export declare function githubContextIssues(doc: unknown): WorkflowIssue[];
 
 ### build/index.d.ts#githubMachine
 export declare function githubMachine(...more: readonly Language[]): Machine;
+
+### build/index.d.ts#githubOutputChoicesAt
+export declare function githubOutputChoicesAt(doc: unknown, at: readonly (string | number)[]): OutputChoice[];
 
 ### build/index.d.ts#moveToEnv
 export declare function moveToEnv(doc: unknown, at: readonly Key[]): EditResult;

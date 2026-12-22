@@ -89,6 +89,7 @@ addStep: build/index.d.ts#addStep
 applyOperation: build/index.d.ts#applyOperation
 applyOperations: build/index.d.ts#applyOperations
 callPath: build/index.d.ts#callPath
+callableEntries: build/index.d.ts#callableEntries
 catalogDiff: build/index.d.ts#catalogDiff
 catalogHash: build/index.d.ts#catalogHash
 catalogOfManifest: build/index.d.ts#catalogOfManifest
@@ -849,6 +850,9 @@ export declare function applyOperations(doc: unknown, operations: readonly Opera
 
 ### build/index.d.ts#callPath
 export declare function callPath(doc: unknown): string;
+
+### build/index.d.ts#callableEntries
+export declare function callableEntries(doc: unknown, catalog: Catalog, options?: WorkflowValueOptions): readonly CatalogEntry[];
 
 ### build/index.d.ts#catalogDiff
 export declare function catalogDiff(before: Catalog, after: Catalog, keys?: Iterable<string>): readonly CatalogChange[];

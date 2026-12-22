@@ -9,7 +9,7 @@
 ATTRIBUTE_RUNGS: build/index.d.ts#ATTRIBUTE_RUNGS
 type AgreeOptions: build/index.d.ts#AgreeOptions
 type AgreeRunOptions: build/index.d.ts#AgreeRunOptions
-type AgreeScheduleOptions: build/meaning-himgvoll.d.ts#AgreeScheduleOptions
+type AgreeScheduleOptions: build/meaning.chunk.d.ts#AgreeScheduleOptions
 type AgreeTypesOptions: build/index.d.ts#AgreeTypesOptions
 type Agreement: build/index.d.ts#Agreement
 type Alias: build/schedule.chunk.d.ts#Alias
@@ -98,11 +98,11 @@ type Finding: build/index.d.ts#Finding
 type FormulaProfile: build/index.d.ts#FormulaProfile
 type Frame: build/index.d.ts#Frame
 GENERATION_LIMIT: build/schedule.chunk.d.ts#GENERATION_LIMIT
-type GenerateAlphabet: build/meaning-himgvoll.d.ts#GenerateAlphabet
-type GenerateOptions: build/meaning-himgvoll.d.ts#GenerateOptions
-type GeneratedEquation: build/meaning-himgvoll.d.ts#GeneratedEquation
-type GeneratedRung: build/meaning-himgvoll.d.ts#GeneratedRung
-type GeneratedTreeKinds: build/meaning-himgvoll.d.ts#GeneratedTreeKinds
+type GenerateAlphabet: build/meaning.chunk.d.ts#GenerateAlphabet
+type GenerateOptions: build/meaning.chunk.d.ts#GenerateOptions
+type GeneratedEquation: build/meaning.chunk.d.ts#GeneratedEquation
+type GeneratedRung: build/meaning.chunk.d.ts#GeneratedRung
+type GeneratedTreeKinds: build/meaning.chunk.d.ts#GeneratedTreeKinds
 type Give: build/index.d.ts#Give
 type GraphCycle: build/schedule.chunk.d.ts#GraphCycle
 type GraphEdge: build/schedule.chunk.d.ts#GraphEdge
@@ -167,7 +167,7 @@ type Proof: build/schedule.chunk.d.ts#Proof
 type Proven: build/schedule.chunk.d.ts#Proven
 ROOTS: build/schedule.chunk.d.ts#ROOTS
 RUNGS: build/schedule.chunk.d.ts#RUNGS
-type Random: build/meaning-himgvoll.d.ts#Random
+type Random: build/meaning.chunk.d.ts#Random
 type Read: build/schedule.chunk.d.ts#Read
 type ReadPrints: build/schedule.chunk.d.ts#ReadPrints
 type ReadsCheck: build/schedule.chunk.d.ts#ReadsCheck
@@ -217,12 +217,12 @@ STD_WALKERS: build/index.d.ts#STD_WALKERS
 STD_WORLD: build/index.d.ts#STD_WORLD
 type SampleOptions: build/index.d.ts#SampleOptions
 type Schedule: build/schedule.chunk.d.ts#Schedule
-type ScheduleAgreement: build/meaning-himgvoll.d.ts#ScheduleAgreement
-type ScheduleAgreementCounts: build/meaning-himgvoll.d.ts#ScheduleAgreementCounts
+type ScheduleAgreement: build/meaning.chunk.d.ts#ScheduleAgreement
+type ScheduleAgreementCounts: build/meaning.chunk.d.ts#ScheduleAgreementCounts
 type ScheduleCounts: build/schedule.chunk.d.ts#ScheduleCounts
-type ScheduleEngine: build/meaning-himgvoll.d.ts#ScheduleEngine
-type ScheduleEngineFactory: build/meaning-himgvoll.d.ts#ScheduleEngineFactory
-type ScheduleEngineStart: build/meaning-himgvoll.d.ts#ScheduleEngineStart
+type ScheduleEngine: build/meaning.chunk.d.ts#ScheduleEngine
+type ScheduleEngineFactory: build/meaning.chunk.d.ts#ScheduleEngineFactory
+type ScheduleEngineStart: build/meaning.chunk.d.ts#ScheduleEngineStart
 type ScheduleOptions: build/schedule.chunk.d.ts#ScheduleOptions
 type ScopeRule: build/schedule.chunk.d.ts#ScopeRule
 type Shape: build/index.d.ts#Shape$1
@@ -267,7 +267,7 @@ type TierReport: build/index.d.ts#TierReport
 type TierResult: build/index.d.ts#TierResult
 type TraceNode: build/schedule.chunk.d.ts#TraceNode
 type TreeContract: build/schedule.chunk.d.ts#TreeContract
-type TreeKindOptions: build/meaning-himgvoll.d.ts#TreeKindOptions
+type TreeKindOptions: build/meaning.chunk.d.ts#TreeKindOptions
 type TreeOptions: build/index.d.ts#TreeOptions
 type TypeAgreement: build/index.d.ts#TypeAgreement
 type TypeInput: build/schedule.chunk.d.ts#TypeInput
@@ -298,7 +298,7 @@ type WorldOptions: build/schedule.chunk.d.ts#WorldOptions
 type WorldPart: build/index.d.ts#WorldPart
 agree: build/index.d.ts#agree
 agreeRun: build/index.d.ts#agreeRun
-agreeSchedule: build/meaning-himgvoll.d.ts#agreeSchedule
+agreeSchedule: build/meaning.chunk.d.ts#agreeSchedule
 agreeTypes: build/index.d.ts#agreeTypes
 argsKey: build/schedule.chunk.d.ts#argsKey
 ask: build/schedule.chunk.d.ts#ask
@@ -367,8 +367,8 @@ formulaKinds: build/index.d.ts#formulaKinds
 formulaKnown: build/index.d.ts#formulaKnown
 formulaMachine: build/index.d.ts#formulaMachine
 fromJson: build/schedule.chunk.d.ts#fromJson
-generate: build/meaning-himgvoll.d.ts#generate
-generateTreeKinds: build/meaning-himgvoll.d.ts#generateTreeKinds
+generate: build/meaning.chunk.d.ts#generate
+generateTreeKinds: build/meaning.chunk.d.ts#generateTreeKinds
 heights: build/schedule.chunk.d.ts#heights
 ifRunner: build/index.d.ts#ifRunner
 intersectCaps: build/schedule.chunk.d.ts#intersectCaps
@@ -420,7 +420,7 @@ planner: build/schedule.chunk.d.ts#planner
 prepare: build/schedule.chunk.d.ts#prepare
 print: build/index.d.ts#print
 printReads: build/schedule.chunk.d.ts#printReads
-random: build/meaning-himgvoll.d.ts#random
+random: build/meaning.chunk.d.ts#random
 recorder: build/index.d.ts#recorder
 ref: build/schedule.chunk.d.ts#ref
 reference: build/index.d.ts#reference
@@ -458,7 +458,7 @@ typeName: build/schedule.chunk.d.ts#typeName
 typePath: build/schedule.chunk.d.ts#typePath
 typeText: build/schedule.chunk.d.ts#typeText
 typed: build/schedule.chunk.d.ts#typed
-typesOf: build/meaning-himgvoll.d.ts#typesOf
+typesOf: build/meaning.chunk.d.ts#typesOf
 valueOfThing: build/schedule.chunk.d.ts#valueOfThing
 verifyReads: build/schedule.chunk.d.ts#verifyReads
 walk: build/schedule.chunk.d.ts#walk
@@ -1341,6 +1341,7 @@ interface Shape$1 {
 
 ### build/index.d.ts#Signature
 interface Signature {
+  readonly vars?: readonly string[];
   readonly params: readonly ValueType[];
   readonly rest?: ValueType;
   readonly to: ValueType;
@@ -1965,7 +1966,7 @@ export declare function joinSetting<Layer, Value extends string | number | boole
 ### build/layers.d.ts#readLayer
 export declare function readLayer<Layer>(doc: Layered, addOn: Pick<AddOn<Layer, never>, "schema" | "parse">): LayerParse<Layer> | undefined;
 
-### build/meaning-himgvoll.d.ts#AgreeScheduleOptions
+### build/meaning.chunk.d.ts#AgreeScheduleOptions
 interface AgreeScheduleOptions {
   readonly machines?: readonly Machine[];
   readonly declaredType?: string;
@@ -1985,7 +1986,7 @@ interface AgreeScheduleOptions {
   readonly equal?: (a: unknown, b: unknown) => boolean | undefined;
 }
 
-### build/meaning-himgvoll.d.ts#GenerateAlphabet
+### build/meaning.chunk.d.ts#GenerateAlphabet
 interface GenerateAlphabet {
   readonly names?: readonly string[];
   readonly fields?: readonly string[];
@@ -1993,7 +1994,7 @@ interface GenerateAlphabet {
   readonly numbers?: readonly number[];
 }
 
-### build/meaning-himgvoll.d.ts#GenerateOptions
+### build/meaning.chunk.d.ts#GenerateOptions
 interface GenerateOptions {
   readonly seed: number;
   readonly types?: readonly (readonly Key[])[];
@@ -2013,23 +2014,23 @@ interface GenerateOptions {
   readonly paths?: (type: readonly Key[], path: readonly Key[]) => readonly (readonly Json[])[] | undefined;
 }
 
-### build/meaning-himgvoll.d.ts#GeneratedEquation
+### build/meaning.chunk.d.ts#GeneratedEquation
 interface GeneratedEquation {
   readonly attribute: string;
   readonly rung: GeneratedRung;
   readonly circular: boolean;
 }
 
-### build/meaning-himgvoll.d.ts#GeneratedRung
+### build/meaning.chunk.d.ts#GeneratedRung
 type GeneratedRung = "equations" | "down" | "at" | "default" | "higher";
 
-### build/meaning-himgvoll.d.ts#GeneratedTreeKinds
+### build/meaning.chunk.d.ts#GeneratedTreeKinds
 interface GeneratedTreeKinds {
   readonly kinds: Readonly<Record<string, Kind>>;
   readonly options: Omit<GenerateOptions, "seed">;
 }
 
-### build/meaning-himgvoll.d.ts#Random
+### build/meaning.chunk.d.ts#Random
 interface Random {
   next(): number;
   int(below: number): number;
@@ -2037,7 +2038,7 @@ interface Random {
   pick<T>(items: readonly T[]): T;
 }
 
-### build/meaning-himgvoll.d.ts#ScheduleAgreement
+### build/meaning.chunk.d.ts#ScheduleAgreement
 type ScheduleAgreement = {
   readonly ok: true;
   readonly counts: ScheduleAgreementCounts;
@@ -2055,7 +2056,7 @@ type ScheduleAgreement = {
   readonly counts: ScheduleAgreementCounts;
 };
 
-### build/meaning-himgvoll.d.ts#ScheduleAgreementCounts
+### build/meaning.chunk.d.ts#ScheduleAgreementCounts
 interface ScheduleAgreementCounts {
   readonly reads: number;
   readonly compared: number;
@@ -2074,7 +2075,7 @@ interface ScheduleAgreementCounts {
   readonly shared: number;
 }
 
-### build/meaning-himgvoll.d.ts#ScheduleEngine
+### build/meaning.chunk.d.ts#ScheduleEngine
 interface ScheduleEngine {
   set(id: string, doc: unknown): void;
   remove(id: string): unknown;
@@ -2083,17 +2084,17 @@ interface ScheduleEngine {
   read(id: string): Result;
 }
 
-### build/meaning-himgvoll.d.ts#ScheduleEngineFactory
+### build/meaning.chunk.d.ts#ScheduleEngineFactory
 type ScheduleEngineFactory = (machine: Machine, start: ScheduleEngineStart) => ScheduleEngine;
 
-### build/meaning-himgvoll.d.ts#ScheduleEngineStart
+### build/meaning.chunk.d.ts#ScheduleEngineStart
 interface ScheduleEngineStart {
   readonly context: Context;
   readonly declaredType?: string;
   readonly selfOf?: (id: string, host: Context) => unknown;
 }
 
-### build/meaning-himgvoll.d.ts#TreeKindOptions
+### build/meaning.chunk.d.ts#TreeKindOptions
 interface TreeKindOptions {
   readonly seed: number;
   readonly count?: number;
@@ -2101,19 +2102,19 @@ interface TreeKindOptions {
   readonly wrap?: (term: Json, at: GeneratedEquation) => Json;
 }
 
-### build/meaning-himgvoll.d.ts#agreeSchedule
+### build/meaning.chunk.d.ts#agreeSchedule
 declare function agreeSchedule(engine: ScheduleEngineFactory, options?: AgreeScheduleOptions): ScheduleAgreement;
 
-### build/meaning-himgvoll.d.ts#generate
+### build/meaning.chunk.d.ts#generate
 declare function generate(world: World, options: GenerateOptions): unknown;
 
-### build/meaning-himgvoll.d.ts#generateTreeKinds
+### build/meaning.chunk.d.ts#generateTreeKinds
 declare function generateTreeKinds(options: TreeKindOptions): GeneratedTreeKinds;
 
-### build/meaning-himgvoll.d.ts#random
+### build/meaning.chunk.d.ts#random
 declare function random(seed: number): Random;
 
-### build/meaning-himgvoll.d.ts#typesOf
+### build/meaning.chunk.d.ts#typesOf
 declare function typesOf(world: World): readonly (readonly Key[])[];
 
 ### build/query.d.ts#COMPUTE_OPERATIONS
@@ -3431,6 +3432,7 @@ interface Domain {
   readonly values?: readonly unknown[];
   readonly samples?: readonly unknown[];
   readonly covers?: readonly (readonly string[])[];
+  readonly id?: string;
 }
 
 ### build/schedule.chunk.d.ts#DomainCodec
@@ -4236,6 +4238,7 @@ interface TypeRule {
   readonly synth: (input: TypeInput, report: (problem: TypeProblem) => void) => ValueType;
   readonly declared?: () => readonly Declared[];
   readonly first?: string;
+  readonly waits?: (input: TypeInput, path: readonly Key[]) => boolean;
   readonly attributes?: true;
   readonly usesProofs?: boolean;
   readonly reads?: (input: TypeInput) => readonly string[] | undefined;

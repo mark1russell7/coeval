@@ -1,7 +1,7 @@
 import { isRecord } from "@mark1russell7/coeval";
-import { type Catalog, getIn, groupsOf, type OutputChoice, outputChoices, type OutputEdit, type WorkflowValueChoice, workflowValueChoices, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, groupsOf, type Operation, type OutputChoice, outputChoices, type RefChoice, refChoices, setIn, workflowValueChoices, type ValueType, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
-import { GITHUB_CONTEXT_TABLE, contextKeyAt, githubChoicesAt } from "../contexts.ts";
+import { githubChoicesAt, githubOutputChoicesAt } from "../contexts.ts";
 import { GITHUB_CONTEXT_CHOICES } from "../language.ts";
 
 /**
@@ -509,39 +509,82 @@ export function choicesAt(doc: unknown, at: readonly (string | number)[], mode: 
   return mode === "github" ? githubChoicesAt(doc, at) : refChoices(doc, at, hostChoicesOf(mode), catalog);
 }
 
-/** The values of other jobs and of other workflows that a position can take, with the edits that each one needs. */
-export interface ReverseChoices {
-  /** The values of the other jobs that need an edit first: a new output, a new need, or the two. */
-  readonly jobs: readonly OutputChoice[];
-  /** The outputs of the workflows of the workspace. */
-  readonly workflows: readonly WorkflowValueChoice[];
-  /** The labels of the values of a job with a matrix, also when a value is in scope. The value comes from the last row. */
-  readonly lastRow: ReadonlySet<string>;
+/** This function gives the values of the other jobs for a position, in scope or not. A GitHub key gives only its own contexts. */
+function jobValuesAt(doc: unknown, at: Path, mode: BuilderMode, catalog: Catalog): readonly OutputChoice[] {
+  return mode === "github" ? githubOutputChoicesAt(doc, at) : outputChoices(doc, at, catalog);
+}
+
+/** This function gives the labels of the values of the jobs with a matrix. Such a value comes from the last row, also when it is in scope. */
+export function lastRowLabels(doc: unknown, at: Path, mode: BuilderMode, catalog: Catalog): ReadonlySet<string> {
+  return new Set(jobValuesAt(doc, at, mode, catalog).flatMap((choice) => (choice.lastRow === true ? [choice.label] : [])));
+}
+
+/** A value of another job or of another workflow that a person takes with one click: its text, its edits and its operation. */
+export interface FarPick {
+  /** The text of the reference, for example `needs.build.outputs.folder`. */
+  readonly label: string;
+  readonly type?: ValueType;
+  /** The words of the edits that the pick makes before the reference, in their order. */
+  readonly edits: readonly string[];
+  /** The operation that makes the edits and writes the reference. */
+  readonly operation: Operation;
+  /** The place of the value after the pick. A new call step before the place moves it down. Without it, the place stays. */
+  readonly moved?: Path;
+}
+
+/** The values of one source: another job, or another workflow of the workspace. */
+export interface FarSource {
+  readonly key: string;
+  /** The words of the source, for example `The job build`. */
+  readonly title: string;
+  readonly picks: readonly FarPick[];
+}
+
+/** This function gives the words of the edits of a value of another job. */
+function editWords(choice: OutputChoice): readonly string[] {
+  const edits = choice.edits.map((one) => (one.kind === "need" ? `${one.job} waits for ${one.need}` : `${one.job} gives the output ${one.name} from ${choice.source ?? "its step"}`));
+  return choice.lastRow === true ? [...edits, "the value of the last row of the matrix"] : edits;
 }
 
 /**
- * This function gives the reverse pick of a position. A person picks the value of another job or workflow first, and the
- * edits bring it into scope. In a GitHub workflow, a key that cannot read `needs` or `jobs` gets no value.
+ * This function gives the values that are not in scope at a JSON path, by their source. A person picks the job or the
+ * workflow first, then the value. Each pick is one operation: it makes the edits that bring the value into scope, and it
+ * writes the reference. A value in scope with no edit is in `choicesAt`, thus it is not in this list.
  *
  * @param doc - The workflow document.
  * @param at - The JSON path of the expression.
- * @param mode - The mode of the builder.
+ * @param mode - The mode of the builder. A GitHub workflow calls no workflow of the workspace.
  * @param catalog - The catalog of procedures.
- * @param self - The id of the edited workflow in its store. A call of itself is a cycle, thus it is not a choice.
- * @returns The choices.
+ * @param self - The id of the edited workflow in its store. Its own outputs are not a source.
+ * @returns The sources: the jobs in the order of the document, then the workflows in the order of the catalog.
  */
-export function reverseChoicesAt(doc: unknown, at: readonly (string | number)[], mode: BuilderMode, catalog: Catalog | undefined, self: string | undefined): ReverseChoices {
-  const key = mode === "github" ? contextKeyAt(doc, at) : undefined;
-  const row = key === undefined ? undefined : GITHUB_CONTEXT_TABLE[key];
-  const all = outputChoices(doc, at, catalog).filter((choice) => row === undefined || row.contexts.includes(choice.group));
-  return {
-    jobs: all.filter((choice) => choice.edits.length > 0),
-    workflows: mode === "github" || catalog === undefined ? [] : workflowValueChoices(doc, at, catalog, self === undefined ? {} : { self }),
-    lastRow: new Set(all.filter((choice) => choice.lastRow === true).map((choice) => choice.label)),
+export function farSources(doc: unknown, at: Path, mode: BuilderMode, catalog: Catalog, self?: string): readonly FarSource[] {
+  const sources = new Map<string, { title: string; picks: FarPick[] }>();
+  const add = (key: string, title: string, pick: FarPick): void => {
+    const source = sources.get(key) ?? { title, picks: [] };
+    source.picks.push(pick);
+    sources.set(key, source);
   };
-}
-
-/** This function gives the words of the edits of a choice, for example `adds the output folder to build and the need build`. */
-export function editsText(edits: readonly OutputEdit[]): string {
-  return edits.length === 0 ? "" : `adds ${edits.map((edit) => (edit.kind === "need" ? `the need ${edit.need}` : `the output ${edit.name} to ${edit.job}`)).join(" and ")}`;
+  for (const choice of jobValuesAt(doc, at, mode, catalog)) {
+    if (choice.edits.length === 0) continue;
+    add(`job:${choice.job}`, `The job ${choice.job}`, {
+      label: choice.label,
+      ...(choice.type === undefined ? {} : { type: choice.type }),
+      edits: editWords(choice),
+      operation: { op: "takeOutput", at: [...at], label: choice.label },
+    });
+  }
+  if (mode === "general") {
+    for (const choice of workflowValueChoices(doc, at, catalog, self === undefined ? {} : { self })) {
+      if (choice.adds === undefined) continue;
+      add(`workflow:${choice.procedure}`, `The workflow ${choice.workflow.id}`, {
+        label: choice.label,
+        ...(choice.type === undefined ? {} : { type: choice.type }),
+        edits: [`a new step ${choice.step} calls ${choice.procedure}`],
+        operation: { op: "takeWorkflowValue", at: [...at], procedure: choice.procedure, output: choice.output, ...(self === undefined ? {} : { self }) },
+        ...(at[4] === "steps" && typeof at[5] === "number" ? { moved: [...at.slice(0, 5), at[5] + 1, ...at.slice(6)] } : {}),
+      });
+    }
+  }
+  return [...sources].map(([key, source]) => ({ key, ...source }));
 }

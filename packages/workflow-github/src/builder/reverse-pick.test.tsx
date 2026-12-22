@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { MANIFEST_FORMAT, catalogOfManifest, checkWorkflow, getIn, proceduresOfCatalog } from "@mark1russell7/workflow";
+import { MANIFEST_FORMAT, callableEntries, catalogOfManifest, checkWorkflow, getIn, proceduresOfCatalog } from "@mark1russell7/workflow";
 import { checkGitHub, fromGitHub } from "../index.ts";
 import { type BuilderEdit, type WorkflowBuilderProps, mountBuilder } from "./index.tsx";
-import { WORKFLOWS_GROUP, groupCatalog, withoutSelf } from "./catalog.ts";
+import { EMPTY_CATALOG, WORKFLOW_GROUP, groupCatalog } from "./catalog.ts";
 import { jobDiagram } from "./diagram.ts";
 import { loadDiagram } from "./lazy-diagram.ts";
-import { editsText, reverseChoicesAt } from "./model.ts";
+import { farSources } from "./model.ts";
 
 // The reverse pick in the builder: a person picks a value of another job or of another workflow first. The tray tells what
 // the pick adds before the person takes it. The diagram has a box for each output.
@@ -68,17 +68,18 @@ async function click(element: Element | null | undefined): Promise<void> {
 }
 
 const handle = (host: HTMLElement, at: readonly (string | number)[]): Element | null => host.querySelector(`[data-path="${CSS.escape(at.join("/"))}"] > .wfb-handle`);
-const chips = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>(".wfb-tray .wfb-chip[data-kind='ref']")];
+const chips = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>(".wfb-tray .wfb-chip")];
 const chip = (host: HTMLElement, start: string): HTMLElement | undefined => chips(host).find((one) => one.textContent?.startsWith(start));
+/** This function gives the text of the edits that the choice makes. The text is next to the choice. */
+const addsOf = (choice: HTMLElement | undefined): string | null | undefined => choice?.closest("li")?.querySelector(".wfb-far-edits")?.textContent;
 
 describe("the reverse pick in the tray", () => {
   it("tells what a value of another job adds, and the pick makes each edit in one step of undo", async () => {
     const { host, last } = await open({ doc: DOC, manifest: MANIFEST });
     await click(handle(host, AT));
-    const folder = chip(host, "steps.source.folder");
-    expect(folder?.querySelector(".wfb-chip-adds")?.textContent).toBe("adds the output folder to build and the need build");
+    const folder = chip(host, "needs.build.outputs.folder");
     // The job has a matrix, thus the value comes from its last row.
-    expect(folder?.querySelector(".wfb-chip-row")?.textContent).toBe("last row");
+    expect(addsOf(folder)).toBe("Also: build gives the output folder from steps.source.folder, list waits for build, the value of the last row of the matrix.");
     expect(last()).toBe(DOC);
     await click(folder);
     expect(getIn(last(), AT)).toEqual({ type: "ref", value: ["names", "needs", "build", "outputs", "folder"] });
@@ -87,7 +88,7 @@ describe("the reverse pick in the tray", () => {
     // The value is in scope: its choice keeps the mark of the last row and adds nothing.
     const known = chip(host, "needs.build.outputs.folder");
     expect(known?.querySelector(".wfb-chip-row")?.textContent).toBe("last row");
-    expect(known?.querySelector(".wfb-chip-adds")).toBeNull();
+    expect(known?.closest(".wfb-far")).toBeNull();
     await click(host.querySelector("[aria-label='Undo']"));
     expect(getIn(last(), ["value", "jobs", "build", "value", "outputs"])).toBeUndefined();
   });
@@ -95,12 +96,10 @@ describe("the reverse pick in the tray", () => {
   it("offers the workflows of the workspace, not the open workflow, and the pick adds the call before the step", async () => {
     const { host, last } = await open({ doc: DOC, manifest: MANIFEST, workflowId: "mine" });
     await click(handle(host, AT));
-    const labels = [...host.querySelectorAll(".wfb-tray .wfb-bar-label")].map((one) => one.textContent);
-    expect(labels).toContain(WORKFLOWS_GROUP);
-    expect(chip(host, "mine")).toBeUndefined();
-    expect(chip(host, "report")).toBeUndefined();
-    const size = chip(host, "backup: size");
-    expect(size?.querySelector(".wfb-chip-adds")?.textContent).toBe("adds a step that calls wf.home.backup");
+    // The own workflow and the workflow of another workspace have no group: a host refuses a call into another workspace.
+    expect([...host.querySelectorAll(".wfb-far summary")].map((one) => one.textContent)).toEqual(["The job build2 values", "The workflow backup1 value"]);
+    const size = chip(host, "steps.backup.size");
+    expect(addsOf(size)).toBe("Also: a new step backup calls wf.home.backup.");
     await click(size);
     const steps = getIn(last(), ["value", "jobs", "list", "value", "steps"]) as unknown[];
     expect(steps.map((one) => getIn(one, ["value", "id"]))).toEqual(["backup", "files"]);
@@ -113,29 +112,30 @@ describe("the reverse pick in the tray", () => {
     const read = fromGitHub("on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - id: v\n        run: echo x=1 >> $GITHUB_OUTPUT\n      - run: echo ${{ steps.v.outputs.x }}\n  b:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n");
     if (!read.ok) throw new Error("no document");
     const at = ["value", "jobs", "b", "value", "steps", 0, "value", "env", "X"];
-    const choices = reverseChoicesAt(read.doc, at, "github", undefined, undefined).jobs;
-    expect(choices.map((choice) => [choice.source, editsText(choice.edits)])).toEqual([["steps.v.outputs.x", "adds the output outputs_x to a and the need a"]]);
+    const picks = farSources(read.doc, at, "github", EMPTY_CATALOG).flatMap((source) => source.picks);
+    expect(picks.map((pick) => [pick.label, pick.edits])).toEqual([["needs.a.outputs.outputs_x", ["a gives the output outputs_x from steps.v.outputs.x", "b waits for a"]]]);
     expect(checkGitHub(read.doc).filter((issue) => issue.level === "error")).toEqual([]);
-    expect(reverseChoicesAt(read.doc, ["value", "env", "X"], "github", undefined, undefined).jobs).toEqual([]);
+    expect(farSources(read.doc, ["value", "env", "X"], "github", EMPTY_CATALOG)).toEqual([]);
   });
 });
 
 describe("the workflows in the picker of a step", () => {
   it("are the first group, with no other workspace and not the open workflow", async () => {
-    const groups = groupCatalog(withoutSelf(CATALOG.entries, "mine", "home"), "home");
+    const groups = groupCatalog(callableEntries(DOC, CATALOG, { self: "mine" }));
     expect(groups.map((group) => [group.name, group.entries.map((entry) => entry.key)])).toEqual([
-      [WORKFLOWS_GROUP, ["wf.home.backup"]],
+      [WORKFLOW_GROUP, ["wf.home.backup"]],
       ["@procedures/fs", ["fs.list"]],
       ["@procedures/git", ["git.clone"]],
-      ["wf", ["wf.work.report"]],
     ]);
     const { host } = await open({ doc: DOC, manifest: MANIFEST, workflowId: "mine" });
     await click(host.querySelector(".wfb-picker .wfb-add"));
-    expect([...host.querySelectorAll(".wfb-picker-group")].map((one) => one.textContent)[0]).toBe(`${WORKFLOWS_GROUP}1 workflow`);
+    expect([...host.querySelectorAll(".wfb-picker-group")].map((one) => one.textContent)[0]).toBe(`${WORKFLOW_GROUP}1 workflow`);
   });
 
-  it("keeps a workflow of another workspace with the same id", () => {
-    expect(withoutSelf(CATALOG.entries, "report", "home").map((entry) => entry.key)).toContain("wf.work.report");
+  it("compares the own id in the workspace only, thus the id of a workflow of another workspace takes no workflow away", () => {
+    const keys = callableEntries(DOC, CATALOG, { self: "report" }).map((entry) => entry.key);
+    expect(keys).toEqual(callableEntries(DOC, CATALOG).map((entry) => entry.key));
+    expect(keys).toContain("wf.home.mine");
   });
 });
 
@@ -151,10 +151,12 @@ describe("the outputs in the diagram", () => {
     const plain = jobDiagram(doc, [], "right");
     expect(plain.outputs).toBeUndefined();
     expect(plain.routes.map((route) => route.id)).toEqual(["build->list"]);
-    const full = jobDiagram(doc, [], "right", { outputs: true });
+    const full = jobDiagram(doc, [], "right", CATALOG);
     expect(full.boxes.map((box) => box.id).sort()).toEqual(["build", "list"]);
     expect(full.outputs?.map((box) => [box.job, box.name]).sort()).toEqual([["build", "folder"], ["build", "head"], [undefined, "result"]].sort());
-    expect(full.routes.map((route) => route.id).sort()).toEqual(["build->output:build:folder", "build->output:build:head", "output:build:folder->list", "output:build:head->output:result"]);
+    // The line of the need stays, and each move of a value has its own line.
+    expect(full.routes.map((route) => route.id)).toEqual(["build->list"]);
+    expect(full.flows?.map((route) => route.id).sort()).toEqual(["build=>output:build:folder", "build=>output:build:head", "output:build:folder=>list", "output:build:head=>output:result"]);
     const all = [...full.boxes, ...(full.outputs ?? [])];
     // No box is on another box.
     for (const a of all) for (const b of all) if (a !== b) expect(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} ${b.id}`).toBe(true);
@@ -162,8 +164,8 @@ describe("the outputs in the diagram", () => {
 
   it("shows the outputs, and the button takes them away", async () => {
     const { host } = await open({ doc, manifest: MANIFEST });
-    expect([...host.querySelectorAll(".wfb-output-box")].map((box) => box.getAttribute("aria-label"))).toContain("Output folder of the job build. Go to the output.");
-    await click([...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Outputs"));
+    expect([...host.querySelectorAll(".wfb-output-box")].map((box) => box.getAttribute("aria-label"))).toContain("Output folder of the job build, text. Go to the output.");
+    await click([...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Values"));
     expect(host.querySelectorAll(".wfb-output-box")).toHaveLength(0);
     expect(host.querySelector(".wfb-diagram svg")?.getAttribute("aria-label")).toBe("2 jobs and 1 needs");
   });

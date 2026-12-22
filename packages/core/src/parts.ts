@@ -99,7 +99,10 @@ const NO_PATH: readonly Key[] = /* @__PURE__ */ Object.freeze([]);
 /** The template of a value that is one part. */
 const ONE_SLOT: Template = /* @__PURE__ */ Object.freeze({ t: "slot", index: 0 });
 
-/** This function makes the record of a part. An optional field is present only when the position declares it. */
+/**
+ * This function makes the record of a part. An optional field is present only when the position declares it. The functions
+ * of a split are module functions, thus a split makes no function for each value (K297).
+ */
 function slotOf(item: Json, path: readonly Key[], of: string | undefined, address: boolean, expect: ValueType | undefined): PartSlot {
   const slot: { -readonly [K in keyof PartSlot]: PartSlot[K] } = { path, key: path.length === 1 ? String(path[0]) : path.join("."), item };
   if (of !== undefined) slot.of = of;
@@ -131,6 +134,24 @@ function deepOf(parts: PartSlot[], item: Json, path: readonly Key[], of: string 
     return fields.some(([, child]) => hasSlots(child)) ? { t: "record", fields } : { t: "data", value: item };
   }
   return { t: "data", value: item };
+}
+
+/**
+ * The shape of each field of a record shape whose `fields` is a list of names, by the record shape (K297). Each name
+ * gets a part with the type `of` and the value type `expect` of the record. A split reads the table of its shape, thus
+ * it does not make the table again for each value. The shapes of a world do not change, thus a table stays correct.
+ */
+const NAMED_FIELDS = /* @__PURE__ */ new WeakMap<Shape, Readonly<Record<string, Shape>>>();
+
+/** This function gives the shape of each field of a record shape, by the name of the field. */
+function namedFields(spec: Extract<Shape, { readonly shape: "record" }>): Readonly<Record<string, Shape>> {
+  if (!Array.isArray(spec.fields)) return spec.fields as Readonly<Record<string, Shape>>;
+  let named = NAMED_FIELDS.get(spec);
+  if (named === undefined) {
+    named = Object.fromEntries((spec.fields as readonly string[]).map((name) => [name, termOf(spec.of, spec.expect)]));
+    NAMED_FIELDS.set(spec, named);
+  }
+  return named;
 }
 
 /** This function gives the template of a value by its shape, and adds its parts to `parts`. */
@@ -168,16 +189,12 @@ function walkShape(parts: PartSlot[], spec: Shape | undefined, item: Json, path:
       if (!Object.hasOwn(item, name)) throw new Bad(`The field ${name} is missing.`, path);
     }
   }
-  // A list of names gives each named field the same shape, thus the walk needs no record of the names.
-  const names = Array.isArray(spec.fields) ? (spec.fields as readonly string[]) : undefined;
-  const named = names === undefined ? (spec.fields as Readonly<Record<string, Shape>>) : undefined;
-  const each = names === undefined ? undefined : termOf(spec.of, spec.expect);
+  const named = namedFields(spec);
   const fields: (readonly [string, Template])[] = [];
   for (const key of Object.keys(item)) {
-    const known = named === undefined ? (names as readonly string[]).includes(key) : Object.hasOwn(named, key);
+    const known = Object.hasOwn(named, key);
     if (spec.closed === true && !known) throw new Bad(`The field ${key} is not a field of this kind.`, [...path, key]);
-    const fieldShape = known ? (each ?? named?.[key]) : spec.rest;
-    fields.push([key, walkShape(parts, fieldShape, item[key] as Json, childPath(path, key))]);
+    fields.push([key, walkShape(parts, known ? named[key] : spec.rest, item[key] as Json, childPath(path, key))]);
   }
   return { t: "record", fields };
 }

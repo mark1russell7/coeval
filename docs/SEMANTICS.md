@@ -656,7 +656,7 @@ T-FORWARD  [TREE.FORWARD]
 A circular attribute has the declaration `circular: { start, limit }`, and its value is a fixed point (D113). One evaluation has at most one open fixed point `P`. The leader of `P` is the first circular attribute of the demand. `round(P)` is the number of the round, and `P(ν, a)` is the last value of an attribute with the round that gave it.
 
 ```text
-T-CIRCULAR  [TREE.CIRCULAR, TREE.CIRCULAR-ORDER, TREE.CIRCULAR-LIMIT]
+T-CIRCULAR  [TREE.CIRCULAR, TREE.CIRCULAR-ORDER, TREE.CIRCULAR-LIMIT, TREE.CIRCULAR-NESTED]
     a is circular in κν, state(ν, a) = new, and no fixed point is open        r0 = ok(start)
     ri = rungs(ν, a) in the round i of the new point P with the leader (ν, a)
     ─────────────────────────────────────
@@ -664,7 +664,9 @@ T-CIRCULAR  [TREE.CIRCULAR, TREE.CIRCULAR-ORDER, TREE.CIRCULAR-LIMIT]
     no value of the round i is new by DOC.EQUALS      ⇒  demand(ν, a) = ri, and each circular attribute
                                                          of that round gets state := done(its value)
     i = limit, and a value of the round i is new      ⇒  demand(ν, a) = err(#CYCLE!, the place of ν)
-    else the round i + 1 starts. The default of limit is 100
+    else the round i + 1 starts. The limit is the largest limit of the circular attributes that the
+    rounds reached, and the default of each one is 100
+    a host operation that starts an evaluation starts its own chain of demands and its own P
 
 T-APPROXIMATION  [TREE.CIRCULAR, TREE.CIRCULAR-MIXED]
     state(ν, a) = pending, P is open, and the chain from (ν, a) to this demand is in P
@@ -1002,7 +1004,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
-| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS | They tell when the plan compiles, what it keeps and how fast it is. SIM-PLAN gives its meaning. |
+| TREE.PLAN, TREE.HIGHER-PLAN, TREE.LONG-CHAIN, PLAN.SHARED-PART, PLAN.SHARED-WORK, EXT.SHARED, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS | They tell when the plan compiles, what it keeps, how fast it is, and how much of the stack and the work of the host it takes. SIM-PLAN gives its meaning. |
 | PLAN.PATH, PLAN.PATH-EXPORT, PLAN.PATH-READS, PLAN.PATH-ROUTE, PLAN.PATH-STD, PLAN.PATH-STD-SAME, PLAN.PATH-STD-AGREES, PLAN.PATH-STD-NAV, PLAN.PATH-STD-CACHE, PLAN.PATH-STD-WRAP | They are the compiled form of a path. R-SAME gives its meaning. |
 | PLAN.GUARD, PLAN.GUARD-NONE, PLAN.GUARD-BOUNDARY | A guard tests a value against a type at a boundary, and this page has no types. |
 | PLAN.TRACE, TRACE.*, HOP.*, DEREF.HOPS, READS.*, REF.READS | They tell what the trace, the hops and the list of reads record beside the result. |

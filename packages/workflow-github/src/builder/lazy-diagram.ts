@@ -1,5 +1,5 @@
 import { isRecord } from "@mark1russell7/coeval";
-import { getIn, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, type WorkflowIssue } from "@mark1russell7/workflow";
 import { useEffect, useMemo, useState } from "react";
 import type { JobDiagram } from "./diagram.ts";
 
@@ -43,10 +43,10 @@ export type DiagramState =
  * @param doc - The workflow document.
  * @param issues - The problems of the check, to count the errors of each job.
  * @param side - `right` for a flow from left to right, `bottom` for a flow from top to bottom.
- * @param outputs - `true` adds a box for each output.
+ * @param values - The catalog of procedures, for a diagram with the outputs and the routes of their values.
  * @returns The state of the diagram.
  */
-export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom", outputs = false): DiagramState {
+export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom", values?: Catalog): DiagramState {
   const jobs = hasJobs(doc);
   const [module, setModule] = useState<DiagramModule | undefined>(loaded);
   const [failed, setFailed] = useState(false);
@@ -63,8 +63,8 @@ export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], si
   }, [jobs, module, failed]);
   return useMemo((): DiagramState => {
     if (!jobs) return { state: "ready", diagram: NO_JOBS, module };
-    if (module !== undefined) return { state: "ready", diagram: module.jobDiagram(doc, issues, side, { outputs }), module };
+    if (module !== undefined) return { state: "ready", diagram: module.jobDiagram(doc, issues, side, values), module };
     if (failed) return { state: "failed", retry: () => setFailed(false) };
     return { state: "loading" };
-  }, [jobs, module, failed, doc, issues, side, outputs]);
+  }, [jobs, module, failed, doc, issues, side, values]);
 }

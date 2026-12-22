@@ -1,6 +1,6 @@
 import { type Json, isEnvelope, isRecord } from "./doc.ts";
 import { type Result, describe, fail, ok } from "./errors.ts";
-import { type Machine, makeContext, prepare } from "./evaluate.ts";
+import { type Machine, evaluateOnce } from "./evaluate.ts";
 import { type Domain, type DomainCodec, domainOf, lineOf, member } from "./types.ts";
 
 /*
@@ -249,12 +249,13 @@ function codecOrder(domains: Domains): readonly (readonly [string, DomainCodec])
 
 /**
  * This function reads a document of `encodeValue` again: it evaluates the document as a term, in an empty context.
- * A bare root value is a literal.
+ * A bare root value is a literal. An object that the document holds at many places gives two values at most
+ * (EXT.SHARED).
  *
  * @param machine - A machine of the formula kit, with the domains of the document.
  * @param doc - The document.
  * @returns The value, or the error of the evaluation.
  */
 export function decodeValue(machine: Machine, doc: unknown): Result {
-  return prepare(machine, doc, { declaredType: "lit" }).evaluate(makeContext());
+  return evaluateOnce(machine, doc, "lit");
 }

@@ -499,15 +499,20 @@ function callIndexAt(doc: unknown, at: readonly Key[]): number | undefined {
   return undefined;
 }
 
-/** This function gives the workflows of a catalog that a workflow can call: its own workspace, not itself, and with a record output. */
-function callableWorkflows(doc: unknown, catalog: Catalog, self: string | undefined): (CatalogEntry & { readonly workflow: { readonly id: string; readonly workspace: string } })[] {
+/**
+ * This function gives the catalog entries that a step of a workflow can call. An entry of the edited workflow (`self`)
+ * is not in the list, because a call of it is a cycle. An entry of a workflow of another workspace is not in the list,
+ * because the host refuses the call. Each entry that is not a workflow stays.
+ *
+ * @param doc - The workflow document.
+ * @param catalog - The catalog of procedures, with the procedures of the workflows.
+ * @param options - The options. The option `self` names the edited workflow.
+ * @returns The entries, in the order of the catalog.
+ */
+export function callableEntries(doc: unknown, catalog: Catalog, options: WorkflowValueOptions = {}): readonly CatalogEntry[] {
   const workspace = getIn(doc, ["value", "workspace"]);
-  return catalog.entries.flatMap((entry) => {
-    const { workflow } = entry;
-    if (workflow === undefined || workflow.id === self) return [];
-    if (typeof workspace === "string" && workspace !== "" && workflow.workspace !== workspace) return [];
-    return [{ ...entry, workflow }];
-  });
+  const inWorkspace = (name: string): boolean => typeof workspace !== "string" || workspace === "" || name === workspace;
+  return catalog.entries.filter(({ workflow }) => workflow === undefined || (workflow.id !== options.self && inWorkspace(workflow.workspace)));
 }
 
 /**
@@ -545,14 +550,15 @@ export function workflowValueChoices(doc: unknown, at: readonly Key[], catalog: 
     if (typeof id === "string" && procedure !== undefined && waits && !earlier.has(procedure)) earlier.set(procedure, id);
   }
   const out: WorkflowValueChoice[] = [];
-  for (const entry of callableWorkflows(doc, catalog, options.self)) {
-    if (entry.output?.kind !== "record") continue;
+  for (const entry of callableEntries(doc, catalog, options)) {
+    const { workflow } = entry;
+    if (workflow === undefined || entry.output?.kind !== "record") continue;
     const known = earlier.get(entry.key);
-    const step = known ?? freeId(taken, outputName([entry.workflow.id]));
+    const step = known ?? freeId(taken, outputName([workflow.id]));
     if (known === undefined) taken.add(step);
     const adds = known === undefined ? { adds: procedureStep(entry, step) } : {};
     for (const [output, field] of Object.entries(entry.output.fields)) {
-      out.push({ ...typed(field.type, "workflows", "steps", step, output), procedure: entry.key, workflow: entry.workflow, output, step, ...adds });
+      out.push({ ...typed(field.type, "workflows", "steps", step, output), procedure: entry.key, workflow, output, step, ...adds });
     }
   }
   return out;
