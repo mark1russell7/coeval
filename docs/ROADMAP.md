@@ -422,7 +422,7 @@ Since 2026-10-24, the work of each language on its integration happens in the re
 | M15 | The formula language of positions reads documents with the static kit, and the kernel is its reference interpreter | later, in the repository of the language (the kernel side is done in 0.4.0) | M12 |
 | M16 | The defs of a user interface: bindings through the formula kit, one world for paths and runs, and checks from the static kit | later, in the repository of the host | M12 |
 | M17 | The formula language of render reads and writes its text through a profile of the syntax kit (D41), not its own parser | the kit part is done (2026-12-22, D291). The language changes in its own repository after the release of the kit part | C15 |
-| M18 | The spreadsheet formula syntax of Vex and the algebra syntax of another language become profiles of the syntax kit (D41) | the kit part is done (2026-12-22, D292): the timer arithmetic is a profile, and a test compares it with the parser of its package. The spreadsheet formula syntax waits for five additions to the kit | C15 |
+| M18 | The spreadsheet formula syntax of Vex and the algebra syntax of another language become profiles of the syntax kit (D41) | the kit part is done (2026-12-22, D292): the timer arithmetic is a profile, and a test compares it with the parser of its package. The kit has the additions for the spreadsheet formula syntax (2026-12-22, D382), and a change of its package uses them. That change waits for the npm release of the kit | C15 |
 
 ## The workflow language
 

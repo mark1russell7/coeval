@@ -8123,7 +8123,7 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 
 - The profile also reads a number with an exponent, for example `1e3`. The parser of the package refuses it.
 - The parser of the package reads `007` as `7` and keeps the last dot of `a.` in the name. The profile gives an issue for each.
-- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue.
+- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue. D382 adds them.
 
 **Alternatives.**
 
@@ -8898,3 +8898,32 @@ Thus the counters cost a host with one formula approximately 18 % after the chan
 **Limits.** A program finds only a part of the faults of accessibility. The contrast of a text above a gradient has no result, and `axe-core` gives it to a person. The pages of the design are not in the site check.
 
 **SemVer.** PATCH for `workflow-github`: attributes and default colors of the builder. The site is private.
+
+## D382 (2026-12-22): the syntax kit reads a formula language of tables, and it gives the place of each part
+
+**Context.** M18. D292 named five additions that the formula language of a spreadsheet package needs. Its own reader had a tokenizer and a parser. Its compiler puts each error at the text of a part, but `parse` gave a span only to an issue.
+
+**The decision.**
+
+- `refs.unicode` puts the letters and digits of Unicode into a name (SYNTAX.UNICODE).
+- `refs.quotes: "brackets"` reads `[Unit price]` as one name, and `this.[Unit price]` as a step (SYNTAX.BRACKET-NAME).
+- `literals.numbers: "loose"` reads `.5` and `007` (SYNTAX.LOOSE-NUMBER).
+- `caseless` reads the words of the profile without case (SYNTAX.WORD-CASE). `calls.caseless` stays the option for the names of the calls.
+- `refs.call` reads `row(-1).cost` and `table("Parts").row("bolt")` as steps (SYNTAX.CALL-STEP). D292 did not name this addition.
+- `parseSpans` gives the place of each part, and `spanAt` finds the text of a part that failed (SYNTAX.SPANS).
+
+**Why the places are not in the document.** A document is data: two texts with one meaning give one document, and its hash is the key of a plan. A place in the document breaks this. The places are a second tree with the same keys, thus the place of an `EvalError` finds its text with no other table.
+
+**The cost.** `parse` calls two empty methods for the places, and only `parseSpans` keeps them.
+
+**The proof.** `syntax-spreadsheet.test.ts` holds a profile of such a language. 2000 generated documents come back from their text. For 400 of them, the text at the place of each expression reads alone as the same document. The formula package has a change that uses the kit. Its old parser and the kit gave the same tree with the same places for 18863 valid texts.
+
+**Limits.**
+
+- A word operator is a word at each place. A column with the name `where` needs its brackets.
+- The kit has one parser for each option, thus a page loads all of them. For the component of a sheet, the kit adds 41 kB of code that is not minified, or 11 kB with gzip.
+- The timer arithmetic keeps its own parser. The package `@mark1russell7/coeval-syntax` has no dependencies, thus it makes no cycle. It is not on npm, and the decision of D292 stays open until then.
+
+**Alternatives.** A place on each envelope, for example a field `span`: rejected, because literals have no envelope and the document then changes with its white space. A tokenizer that the host gives: rejected, because the printer cannot then write the text back.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new options and new functions, and the behavior without them stays. Before 1.0.0, a feature is a PATCH.

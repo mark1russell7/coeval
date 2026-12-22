@@ -790,10 +790,16 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | SYNTAX.SIGNED-WORD | With `literals.signed: "words"`, a minus sign can stand before a space and before the word of a number, for example `-Infinity` (D291). A minus sign before another term gives an issue. A profile with the prefix operator `-` does not take the field. |
 | SYNTAX.DIGITS-STEP | A step of digits that a number does not write again stays a text, for example `a.007` (D291). |
 | SYNTAX.DECIMAL | With `literals.decimal`, a number gives a document of that kind with its exact text (D292). Thus `0.10` keeps its zero, and a long number loses no digit. A minus sign that belongs to the number is in the text. A bare number has no text in such a syntax. |
+| SYNTAX.UNICODE | With `refs.unicode`, a name can hold each letter and digit of Unicode, for example `größe` (D382). The options for a dash and a dollar sign work with it. |
+| SYNTAX.BRACKET-NAME | With `refs.quotes: "brackets"`, the text `[Unit price]` is one name, also after a dot (D382). White space at its two ends is not a part of the name. A name with `]`, with white space at an end, or with no character has no text. |
+| SYNTAX.LOOSE-NUMBER | With `literals.numbers: "loose"`, a number can start with its point or with a zero, for example `.5` and `007` (D382). |
+| SYNTAX.WORD-CASE | With `caseless`, each word operator, each literal word and each root reads without case (D382). The document has the word of the profile. Two words that differ only in case throw. |
+| SYNTAX.CALL-STEP | With `refs.call`, a call after a dot is a step (D382). `a.f(x)` gives the kind of `refs.call` with the value `[a, f(x)]`. The name of a call then has no dots. |
+| SYNTAX.SPANS | `parseSpans` gives the document of `parse` and the place of each part (D382). The keys of the places are the keys of the place of an `EvalError`. `spanAt` gives the span at such a place, or the nearest part around it. Without a document, the result has the issues of `parse`. |
 | SYNTAX.CASELESS | A profile with `calls.caseless` reads a call name without case. The document has the name of the form or of `calls.ops`. |
 | SYNTAX.HEX | A profile with `literals.hex` reads a hexadecimal number, for example `0xff`. Without the field, the text is not valid. |
 | SYNTAX.STEP-PRINT | `print` writes each index step and filter step so that `parse` reads the same document. A literal key of a reference has no text. |
-| SYNTAX.STEP-PROFILE | A profile throws when it compiles if a filter has no index, a dash meets the operator `-`, or a step kind has another part. Calls without case need a list of operations. |
+| SYNTAX.STEP-PROFILE | A profile throws when it compiles if a filter has no index, a dash meets the operator `-`, or a step kind has another part. Calls without case need a list of operations. Names between brackets take no literals of data, and a call step needs the index and the field steps (D382). |
 
 ## Conformance
 

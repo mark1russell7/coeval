@@ -29,8 +29,11 @@ export interface SyntaxOperator {
 
 /** The literal rules of a syntax profile. */
 export interface SyntaxLiterals {
-  /** `false` removes the decimal numbers. The default is `true`. */
-  readonly numbers?: boolean;
+  /**
+   * `false` removes the decimal numbers. The default is `true`. With `"loose"`, a number can also start with its
+   * point or with a zero, for example `.5` and `007`, as in a spreadsheet (D382).
+   */
+  readonly numbers?: boolean | "loose";
   /**
    * `true` puts a minus sign right before a digit into the number, where a term starts. The default is `true`. With
    * `"words"`, the sign can also stand before a space and before the word of a number, for example `-Infinity`
@@ -99,6 +102,14 @@ export interface SyntaxRefs {
   readonly dash?: boolean;
   /** `true` puts `$` into a name, also as its first character, for example `$item` (D291). The default is `false`. */
   readonly dollar?: boolean;
+  /** `true` puts each letter and digit of Unicode into a name, for example `größe` (D382). The default is `false`. */
+  readonly unicode?: boolean;
+  /**
+   * The quotes of a name that is not plain (D382). The default is `backticks`. With `brackets`, the text `[Unit price]`
+   * is one name, and `this.[Unit price]` is a step. White space at the two ends is not a part of the name, and a name
+   * with `]` has no text. Such a syntax has no literals of data and no index steps between brackets.
+   */
+  readonly quotes?: "backticks" | "brackets";
   /**
    * The kind of an index step `a[key]`, for example `ops.at`. A literal key of a reference extends the path of the
    * reference. Each other key gives this kind, with the value `[doc, key]`. A name step after a term that is not a
@@ -110,6 +121,11 @@ export interface SyntaxRefs {
    * `a.*.b` gives `[a, "b"]`. An index step ends the filter. The field needs `index`.
    */
   readonly filter?: string;
+  /**
+   * The kind of a call step `a.f(x)`, for example `ops.step` (D382). The value is the term and the document of the
+   * call: `[a, f(x)]`. Then the name of a call has no dots. The field needs `index`.
+   */
+  readonly call?: string;
 }
 
 /** A call form: a name with arguments in parentheses that makes a construct, for example `if(test, then, else)`. */
@@ -228,6 +244,11 @@ export interface SyntaxProfile {
   /** The text forms of the constructs. Without a field, the construct has no text. */
   readonly constructs?: SyntaxConstructs;
   /**
+   * `true` reads each word operator, each literal word and each root without case, for example `TRUE` as `true`
+   * (D382). The document has the word of the profile. `calls.caseless` is the same rule for the names of the calls.
+   */
+  readonly caseless?: boolean;
+  /**
    * The deepest nesting that `parse` accepts. The default is `256`. The count is the depth of the document, plus one
    * level for each pair of parentheses. Thus each step of a chain counts one level: `a - b - c` nests `a` two times.
    * A chain of a `flat` operator is one level for all its terms. The parser gives an issue at the operator, or at the
@@ -251,6 +272,22 @@ export interface SyntaxIssue {
  * issues needs another kind of help.
  */
 export const MAX_SYNTAX_ISSUES = 20;
+
+/**
+ * The place of a document in its text (D382): the 0-based character offset, the length, and the places of its parts. The
+ * keys of `parts` are the keys of the place of an `EvalError`. Thus `spanAt` gives the text of a part that failed.
+ */
+export interface SyntaxSpan {
+  /** The 0-based character offset of the part. */
+  readonly offset: number;
+  /** The number of characters of the part, with the parentheses around it. */
+  readonly length: number;
+  /** The place of each part of the value, by its key. A document without parts has no such field. */
+  readonly parts?: Readonly<Record<string, SyntaxSpan>>;
+}
+
+/** The result of `parseSpans`: a document with the place of each part, or the problems of the text (D382). */
+export type SpannedResult = { readonly ok: true; readonly doc: Json; readonly spans: SyntaxSpan } | { readonly ok: false; readonly issues: readonly SyntaxIssue[] };
 
 /** The result of `parse`: a document, or the problems of the text in the order of their offsets (D138). */
 export type ParseResult = { readonly ok: true; readonly doc: Json } | { readonly ok: false; readonly issues: readonly SyntaxIssue[] };
@@ -376,9 +413,22 @@ interface Compiled {
   /** The pattern of the whole name of a call, and the sticky form of a word operator. They have no `-`. */
   readonly callName: RegExp;
   readonly wordAt: RegExp;
+  /** The pattern of the whole name of a key, a parameter or a header, and its sticky form. */
+  readonly key: RegExp;
+  readonly keyAt: RegExp;
+  /** The pattern of a character that continues the text of a pattern of references. */
+  readonly more: RegExp;
+  /** `true` when a name that is not plain goes between brackets, not between backticks (D382). */
+  readonly bracketed: boolean;
+  /** `true` when a number can start with its point or with a zero (D382). */
+  readonly loose: boolean;
+  /** The words of the profile by their lower case, when the words have no case (D382). */
+  readonly wordNames: ReadonlyMap<string, string> | undefined;
   /** The kind of an index step and of a filter step, with the path of the kind as a JSON text. */
   readonly index: { readonly type: Json; readonly key: string } | undefined;
   readonly filter: { readonly type: Json; readonly key: string } | undefined;
+  /** The kind of a call step (D382). */
+  readonly callStep: { readonly type: Json; readonly key: string } | undefined;
   /** The name of each form and operation by its lower case, when the calls have no case. */
   readonly callNames: ReadonlyMap<string, string> | undefined;
 }
@@ -391,9 +441,15 @@ const DOLLAR_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const DOLLAR_NAME_AT = /[A-Za-z_$][A-Za-z0-9_$]*/y;
 const DOLLAR_DASH_NAME = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
 const DOLLAR_DASH_NAME_AT = /[A-Za-z_$][A-Za-z0-9_$-]*/y;
+const UNICODE_NAME = /^[\p{L}_][\p{L}\p{N}_]*$/u;
+const UNICODE_NAME_AT = /[\p{L}_][\p{L}\p{N}_]*/uy;
+const MORE = /[A-Za-z0-9_$(]/;
+const UNICODE_MORE = /[\p{L}\p{N}_$(]/u;
 const HEX_AT = /0[xX][0-9a-fA-F]+/y;
 const DIGITS_AT = /[0-9]+/y;
 const NUMBER_AT = /(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
+const LOOSE_NUMBER_AT = /(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?/y;
+const LOOSE_DECIMAL = /^(-?)(?:(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|(0[xX][0-9a-fA-F]+))$/;
 const DECIMAL = /^(-?)(?:(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|(0[xX][0-9a-fA-F]+))$/;
 const SYMBOL = /^[^\sA-Za-z0-9_"'`()$.]+$/;
 const DEFAULT_WORDS: Readonly<Record<string, unknown>> = { true: true, false: false, null: null };
@@ -415,14 +471,14 @@ function addTo<V>(map: Map<string, V[]>, key: string, value: V): void {
   else list.push(value);
 }
 
-function compileOps(profile: SyntaxProfile, separator: string): Pick<Compiled, "prefix" | "binary" | "prefixSymbols" | "binarySymbols" | "byKind" | "opWords"> {
+function compileOps(profile: SyntaxProfile, separator: string, plain: RegExp): Pick<Compiled, "prefix" | "binary" | "prefixSymbols" | "binarySymbols" | "byKind" | "opWords"> {
   const prefix = new Map<string, Op>();
   const binary = new Map<string, Op>();
   const byKind = new Map<string, Op[]>();
   const assocAt = new Map<number, SyntaxAssoc>();
   const opWords = new Set<string>();
   for (const given of profile.operators ?? []) {
-    const word = NAME.test(given.symbol);
+    const word = plain.test(given.symbol);
     if (!word && (!SYMBOL.test(given.symbol) || given.symbol.includes(separator))) {
       throw new TypeError(`The operator "${given.symbol}" is not a plain name or a group of symbols.`);
     }
@@ -441,7 +497,7 @@ function compileOps(profile: SyntaxProfile, separator: string): Pick<Compiled, "
     addTo(byKind, key, op);
   }
   const longestFirst = (table: Map<string, Op>): string[] =>
-    [...table.keys()].filter((symbol) => !NAME.test(symbol)).sort((a, b) => b.length - a.length);
+    [...table.keys()].filter((symbol) => !plain.test(symbol)).sort((a, b) => b.length - a.length);
   return { prefix, binary, prefixSymbols: longestFirst(prefix), binarySymbols: longestFirst(binary), byKind, opWords };
 }
 
@@ -528,17 +584,52 @@ function compileEnvelopes(given: SyntaxEnvelopes | undefined): Compiled["envelop
   return out;
 }
 
-/** This function compiles the names with `-`, the index steps and the filter steps of a profile. */
+/** This function gives the patterns of the names of a profile: a name of a reference, a name of a call, and a key. */
+function compileNames(refs: SyntaxRefs): Pick<Compiled, "name" | "nameAt" | "callName" | "wordAt" | "key" | "keyAt" | "more"> {
+  const { dash = false, dollar = false, unicode = false } = refs;
+  if (unicode) {
+    const name = (more: string): RegExp => new RegExp(`^[\\p{L}_${dollar ? "$" : ""}][\\p{L}\\p{N}_${more}]*$`, "u");
+    const at = (more: string): RegExp => new RegExp(`[\\p{L}_${dollar ? "$" : ""}][\\p{L}\\p{N}_${more}]*`, "uy");
+    const sign = dollar ? "$" : "";
+    const word = sign === "" ? { callName: UNICODE_NAME, wordAt: UNICODE_NAME_AT } : { callName: name(sign), wordAt: at(sign) };
+    const full = dash ? { name: name(`${sign}\\-`), nameAt: at(`${sign}\\-`) } : { name: word.callName, nameAt: word.wordAt };
+    return { ...full, ...word, key: UNICODE_NAME, keyAt: UNICODE_NAME_AT, more: UNICODE_MORE };
+  }
+  const [name, nameAt] = dollar ? (dash ? [DOLLAR_DASH_NAME, DOLLAR_DASH_NAME_AT] : [DOLLAR_NAME, DOLLAR_NAME_AT]) : dash ? [DASH_NAME, DASH_NAME_AT] : [NAME, NAME_AT];
+  return { name, nameAt, callName: dollar ? DOLLAR_NAME : NAME, wordAt: dollar ? DOLLAR_NAME_AT : NAME_AT, key: NAME, keyAt: NAME_AT, more: MORE };
+}
+
+/**
+ * This function gives each word of a profile by its lower case, for a profile with words without case (D382). Two words
+ * that differ only in case throw.
+ */
+function compileWordNames(caseless: boolean | undefined, words: Iterable<string>): ReadonlyMap<string, string> | undefined {
+  if (caseless !== true) return undefined;
+  const names = new Map<string, string>();
+  for (const word of words) {
+    const other = names.get(word.toLowerCase());
+    if (other !== undefined && other !== word) throw new TypeError(`The words "${other}" and "${word}" differ only in case.`);
+    names.set(word.toLowerCase(), word);
+  }
+  return names;
+}
+
+/** This function gives the word of the profile for a word of the text (D382). Another name stays the same. */
+function wordOf(syn: Compiled, name: string): string {
+  return syn.wordNames?.get(name.toLowerCase()) ?? name;
+}
+
+/** This function compiles the index steps, the filter steps and the call steps of a profile. */
 function compileSteps(
   refs: SyntaxRefs,
   ops: ReturnType<typeof compileOps>,
   formsByKind: ReadonlyMap<string, readonly Form[]>,
   constructs: SyntaxConstructs | undefined,
-): Pick<Compiled, "name" | "nameAt" | "callName" | "wordAt" | "index" | "filter"> {
-  const dash = refs.dash ?? false;
-  const dollar = refs.dollar ?? false;
-  if (dash && ops.binary.get("-")?.fixity === "infix") throw new TypeError('A name with "-" takes the text of the operator "-".');
+): Pick<Compiled, "index" | "filter" | "callStep"> {
+  if (refs.dash === true && ops.binary.get("-")?.fixity === "infix") throw new TypeError('A name with "-" takes the text of the operator "-".');
   if (refs.filter !== undefined && refs.index === undefined) throw new TypeError("A filter step needs an index step.");
+  if (refs.call !== undefined && refs.index === undefined) throw new TypeError("A call step needs an index step.");
+  if (refs.call !== undefined && refs.fields === false) throw new TypeError("A call step needs the field steps.");
   const used = new Set([...ops.byKind.keys(), ...formsByKind.keys(), ...Object.values(constructs ?? {}).flatMap((kind) => (kind === undefined ? [] : [typeOfKind(kind).key]))]);
   const stepKind = (kind: string | undefined, what: string): { readonly type: Json; readonly key: string } | undefined => {
     if (kind === undefined) return undefined;
@@ -549,11 +640,11 @@ function compileSteps(
   };
   const index = stepKind(refs.index, "index");
   const filter = stepKind(refs.filter, "filter");
-  for (const symbol of index === undefined ? [] : [...ops.prefixSymbols, ...ops.binarySymbols]) {
-    if (/^[[\]]/.test(symbol)) throw new TypeError(`The operator "${symbol}" takes the text of an index step.`);
+  const callStep = stepKind(refs.call, "call");
+  for (const symbol of index === undefined && refs.quotes !== "brackets" ? [] : [...ops.prefixSymbols, ...ops.binarySymbols]) {
+    if (/^[[\]]/.test(symbol)) throw new TypeError(`The operator "${symbol}" takes the text of ${refs.quotes === "brackets" ? "a name between brackets" : "an index step"}.`);
   }
-  const [name, nameAt] = dollar ? (dash ? [DOLLAR_DASH_NAME, DOLLAR_DASH_NAME_AT] : [DOLLAR_NAME, DOLLAR_NAME_AT]) : dash ? [DASH_NAME, DASH_NAME_AT] : [NAME, NAME_AT];
-  return { name, nameAt, callName: dollar ? DOLLAR_NAME : NAME, wordAt: dollar ? DOLLAR_NAME_AT : NAME_AT, index, filter };
+  return { index, filter, callStep };
 }
 
 /** This function gives the name of each form and operation by its lower case, for a profile with calls without case. */
@@ -574,18 +665,20 @@ function compileProfile(profile: SyntaxProfile): Compiled {
   if (cached !== undefined) return cached;
   const calls = profile.calls ?? {};
   const separator = calls.separator ?? ",";
-  const ops = compileOps(profile, separator);
+  const refs = profile.refs ?? {};
+  const names = compileNames(refs);
+  const ops = compileOps(profile, separator, names.key);
   const literals = profile.literals ?? {};
   const strings = literals.strings === false ? undefined : (literals.strings ?? {});
   const words = new Map(Object.entries(literals.words ?? DEFAULT_WORDS));
-  const refs = profile.refs ?? {};
   const roots = new Set(refs.roots ?? DEFAULT_ROOTS);
   const forms = new Map<string, Form>();
   const formsByKind = new Map<string, Form[]>();
   for (const given of calls.forms ?? []) {
     const keys = given.name.split(".");
-    if (!keys.every((key) => NAME.test(key))) throw new TypeError(`The call form "${given.name}" is not a plain name or a path of plain names.`);
+    if (!keys.every((key) => names.key.test(key))) throw new TypeError(`The call form "${given.name}" is not a plain name or a path of plain names.`);
     if (keys.length > 1 && calls.quoted === true) throw new TypeError(`The call form "${given.name}" has dots, but the name of a call is one name in this syntax.`);
+    if (keys.length > 1 && refs.call !== undefined) throw new TypeError(`The call form "${given.name}" has dots, but a name before a call is a call step in this syntax.`);
     if (keys.length > 1 && refs.fields === false) throw new TypeError(`The call form "${given.name}" has dots, but the syntax has no field steps.`);
     if (keys.length > 1 && ops.opWords.has(keys[0] as string)) throw new TypeError(`The call form "${given.name}" starts with the word operator "${keys[0] as string}".`);
     const { type, key } = typeOfKind(given.kind);
@@ -607,20 +700,25 @@ function compileProfile(profile: SyntaxProfile): Compiled {
     if (/^[[\]{}]/.test(symbol)) throw new TypeError(`The operator "${symbol}" reads the text of a field of data.`);
   }
   if (literals.signed === "words" && ops.prefix.has("-")) throw new TypeError('The prefix operator "-" takes the text of the minus sign of a number.');
+  if (refs.quotes === "brackets" && brackets) throw new TypeError("The names between brackets take the text of a list of data.");
   const steps = compileSteps(refs, ops, formsByKind, profile.constructs);
   const callNames = compileCallNames(calls, forms);
   const constructs = compileConstructs(profile.constructs, ops);
-  const stepKeys = [steps.index, steps.filter].flatMap((step) => (step === undefined ? [] : [step.key]));
+  const stepKeys = [steps.index, steps.filter, steps.callStep].flatMap((step) => (step === undefined ? [] : [step.key]));
   const decimal = compileDecimal(literals, new Set([...ops.byKind.keys(), ...formsByKind.keys(), ...constructs.constructKinds.keys(), ...stepKeys]));
   const compiled: Compiled = {
     ...ops,
+    ...names,
     ...steps,
     callNames,
+    bracketed: refs.quotes === "brackets",
+    loose: literals.numbers === "loose",
+    wordNames: compileWordNames(profile.caseless, [...ops.opWords, ...words.keys(), ...roots]),
     hex: literals.hex ?? false,
     data,
     decimal,
     quoted: calls.quoted ?? false,
-    numbers: literals.numbers ?? true,
+    numbers: literals.numbers !== false,
     signed: (literals.signed ?? true) !== false,
     signedWords: literals.signed === "words",
     quote: strings === undefined ? undefined : (strings.quote ?? '"'),
@@ -743,6 +841,22 @@ class Parser {
     return this.stop(`The text is deeper than ${String(this.syn.maxDepth)} levels.`, at, length);
   }
 
+  /**
+   * This method tells the place of one part: the text from `from` to `to` is the item `key` of `container`. The class
+   * `Located` keeps it (D382), and a read without places does nothing.
+   */
+  protected spot(_container: object, _key: Key, _from: number, _to: number = this.pos): void {}
+
+  /** This method tells that the items of `from` are the items of `to`, with a new first index or with the keys of a form. */
+  protected respot(_from: object, _to: object, _keys: number | readonly string[]): void {}
+
+  /** This method reads one more term of an operator into `terms`. */
+  private operandOf(terms: Json[], min: number): void {
+    const at = this.pos;
+    terms.push(this.expr(min));
+    this.spot(terms, terms.length - 1, at);
+  }
+
   protected skip(): void {
     while (this.pos < this.text.length && /\s/.test(this.text[this.pos] as string)) this.pos += 1;
   }
@@ -787,14 +901,14 @@ class Parser {
     this.skip();
     const back = this.pos;
     let name: string | undefined;
-    if (this.text[this.pos] === "`") {
+    if (this.quoteAt()) {
       try {
         name = this.quoted();
       } catch (error) {
         if (!(error instanceof Stop)) throw error;
       }
     } else {
-      name = this.at(NAME_AT);
+      name = this.at(this.syn.keyAt);
       if (name !== undefined) this.pos += name.length;
     }
     if (name !== undefined) {
@@ -815,31 +929,32 @@ class Parser {
     this.depth += 1;
     this.reach = this.depth;
     if (this.depth > this.syn.maxDepth) this.tooDeep(this.pos, 0);
+    const from = this.pos;
     let left = this.operand();
     for (;;) {
+      const end = this.pos;
       this.skip();
       const found = this.operatorAt();
       if (found === undefined || found.op.prec < min) break;
       const op = found.op;
       this.nest(this.pos, found.length);
       this.pos += found.length;
-      if (op.fixity === "postfix") {
-        left = opDoc(op, [left]);
-        continue;
-      }
+      const terms = [left];
+      this.spot(terms, 0, from, end);
+      left = opDoc(op, terms);
+      if (op.fixity === "postfix") continue;
       if (op.assoc === "flat") {
-        const terms = [left, this.expr(op.prec + 1)];
+        this.operandOf(terms, op.prec + 1);
         for (;;) {
           this.skip();
           const next = this.operatorAt();
           if (next === undefined || next.op.fixity !== "infix" || next.op.kindKey !== op.kindKey || next.op.prec !== op.prec) break;
           this.pos += next.length;
-          terms.push(this.expr(op.prec + 1));
+          this.operandOf(terms, op.prec + 1);
         }
-        left = opDoc(op, terms);
         continue;
       }
-      left = opDoc(op, [left, this.expr(op.assoc === "right" ? op.prec : op.prec + 1)]);
+      this.operandOf(terms, op.assoc === "right" ? op.prec : op.prec + 1);
       if (op.assoc === "none") {
         this.skip();
         const next = this.operatorAt();
@@ -857,7 +972,7 @@ class Parser {
   private operatorAt(): { readonly op: Op; readonly length: number } | undefined {
     const name = this.at(this.syn.wordAt);
     if (name !== undefined) {
-      const op = this.syn.binary.get(name);
+      const op = this.syn.binary.get(wordOf(this.syn, name));
       return op !== undefined && op.word ? { op, length: name.length } : undefined;
     }
     for (const symbol of this.syn.binarySymbols) {
@@ -868,35 +983,47 @@ class Parser {
 
   /** This method reads a term and its index and filter steps. */
   private operand(): Json {
+    const from = this.pos;
     const doc = this.term();
-    return this.syn.index === undefined ? doc : this.steps(doc);
+    return this.syn.index === undefined ? doc : this.steps(doc, from);
   }
 
   /**
    * This method reads the index steps `[key]`, the filter steps `.*` and the later name steps after a term. A literal
-   * key of a reference extends its path. A name step after a filter step adds the name to the filter.
+   * key of a reference extends its path. A name step after a filter step adds the name to the filter. `from` is the
+   * offset of the term.
    */
-  private steps(start: Json): Json {
+  private steps(start: Json, from: number): Json {
     const index = this.syn.index as { readonly type: Json };
     let doc = start;
     let filter: Json[] | undefined;
-    const around = (key: Json, at: number): void => {
+    const around = (type: Json, key: Json, at: number, keyFrom: number, keyTo: number): void => {
       this.nest(at, this.pos - at);
-      doc = { type: index.type, value: [doc, key] };
+      const value = [doc, key];
+      this.spot(value, 0, from, at);
+      this.spot(value, 1, keyFrom, keyTo);
+      doc = { type, value };
     };
-    const step = (key: string | number, at: number): void => {
-      if (filter !== undefined) filter.push(key);
-      else if (isEnvelope(doc) && doc.type === "ref" && Array.isArray(doc.value)) doc = { type: "ref", value: [...(doc.value as Json[]), key] };
-      else around(key, at);
+    const step = (key: string | number, at: number, keyFrom: number, keyTo: number): void => {
+      if (filter !== undefined) {
+        filter.push(key);
+        this.spot(filter, filter.length - 1, keyFrom, keyTo);
+      } else if (isEnvelope(doc) && doc.type === "ref" && Array.isArray(doc.value)) {
+        const path = [...(doc.value as Json[]), key];
+        this.respot(doc.value, path, 0);
+        this.spot(path, path.length - 1, keyFrom, keyTo);
+        doc = { type: "ref", value: path };
+      } else around(index.type, key, at, keyFrom, keyTo);
     };
     for (;;) {
       const back = this.pos;
       this.skip();
       const c = this.text[this.pos];
-      if (c === "[") {
+      if (c === "[" && !this.syn.bracketed) {
         const open = this.pos;
         this.pos += 1;
         this.skip();
+        const keyFrom = this.pos;
         if (this.text[this.pos] === "]") this.stop("A key is missing between the brackets.", this.pos, 1);
         // The key is next to the term, thus its levels do not move down with the term.
         const reach = this.reach;
@@ -909,10 +1036,11 @@ class Parser {
           if (this.pos >= this.text.length) this.stop("A closing bracket is missing.", open, 1);
           this.noEnd("]", false);
         }
+        const keyTo = this.pos;
         this.pos += 1;
         filter = undefined;
-        if (typeof key === "string" || typeof key === "number") step(key, open);
-        else around(key, open);
+        if (typeof key === "string" || typeof key === "number") step(key, open, keyFrom, keyTo);
+        else around(index.type, key, open, keyFrom, keyTo);
         this.reach = Math.max(this.reach, inKey);
         continue;
       }
@@ -924,12 +1052,31 @@ class Parser {
           this.pos += 1;
           this.nest(dot, this.pos - dot);
           filter = [doc];
+          this.spot(filter, 0, from, dot);
           doc = { type: this.syn.filter.type, value: filter };
+          continue;
+        }
+        const start = this.pos;
+        if (this.syn.bracketed && this.quoteAt()) {
+          step(this.quoted(), dot, start, this.pos);
           continue;
         }
         const name = this.at(this.syn.nameAt) ?? this.stop(this.syn.filter === undefined ? "A name is missing after the dot." : "A name or * is missing after the dot.", this.pos, 0);
         this.pos += name.length;
-        step(name, dot);
+        if (this.syn.callStep !== undefined && this.callFollows(this.pos)) {
+          this.skip();
+          // The arguments are next to the term, thus their levels do not move down with the term.
+          const reach = this.reach;
+          this.reach = 0;
+          const call = this.call(name, start, name.length);
+          const inCall = this.reach;
+          this.reach = reach;
+          filter = undefined;
+          around(this.syn.callStep.type, call, dot, start, this.pos);
+          this.reach = Math.max(this.reach, inCall);
+          continue;
+        }
+        step(name, dot, start, this.pos);
         continue;
       }
       this.pos = back;
@@ -944,24 +1091,23 @@ class Parser {
     if (c === undefined) return this.stop("A term is missing at the end of the text.", start, 0);
     for (const pattern of this.syn.patterns) {
       const match = this.at(pattern.sticky);
-      if (match !== undefined && match !== "" && !/[A-Za-z0-9_$(]/.test(this.text[start + match.length] ?? "")) {
+      if (match !== undefined && match !== "" && !this.syn.more.test(this.charAt(start + match.length))) {
         this.pos += match.length;
         return { type: "ref", value: pattern.read(match) as Json };
       }
     }
-    if (/[0-9]/.test(c)) return this.number(false);
-    if (c === "-" && this.syn.signed && /[0-9]/.test(this.text[start + 1] ?? "")) return this.number(true);
+    if (this.digitAt(start)) return this.number(false);
+    if (c === "-" && this.syn.signed && this.digitAt(start + 1)) return this.number(true);
     if (c === "-" && this.syn.signedWords) return this.negative();
     if (c === this.syn.quote) return this.string();
     if (c === "(") return this.parenthesized();
     if (c === "{" && this.syn.constructs.record !== undefined) return { type: this.syn.constructs.record, value: this.entries(undefined) };
     if (this.syn.data && (c === "[" || c === "{")) return this.dataLiteral();
-    if (c === "`" || this.at(this.syn.nameAt) !== undefined) return this.named();
+    if (this.quoteAt() || this.at(this.syn.nameAt) !== undefined) return this.named();
     for (const symbol of this.syn.prefixSymbols) {
       if (this.text.startsWith(symbol, start)) {
         this.pos += symbol.length;
-        const op = this.syn.prefix.get(symbol) as Op;
-        return opDoc(op, [this.expr(op.prec + 1)]);
+        return this.prefixed(this.syn.prefix.get(symbol) as Op);
       }
     }
     if (c === ")" || this.text.startsWith(this.syn.separator, start)) return this.stop("A term is missing.", start, 0);
@@ -969,10 +1115,23 @@ class Parser {
     return this.stop(`The text "${char}" cannot start a term.`, start, char.length);
   }
 
+  /** This method reads the term of a prefix operator. */
+  private prefixed(op: Op): Json {
+    const terms: Json[] = [];
+    this.operandOf(terms, op.prec + 1);
+    return opDoc(op, terms);
+  }
+
+  /** This method tells if a number starts at an offset. In a loose syntax, a point and a digit start a number too (D382). */
+  private digitAt(pos: number): boolean {
+    const c = this.text[pos] ?? "";
+    return /[0-9]/.test(c) || (this.syn.loose && c === "." && /[0-9]/.test(this.text[pos + 1] ?? ""));
+  }
+
   private number(negative: boolean): Json {
     const start = this.pos;
     if (negative) this.pos += 1;
-    const digits = (this.syn.hex ? this.at(HEX_AT) : undefined) ?? (this.at(NUMBER_AT) as string);
+    const digits = (this.syn.hex ? this.at(HEX_AT) : undefined) ?? (this.at(this.syn.loose ? LOOSE_NUMBER_AT : NUMBER_AT) as string);
     this.pos += digits.length;
     if (!this.syn.numbers) this.stop("This syntax has no numbers.", start, this.pos - start);
     if (this.syn.decimal !== undefined) return { type: this.syn.decimal.type, value: negative ? `-${digits}` : digits };
@@ -985,13 +1144,13 @@ class Parser {
     const start = this.pos;
     this.pos += 1;
     this.skip();
-    if (/[0-9]/.test(this.text[this.pos] ?? "")) {
+    if (this.digitAt(this.pos)) {
       const digits = this.number(false);
       if (isEnvelope(digits) && this.syn.decimal !== undefined) return { ...digits, value: `-${digits.value as string}` };
       return literalDoc(typeof digits === "number" ? -digits : Number.NEGATIVE_INFINITY);
     }
     const word = this.at(this.syn.nameAt);
-    const value = word === undefined ? undefined : this.syn.words.get(word);
+    const value = word === undefined ? undefined : this.syn.words.get(wordOf(this.syn, word));
     if (word === undefined || typeof value !== "number") {
       const other = this.syn.binary.get("-")?.fixity === "infix" ? " For another value, write 0 - x." : "";
       return this.stop(`A minus sign is valid only before a number.${other}`, start, 1);
@@ -1037,7 +1196,9 @@ class Parser {
       if (typeof key !== "string" || this.text[this.pos] !== ":") this.stop('Each entry of a record of data is a text, a ":" and a literal.', at, key === undefined ? undefined : end - at);
       if (Object.hasOwn(value, key)) this.stop(`The record of data has the key ${key} two times.`, at, end - at);
       this.pos += 1;
+      const from = this.pos;
       setOwn(value, key, this.dataItem());
+      this.spot(value, key, from);
     }, "}");
     return value;
   }
@@ -1085,11 +1246,15 @@ class Parser {
 
   /** This method reads a function `(x) => x`, or a group with the calls of a value after it (K145). */
   private parenthesized(): Json {
+    const from = this.pos;
     const { fn, call } = this.syn.constructs;
     const params = fn === undefined ? undefined : this.arrowParams();
     if (fn !== undefined && params !== undefined) {
       this.skip();
-      return { type: fn, value: { params, body: this.bound() } };
+      const at = this.pos;
+      const value = { params, body: this.bound() };
+      this.spot(value, "body", at);
+      return { type: fn, value };
     }
     let out = this.group();
     if (call === undefined) return out;
@@ -1101,7 +1266,9 @@ class Parser {
         return out;
       }
       this.nest(this.pos, 1);
-      out = { type: call, value: { fn: out, args: this.argumentsOf(() => this.bound()) } };
+      const value = { fn: out, args: this.argumentsOf(() => this.bound()) };
+      this.spot(value, "fn", from, back);
+      out = { type: call, value };
     }
   }
 
@@ -1113,9 +1280,13 @@ class Parser {
     for (let first = true; ; first = false) {
       this.skip();
       if (first && this.text[this.pos] === ")") break;
+      const at = this.pos;
       const name = this.key();
+      if (name !== undefined) {
+        params.push(name);
+        this.spot(params, params.length - 1, at);
+      }
       this.skip();
-      if (name !== undefined) params.push(name);
       if (name !== undefined && this.text[this.pos] === ")") break;
       if (name === undefined || !this.text.startsWith(this.syn.separator, this.pos)) {
         this.pos = back;
@@ -1139,7 +1310,10 @@ class Parser {
     this.skip();
     if (this.at(NAME_AT) !== "in") this.stop('The word "in" is missing after the bindings of let.', this.pos);
     this.pos += 2;
-    return { type, value: { bind, body: this.bound() } };
+    const at = this.pos;
+    const value = { bind, body: this.bound() };
+    this.spot(value, "body", at);
+    return { type, value };
   }
 
   protected group(): Json {
@@ -1155,8 +1329,32 @@ class Parser {
     return inner;
   }
 
-  /** This method reads a name in backticks. Two backticks in the name are one backtick. */
+  /** This method tells if a quoted name starts at the position: a backtick, or a bracket in a syntax with such names. */
+  private quoteAt(): boolean {
+    return this.text[this.pos] === (this.syn.bracketed ? "[" : "`");
+  }
+
+  /** This method tells if arguments in parentheses follow the offset. */
+  private callFollows(pos: number): boolean {
+    let at = pos;
+    while (/\s/.test(this.text[at] ?? "")) at += 1;
+    return this.text[at] === "(";
+  }
+
+  /** This method reads a name between brackets, without the white space at its two ends (D382). */
+  private bracketed(): string {
+    const start = this.pos;
+    const end = this.text.indexOf("]", start);
+    if (end < 0) return this.stop("A closing bracket is missing.", start, this.text.length - start);
+    const name = this.text.slice(start + 1, end).trim();
+    if (name === "") return this.stop("A name is missing between the brackets.", start, end + 1 - start);
+    this.pos = end + 1;
+    return name;
+  }
+
+  /** This method reads a name in backticks or between brackets. Two backticks in the name are one backtick. */
   private quoted(): string {
+    if (this.syn.bracketed) return this.bracketed();
     const start = this.pos;
     let out = "";
     this.pos += 1;
@@ -1175,10 +1373,10 @@ class Parser {
     }
   }
 
-  /** This method reads a plain name or a name in backticks. Without a name, it gives `undefined`. */
+  /** This method reads a plain name or a quoted name. Without a name, it gives `undefined`. */
   private key(): string | undefined {
-    if (this.text[this.pos] === "`") return this.quoted();
-    const name = this.at(NAME_AT);
+    if (this.quoteAt()) return this.quoted();
+    const name = this.at(this.syn.keyAt);
     if (name !== undefined) this.pos += name.length;
     return name;
   }
@@ -1186,13 +1384,14 @@ class Parser {
   /** This method reads a name: a word operator, a call, a literal word or a reference. */
   private named(): Json {
     const start = this.pos;
-    const plain = this.text[start] !== "`";
+    const plain = !this.quoteAt();
     const first = plain ? (this.at(this.syn.nameAt) as string) : this.quoted();
+    const word = plain ? wordOf(this.syn, first) : first;
     if (plain) {
       this.pos += first.length;
-      const prefix = this.syn.prefix.get(first);
-      if (prefix !== undefined && prefix.word) return opDoc(prefix, [this.expr(prefix.prec + 1)]);
-      if (this.syn.binary.get(first)?.word === true) this.stop(`A term is missing before ${first}.`, start, first.length);
+      const prefix = this.syn.prefix.get(word);
+      if (prefix !== undefined && prefix.word) return this.prefixed(prefix);
+      if (this.syn.binary.get(word)?.word === true) this.stop(`A term is missing before ${first}.`, start, first.length);
       // The word `let` starts a form only before a brace, thus `let` stays a good name (D127).
       const construct = first === "let" ? this.syn.constructs.let : undefined;
       if (construct !== undefined) {
@@ -1203,6 +1402,7 @@ class Parser {
       }
     }
     const path: Json[] = [first];
+    this.spot(path, 0, start);
     let allPlain = plain;
     for (;;) {
       const back = this.pos;
@@ -1218,23 +1418,32 @@ class Parser {
         this.pos = back;
         break;
       }
+      const at = this.pos;
       // A step in parentheses is a document, for example `self.parent.(nearest(type: "panel"))` (SYNTAX.STEP).
       if (this.text[this.pos] === "(") {
         path.push(this.group());
+        this.spot(path, path.length - 1, at);
         allPlain = false;
         continue;
       }
-      if (this.text[this.pos] === "`") {
+      if (this.quoteAt()) {
         path.push(this.quoted());
+        this.spot(path, path.length - 1, at);
         allPlain = false;
         continue;
       }
       const name = this.at(this.syn.nameAt);
+      // The call step `.f(x)` is a step of the method steps too (D382).
+      if (name !== undefined && this.syn.callStep !== undefined && this.callFollows(this.pos + name.length)) {
+        this.pos = back;
+        break;
+      }
       const digits = name === undefined ? this.at(DIGITS_AT) : undefined;
       if (name === undefined && digits === undefined) this.stop(this.syn.filter === undefined ? "A name is missing after the dot." : "A name or * is missing after the dot.", this.pos, 0);
       this.pos += (name ?? (digits as string)).length;
       // Digits that a number does not write again stay a text, for example `007` (D291).
       path.push(name ?? (String(Number(digits)) === digits ? Number(digits) : (digits as string)));
+      this.spot(path, path.length - 1, at);
       if (name === undefined) allPlain = false;
     }
     const back = this.pos;
@@ -1246,8 +1455,13 @@ class Parser {
       return this.call(path.join("."), start, back - start);
     }
     this.pos = back;
-    if (plain && path.length === 1 && this.syn.words.has(first)) return literalDoc(this.syn.words.get(first));
-    const full = plain && this.syn.roots.has(first) ? path : [this.syn.bare, ...path];
+    if (plain && path.length === 1 && this.syn.words.has(word)) return literalDoc(this.syn.words.get(word));
+    if (plain && this.syn.roots.has(word)) {
+      path[0] = word;
+      return { type: "ref", value: path };
+    }
+    const full = [this.syn.bare, ...path];
+    this.respot(path, full, 1);
     return { type: "ref", value: full };
   }
 
@@ -1269,7 +1483,9 @@ class Parser {
       return args;
     }
     for (;;) {
+      const at = this.pos;
       args.push(item());
+      this.spot(args, args.length - 1, at);
       this.skip();
       if (this.text.startsWith(this.syn.separator, this.pos)) {
         this.pos += this.syn.separator.length;
@@ -1321,7 +1537,9 @@ class Parser {
       if (data && key === "type") this.stop("A record of data has no key type, because the key type makes a document.", at, end - at);
       if (Object.hasOwn(value, key)) this.stop(`The ${owner} has the field ${key} two times.`, at, end - at);
       this.pos += 1;
+      const from = this.pos;
       const arg = data || form?.data.has(key) === true ? this.data() : this.bound();
+      this.spot(value, key, from);
       setOwn(value, key, form !== undefined && wraps(form, key) ? envelop(this.syn, arg) : arg);
     };
     this.argumentsOf(entry, form === undefined ? "}" : ")");
@@ -1350,7 +1568,9 @@ class Parser {
       if (form.fields !== undefined && !form.fields.includes(key)) this.stop(`The form ${form.name} has no field ${key}.`, at, end - at);
       if (Object.hasOwn(value, key)) this.stop(`The form ${form.name} has the field ${key} two times.`, at, end - at);
       this.pos += this.syn.separator.length;
+      const from = this.pos;
       const arg = this.bound();
+      this.spot(value, key, from);
       setOwn(value, key, wraps(form, key) ? envelop(this.syn, arg) : arg);
     });
     return value;
@@ -1378,8 +1598,14 @@ class Parser {
         const range = most === form.min ? String(most) : most === Number.POSITIVE_INFINITY ? `${String(form.min)} or more` : `${String(form.min)} to ${String(most)}`;
         this.stop(`The form ${name} takes ${range} arguments.`, start, this.pos - start);
       }
-      if (form.fields === undefined) return opDoc(form, form.wrap === true ? args.map((arg) => envelop(this.syn, arg)) : args);
+      if (form.fields === undefined) {
+        if (form.wrap !== true) return opDoc(form, args);
+        const wrapped = args.map((arg) => envelop(this.syn, arg));
+        this.respot(args, wrapped, 0);
+        return opDoc(form, wrapped);
+      }
       const value: Record<string, Json> = {};
+      this.respot(args, value, form.fields);
       args.forEach((arg, index) => {
         const key = form.fields?.[index] as string;
         value[key] = wraps(form, key) ? envelop(this.syn, arg) : arg;
@@ -1400,6 +1626,11 @@ function hasBraces(syn: Compiled): boolean {
   return syn.constructs.record !== undefined || syn.constructs.let !== undefined || syn.brackets;
 }
 
+/** This function tells if a bracket opens a list or an index step. A bracket around a name is a quote (D382). */
+function hasSquares(syn: Compiled): boolean {
+  return !syn.bracketed && (syn.brackets || syn.index !== undefined);
+}
+
 /** This function gives the name of a closer in a message. */
 function closerName(close: string): string {
   return close === ")" ? "parenthesis" : close === "]" ? "bracket" : "brace";
@@ -1408,18 +1639,22 @@ function closerName(close: string): string {
 /** This function gives the closer of an opening bracket of a profile, or `undefined` for each other character. */
 function closerOf(syn: Compiled, c: string | undefined): string | undefined {
   if (c === "(") return ")";
-  if (c === "[" && (syn.brackets || syn.index !== undefined)) return "]";
+  if (c === "[" && hasSquares(syn)) return "]";
   return c === "{" && hasBraces(syn) ? "}" : undefined;
 }
 
 function isCloser(syn: Compiled, c: string | undefined): boolean {
-  return c === ")" || (c === "]" && (syn.brackets || syn.index !== undefined)) || (c === "}" && hasBraces(syn));
+  return c === ")" || (c === "]" && hasSquares(syn)) || (c === "}" && hasBraces(syn));
 }
 
 /** This function gives the position after a quoted text at `at`, or after one other character. An open quote gives `Infinity`. */
 function pastToken(syn: Compiled, text: string, at: number): number {
   const c = text[at];
-  if (c !== syn.quote && c !== "`") return at + 1;
+  if (c === "[" && syn.bracketed) {
+    const end = text.indexOf("]", at);
+    return end < 0 ? Number.POSITIVE_INFINITY : end + 1;
+  }
+  if (c !== syn.quote && (c !== "`" || syn.bracketed)) return at + 1;
   for (let end = at + 1; end < text.length; end += 1) {
     if (text[end] === "\\" && c === syn.quote && !syn.doubled) end += 1;
     else if (text[end] === c) return end + 1;
@@ -1565,6 +1800,93 @@ function issuesOf(syn: Compiled, text: string, first: SyntaxIssue): readonly Syn
   return balanced(syn, text) ? new Recovery(syn, text, [first]).run() : [first];
 }
 
+/** The places of the items of one list or record while the parser reads: each key with its start and its end. */
+type Spots = Map<string, readonly [from: number, to: number]>;
+
+/**
+ * This parser keeps the place of each part (SYNTAX.SPANS). A list or a record holds its parts, thus it is the key of
+ * their places, and a literal needs no object. The other reads have no part of this class.
+ */
+class Located extends Parser {
+  private readonly spots = new Map<object, Spots>();
+
+  protected override spot(container: object, key: Key, from: number, to: number = this.pos): void {
+    let spots = this.spots.get(container);
+    if (spots === undefined) this.spots.set(container, (spots = new Map()));
+    spots.set(String(key), this.trimmed(from, to));
+  }
+
+  protected override respot(from: object, to: object, keys: number | readonly string[]): void {
+    const spots: Spots = new Map();
+    let index = 0;
+    for (const [key, spot] of this.spots.get(from) ?? []) {
+      spots.set(typeof keys === "number" ? String(Number(key) + keys) : (keys[index] as string), spot);
+      index += 1;
+    }
+    this.spots.set(to, spots);
+  }
+
+  /** This method gives a span without the white space at its two ends. */
+  private trimmed(from: number, to: number): readonly [from: number, to: number] {
+    let [start, end] = [from, to];
+    while (start < end && /\s/.test(this.text[start] as string)) start += 1;
+    while (end > start && /\s/.test(this.text[end - 1] as string)) end -= 1;
+    return [start, end];
+  }
+
+  /** This method gives the places of a document as a tree. It has a stack of its own, because a chain can be deep. */
+  tree(doc: Json): SyntaxSpan {
+    const root = spanOf(this.trimmed(0, this.text.length));
+    const work: [value: unknown, span: SpanDraft][] = [[isEnvelope(doc) ? doc.value : doc, root]];
+    for (let item = work.pop(); item !== undefined; item = work.pop()) {
+      const [value, span] = item;
+      if (typeof value !== "object" || value === null) continue;
+      const spots = this.spots.get(value);
+      const parts: Record<string, SpanDraft> = {};
+      for (const [key, child] of Object.entries(value)) {
+        const inner: unknown = isEnvelope(child) ? child.value : child;
+        const spot = spots?.get(key) ?? this.hull(inner);
+        if (spot === undefined) continue;
+        const part = spanOf(spot);
+        Object.defineProperty(parts, key, { value: part, enumerable: true, writable: true, configurable: true });
+        work.push([inner, part]);
+      }
+      if (Object.keys(parts).length > 0) span.parts = parts;
+    }
+    return root;
+  }
+
+  /** This method gives the span of a list that has no place of its own, for example the arguments. The span goes from its first part to its last part. */
+  private hull(value: unknown): readonly [from: number, to: number] | undefined {
+    const spots = typeof value === "object" && value !== null ? [...(this.spots.get(value)?.values() ?? [])] : [];
+    const [first] = spots;
+    const last = spots[spots.length - 1];
+    return first === undefined || last === undefined ? undefined : [first[0], last[1]];
+  }
+}
+
+/** A span while its parts are not complete. */
+interface SpanDraft {
+  readonly offset: number;
+  readonly length: number;
+  parts?: Record<string, SpanDraft>;
+}
+
+function spanOf([from, to]: readonly [from: number, to: number]): SpanDraft {
+  return { offset: from, length: to - from };
+}
+
+/** This function runs one read and gives its answer, or the issues of the text. */
+function readWith<P extends Parser, T>(syn: Compiled, text: string, parser: P, read: (parser: P) => T): T | { readonly ok: false; readonly issues: readonly SyntaxIssue[] } {
+  try {
+    return read(parser);
+  } catch (error) {
+    if (error instanceof Stop) return { ok: false, issues: issuesOf(syn, text, error.issue) };
+    if (isStackOverflow(error)) return { ok: false, issues: [{ offset: parser.position(), length: 0, message: "The text is too deep for the stack of the host." }] };
+    throw error;
+  }
+}
+
 /**
  * This function reads a text into a document with the rules of a profile (SYNTAX.PARSE). It does not throw for a
  * bad text. Each issue gives the offset, the length and a message (SYNTAX.SPAN). The field `issues` gives at most
@@ -1577,14 +1899,44 @@ function issuesOf(syn: Compiled, text: string, first: SyntaxIssue): readonly Syn
  */
 export function parse(profile: SyntaxProfile, text: string): ParseResult {
   const syn = compileProfile(profile);
-  const parser = new Parser(syn, text);
-  try {
-    return { ok: true, doc: parser.parse() };
-  } catch (error) {
-    if (error instanceof Stop) return { ok: false, issues: issuesOf(syn, text, error.issue) };
-    if (isStackOverflow(error)) return { ok: false, issues: [{ offset: parser.position(), length: 0, message: "The text is too deep for the stack of the host." }] };
-    throw error;
+  return readWith(syn, text, new Parser(syn, text), (parser): ParseResult => ({ ok: true, doc: parser.parse() }));
+}
+
+/**
+ * This function reads a text as `parse` reads it, and it also gives the place of each part of the document
+ * (SYNTAX.SPANS, D382). A host uses it to mark the part of a formula that failed at evaluation. It costs more than
+ * `parse`, thus a host that needs only the document calls `parse`.
+ *
+ * @param profile - The syntax profile.
+ * @param text - The text.
+ * @returns The document with the places, or the issues of the text.
+ * @throws {TypeError} The profile is not valid.
+ */
+export function parseSpans(profile: SyntaxProfile, text: string): SpannedResult {
+  const syn = compileProfile(profile);
+  return readWith(syn, text, new Located(syn, text), (parser): SpannedResult => {
+    const doc = parser.parse();
+    return { ok: true, doc, spans: parser.tree(doc) };
+  });
+}
+
+/**
+ * This function gives the span of the part at a place, for example at the place of an `EvalError` (SYNTAX.SPANS). A key
+ * without a span ends the walk, thus the answer is then the nearest part around the place.
+ *
+ * @param spans - The places that `parseSpans` gives.
+ * @param place - The keys from the root document to the part.
+ * @returns The span of the part.
+ */
+export function spanAt(spans: SyntaxSpan, place: readonly Key[]): SyntaxSpan {
+  let span = spans;
+  for (const key of place) {
+    const { parts } = span;
+    const next = parts !== undefined && Object.hasOwn(parts, key) ? parts[key] : undefined;
+    if (next === undefined) return span;
+    span = next;
   }
+  return span;
 }
 
 // === Print ===
@@ -1603,6 +1955,7 @@ type Shape =
   | { readonly tag: "bind"; readonly name: string; readonly doc: unknown }
   | { readonly tag: "index"; readonly term: unknown; readonly key: unknown; readonly dot: boolean }
   | { readonly tag: "filter"; readonly term: unknown; readonly keys: readonly string[] }
+  | { readonly tag: "callStep"; readonly term: unknown; readonly call: unknown }
   | ConstructShape
   | { readonly tag: "none"; readonly reason: string };
 
@@ -1617,7 +1970,9 @@ function none(reason: string): Shape {
   return { tag: "none", reason };
 }
 
-function quoteName(name: string): string {
+/** This function writes a name that is not plain. A name with `]` or with white space at an end has no text between brackets. */
+function quoteName(syn: Compiled, name: string): string | undefined {
+  if (syn.bracketed) return name === "" || name.includes("]") || name !== name.trim() ? undefined : `[${name}]`;
   return `\`${name.replaceAll("`", "``")}\``;
 }
 
@@ -1647,7 +2002,7 @@ function textOfNumber(syn: Compiled, value: number): string | undefined {
 
 /** This function gives the text of a number that the document holds as its exact text (D292). */
 function decimalShape(syn: Compiled, value: unknown): Shape {
-  const [, sign, hex] = (typeof value === "string" ? DECIMAL.exec(value) : null) ?? [];
+  const [, sign, hex] = (typeof value === "string" ? (syn.loose ? LOOSE_DECIMAL : DECIMAL).exec(value) : null) ?? [];
   if (sign === undefined || (hex !== undefined && !syn.hex)) return none("The value of a decimal is not the text of a number.");
   if (sign !== "" && !syn.signed) return none("This syntax has no text for a decimal with a minus sign.");
   return { tag: "text", text: value as string };
@@ -1690,7 +2045,7 @@ function dataShape(syn: Compiled, value: unknown): Shape {
 }
 
 function plainSegment(syn: Compiled, name: string): boolean {
-  return syn.name.test(name) && !syn.reserved.has(name) && !syn.patterns.some((p) => p.whole.test(name));
+  return syn.name.test(name) && !syn.reserved.has(wordOf(syn, name)) && !syn.patterns.some((p) => p.whole.test(name));
 }
 
 /**
@@ -1700,11 +2055,14 @@ function plainSegment(syn: Compiled, name: string): boolean {
 function laterSegment(syn: Compiled, step: unknown, index: number): string | readonly [Key, unknown] | undefined {
   if (typeof step === "string" && syn.name.test(step)) return `.${step}`;
   if (isEnvelope(step)) return [index, step];
-  if (syn.index !== undefined && (typeof step === "string" || typeof step === "number")) {
+  if (syn.index !== undefined && !syn.bracketed && (typeof step === "string" || typeof step === "number")) {
     const key = literalShape(syn, step);
     return key.tag === "text" ? `[${key.text}]` : undefined;
   }
-  if (typeof step === "string") return `.${quoteName(step)}`;
+  if (typeof step === "string") {
+    const name = quoteName(syn, step);
+    return name === undefined ? undefined : `.${name}`;
+  }
   return typeof step === "number" && Number.isSafeInteger(step) && step >= 0 ? `.${String(step)}` : undefined;
 }
 
@@ -1720,7 +2078,7 @@ function refShape(syn: Compiled, value: unknown): Shape {
   let first: string | undefined;
   let tail: (string | readonly [Key, unknown] | undefined)[] = [];
   if (root === syn.bare && typeof rest[0] === "string") {
-    first = plainSegment(syn, rest[0]) ? rest[0] : quoteName(rest[0]);
+    first = plainSegment(syn, rest[0]) ? rest[0] : quoteName(syn, rest[0]);
     tail = rest.slice(1).map((step, index) => laterSegment(syn, step, index + 2));
   } else if (typeof root === "string" && syn.roots.has(root) && !syn.patterns.some((p) => p.whole.test(root))) {
     first = root;
@@ -1736,17 +2094,17 @@ function quotedCallName(syn: Compiled, keys: readonly Key[]): string | undefined
   if (keys.length === 0 || !keys.every((key) => typeof key === "string" && !key.includes("."))) return undefined;
   const name = keys.join(".");
   if (syn.ops !== true && !syn.ops.has(name)) return undefined;
-  const plain = syn.callName.test(name) && !syn.forms.has(name) && !syn.opWords.has(name);
-  return plain ? name : quoteName(name);
+  const plain = syn.callName.test(name) && !syn.forms.has(name) && !syn.opWords.has(wordOf(syn, name));
+  return plain ? name : quoteName(syn, name);
 }
 
 function callName(syn: Compiled, keys: readonly Key[]): string | undefined {
   if (syn.quoted) return quotedCallName(syn, keys);
   if (keys.length === 0 || !keys.every((key) => typeof key === "string" && syn.callName.test(key))) return undefined;
   // `parse` reads the dots of a call name as field steps, thus a profile without them has no such text (D142).
-  if (keys.length > 1 && !syn.fields) return undefined;
+  if (keys.length > 1 && (!syn.fields || syn.callStep !== undefined)) return undefined;
   const name = keys.join(".");
-  if (syn.forms.has(name) || syn.opWords.has(keys[0] as string)) return undefined;
+  if (syn.forms.has(name) || syn.opWords.has(wordOf(syn, keys[0] as string))) return undefined;
   return syn.ops === true || syn.ops.has(name) ? name : undefined;
 }
 
@@ -1874,22 +2232,35 @@ function stepShape(syn: Compiled, key: string, value: readonly unknown[]): Shape
   if (key === syn.filter?.key && value.length >= 1) {
     return keys.every((each) => typeof each === "string" && syn.name.test(each)) ? { tag: "filter", term, keys: keys as string[] } : none("Each key of a filter step is a name.");
   }
+  if (key === syn.callStep?.key && value.length === 2) {
+    const call = shapeOf(syn, keys[0]);
+    return call.tag === "call" && syn.callName.test(call.name) ? { tag: "callStep", term, call: keys[0] } : none("The second part of a call step is a call with a plain name.");
+  }
   if (key !== syn.index?.key || value.length !== 2) return undefined;
   const [index] = keys;
   const literal = typeof index === "string" || typeof index === "number";
   if (literal && isEnvelope(term) && term.type === "ref") return none("This syntax reads a literal key of a reference as a step of the reference.");
   // A name step after a word literal reads as a reference, for example `true.a`. Thus only a document takes a name step.
-  const named = typeof index === "string" && syn.name.test(index) && isEnvelope(term) && term.type !== "lit";
+  const after = isEnvelope(term) && term.type !== "lit";
+  if (syn.bracketed) {
+    const written = after && typeof index === "string" && (syn.name.test(index) || quoteName(syn, index) !== undefined);
+    return written ? { tag: "index", term, key: index, dot: true } : none("The key of an index step is a name after a document in this syntax.");
+  }
+  const named = after && typeof index === "string" && syn.name.test(index);
   return { tag: "index", term, key: index, dot: named && JSON.stringify(typePath(term.type)) !== syn.filter?.key };
 }
 
 /** This function writes an index step or a filter step after its term. */
-function stepText(syn: Compiled, shape: Extract<Shape, { tag: "index" | "filter" }>, sub: SubText): Result<string> {
+function stepText(syn: Compiled, shape: Extract<Shape, { tag: "index" | "filter" | "callStep" }>, sub: SubText): Result<string> {
   const term = sub(shape.term, [0]);
   if (!term.ok) return term;
   const head = levelOf(syn, shape.term) === Number.POSITIVE_INFINITY ? term.value : `(${term.value})`;
   if (shape.tag === "filter") return ok(`${head}.*${shape.keys.map((key) => `.${key}`).join("")}`);
-  if (shape.dot) return ok(`${head}.${shape.key as string}`);
+  if (shape.tag === "callStep") {
+    const call = sub(shape.call, [1]);
+    return call.ok ? ok(`${head}.${call.value}`) : call;
+  }
+  if (shape.dot) return ok(`${head}.${syn.name.test(shape.key as string) ? (shape.key as string) : (quoteName(syn, shape.key as string) as string)}`);
   const key = sub(shape.key, [1]);
   return key.ok ? ok(`${head}[${key.value}]`) : key;
 }
@@ -1927,8 +2298,20 @@ function opText(syn: Compiled, op: Op, terms: readonly unknown[], sub: SubText):
   return ok(texts.join(` ${op.symbol} `));
 }
 
-function keyText(key: string): string {
-  return NAME.test(key) ? key : quoteName(key);
+/** This function writes the name of a key, a parameter or a header. A name without a text between brackets gives an error. */
+function keyText(syn: Compiled, key: string): Result<string> {
+  const text = syn.key.test(key) ? key : quoteName(syn, key);
+  return text === undefined ? fail("#VALUE!", `This syntax has no text for the name ${describe(key)}.`) : ok(text);
+}
+
+function keyTexts(syn: Compiled, keys: readonly string[]): Result<readonly string[]> {
+  const texts: string[] = [];
+  for (const key of keys) {
+    const text = keyText(syn, key);
+    if (!text.ok) return text;
+    texts.push(text.value);
+  }
+  return ok(texts);
 }
 
 /** This function gives the text of each part. `path` is the place of the parts in the value of their document. */
@@ -1947,7 +2330,9 @@ function bracesText(syn: Compiled, record: JsonRecord, path: readonly Key[], sub
   const keys = Object.keys(record);
   const texts = partTexts(keys.map((key) => [key, record[key]] as const), path, sub);
   if (!texts.ok) return texts;
-  return ok(`{${texts.value.map((text, index) => `${keyText(keys[index] as string)}: ${text}`).join(`${syn.separator} `)}}`);
+  const names = keyTexts(syn, keys);
+  if (!names.ok) return names;
+  return ok(`{${texts.value.map((text, index) => `${names.value[index] as string}: ${text}`).join(`${syn.separator} `)}}`);
 }
 
 /**
@@ -1976,7 +2361,9 @@ function constructText(syn: Compiled, shape: ConstructShape, sub: SubText): Resu
     const head = shapeOf(syn, shape.target).tag === "apply" ? target.value : `(${target.value})`;
     return ok(`${head}(${args.value.join(`${syn.separator} `)})`);
   }
-  const head = shape.tag === "fn" ? ok(`(${shape.params.map(keyText).join(`${syn.separator} `)}) =>`) : bracesText(syn, shape.bind, ["bind"], sub);
+  const params = shape.tag === "fn" ? keyTexts(syn, shape.params) : undefined;
+  if (params?.ok === false) return params;
+  const head = shape.tag === "fn" ? ok(`(${(params?.value ?? []).join(`${syn.separator} `)}) =>`) : bracesText(syn, shape.bind, ["bind"], sub);
   if (!head.ok) return head;
   const body = sub(shape.body, ["body"]);
   if (!body.ok) return body;
@@ -1994,7 +2381,9 @@ function printNode(syn: Compiled, doc: unknown, sub: SubText): Result<string> {
     // The document after a header name takes a document, thus a data envelope of a literal is the bare literal (K159).
     const head = wrappedShape(syn, shape.doc);
     const inner = head === undefined ? printNode(syn, shape.doc, sub) : head.tag === "text" ? ok(head.text) : fail("#VALUE!", WRAPPED);
-    return inner.ok ? ok(`${keyText(shape.name)} ${syn.bind as string} ${inner.value}`) : inner;
+    if (!inner.ok) return inner;
+    const name = keyText(syn, shape.name);
+    return name.ok ? ok(`${name.value} ${syn.bind as string} ${inner.value}`) : name;
   }
   if (shape.tag === "path") {
     const texts: string[] = [];
@@ -2009,14 +2398,17 @@ function printNode(syn: Compiled, doc: unknown, sub: SubText): Result<string> {
     }
     return ok(texts.join(""));
   }
-  if (shape.tag === "index" || shape.tag === "filter") return stepText(syn, shape, sub);
+  if (shape.tag === "index" || shape.tag === "filter" || shape.tag === "callStep") return stepText(syn, shape, sub);
   const texts: string[] = [];
   for (const [key, arg, wrapped, data] of shape.args) {
     const result = data === true ? dataText(syn, arg, [key], sub) : sub(arg, [key], wrapped);
     if (!result.ok) return result;
     if (shape.keys === undefined) texts.push(result.value);
-    else if (shape.keys === "names") texts.push(`${keyText(String(key))}: ${result.value}`);
-    else {
+    else if (shape.keys === "names") {
+      const name = keyText(syn, String(key));
+      if (!name.ok) return name;
+      texts.push(`${name.value}: ${result.value}`);
+    } else {
       const text = textOfString(syn, String(key));
       if (text === undefined) return fail("#VALUE!", "This syntax has no texts for the keys of the form.");
       texts.push(text, result.value);
@@ -2144,7 +2536,7 @@ function patternAt(syn: Compiled, text: string): number {
   return syn.patterns.findIndex(({ sticky }) => {
     sticky.lastIndex = 0;
     const match = sticky.exec(text)?.[0];
-    return match !== undefined && match !== "" && !/[A-Za-z0-9_$(]/.test(text[match.length] ?? "");
+    return match !== undefined && match !== "" && !syn.more.test(String.fromCodePoint(text.codePointAt(match.length) ?? 0x20));
   });
 }
 
@@ -2242,7 +2634,7 @@ function checkCalls({ profile, syn, leaf, keeps }: ProfileCheck): void {
     keeps("form", ["calls", "forms", index], `The form ${form.name} does not come back.`, { type: typeOfKind(form.kind).type, value: formValue(form, leaf) });
   });
   // The dotted text of a call name needs the field steps. A profile with `ops: true` and no field steps has no dotted call.
-  if (syn.ops === true && syn.fields) keeps("call", ["calls", "ops"], "A call name with a dot does not come back.", { type: ["ops", "m", "p"], value: [leaf] });
+  if (syn.ops === true && syn.fields && syn.callStep === undefined) keeps("call", ["calls", "ops"], "A call name with a dot does not come back.", { type: ["ops", "m", "p"], value: [leaf] });
   if (typeof calls.ops === "boolean" || calls.ops === undefined) return;
   calls.ops.forEach((name, index) => {
     keeps("call", ["calls", "ops", index], `The call ${name} does not come back.`, { type: ["ops", ...name.split(".")], value: [leaf] });

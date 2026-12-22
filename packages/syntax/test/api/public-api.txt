@@ -13,6 +13,7 @@ MAX_SYNTAX_ISSUES: build/syntax.chunk.d.ts#MAX_SYNTAX_ISSUES
 type ParseResult: build/syntax.chunk.d.ts#ParseResult
 type Result: build/syntax.chunk.d.ts#Result
 STD_SYNTAX: build/syntax.chunk.d.ts#STD_SYNTAX
+type SpannedResult: build/syntax.chunk.d.ts#SpannedResult
 type SyntaxAssoc: build/syntax.chunk.d.ts#SyntaxAssoc
 type SyntaxCalls: build/syntax.chunk.d.ts#SyntaxCalls
 type SyntaxConstructs: build/syntax.chunk.d.ts#SyntaxConstructs
@@ -29,9 +30,12 @@ type SyntaxOperator: build/syntax.chunk.d.ts#SyntaxOperator
 type SyntaxProfile: build/syntax.chunk.d.ts#SyntaxProfile
 type SyntaxRefPattern: build/syntax.chunk.d.ts#SyntaxRefPattern
 type SyntaxRefs: build/syntax.chunk.d.ts#SyntaxRefs
+type SyntaxSpan: build/syntax.chunk.d.ts#SyntaxSpan
 checkSyntax: build/syntax.chunk.d.ts#checkSyntax
 parse: build/syntax.chunk.d.ts#parse
+parseSpans: build/syntax.chunk.d.ts#parseSpans
 print: build/syntax.chunk.d.ts#print
+spanAt: build/syntax.chunk.d.ts#spanAt
 
 ## ./github (build/github.d.ts): names
 
@@ -124,6 +128,16 @@ type Result<V = unknown> = {
 ### build/syntax.chunk.d.ts#STD_SYNTAX
 declare const STD_SYNTAX: SyntaxProfile;
 
+### build/syntax.chunk.d.ts#SpannedResult
+type SpannedResult = {
+  readonly ok: true;
+  readonly doc: Json;
+  readonly spans: SyntaxSpan;
+} | {
+  readonly ok: false;
+  readonly issues: readonly SyntaxIssue[];
+};
+
 ### build/syntax.chunk.d.ts#SyntaxAssoc
 type SyntaxAssoc = "left" | "right" | "none" | "flat";
 
@@ -193,7 +207,7 @@ interface SyntaxIssue {
 
 ### build/syntax.chunk.d.ts#SyntaxLiterals
 interface SyntaxLiterals {
-  readonly numbers?: boolean;
+  readonly numbers?: boolean | "loose";
   readonly signed?: boolean | "words";
   readonly hex?: boolean;
   readonly strings?: false | {
@@ -223,6 +237,7 @@ interface SyntaxProfile {
   readonly calls?: SyntaxCalls;
   readonly header?: SyntaxHeader;
   readonly constructs?: SyntaxConstructs;
+  readonly caseless?: boolean;
   readonly maxDepth?: number;
 }
 
@@ -241,8 +256,18 @@ interface SyntaxRefs {
   readonly patterns?: readonly SyntaxRefPattern[];
   readonly dash?: boolean;
   readonly dollar?: boolean;
+  readonly unicode?: boolean;
+  readonly quotes?: "backticks" | "brackets";
   readonly index?: string;
   readonly filter?: string;
+  readonly call?: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxSpan
+interface SyntaxSpan {
+  readonly offset: number;
+  readonly length: number;
+  readonly parts?: Readonly<Record<string, SyntaxSpan>>;
 }
 
 ### build/syntax.chunk.d.ts#checkSyntax
@@ -251,5 +276,11 @@ declare function checkSyntax(profile: SyntaxProfile): readonly SyntaxFinding[];
 ### build/syntax.chunk.d.ts#parse
 declare function parse(profile: SyntaxProfile, text: string): ParseResult;
 
+### build/syntax.chunk.d.ts#parseSpans
+declare function parseSpans(profile: SyntaxProfile, text: string): SpannedResult;
+
 ### build/syntax.chunk.d.ts#print
 declare function print(profile: SyntaxProfile, doc: unknown): Result<string>;
+
+### build/syntax.chunk.d.ts#spanAt
+declare function spanAt(spans: SyntaxSpan, place: readonly Key[]): SyntaxSpan;
