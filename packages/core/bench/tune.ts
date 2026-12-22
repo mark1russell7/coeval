@@ -5,8 +5,9 @@
  *   node packages/core/bench/tune.ts child <arm> <index of rung>  one arm of one rung, for the fresh runner
  *
  * The two arms give the same column. The first rung is the gain: a part of the formula reads two settings that do not
- * change. The second rung is the cost: no name has one value, thus the tuned plan has only one more call. The limit of
- * each rung is a ratio `tuned / plain`.
+ * change. The second rung is the cost: no name has one value, thus the tuned plan has only one more call. The third rung is
+ * the gain of generated code for the hot branch that the counts select (TUNE.REGION, D380). The limit of each rung is a
+ * ratio `tuned / plain`.
  *
  * The two arms have the same history: each process first runs a counting plan until it changes. V8 keeps the call targets of a
  * piece of code for all plans of a process. Thus a process with one formula only is faster than a process with two, also
@@ -14,7 +15,7 @@
  */
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { type Context, context, formulaMachine, prepare, type Result } from "../src/index.ts";
+import { type Context, context, formulaMachine, jsRegions, prepare, type Result } from "../src/index.ts";
 import { prepareTuned, type TunedPlan } from "../src/tune.ts";
 import { GATE_ROUNDS, limitGate, type LimitRung, measureArm } from "./limit-gate.ts";
 
@@ -22,6 +23,8 @@ import { GATE_ROUNDS, limitGate, type LimitRung, measureArm } from "./limit-gate
 export interface TuneRung extends LimitRung {
   readonly doc: unknown;
   readonly names: (row: number) => Readonly<Record<string, unknown>>;
+  /** `true` when the tuned plan gives its hot parts to `jsRegions`. */
+  readonly generated?: boolean;
 }
 
 const ref = (...path: string[]): unknown => ({ type: "ref", value: path });
@@ -29,10 +32,21 @@ const op = (name: string, ...args: unknown[]): unknown => ({ type: ["ops", name]
 
 const PRICE = op("add", ref("self", "price"), op("mul", op("mul", ref("names", "rate"), ref("names", "tax")), op("add", ref("names", "rate"), 1)));
 
-/** The rungs: a formula with two settings that do not change, and the same formula with settings that change. */
+/** A hot branch, and a cold branch that no row takes. */
+const HOT_BRANCH = {
+  type: "if",
+  value: {
+    test: ref("names", "member"),
+    then: op("add", op("mul", ref("names", "price"), ref("names", "count")), op("mul", ref("names", "price"), 2)),
+    else: op("mul", op("mul", ref("names", "price"), ref("names", "price")), op("mul", ref("names", "count"), ref("names", "count"))),
+  },
+};
+
+/** The rungs: a formula with two settings that do not change, the same formula with settings that change, and a hot branch. */
 export const FORMULAS: readonly TuneRung[] = [
   { name: "a formula with two settings that do not change", limit: 0.7, doc: PRICE, names: () => ({ rate: 2, tax: 3 }) },
   { name: "a formula with settings that change", limit: 1.1, doc: PRICE, names: (row) => ({ rate: row, tax: row + 1 }) },
+  { name: "a hot branch in generated code", limit: 0.4, doc: HOT_BRANCH, names: (row) => ({ member: true, price: row, count: row + 1 }), generated: true },
 ];
 
 /** The count of the rows of a column, and the count of the evaluations with counters. */
@@ -48,7 +62,7 @@ const contextsOf = (rung: TuneRung): readonly Context[] => Array.from({ length: 
 
 /** This function gives a plan of a rung that already changed to its faster plan. */
 export function tunedOf(rung: TuneRung): TunedPlan {
-  const plan = prepareTuned(machine, rung.doc, { after: AFTER });
+  const plan = prepareTuned(machine, rung.doc, { after: AFTER, ...(rung.generated === true ? { regions: jsRegions } : {}) });
   for (const each of contextsOf(rung).slice(0, AFTER + 1)) plan.evaluate(each);
   return plan;
 }

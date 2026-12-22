@@ -3,8 +3,9 @@ import { context as otelContext, ROOT_CONTEXT, trace, type Context as OtelContex
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type Context, type Effect, type Machine, type Read, type Result, STD_MACHINE, context, formulaMachine, generate, isHostThing, ok, prepare, THING } from "./index.ts";
-import { hotParts, type NameCounts, prepareTuned, TUNE_AFTER, TUNE_ATTRIBUTES, TUNE_DURATION, TUNE_SPAN, type TuneProfile } from "./tune.ts";
+import { type Context, type Effect, type Machine, type Read, type RegionCompiler, type Result, STD_MACHINE, context, formulaMachine, generate, isHostThing, jsRegions, ok, prepare, THING } from "./index.ts";
+import { makeFunction, regionsWith } from "./regions.ts";
+import { hotParts, hotRegions, type NameCounts, prepareTuned, TUNE_AFTER, TUNE_ATTRIBUTES, TUNE_DURATION, TUNE_SPAN, type TuneProfile } from "./tune.ts";
 import { scaled, seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: unknown[]): unknown => ({ type: "ref", value: path });
@@ -160,11 +161,17 @@ describe("a plan that tunes itself", () => {
     const contexts = fc.tuple(one, fc.array(one, { minLength: 1, maxLength: 5 })).map(([first, others]) => [first, first, first, ...others, first]);
     const machine = formulaMachine({ ops: OPS, pure: true });
     let fixed = 0;
+    let regions = 0;
     fc.assert(
       fc.property(term, contexts, (doc, list) => {
         const plan = prepareTuned(machine, doc, { after: 2 });
+        const generated = prepareTuned(machine, doc, { after: 2, regions: jsRegions });
         const reference = prepare(machine, doc, { fold: false });
-        for (const each of list) expect(plan.evaluate(each)).toEqual(reference.evaluate(each));
+        for (const each of list) {
+          expect(plan.evaluate(each)).toEqual(reference.evaluate(each));
+          expect(generated.evaluate(each)).toEqual(reference.evaluate(each));
+        }
+        regions += generated.profile().regions;
         const reads = (evaluate: (options: { readonly reads: Read[] }) => Result): readonly Read[] => {
           const out: Read[] = [];
           evaluate({ reads: out });
@@ -177,6 +184,85 @@ describe("a plan that tunes itself", () => {
       { numRuns: scaled(200), seed: seedAt(310) },
     );
     expect(fixed).toBeGreaterThan(50);
+    expect(regions).toBeGreaterThan(20);
+  });
+
+  /** A compiler of regions that keeps the text of each function that it makes. */
+  const kept = (): { readonly regions: RegionCompiler; readonly texts: string[] } => {
+    const texts: string[] = [];
+    return { regions: regionsWith((params, body) => (texts.push(body), makeFunction(params, body))), texts };
+  };
+
+  /** This function gives the count of the references with a quick read in the text of a region. */
+  const quickReads = (text: string): number => text.split("break b").length - 1;
+
+  /** A branch that adds one to a name, and a branch that multiplies three times. */
+  const BRANCH = { type: "if", value: { test: ref("names", "warm"), then: op("add", ref("names", "n"), 1), else: op("mul", ref("names", "n"), op("mul", ref("names", "n"), ref("names", "n"))) } };
+  const branchAt = (warm: boolean, n: unknown): Context => context({ names: { warm, n } });
+
+  it("[TUNE.REGION] generated code has the hot parts only, and a branch that no evaluation took keeps its closures", () => {
+    const machine = formulaMachine({ ops: OPS, pure: true });
+    const all = kept();
+    prepare(machine, BRANCH, { regions: all.regions });
+    const hot = kept();
+    const plan = prepareTuned(machine, BRANCH, { after: 20, regions: hot.regions });
+    for (let n = 0; n < 20; n += 1) expect(plan.evaluate(branchAt(true, n))).toEqual(ok(n + 1));
+    expect([hot.texts.length, plan.profile().regions]).toEqual([0, 0]);
+    expect(plan.evaluate(branchAt(true, 4))).toEqual(ok(5));
+    expect([all.texts.length, hot.texts.length, plan.profile().regions]).toEqual([1, 1, 1]);
+    // The cold branch has two operations and three reads. The region of the counts has one call of its closure instead.
+    expect(hot.texts[0]?.length).toBeLessThan((all.texts[0]?.length ?? 0) * 0.6);
+    expect(plan.evaluate(branchAt(false, 3))).toEqual(ok(27));
+    expect(plan.evaluate(branchAt(false, undefined))).toEqual(prepare(machine, BRANCH).evaluate(branchAt(false, undefined)));
+    // One evaluation of ten is the least share, and one of twenty is below it.
+    for (const [cold, reads] of [[2, 5], [1, 2]] as const) {
+      const own = kept();
+      const mixed = prepareTuned(machine, BRANCH, { after: 20, regions: own.regions });
+      for (let n = 0; n < 21; n += 1) mixed.evaluate(branchAt(n >= cold, n));
+      expect(own.texts.map(quickReads)).toEqual([reads]);
+    }
+  });
+
+  it("[TUNE.REGION] a reference that gave no primitive value keeps its closure, and a plan with no hot part of two documents has no region", () => {
+    const machine = formulaMachine({ ops: OPS, pure: true });
+    const doc = op("add", op("size", ref("names", "list")), ref("names", "n"));
+    const own = kept();
+    const plan = prepareTuned(machine, doc, { after: 3, regions: own.regions });
+    for (let n = 0; n < 4; n += 1) expect(plan.evaluate(context({ names: { list: [n], n } }))).toEqual(ok(n + 1));
+    // The quick read has a block for each reference. Only the number has one.
+    expect(own.texts.map(quickReads)).toEqual([1]);
+    expect(plan.evaluate(context({ names: { list: 7, n: 2 } }))).toEqual(ok(2));
+    const alone = prepareTuned(machine, op("size", ref("names", "list")), { after: 1, regions: own.regions });
+    for (let n = 0; n < 2; n += 1) alone.evaluate(context({ names: { list: [n, n] } }));
+    expect([alone.stage, alone.profile().regions]).toEqual(["tuned", 0]);
+  });
+
+  it("[TUNE.REGION] a host gives the counts of one plan to prepare, and a place without counts goes to the compiler", () => {
+    const machine = formulaMachine({ ops: OPS, pure: true });
+    const plan = prepareTuned(machine, BRANCH, { after: 50 });
+    for (let n = 0; n < 10; n += 1) plan.evaluate(branchAt(true, n));
+    // The counts are JSON, thus a host can store them.
+    const stored = JSON.parse(JSON.stringify(plan.profile())) as TuneProfile;
+    const textsOf = (regions: (own: RegionCompiler) => RegionCompiler): readonly string[] => {
+      const own = kept();
+      const made = prepare(machine, BRANCH, { regions: regions(own.regions) });
+      expect([made.evaluate(branchAt(true, 1)), made.evaluate(branchAt(false, 2))]).toEqual([ok(2), ok(8)]);
+      return own.texts;
+    };
+    const all = textsOf((own) => own);
+    expect(textsOf((own) => hotRegions(own, stored))[0]?.length).toBeLessThan(all[0]?.length ?? 0);
+    expect(textsOf((own) => hotRegions(own, stored, 0))).toEqual(all);
+    expect(textsOf((own) => hotRegions(own, stored, 11))).toEqual([]);
+    expect(textsOf((own) => hotRegions(own, { evaluations: 10, parts: [] }))).toEqual(all);
+  });
+
+  it("[TUNE.REGION] a host that refuses generated code gets the closures, and the plan has no region", () => {
+    const refuses = regionsWith(() => {
+      throw new EvalError("refused");
+    });
+    const plan = prepareTuned(formulaMachine({ ops: OPS, pure: true }), PRICE, { after: 2, regions: refuses });
+    for (let index = 0; index < 5; index += 1) expect(plan.evaluate(at(index, { rate: index, tax: 3 }))).toEqual(ok(index * 4));
+    expect(plan.profile()).toMatchObject({ regions: 0 });
   });
 
   it("[TUNE.SAME] the standard machine gives the same results and effects on generated documents, before and after the change", () => {
@@ -258,7 +344,7 @@ describe("the telemetry of a plan that tunes itself", () => {
     parent.end();
     const spans = (await capture.spans()).filter((span) => span.name === TUNE_SPAN);
     expect(spans).toHaveLength(1);
-    expect(spans[0]?.attributes).toEqual({ [TUNE_ATTRIBUTES.outcome]: "fixed", [TUNE_ATTRIBUTES.evaluations]: 2, [TUNE_ATTRIBUTES.parts]: 5, [TUNE_ATTRIBUTES.hot]: 1, [TUNE_ATTRIBUTES.fixed]: 1 });
+    expect(spans[0]?.attributes).toEqual({ [TUNE_ATTRIBUTES.outcome]: "fixed", [TUNE_ATTRIBUTES.evaluations]: 2, [TUNE_ATTRIBUTES.parts]: 5, [TUNE_ATTRIBUTES.hot]: 1, [TUNE_ATTRIBUTES.fixed]: 1, [TUNE_ATTRIBUTES.regions]: 0 });
     expect(spans[0]?.spanContext().traceId).toBe(parent.spanContext().traceId);
     const points = (await capture.metricPoints()).filter((point) => point.name === TUNE_DURATION);
     expect(points.map((point) => point.attributes)).toEqual([{ [TUNE_ATTRIBUTES.outcome]: "fixed" }]);

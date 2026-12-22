@@ -7,7 +7,8 @@
  * the option `fixed` of `prepare`, so the pure parts that read only such names fold (PLAN.FIXED). A folded part compares
  * the value of its names at each evaluation, so another value gives the code without the fold and the same result.
  *
- * The counts stay after the change. `hotParts` names the hot parts from them, for a compiler of hot regions.
+ * The counts stay after the change. `hotParts` names the hot parts from them. With the option `regions`, the faster plan
+ * writes generated JavaScript only for the parts that the counts select (`hotRegions`, D380).
  * The main entry does not import this module, so a plan of `prepare` has no counter and no cost.
  */
 
@@ -24,8 +25,10 @@ import {
   prepare,
   type PrepareOptions,
   prepareWatched,
+  type RegionCompiler,
 } from "./evaluate.ts";
 import type { Result } from "./errors.ts";
+import { kitCodeOf } from "./formula.ts";
 import type { Key } from "./doc.ts";
 import { observeTune } from "./tune-telemetry.ts";
 
@@ -40,7 +43,10 @@ export type Shape = (typeof SHAPES)[number];
 /** The count of evaluations before the change to the faster plan, when the options give none. */
 export const TUNE_AFTER = 100;
 
-/** The options of a plan that tunes itself. It always folds, and it has no trace. */
+/**
+ * The options of a plan that tunes itself. It always folds, and it has no trace. The faster plan gives the compiler of the
+ * option `regions` only the parts that the counts select (`hotRegions`).
+ */
 export interface TuneOptions extends Omit<PrepareOptions, "trace" | "fold"> {
   /** The count of evaluations with counters: a whole number, 1 or more. The default is `TUNE_AFTER`. */
   readonly after?: number;
@@ -80,6 +86,8 @@ export interface TuneProfile {
   readonly names: readonly NameCounts[];
   /** The names that the faster plan has as fixed names. The list is empty before the change. */
   readonly fixed: readonly string[];
+  /** The count of the regions of generated code in the faster plan. It is 0 before the change and without the option `regions`. */
+  readonly regions: number;
 }
 
 /** A plan that tunes itself. It gives the results of the plan of `prepare` at each evaluation. */
@@ -215,6 +223,44 @@ export function hotParts(profile: TuneProfile, least: number = Math.max(1, profi
   return parts.filter((part, index) => part.calls >= least && part.calls > callsAround(index)).sort((a, b) => b.calls - a.calls);
 }
 
+/** The kinds that the quick read of a region gives. A value of each other kind takes the closure of its reference (PLAN.REGION-READ). */
+const QUICK_SHAPES: ReadonlySet<Shape> = new Set(["null", "boolean", "number", "text"]);
+
+/** The least share of the evaluations that reach a part in a region. A colder part keeps its closure. */
+const REGION_SHARE = 0.1;
+
+/**
+ * This function gives a compiler of regions that reads the counts of a plan (TUNE.REGION, D380). A document goes in a
+ * region only when these conditions are true. Each other document keeps its closure, thus the results do not change.
+ *
+ * - The part has `least` calls or more. Thus a branch that no evaluation takes costs no generated code.
+ * - A reference gave a value that the quick read of a region knows: `null`, a boolean, a number or a text.
+ * - A document with parts has one part or more in the region. A document alone gains nothing from a new function.
+ *
+ * A host can keep the counts of one plan and give the compiler to `prepare` in another process. A place that the counts do not
+ * have goes to the given compiler.
+ *
+ * @param compiler - The compiler of regions, for example `jsRegions`.
+ * @param profile - The counts of a plan of the same document.
+ * @param least - The least count of calls of a part in a region. The default is a tenth of the evaluations, and 1 or more.
+ * @returns The compiler, for the option `regions` of `prepare`.
+ */
+export function hotRegions(compiler: RegionCompiler, profile: Pick<TuneProfile, "evaluations" | "parts">, least: number = Math.max(1, profile.evaluations * REGION_SHARE)): RegionCompiler {
+  const counts = new Map(profile.parts.map((part) => [JSON.stringify(part.place), part]));
+  return {
+    ...compiler,
+    join: (evaluator, input, parts) => {
+      const own = counts.get(JSON.stringify(input.place));
+      if (own !== undefined) {
+        if (own.calls < least) return undefined;
+        if (own.calls > 0 && kitCodeOf(evaluator)?.name === "formula.ref" && !own.gives.some((shape) => QUICK_SHAPES.has(shape))) return undefined;
+      }
+      if (parts.length > 0 && parts.every((part) => part === undefined)) return undefined;
+      return compiler.join(evaluator, input, parts);
+    },
+  };
+}
+
 /** The object of a plan that tunes itself. */
 class SelfTuned implements TunedPlan {
   readonly machine: Machine;
@@ -226,6 +272,7 @@ class SelfTuned implements TunedPlan {
   private left: number;
   private evaluations = 0;
   private fixed: readonly string[] = [];
+  private regions = 0;
   private readonly counters = new Counters();
   /** The function that makes the faster plan. The object drops it after the change, thus it does not keep the document. */
   private faster: (() => void) | undefined;
@@ -234,10 +281,11 @@ class SelfTuned implements TunedPlan {
     this.machine = machine;
     this.left = after;
     this.plan = prepareWatched(machine, doc, options, this.counters.watch);
+    const { regions } = options;
     this.faster = () => {
       const found = this.counters.fixed(after);
       const names = { ...Object.fromEntries(found), ...options.fixed?.names };
-      this.plan = prepare(machine, doc, { ...options, fixed: { names } });
+      this.plan = prepare(machine, doc, { ...options, fixed: { names }, ...(regions === undefined ? {} : { regions: this.counted(hotRegions(regions, this.profile())) }) });
       this.fixed = [...found.keys()];
       for (const state of this.counters.names.values()) state.value = undefined;
     };
@@ -245,6 +293,18 @@ class SelfTuned implements TunedPlan {
 
   get root(): CompiledPart {
     return this.plan.root;
+  }
+
+  /** This function counts the regions of a compiler. A node that keeps its closure is not a region. */
+  private counted(compiler: RegionCompiler): RegionCompiler {
+    return {
+      ...compiler,
+      code: (node, machine) => {
+        const code = compiler.code(node, machine);
+        if (code !== node.code) this.regions += 1;
+        return code;
+      },
+    };
   }
 
   /** This function gives the plan of the next evaluations, and it counts them. The change comes before the evaluation. */
@@ -257,7 +317,7 @@ class SelfTuned implements TunedPlan {
     }
     observeTune(this.faster, () => {
       const profile = this.profile();
-      return { evaluations: this.evaluations, parts: profile.parts.length, hot: hotParts(profile).length, fixed: this.fixed.length };
+      return { evaluations: this.evaluations, parts: profile.parts.length, hot: hotParts(profile).length, fixed: this.fixed.length, regions: this.regions };
     });
     this.faster = undefined;
     this.stage = "tuned";
@@ -289,6 +349,7 @@ class SelfTuned implements TunedPlan {
       parts: parts.map(({ place, calls, errors, gives }, index) => ({ place, calls, errors, takes: (own[index] ?? []).map((inner) => shapesOf(parts[inner]?.gives ?? 0)), gives: shapesOf(gives) })),
       names: [...names.values()].map(({ name, calls, kinds, same }) => ({ name, calls, kinds: shapesOf(kinds), same: same && calls > 0 })),
       fixed: this.fixed,
+      regions: this.regions,
     };
   }
 }

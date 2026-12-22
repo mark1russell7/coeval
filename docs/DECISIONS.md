@@ -8853,4 +8853,25 @@ Thus the counters cost a host with one formula approximately 18 % after the chan
 
 **SemVer.** PATCH: a new entry, and no change of the main entry.
 
-**What is left.** The compiler of generated JavaScript for hot regions is K15. It reads `hotParts` and the kinds when it is in the kernel.
+**What was left.** The compiler of generated JavaScript for hot regions (K15, D316) reads the counts since D380.
+
+## D380 (2026-12-22): generated code reads the counts of a plan
+
+**Context.** K16 and K15, from R1 (P5 and P6). `jsRegions` writes code for each document of a plan, also for a branch that no evaluation takes. `prepareTuned` has the counts of each part, and nothing read them.
+
+**Decision.** The entry `/tune` has `hotRegions(compiler, profile, least)`. It gives a compiler of regions that refuses the cold parts. `prepareTuned` uses it for its faster plan when the host gives the option `regions`.
+
+- **A part needs calls.** The least count is a tenth of the evaluations. A colder part is one call of its closure in the text of the region.
+- **A reference needs a value that the quick read knows.** A reference that gave only lists, records or functions always leaves the quick read, thus the read is lost work.
+- **A document with parts needs a part in the region.** A new function for one document alone gives no gain.
+- **The host can keep the counts.** A profile is JSON, and a second process gives it to `prepare` with the same document. The places connect the two. A place that the counts do not have goes to the given compiler.
+
+**Why the results stay the same.** A compiler of regions can refuse each document, and the closure is the definition (D316). The generated documents of TUNE.SAME compare a tuned plan with `jsRegions` to a plan without folds.
+
+**The speed gate.** `bench/tune.ts` has a third rung: a formula with a hot branch and a cold branch. The limit of the ratio to the plan of `prepare` is 0.4. Three local measures gave 0.21 to 0.23.
+
+**Telemetry.** The span `coeval.tune` has the count of the regions, and the profile has it too.
+
+**Alternatives.** Generated code by default stops at a content security policy, thus the host gives the compiler. Generated code only at the places of `hotParts` also compiles the cold branches inside a hot part.
+
+**SemVer.** PATCH: a new function of an entry.
