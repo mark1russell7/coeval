@@ -482,8 +482,30 @@ export interface RefUse {
   readonly root: string;
   /** `false` when a kind around the reference binds its first name. A reference to another root is free. */
   readonly free: boolean;
+  /**
+   * The place of the document that binds the first name (STATIC.BINDING). A free reference has none. For a sequence, it is
+   * the nearest earlier step that gives the name. For a name with a part of its own, for example a binding of `let`,
+   * it is that part. For each other name, for example `payload` in a clause of `handle`, it is the document of the kind
+   * with the scope rule.
+   */
+  readonly binding?: readonly Key[] | undefined;
   /** `true` when the reference is an address: its position declares it. An address does not read a value. */
   readonly address: boolean;
+}
+
+/**
+ * This function finds the place of the document that binds a name for a visit. It goes from the visit to the root, and
+ * the first kind with the name in its scope rules answers.
+ */
+function bindingOf(visit: DocVisit, name: string): readonly Key[] | undefined {
+  let here: DocVisit | undefined = visit;
+  while (here !== undefined) {
+    const { scope, part, parent } = here as Visit;
+    const path = scope?.binder(part, name);
+    if (path !== undefined && parent !== undefined) return [...parent.place, ...path];
+    here = parent;
+  }
+  return undefined;
 }
 
 /**
@@ -509,10 +531,11 @@ export function refsOf(world: World, doc: unknown, options: WalkOptions = {}): r
       const root = typeof path[0] === "string" ? path[0] : "";
       const first = path[1];
       const bound = root === "names" && isKey(first) && v.names.has(String(first));
-      // The place and the path of a reference are made only when a reader asks for them.
+      // The place, the path and the binding of a reference are made only when a reader asks for them.
       const use = { path, root, free: !bound, address: v.address === true } as RefUse;
       Object.defineProperty(use, "place", { enumerable: true, get: () => v.place });
       Object.defineProperty(use, "at", { enumerable: true, get: () => v.at });
+      Object.defineProperty(use, "binding", { enumerable: true, get: () => (bound ? bindingOf(v, String(first)) : undefined) });
       Object.defineProperty(use, "visit", { enumerable: false, value: v });
       out.push(use);
       return undefined;

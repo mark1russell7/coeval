@@ -30,7 +30,7 @@ export interface PictureProps {
  */
 export default function Picture({ doc, names = NO_NAMES, evaluated = true, arrows = true, selected, onSelect }: PictureProps) {
   const box = useRef<HTMLDivElement>(null);
-  const refLinks = useMemo(() => links(doc), [doc]);
+  const refLinks = useMemo(() => links(SITE_WORLD, doc), [doc]);
   const moves = useMemo(() => (arrows ? moveLinks(doc, names, SITE_MACHINE) : []), [doc, names, arrows]);
   const overlay = useMemo<Overlay>(() => {
     if (!evaluated) return { tick: 0, showRungs: false };

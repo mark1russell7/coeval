@@ -57,7 +57,7 @@ const ENTRIES: readonly Entry[] = [
   },
   { id: "name", page: 5, title: "A name tag: a binding for later steps", glyph: () => <View doc={typed("number", 3, { name: "a" })} /> },
   { id: "ref", page: 5, title: "A reference: a path from a root of the context", glyph: () => <View doc={typed("ref", ["names", "a"])} /> },
-  { id: "ref-arrow", page: 5, title: "A dashed blue arrow: from a reference back to the step with its name", glyph: () => <ArrowGlyph move={false} /> },
+  { id: "ref-arrow", page: 5, title: "A dashed blue arrow: from a reference back to the card that gives its name", glyph: () => <ArrowGlyph move={false} /> },
   {
     id: "skipped",
     page: 6,

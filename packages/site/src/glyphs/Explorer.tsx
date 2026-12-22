@@ -119,7 +119,7 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
   const [showRefs, setShowRefs] = useState(true);
   const timer = useRef<number | undefined>(undefined);
   const picture = useRef<HTMLDivElement>(null);
-  const refLinks = useMemo(() => links(doc), [doc]);
+  const refLinks = useMemo(() => links(SITE_WORLD, doc), [doc]);
   const moves = useMemo(() => moveLinks(doc, names, SITE_MACHINE), [doc, names]);
 
   useEffect(() => {

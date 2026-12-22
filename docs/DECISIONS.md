@@ -7790,3 +7790,21 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The Lean job adds approximately 2 minutes to a pull request that changes the kernel. The noise caps of the plan and tree families stay near 30 %, because one noisy job gives each of them (D117). A lower cap and a rule for more runs are decisions of the owner of the gate.
 
 **SemVer.** No export of the package changes.
+
+## D279 (2026-12-22): a reference knows the place of its binding
+
+**Context.** K295. The site found the binding of a reference with its own walk, which knew only `seq`. A reference to `payload` in a clause of `handle` had no arrow, or it had an arrow to an earlier step with the name `payload`. A kind of a host with its own scope rule had no arrow.
+
+**Decision.**
+
+- `RefUse` of `refsOf` has the field `binding`: the place of the document that binds the first name (STATIC.BINDING). A free reference has none.
+- In a sequence, the binding is the nearest earlier step that gives the name. The name `last` comes from the step before.
+- A name with a part of its own, for example a binding of `let`, has the place of that part. Each other name has the place of the document whose kind has the scope rule. An example is `payload`.
+- The layer of the scope rules finds the binding with a binary search, and only when a reader asks for it. Thus the walk stays linear (D201).
+- The explorer, the picture and the playground draw their arrows from `refsOf`. The site has no scope rule of its own.
+
+**Alternatives.** A second function `bindingOf(world, doc, place)`. It makes a walk for each reference. A path into the data of the value, for example to the text in `params` of `fn`. A place is always the place of a document, thus a path to data needs a second form.
+
+**Limits.** The binding of a parameter of `fn` is the document of the `fn`, not the item of its list. Host code that binds a name without a scope rule gives no binding, as `check` finds no such name.
+
+**SemVer.** PATCH before 1.0.0: a new field of a result.

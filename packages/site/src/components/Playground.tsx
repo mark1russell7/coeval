@@ -133,7 +133,7 @@ export default function Playground() {
     onSelect: (path) => setSelected(path),
   };
 
-  const refLinks = useMemo(() => links(doc), [doc]);
+  const refLinks = useMemo(() => links(SITE_WORLD, doc), [doc]);
   const moves = useMemo(() => moveLinks(doc, names, SITE_MACHINE), [doc, names]);
   const node = getAt(doc, selected);
   const envelope = node === undefined ? undefined : fromJson(node);
