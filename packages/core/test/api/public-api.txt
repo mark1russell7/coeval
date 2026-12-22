@@ -506,6 +506,9 @@ type ParsedText: build/query.d.ts#ParsedText
 QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
 QUERY_COLUMN_TYPES: build/query.d.ts#QUERY_COLUMN_TYPES
 QUERY_COMPILE_SPAN: build/query.d.ts#QUERY_COMPILE_SPAN
+QUERY_EXPLAIN_DURATION: build/query.d.ts#QUERY_EXPLAIN_DURATION
+QUERY_EXPLAIN_FAILURE_EVENT: build/query.d.ts#QUERY_EXPLAIN_FAILURE_EVENT
+QUERY_EXPLAIN_SPAN: build/query.d.ts#QUERY_EXPLAIN_SPAN
 QUERY_FORMAT: build/query.d.ts#QUERY_FORMAT
 QUERY_LIVE_DURATION: build/query.d.ts#QUERY_LIVE_DURATION
 QUERY_LIVE_FAILURE_EVENT: build/query.d.ts#QUERY_LIVE_FAILURE_EVENT
@@ -530,6 +533,7 @@ type QueryExpression: build/query.d.ts#QueryExpression
 type QueryField: build/query.d.ts#QueryField
 type QueryFilter: build/query.d.ts#QueryFilter
 type QueryGroup: build/query.d.ts#QueryGroup
+type QueryIndex: build/query.d.ts#QueryIndex
 type QueryJoin: build/query.d.ts#QueryJoin
 type QueryLimits: build/query.d.ts#QueryLimits
 type QueryLink: build/query.d.ts#QueryLink
@@ -558,9 +562,15 @@ type RespelledQuery: build/query.d.ts#RespelledQuery
 SET_OPERATIONS: build/query.d.ts#SET_OPERATIONS
 STORED_QUERY_SCHEMA: build/query.d.ts#STORED_QUERY_SCHEMA
 type SetOperation: build/query.d.ts#SetOperation
+type SqliteExplanation: build/query.d.ts#SqliteExplanation
 type SqliteNames: build/query.d.ts#SqliteNames
 type SqliteParameter: build/query.d.ts#SqliteParameter
+type SqlitePlanFacts: build/query.d.ts#SqlitePlanFacts
+type SqlitePlanRow: build/query.d.ts#SqlitePlanRow
 type SqliteQuery: build/query.d.ts#SqliteQuery
+type SqliteSource: build/query.d.ts#SqliteSource
+type SqliteStep: build/query.d.ts#SqliteStep
+type SqliteStepKind: build/query.d.ts#SqliteStepKind
 type SqliteTableNames: build/query.d.ts#SqliteTableNames
 type StoredQuery: build/query.d.ts#StoredQuery
 type StoredQueryBody: build/query.d.ts#StoredQueryBody
@@ -577,6 +587,7 @@ compileSqlite: build/query.d.ts#compileSqlite
 crossingsOf: build/query.d.ts#crossingsOf
 evaluateQuery: build/query.d.ts#evaluateQuery
 expandQuery: build/query.d.ts#expandQuery
+explainSqlite: build/query.d.ts#explainSqlite
 isCellOf: build/query.d.ts#isCellOf
 joinOfLink: build/query.d.ts#joinOfLink
 linksOfQuery: build/query.d.ts#linksOfQuery
@@ -595,6 +606,9 @@ printSql: build/query.d.ts#printSql
 problemsInText: build/query.d.ts#problemsInText
 readSqliteRows: build/query.d.ts#readSqliteRows
 sqliteCellOf: build/query.d.ts#sqliteCellOf
+sqliteIndexName: build/query.d.ts#sqliteIndexName
+sqliteIndexText: build/query.d.ts#sqliteIndexText
+sqlitePlanText: build/query.d.ts#sqlitePlanText
 tablesOfCatalog: build/query.d.ts#tablesOfCatalog
 tablesOfQuery: build/query.d.ts#tablesOfQuery
 
@@ -3579,6 +3593,15 @@ export declare const QUERY_COLUMN_TYPES: readonly ["text", "number", "date", "ye
 ### build/query.d.ts#QUERY_COMPILE_SPAN
 export declare const QUERY_COMPILE_SPAN = "coeval.query.compile";
 
+### build/query.d.ts#QUERY_EXPLAIN_DURATION
+export declare const QUERY_EXPLAIN_DURATION = "coeval.query.explain.duration";
+
+### build/query.d.ts#QUERY_EXPLAIN_FAILURE_EVENT
+export declare const QUERY_EXPLAIN_FAILURE_EVENT = "coeval.query.explain.failure";
+
+### build/query.d.ts#QUERY_EXPLAIN_SPAN
+export declare const QUERY_EXPLAIN_SPAN = "coeval.query.explain";
+
 ### build/query.d.ts#QUERY_FORMAT
 export declare const QUERY_FORMAT = "query/1";
 
@@ -3714,6 +3737,12 @@ interface QueryGroup {
   readonly totals?: readonly QueryTotal[] | undefined;
   readonly compute?: readonly QueryCompute[] | undefined;
   readonly having?: QueryFilter | undefined;
+}
+
+### build/query.d.ts#QueryIndex
+interface QueryIndex {
+  readonly table: string;
+  readonly columns: readonly string[];
 }
 
 ### build/query.d.ts#QueryJoin
@@ -3874,18 +3903,58 @@ export declare const STORED_QUERY_SCHEMA: Readonly<Record<string, unknown>>;
 ### build/query.d.ts#SetOperation
 type SetOperation = (typeof SET_OPERATIONS)[number];
 
+### build/query.d.ts#SqliteExplanation
+interface SqliteExplanation {
+  readonly steps: readonly SqliteStep[];
+  readonly whole: readonly string[];
+  readonly proposals: readonly QueryIndex[];
+}
+
 ### build/query.d.ts#SqliteNames
 type SqliteNames = ReadonlyMap<string, SqliteTableNames>;
 
 ### build/query.d.ts#SqliteParameter
 type SqliteParameter = string | number;
 
+### build/query.d.ts#SqlitePlanFacts
+interface SqlitePlanFacts {
+  readonly indexes?: readonly QueryIndex[];
+  readonly rows?: ReadonlyMap<string, number>;
+  readonly statistics?: ReadonlyMap<string, string>;
+}
+
+### build/query.d.ts#SqlitePlanRow
+interface SqlitePlanRow {
+  readonly detail: string;
+}
+
 ### build/query.d.ts#SqliteQuery
 interface SqliteQuery {
   readonly text: string;
   readonly parameters: readonly SqliteParameter[];
   readonly columns: readonly QueryColumn[];
+  readonly sources: readonly SqliteSource[];
 }
+
+### build/query.d.ts#SqliteSource
+interface SqliteSource {
+  readonly name: string;
+  readonly table: string;
+  readonly filter: readonly string[];
+  readonly join: readonly string[];
+}
+
+### build/query.d.ts#SqliteStep
+interface SqliteStep {
+  readonly kind: SqliteStepKind;
+  readonly table?: string;
+  readonly index?: QueryIndex;
+  readonly rows?: number;
+  readonly text: string;
+}
+
+### build/query.d.ts#SqliteStepKind
+type SqliteStepKind = "scan" | "index-scan" | "search" | "own-index" | "sort";
 
 ### build/query.d.ts#SqliteTableNames
 interface SqliteTableNames {
@@ -3957,6 +4026,9 @@ export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string
 ### build/query.d.ts#expandQuery
 export declare function expandQuery(value: unknown, catalog: QueryCatalog): RespelledQuery<QueryDocument>;
 
+### build/query.d.ts#explainSqlite
+export declare function explainSqlite(sql: SqliteQuery, plan: readonly SqlitePlanRow[], names: SqliteNames, facts?: SqlitePlanFacts): SqliteExplanation;
+
 ### build/query.d.ts#isCellOf
 export declare function isCellOf(type: QueryColumnType, value: unknown): value is QueryCell;
 
@@ -4010,6 +4082,15 @@ export declare function readSqliteRows(columns: readonly QueryColumn[], rows: re
 
 ### build/query.d.ts#sqliteCellOf
 export declare function sqliteCellOf(type: QueryColumnType, value: unknown): SqliteParameter | null;
+
+### build/query.d.ts#sqliteIndexName
+export declare function sqliteIndexName(index: QueryIndex, names: SqliteNames): string;
+
+### build/query.d.ts#sqliteIndexText
+export declare function sqliteIndexText(index: QueryIndex, names: SqliteNames): string;
+
+### build/query.d.ts#sqlitePlanText
+export declare function sqlitePlanText(sql: SqliteQuery): string;
 
 ### build/query.d.ts#tablesOfCatalog
 export declare function tablesOfCatalog(catalog: QueryCatalog, spelling: QuerySpelling): QueryTables;

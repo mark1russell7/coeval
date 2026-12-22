@@ -350,6 +350,8 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K360 | A live query of `/query` (D362): `liveQuery` keeps the result of a document while the rows change, and each change gives the rows that leave a place and those that get one. The position of a log makes each change count one time. Tests: QUERY.LIVE-SAME, QUERY.LIVE-PATCH, QUERY.LIVE-WORK, QUERY.LIVE-SPAN. | done | K306, S3c |
 | K361 | A derivative for `distinct` and for the set operations of a live query. Today such a query evaluates in full for each change (D362). | later | K360 |
 | K362 | A speed record of a live query in the bench: one change against a full evaluation at three sizes of a table. The work gate QUERY.LIVE-WORK counts comparisons only. | later | K360 |
+| K363 | The indexes and the plan of a query in SQLite (D363): `sqliteIndexText`, `explainSqlite` with its steps in plain words, and a proposal of an index. SQLite finds the rows of a range in an index. Tests: QUERY.INDEX-READ, QUERY.INDEX-NAME, QUERY.EXPLAIN, QUERY.EXPLAIN-SPAN. | done | K308 |
+| K364 | An index proposal for the conditions of an `$or`: one index for each part. SQLite reads two indexes for such a filter. | later | K363 |
 
 ## The kits
 

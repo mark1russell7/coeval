@@ -241,6 +241,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D360 | The scheduler of the runner takes the cron functions as a port. Each due time starts one run, and the builder shows the next starts of a schedule (W21). |
 | D361 | A named group of jobs repeats as one unit until a condition. Each pass has its own job instances, and the needs of the jobs keep no cycle (W49). |
 | D362 | A live query keeps its result by change. Each total has a derivative, the change gives the rows that enter and leave, and the reference evaluator is its oracle. |
+| D363 | A query of SQLite finds its rows in an index, also for a range. Its plan is a list of steps in plain words, with a proposal of an index for each table that it reads as a whole. |
 
 ## Open
 

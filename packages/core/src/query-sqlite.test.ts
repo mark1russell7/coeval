@@ -61,10 +61,11 @@ function rowsOf(result: query1.QueryResult): readonly Row[] {
 }
 
 /** This function runs a document in a new database in memory. */
-function inSqlite(query: unknown, tables: ReadonlyMap<string, query1.QueryTableData>, names = storedNames(fieldsOf(tables))): ReturnType<typeof sqliteResult> {
+function inSqlite(query: unknown, tables: ReadonlyMap<string, query1.QueryTableData>, names = storedNames(fieldsOf(tables)), indexed = false): ReturnType<typeof sqliteResult> {
   const db = openDatabase(":memory:");
   try {
     load(db, tables, names);
+    if (indexed) for (const [table, { fields }] of tables) for (const column of ["_id", ...fields.map(({ name }) => name)]) db.exec(query1.sqliteIndexText({ table, columns: [column] }, names));
     return sqliteResult(db, query, tables, names);
   } finally {
     db.close();
@@ -157,7 +158,9 @@ function expectSameRows(query: query1.QueryDocument, tables: ReadonlyMap<string,
   const { limit: _, ...unlimited } = keyed;
   const [limited, full] = [query1.evaluateQuery(keyed, tables, filters), query1.evaluateQuery(unlimited, tables, filters)];
   const names = storedNames(fieldsOf(tables));
-  const [mine, own] = [inSqlite(keyed, tables, names), inSqlite(query, tables, names)];
+  // One half of the documents has an index on each column. An index changes the plan, and it does not change the rows.
+  const indexed = JSON.stringify(query).length % 2 === 0;
+  const [mine, own] = [inSqlite(keyed, tables, names, indexed), inSqlite(query, tables, names)];
   if (!limited.ok || !full.ok || !mine.ok || !own.ok) throw new Error(JSON.stringify([limited, full, mine, own]));
   expect(own.columns).toEqual(plain.columns);
   expect(own.rows.length).toBe(plain.rows.length);

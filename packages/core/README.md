@@ -319,6 +319,19 @@ if (compiled.ok) {
 
 SQLite gives the rows of the evaluator, except for the parts that differ by design. These parts are the order of ties, the collation of text and the last bits of a sum with a fraction. A stored cell of a wrong type and the limits also differ. The module comment of `query-sqlite.ts` tells each one.
 
+`explainSqlite` tells how SQLite runs a query, in plain words (D363). It proposes an index for each table that SQLite reads as a whole:
+
+```ts
+import { explainSqlite, sqliteIndexText, sqlitePlanText } from "@mark1russell7/coeval/query";
+
+const plan = db.prepare(sqlitePlanText(compiled.sql)).all(...compiled.sql.parameters);
+const explained = explainSqlite(compiled.sql, plan, names, { rows: new Map([["orders", 1200]]) });
+explained.steps[0]?.text; // => 'Read each row of "orders" (1,200 rows).'
+for (const index of explained.proposals) db.exec(sqliteIndexText(index, names));
+```
+
+A host that made indexes gives them in `indexes`, and each step then names its index. With the statistics of `ANALYZE`, a step also has the mean count of rows for each value.
+
 A join through a `ref` column reads the columns of the linked row:
 
 ```ts
@@ -395,6 +408,8 @@ Each change between names and ids makes one span and one point of the histogram 
 | `parseSql`, `printSql`, `parsePipeline`, `printPipeline` | The text forms |
 | `problemsInText`, `QueryTextProblem`, `TextPlace` | The place in a text of each problem of its document |
 | `compileSqlite`, `SqliteNames`, `SqliteQuery` | The SQL text for SQLite, with parameters and the stored names of a name map |
+| `sqliteIndexText`, `sqliteIndexName` | The SQL and the name of an index |
+| `sqlitePlanText`, `explainSqlite` | The question for the plan of SQLite, and the plan in plain words with its proposals of indexes |
 | `sqliteCellOf`, `readSqliteRows` | The stored form of a cell, and the rows of the evaluator from the rows of SQLite |
 | `bindQuery`, `nameQuery`, `StoredQuery`, `NamedQuery`, `QueryStep` | The stored form of a query with ids, the form with the current names, and a step along a link |
 | `expandQuery`, `tablesOfCatalog` | The plain joins of a query with steps, and the fields of the tables of a catalog, with names or with ids |

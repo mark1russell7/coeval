@@ -71,6 +71,7 @@ import {
   type QueryTotal,
   type SetOperation,
 } from "./query-document.ts";
+import { sourcesOf } from "./query-sqlite-keys.ts";
 import { compileSpan } from "./query-telemetry.ts";
 
 /** The stored names of one table. The catalog of the store gives them. A person does not see them. */
@@ -89,6 +90,18 @@ export type SqliteNames = ReadonlyMap<string, SqliteTableNames>;
 /** One parameter of the SQL text. A yes-no value is `1` or `0`. */
 export type SqliteParameter = string | number;
 
+/** One table that the SQL text reads, by the short name of the text. */
+export interface SqliteSource {
+  /** The short name in the text and in the plan of SQLite, for example `t0`. */
+  readonly name: string;
+  /** The id of the table in the query. */
+  readonly table: string;
+  /** The columns of a good index for the filter: each column with an equality, and then one column with a range or the order. */
+  readonly filter: readonly string[];
+  /** The columns of a good index for the join. The first table of a query has none. */
+  readonly join: readonly string[];
+}
+
 /** The SQL text of a document for SQLite. */
 export interface SqliteQuery {
   /** The SQL text. It has no value and no name of the document. */
@@ -97,6 +110,8 @@ export interface SqliteQuery {
   readonly parameters: readonly SqliteParameter[];
   /** The columns of the result, in the order of the columns of SQLite. */
   readonly columns: readonly QueryColumn[];
+  /** The tables that the text reads, in their order. `explainSqlite` reads a plan with them. */
+  readonly sources: readonly SqliteSource[];
 }
 
 /** The result of a compile: the SQL text, or each problem of the document and of the name map. */
@@ -143,6 +158,7 @@ const finite = (sql: string): string => `(NULLIF(NULLIF(${sql}, 9e999), -9e999) 
 /** The parts of one compile. The text grows from left to right, thus `parameters` keeps the order of the `?` marks. */
 class SqliteCompile {
   readonly parameters: SqliteParameter[] = [];
+  readonly sources: SqliteSource[] = [];
   private readonly layers: string[] = [];
   private columns = 0;
 
@@ -164,8 +180,11 @@ class SqliteCompile {
   }
 
   /** The first layer: the tables with their joins. Each column of each table gets a new name. */
-  private tables(query: QueryBody, tables: QueryTables, names: SqliteNames, scope: Map<string, string>): string {
+  private tables(query: QueryBody, tables: QueryTables, names: SqliteNames, scope: Map<string, string>, order: string | undefined): string {
     const refs: readonly QueryTable[] = [query.from, ...(query.joins ?? [])];
+    // Each table of the text has its own short name, also in the queries of `sets`. Thus a step of a plan names one table.
+    const short = refs.map((_, i) => `t${this.sources.length + i}`);
+    this.sources.push(...sourcesOf(query, short, order));
     const stored = new Map<string, string>();
     const items: string[] = [];
     for (const [i, ref] of refs.entries()) {
@@ -173,17 +192,17 @@ class SqliteCompile {
       const alias = aliasOf(ref);
       const columns = [[ROW_ID_COLUMN, own.id] as const, ...columnsOfTable(tables.get(ref.table)!).map(({ name }) => [name, own.fields[name]!] as const)];
       for (const [name, column] of columns) {
-        const source = `t${i}.${quoted(column)}`;
+        const source = `${short[i]!}.${quoted(column)}`;
         const fresh = this.fresh();
         stored.set(`${alias}.${name}`, source);
         scope.set(`${alias}.${name}`, fresh);
         items.push(`${source} AS ${fresh}`);
       }
     }
-    let from = `${quoted(names.get(query.from.table)!.table)} AS t0`;
+    let from = `${quoted(names.get(query.from.table)!.table)} AS ${short[0]!}`;
     for (const [i, join] of (query.joins ?? []).entries()) {
       const on = join.on.map((pair) => `${stored.get(pair.left)!} = ${stored.get(pair.right)!}`);
-      from += ` ${JOIN_WORDS[join.kind ?? "inner"]} ${quoted(names.get(join.table)!.table)} AS t${i + 1} ON ${on.join(" AND ")}`;
+      from += ` ${JOIN_WORDS[join.kind ?? "inner"]} ${quoted(names.get(join.table)!.table)} AS ${short[i + 1]!} ON ${on.join(" AND ")}`;
     }
     return this.layer(`SELECT ${items.join(", ")} FROM ${from}`);
   }
@@ -214,8 +233,18 @@ class SqliteCompile {
     return value === null ? `(${column} IS NULL)` : `(${column} IS ${this.value(value as QueryCell)})`;
   }
 
-  /** This function gives the SQL of the condition of one column. The SQL is 0 or 1. */
-  private condition(column: string, condition: unknown): string {
+  /** This function gives the SQL that keeps the rows with one of some values. SQLite finds the rows of an `IN` in one step of an index. */
+  private oneOf(column: string, list: readonly unknown[]): string {
+    const values = list.filter((one) => one !== null).map((one) => this.value(one as QueryCell));
+    const parts = [...(values.length > 0 ? [`${column} IN (${values.join(", ")})`] : []), ...(values.length < list.length ? [`${column} IS NULL`] : [])];
+    return parts.length === 0 ? "0" : `(${parts.join(" OR ")})`;
+  }
+
+  /**
+   * This function gives the SQL of the condition of one column. With `exact`, the SQL is 0 or 1.
+   * Else a comparison with no value can be `NULL`, and `WHERE` drops that row too. SQLite then finds the rows of the comparison in an index.
+   */
+  private condition(column: string, condition: unknown, exact: boolean): string {
     if (typeof condition !== "object" || condition === null) return this.equal(column, condition);
     const parts = Object.entries(condition).map(([operator, operand]) => {
       switch (operator) {
@@ -226,25 +255,28 @@ class SqliteCompile {
         case "$in":
         case "$nin": {
           const list = operand as readonly unknown[];
+          if (operator === "$in" && !exact) return this.oneOf(column, list);
           const any = list.length === 0 ? "0" : `(${list.map((one) => this.equal(column, one)).join(" OR ")})`;
           return operator === "$in" ? any : `(NOT ${any})`;
         }
         case "$exists":
           return `(${column} IS ${operand === true ? "NOT NULL" : "NULL"})`;
         case "$not":
-          return `(NOT ${this.condition(column, operand)})`;
-        default:
-          return `COALESCE(${column} ${ORDER_SIGNS[operator]!} ${this.value(operand as QueryCell)}, 0)`;
+          return `(NOT ${this.condition(column, operand, true)})`;
+        default: {
+          const compare = `${column} ${ORDER_SIGNS[operator]!} ${this.value(operand as QueryCell)}`;
+          return exact ? `COALESCE(${compare}, 0)` : `(${compare})`;
+        }
       }
     });
     return `(${parts.join(" AND ")})`;
   }
 
-  /** This function gives the SQL of a filter. The SQL is 0 or 1. */
-  private filter(filter: QueryFilter, scope: ReadonlyMap<string, string>): string {
+  /** This function gives the SQL of a filter. With `exact`, the SQL is 0 or 1, because a `NOT` reads it. */
+  private filter(filter: QueryFilter, scope: ReadonlyMap<string, string>, exact = false): string {
     const parts = Object.entries(filter).map(([key, condition]) => {
-      if (key !== "$and" && key !== "$or" && key !== "$nor") return this.condition(scope.get(key)!, condition);
-      const list = (condition as readonly QueryFilter[]).map((one) => this.filter(one, scope));
+      if (key !== "$and" && key !== "$or" && key !== "$nor") return this.condition(scope.get(key)!, condition, exact);
+      const list = (condition as readonly QueryFilter[]).map((one) => this.filter(one, scope, exact || key === "$nor"));
       if (key === "$and") return `(${list.join(" AND ")})`;
       const any = `(${list.join(" OR ")})`;
       return key === "$or" ? any : `(NOT ${any})`;
@@ -284,9 +316,9 @@ class SqliteCompile {
   }
 
   /** This function adds the layers of one query, and gives its last layer and the name of each column of the query in it. */
-  private body(query: QueryBody, tables: QueryTables, names: SqliteNames): { readonly last: string; readonly scope: ReadonlyMap<string, string> } {
+  private body(query: QueryBody, tables: QueryTables, names: SqliteNames, order?: string): { readonly last: string; readonly scope: ReadonlyMap<string, string> } {
     let scope = new Map<string, string>();
-    let last = this.tables(query, tables, names, scope);
+    let last = this.tables(query, tables, names, scope, order);
     last = this.compute(last, query.compute ?? [], scope);
     if (query.where !== undefined) last = this.layer(`SELECT * FROM ${last} WHERE ${this.filter(query.where, scope)}`);
     const { group } = query;
@@ -319,7 +351,9 @@ class SqliteCompile {
 
   /** This function gives the SQL text of a good document whose tables each have their stored names. */
   run(query: QueryDocument, sources: readonly (readonly string[])[], tables: QueryTables, names: SqliteNames): string {
-    const first = this.body(query, tables, names);
+    // An index gives the first rows of an order only when no later step needs each row.
+    const early = query.limit !== undefined && query.group === undefined && query.distinct !== true && query.sets === undefined;
+    const first = this.body(query, tables, names, early ? query.order?.[0]?.column : undefined);
     const bodies = [first, ...(query.sets ?? []).map((set) => this.body(set.query, tables, names))];
     const selects = [query, ...(query.sets ?? []).map((set) => set.query)].map((one, i) => {
       const { last, scope } = bodies[i]!;
@@ -374,7 +408,7 @@ export function compileSqlite(value: unknown, tables: QueryTables, names: Sqlite
     const compile = new SqliteCompile();
     const text = compile.run(checked.query, checked.sources, tables, names);
     span.end({ outcome: "done", tables: tablesOfQuery(checked.query).length, parameters: compile.parameters.length });
-    return { ok: true, sql: { text, parameters: compile.parameters, columns: checked.columns } };
+    return { ok: true, sql: { text, parameters: compile.parameters, columns: checked.columns, sources: compile.sources } };
   } catch (error) {
     span.fail(error);
     throw error;

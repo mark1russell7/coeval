@@ -213,6 +213,30 @@ export function observeNames<T>(operation: QueryNameOperation, run: () => T, fac
   });
 }
 
+/** The name of the span of each reading of a plan of SQLite. The attribute `mode` is `whole` when a step reads each row of a table, and else `index`. */
+export const QUERY_EXPLAIN_SPAN = "coeval.query.explain";
+
+/** The name of the histogram of the durations of the readings of a plan, in seconds. The points with the mode `whole` give the rate of the slow plans. */
+export const QUERY_EXPLAIN_DURATION = "coeval.query.explain.duration";
+
+/** The event name of the log record of a reading of a plan that threw. */
+export const QUERY_EXPLAIN_FAILURE_EVENT = "coeval.query.explain.failure";
+
+/** This function observes one reading of a plan of SQLite. */
+export function observeExplain<T extends { readonly steps: readonly unknown[]; readonly whole: readonly unknown[] }>(run: () => T): T {
+  const observed: Observed = {
+    span: QUERY_EXPLAIN_SPAN,
+    duration: [QUERY_EXPLAIN_DURATION, "The duration of each reading of a plan of SQLite."],
+    failure: QUERY_EXPLAIN_FAILURE_EVENT,
+    words: "The reading of a plan of SQLite",
+    point: { [QUERY_ATTRIBUTES.system]: "sqlite" },
+  };
+  return observe(observed, run, ({ steps, whole }) => ({
+    point: { [QUERY_ATTRIBUTES.outcome]: "done", [QUERY_ATTRIBUTES.mode]: whole.length > 0 ? "whole" : "index" },
+    span: { [QUERY_ATTRIBUTES.steps]: steps.length, [QUERY_ATTRIBUTES.tables]: whole.length },
+  }));
+}
+
 /** The name of the span of the start of a live query and of each of its changes. The attribute `operation` is `start` or `change`. */
 export const QUERY_LIVE_SPAN = "coeval.query.live";
 

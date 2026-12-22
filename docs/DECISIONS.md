@@ -7841,3 +7841,28 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - The full new result for each change. Rejected. A page then draws each row again, and the host cannot tell which row is new.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new exports. Before 1.0.0, a feature is a PATCH.
+
+## D363 (2026-12-22): a query of SQLite finds its rows in an index, and its plan is a list of steps in plain words
+
+**Context.** A host keeps its tables in SQLite and runs the text of `compileSqlite`. A table with many rows needs indexes, and a person asks why a query is slow.
+
+A first look at the plans showed a fault. SQLite found the rows of an equality in an index, but it read each row for a range. The text put each comparison in a `COALESCE`, and SQLite has no index for the result of a function.
+
+**The decision.**
+
+- A comparison is in a `COALESCE` only below `$not` or `$nor`. Elsewhere it can be `NULL`, and `WHERE` drops the row then too. A list of values is one `IN`.
+- Each table of a text has its own short name, also in the queries of `sets`. The compile gives these names in `sources`.
+- `sqliteIndexText` gives the SQL of an index. The name of the index is a hash of the stored names, so a rename of a field keeps it.
+- `explainSqlite` reads the rows of `EXPLAIN QUERY PLAN`. Each step has its kind, its table, its index, its count of rows and one sentence.
+- The result names the tables that a step reads as a whole. It proposes one index for each of them, from the filter, the join or the order of the query.
+- The columns with an equality come first in a proposal, and one column with a range is the last. SQLite reads an index from left to right.
+- Each reading of a plan has a span and a point of a histogram. The attribute `mode` tells if a step reads a whole table.
+
+**Limits.** SQLite for Node.js does not give the time of a step. The count of the rows is the measure. A proposal has no column of an `$or`.
+
+**Alternatives.**
+
+- An index on each column. Rejected. Each write then changes each index.
+- A model of the cost in our code. Rejected. SQLite has one, and a host can make the index and read the plan again.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, one new field of `SqliteQuery`, and the same rows. Before 1.0.0, a feature is a PATCH.
