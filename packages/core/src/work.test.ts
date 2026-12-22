@@ -27,7 +27,7 @@ import {
   type Result,
   type TreeContract,
 } from "./index.ts";
-import { RUNTIME, type InputWithRuntime } from "./evaluate.ts";
+import { RUNNING, RUNTIME, type InputWithRuntime } from "./evaluate.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const op = (name: string, ...args: Json[]): Json => ({ type: ["ops", name], value: args });
@@ -280,6 +280,64 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     ).toBe(5);
     // Without the field, the plan has no end. Thus the count goes on, and the limit stops the second use.
     expect(uses({ compile })).toBe(1);
+  });
+
+  it("[WORK.QUIET] a plan of references, literals and choices opens no count, and each other plan opens one", () => {
+    const seen: boolean[] = [];
+    const watched = {
+      get x(): boolean {
+        seen.push(RUNNING.machine !== undefined);
+        return true;
+      },
+    };
+    const opens = (doc: Json): boolean => {
+      seen.length = 0;
+      const result = prepare(machineOf(), doc).evaluate(context({ names: { watched } }));
+      expect(result.ok, JSON.stringify(doc)).toBe(true);
+      expect(seen.length, JSON.stringify(doc)).toBeGreaterThan(0);
+      expect(RUNNING.machine).toBe(undefined);
+      return seen.every((open) => open);
+    };
+    const read = ref("names", "watched", "x");
+    const same = fn(["n"], name("n"));
+    const sum = op("add", 1, 1);
+    const record: Json = { type: "record", value: { a: read, b: 2 } };
+    const and: Json = { type: "and", value: [true, when(read, true, false)] };
+    for (const doc of [read, list(read, 2), record, bind({ a: read }, name("a")), when(read, read, 2), and]) expect(opens(doc), JSON.stringify(doc)).toBe(false);
+    for (const doc of [op("mark", read), list(read, sum), when(read, read, sum), bind({ f: same }, read), call(same, read)]) expect(opens(doc), JSON.stringify(doc)).toBe(true);
+  });
+
+  it("[WORK.QUIET] a quiet plan in an operation of the host has its own count, and the evaluation around it keeps its count", () => {
+    const made = prepare(machineOf(1), fn(["n"], name("n"))).evaluate(context());
+    const f = (made as { readonly value: (n: number) => number }).value;
+    let calls = 0;
+    // The host thing applies a closure of another evaluation at each read of x.
+    const thing = {
+      get x(): number {
+        for (let index = 0; index < calls; index += 1) f(index);
+        return calls;
+      },
+    };
+    const quiet = prepare(machineOf(3), ref("names", "thing", "x"));
+    const read = (count: number): Result => {
+      calls = count;
+      return quiet.evaluate(context({ names: { thing } }));
+    };
+    const hosted = (count: number): Result => {
+      let result: Result = ok(undefined);
+      const inner = (): number => {
+        result = read(count);
+        return 1;
+      };
+      // The outer evaluation has a limit of zero points, thus one point of the inner plan in its count fails it.
+      expect(prepare(formulaMachine({ ops: { inner } }, { maxWork: 0 }), op("inner")).evaluate(context())).toEqual(ok(1));
+      return result;
+    };
+    expect(hosted(3)).toEqual(ok(3));
+    expect(hosted(4)).toMatchObject({ ok: false });
+    // With no evaluation around the plan, each call of the closure is an entry from the host (WORK.AFTER).
+    expect(read(4)).toEqual(ok(4));
+    expect(RUNNING.machine).toBe(undefined);
   });
 
   it("[WORK.PREPARE] prepare does no work of a closure and evaluates no equation of a tree, thus a document past the limit prepares at once", () => {

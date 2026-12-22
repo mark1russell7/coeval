@@ -967,6 +967,14 @@ export interface CompiledEvaluator {
   readonly keeps?: boolean;
 }
 
+/**
+ * A compiled evaluator whose code adds no work and applies no closure (WORK.QUIET). A plan with only such evaluators does
+ * not write the record `RUNNING`. The field is for the evaluators of this package, thus the public type does not have it.
+ */
+export interface QuietEvaluator extends CompiledEvaluator {
+  readonly quiet: true;
+}
+
 /** An evaluator: a function of its input, or a compiler. */
 export type Evaluator = EvalFn | CompiledEvaluator;
 
@@ -2027,6 +2035,8 @@ interface Compiler {
   probe?: Probe;
   /** `true` when a document of this compilation can use its runtime after the end of the evaluation (WORK.KEEPS). */
   keeps?: boolean;
+  /** `true` when a document of this compilation can add work or apply a closure (WORK.QUIET). */
+  counts?: boolean;
 }
 
 function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode, reason: string): Compiled {
@@ -2205,6 +2215,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   // A compiler that throws fails its own document when that document evaluates, with its place (PLAN.FAIL-LATE).
   if (runner !== undefined) {
     c.keeps = true;
+    c.counts = true;
     let inner: RunCode;
     try {
       inner = isCompiledRunner(runner) ? runner.compileRun(input) : interpretRun(runner, input, split.fill, kind?.caps?.some((rule) => rule.rule === "grant") === true);
@@ -2217,6 +2228,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   }
 
   if (!isCompiledEvaluator(evaluator as Evaluator) || (evaluator as CompiledEvaluator).keeps === true) c.keeps = true;
+  if ((evaluator as Partial<QuietEvaluator>).quiet !== true) c.counts = true;
   let inner: Code;
   try {
     inner = isCompiledEvaluator(evaluator as Evaluator) ? (evaluator as CompiledEvaluator).compile(input) : interpret(evaluator as EvalFn, input, split.fill);
@@ -2973,7 +2985,7 @@ export function prepare(machine: Machine, doc: unknown, options: PrepareOptions 
   } catch (error) {
     root = broken(c, doc, [], options.declaredType, error);
   }
-  return new CompiledPlan(machine, c.traced, c.keeps === true ? endingCode(root.code) : root.code, root.run);
+  return new CompiledPlan(machine, c.traced, c.keeps === true ? endingCode(root.code) : root.code, root.run, c.counts === true);
 }
 
 /**
@@ -3006,15 +3018,18 @@ class CompiledPlan implements Plan {
   declare readonly traced: boolean;
   /** The code of the root document. */
   declare readonly code: Code;
+  /** `true` when the evaluation can add work or apply a closure, thus it writes `RUNNING` (WORK.QUIET). */
+  declare readonly counts: boolean;
   /** The steps of a run of the root document. `undefined` gives `runOf(code)` at the first `run`. */
   declare private steps: RunCode | undefined;
   /** The compiled root, after the first read of `root`. */
   declare private part: CompiledPart | undefined;
 
-  constructor(machine: Machine, traced: boolean, code: Code, steps: RunCode | undefined) {
+  constructor(machine: Machine, traced: boolean, code: Code, steps: RunCode | undefined, counts: boolean) {
     this.machine = machine;
     this.traced = traced;
     this.code = code;
+    this.counts = counts;
     this.steps = steps;
     this.part = undefined;
   }
@@ -3032,8 +3047,11 @@ class CompiledPlan implements Plan {
     const machine = this.machine;
     const ctx = rootContext(machine, context);
     const s = new Session(machine, ctx.caps, false, this.traced, evalOptions?.perform, undefined, evalOptions?.effects, readingOf(evalOptions?.reads, ctx));
-    // WORK.CALLER: the lines of `counting` without a closure, because this is the hot path of each plan.
     const outer = RUNNING.machine;
+    // WORK.QUIET: such a plan has nothing to count. In an operation of the host, another evaluation runs, thus the plan
+    // puts its own count there: a closure that a host thing applies does not add to the evaluation around the plan.
+    if (!this.counts && outer === undefined) return this.code(ctx, s);
+    // WORK.CALLER: the lines of `counting` without a closure, because this is the hot path of each plan.
     const spent = RUNNING.work;
     RUNNING.machine = machine;
     RUNNING.work = 0;

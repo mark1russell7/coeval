@@ -7788,13 +7788,15 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **Context.** D134 gives one count of work to each evaluation. A closure of `fn` kept the runtime of the evaluation that made it, and it added its work there. A context can carry a closure from evaluation 1 into evaluation 2. There, `map` applied it. Evaluation 1 had its end before, thus each application was an entry from the host, and it started a new count (WORK.AFTER). Evaluation 2 had no limit for that work.
 
-**The decision.** One record of the module, `RUNNING`, holds the machine of the evaluation that runs and its count (WORK.CALLER). A root evaluation, each step of a run and each step of the stepper put their count there. At the end, they put back the count around them. A counted point adds to that record, and its limit is `maxWork` of the machine that runs. A call when no evaluation runs is an entry from the host. It starts a new count after the end of the evaluation, as before (WORK.AFTER). Between two steps of a run, it adds to the count of the run.
+**The decision.** One record of the module, `RUNNING`, holds the machine of the evaluation that runs and its count (WORK.CALLER). A root evaluation that can add work, each step of a run and each step of the stepper put their count there. At the end, they put back the count around them. A counted point adds to that record, and its limit is `maxWork` of the machine that runs. A call when no evaluation runs is an entry from the host. It starts a new count after the end of the evaluation, as before (WORK.AFTER). Between two steps of a run, it adds to the count of the run.
 
 **Why.** The limit protects the caller: the host that starts evaluation 2 sets the limit of evaluation 2. JavaScript runs one evaluation at a time between two waits, thus one record is sufficient. The record replaces the count of the applications that run, because "no evaluation runs" is the same question.
 
+A plan of references, literals and choices has nothing to count, thus it does not write the record (WORK.QUIET). The first version wrote it for each plan. The speed gate then read a reference 1 to 5 percent slower, and a path from a fixed name 18 to 21 percent slower. The mark is internal, thus an evaluator of a user always opens a count.
+
 **Alternatives.** An argument with the caller for each closure changes the signature that an operation of the host sees. A record that holds the runtime makes the runtime escape from the code of a plan, and D134 measured the cost of such an escape. Thus the record holds the machine and a number.
 
-**Limits.** The clock of FORMULA.CALL-DEPTH stays with the evaluation that made the closure. An operation of the host that applies a closure after a wait is an entry from the host.
+**Limits.** The clock of FORMULA.CALL-DEPTH stays with the evaluation that made the closure. An operation of the host that applies a closure after a wait is an entry from the host. A host thing that applies a closure at a read of a quiet plan is also an entry from the host. The limit of the reader does not hold for it.
 
 **SemVer.** MINOR before 1.0.0: an evaluation that applies a closure of another evaluation can give `#WORK!`.
 

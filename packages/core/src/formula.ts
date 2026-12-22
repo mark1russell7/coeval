@@ -3,7 +3,7 @@ import { partsOf as docParts } from "./parts.ts";
 import type { Kind, KindFacts, LazyRule, WorldEntry } from "./world.ts";
 import { type CompiledPath, type Context, type Resolution, type Root, compilePath, valueOfThing, walkerOf } from "./deref.ts";
 import { type EvalError, type Failed, type Result, Failure, fail, ok, thrown } from "./errors.ts";
-import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart, type Evaluator, type Machine, type Runtime, RUNNING, resolveCompiled, totalCode } from "./evaluate.ts";
+import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart, type Evaluator, type Machine, type QuietEvaluator, type Runtime, RUNNING, resolveCompiled, totalCode } from "./evaluate.ts";
 import { type MachinePart, mergeMachines } from "./merge.ts";
 import { type Domain, type Proof, type ValueType, HEADER_KEYS, STD_DOMAINS, callable, fieldOf, fits, fnOf, holdsEnvelope, isPrecise, isUnknown, itemOf, join, member, stepType, typeIssues, typeText } from "./types.ts";
 import type { Declared, PartType, Proven, TypeInput, TypeRule } from "./typing.ts";
@@ -177,6 +177,11 @@ function setOwn(target: Record<string, unknown>, key: string, value: unknown): v
 
 function compiled(compile: (input: CompileInput) => Code, keeps?: true): CompiledEvaluator {
   return keeps === undefined ? { compile } : { compile, keeps };
+}
+
+/** This function makes a compiled evaluator whose own code adds no work and applies no closure (WORK.QUIET). */
+function quiet(compile: (input: CompileInput) => Code): QuietEvaluator {
+  return { compile, quiet: true };
 }
 
 /** This function evaluates parts in order. It gives the value of each part, or the first error. */
@@ -933,13 +938,13 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
   };
 
   return {
-    "formula.lit": compiled(({ doc }) => {
+    "formula.lit": quiet(({ doc }) => {
       // A literal cannot fail, thus its code needs no place (PLAN.TOTAL).
       const result = ok(doc.value);
       return totalCode(() => result);
     }),
 
-    "formula.ref": compiled(({ doc, parts, fill, address, machine }) => {
+    "formula.ref": quiet(({ doc, parts, fill, address, machine }) => {
       const path = doc.value;
       if (!Array.isArray(path) || path.length === 0) {
         const bad = fail("#VALUE!", 'The value of ref is a path: a list that starts with a root, for example ["names", "a"].');
@@ -952,7 +957,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       return stepsRef(parts, fill, head, address === true);
     }),
 
-    "formula.step": compiled(({ doc, parts, fill }) => {
+    "formula.step": quiet(({ doc, parts, fill }) => {
       // A step document without parts is its own value. A step document with parts gets the result of each part.
       if (parts.length === 0) {
         const same = ok(doc);
@@ -964,7 +969,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       };
     }),
 
-    "formula.record": compiled(({ value }) => {
+    "formula.record": quiet(({ value }) => {
       const fields = partsOf(value);
       const keys = Object.keys(fields);
       const codes = keys.map((key) => (fields[key] as CompiledPart).code);
@@ -995,12 +1000,12 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       };
     }),
 
-    "formula.list": compiled(({ parts }) => (ctx, rt) => {
+    "formula.list": quiet(({ parts }) => (ctx, rt) => {
       const values = collect(parts, ctx, rt);
       return Array.isArray(values) ? ok(values) : (values as Failed);
     }),
 
-    "formula.let": compiled(({ value }) => {
+    "formula.let": quiet(({ value }) => {
       const record = partsOf(value);
       const bindings = Object.entries(partsOf(record["bind"]));
       const body = record["body"] as CompiledPart;
@@ -1089,7 +1094,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       };
     }),
 
-    "formula.if": compiled(({ value }) => {
+    "formula.if": quiet(({ value }) => {
       const record = partsOf(value);
       const test = record["test"] as CompiledPart;
       const then = record["then"] as CompiledPart;
@@ -1104,7 +1109,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       };
     }),
 
-    "formula.and": compiled(({ parts }) => (ctx, rt) => {
+    "formula.and": quiet(({ parts }) => (ctx, rt) => {
       let last: Result = ok(true);
       for (const part of parts) {
         last = part.code(ctx, rt);
@@ -1116,7 +1121,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       return logicValue ? last : ok(true);
     }),
 
-    "formula.or": compiled(({ parts }) => (ctx, rt) => {
+    "formula.or": quiet(({ parts }) => (ctx, rt) => {
       let last: Result = ok(false);
       for (const part of parts) {
         last = part.code(ctx, rt);
