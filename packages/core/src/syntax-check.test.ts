@@ -97,6 +97,18 @@ describe("the check of a syntax profile", () => {
     planted({ operators: [infix("+", 2 ** 53, "k.add")] }, call("k.add", call("k.add", a, a), a), "a + a + a", "grouping", ["operators", 0]);
   });
 
+  it("[SYNTAX.PROFILE-CHECK-SPELLING] examines the text of an operator that print does not write", () => {
+    const and = (symbol: string, prec: number): SyntaxOperator => infix(symbol, prec, "and", "flat");
+    // The parser read a && a and a as one chain before D287, and this probe finds that.
+    expect(checkSyntax({ operators: [and("&&", 5), and("and", 1), infix("+", 3, "k.add")] })).toEqual([]);
+    expect(checkSyntax({ operators: [prefix("not", 5, "k.not"), prefix("!", 7, "k.not"), postfix("%", 8, "k.part"), postfix("pct", 8, "k.part")] })).toEqual([]);
+    const places = (...operators: SyntaxOperator[]): unknown => checkSyntax({ operators }).map((finding) => [finding.code, finding.place]);
+    expect(places(and("and", 1), and("&&", -1))).toEqual([["operator", ["operators", 1]]]);
+    expect(places(and("and", 1), and("&&", 1.5))).toEqual([["grouping", ["operators", 1]]]);
+    expect(places(postfix("!", 4, "k.done"), postfix("done", -4, "k.done"))).toEqual([["operator", ["operators", 1]]]);
+    expect(checkSyntax({ operators: [and("and", 1), and("&&", 1.5)] })[0]?.reason).toContain("The operator && is a second symbol of its kind. The text a and a && a reads as");
+  });
+
   it("[SYNTAX.PROFILE-CHECK-LONGEST] finds two postfix operators that a longer symbol reads", () => {
     const doubled: SyntaxProfile = { operators: [postfix("!", 4, "k.one"), postfix("!!", 4, "k.two")] };
     planted(doubled, call("k.one", call("k.one", a)), "a!!", "longest-match", ["operators", 0]);

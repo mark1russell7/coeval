@@ -665,7 +665,9 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | ID | Requirement |
 |---|---|
 | SYNTAX.PARSE | `parse(profile, text)` gives a document of the formula kit. The precedence and the grouping of each operator decide the tree. A literal that JSON cannot write uses `ext.number` or `ext.undefined`. |
-| SYNTAX.SPAN | A bad text gives an issue with a 0-based offset, a length and a message. `parse` does not throw for a bad text. |
+| SYNTAX.SPAN | A bad text gives an issue with a 0-based offset, a length and a message. `parse` does not throw for a bad text. The span stays inside the text, and it does not cut a character in two (D287). |
+| SYNTAX.DEPTH | `maxDepth` of a profile limits the depth of the document, plus one level for each pair of parentheses (D287). Each step of a chain that nests to the left counts one level. A chain of a `flat` operator is one level. |
+| SYNTAX.SPELLINGS | Two symbols can have one kind, for example `&&` and `and`. Two `flat` symbols make one chain only when their precedences are equal (D287). |
 | SYNTAX.PRINT | `print(profile, doc)` writes the fewest parentheses that keep the tree. A document without a text form gives `#VALUE!` at its place. `syntaxFormat` adds the printer as the default of the verb `format`, and an own entry of a part still wins. |
 | SYNTAX.ROUNDTRIP | `parse(profile, print(profile, doc))` gives `doc` again for each document that the profile writes. A property test examines generated documents of eight profiles. |
 | SYNTAX.PROFILE | A profile describes the syntax of another language, for example a spreadsheet with `A1`, `&`, `^` and `<>`, or an algebra with named knobs and only `min`, `max` and `floor`. A profile with two readings of one symbol throws a `TypeError`. |
@@ -696,6 +698,7 @@ A syntax profile gives the text of a language: its operators, literals, referenc
 | SYNTAX.PROFILE-CHECK-LAW | A generated profile with no finding keeps `parse(print(doc))` for generated documents (D140). |
 | SYNTAX.PROFILE-CHECK-OPERATOR | An operator with its own document lost gives `operator` at `["operators", i]`: a negative precedence, or a kind with its own text (D140). |
 | SYNTAX.PROFILE-CHECK-GROUPING | Two operators that give two parses give `grouping` (D140): a precedence gap under `1`, a postfix operator at the precedence of a `right` infix operator, or a precedence at `2 ** 53`. |
+| SYNTAX.PROFILE-CHECK-SPELLING | `checkSyntax` reads a text for each operator that `print` does not write, because an earlier operator has its kind (D287). A text with another document gives `operator` or `grouping` at the second symbol. |
 | SYNTAX.PROFILE-CHECK-LONGEST | Two postfix operators that a longer symbol reads give `longest-match` (D140). With `!` and `!!`, a document with `!` two times prints `a!!`, and that text reads `!!`. |
 | SYNTAX.PROFILE-CHECK-WORD | A literal word that does not read as its value gives `word` at `["literals", "words", word]` (D140). A word operator reads first, and a word that is not a plain name has no token. |
 | SYNTAX.PROFILE-CHECK-ROOT | A root that does not come back gives `root` at `["refs", "roots", i]` (D140). A word operator or a literal word reads first, and a default root has its place in the default list. |

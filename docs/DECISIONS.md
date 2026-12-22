@@ -7790,3 +7790,24 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - Only a sentence in TYPE.SCHEMA for the zeros. Rejected. The type then refuses a value that the schema accepts.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: four new exports, and before 1.0.0 a feature is a PATCH.
+
+## D287 (2026-12-22): the parser keeps the precedence, the depth and the spans of a text
+
+**Context.** A flat chain compared only the kind of two operators. Thus with `&&` over `+` over `and`, the text `a && b and c + d` read as one chain, and `+` lost its term. The limit `maxDepth` counted the calls of the parser. Thus `1 - 1 - ...` with 1001 terms had one level in the parser, and `check` gave `#DEPTH!`. Some spans went past the end of the text, or had the length of another token.
+
+**The decision.**
+
+- A flat chain goes on only with an operator of the same kind and the same precedence.
+- `maxDepth` of a profile counts the depth of the document, plus one level for each pair of parentheses. Each infix, postfix, index, filter or call step around a term counts one level.
+- One method makes each span. It measures the token at the offset of the issue, keeps the span inside the text, and keeps both halves of a surrogate pair.
+- `checkSyntax` reads a text for each second symbol of a kind, because `print` does not write that symbol.
+
+**Alternatives.**
+
+- A second field for the limit of a chain. Rejected. A host then sets two limits for one property of the document.
+- A higher default limit. Rejected. The parser and the later passes use the stack of the host, and a host that has long chains sets `maxDepth`.
+- The higher precedence for both symbols of a kind. Rejected. The profile states two precedences, and a host reads them.
+
+**Limits.** A text with more than 255 steps of one left chain gave a document before. The default limit gives an issue. A host with such texts sets `maxDepth` up to the limit of its machine. The offsets and the messages of the generated bad texts did not change, only some lengths.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: the default limit refuses a text that it read before.

@@ -240,6 +240,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D274 | Each workflow run has a span tree of its jobs and steps, and a resume continues the trace of the run (W60). |
 | D285 | `mapRefs` and `mapDocs` build the changed document one time, and `mapRefs` does not change the steps of a replaced reference |
 | D286 | A host reads types with `isUnknown`, `itemOf`, `fieldOf` and `fnOf`. `typeFromSamples` takes linear time, and a 0 of a schema holds `-0` too |
+| D287 | A flat chain keeps the precedence of two symbols of one kind. `maxDepth` of a syntax profile counts the depth of the document, and each span stays inside the text. |
 
 ## Open
 

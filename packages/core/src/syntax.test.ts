@@ -13,6 +13,7 @@ import {
   WORLD_SYNTAX,
   type WorldEntry,
   MAX_SYNTAX_ISSUES,
+  check,
   checkSyntax,
   docEquals,
   context,
@@ -194,6 +195,81 @@ describe("the syntax kit", () => {
     expect(issue(ALGEBRA, "gap + round(pad)")).toEqual({ offset: 6, length: 5, message: "This syntax has no function round." });
     expect(issue(ALGEBRA, '"a"')).toMatchObject({ offset: 0, length: 1 });
     expect(issue({ ...STD_SYNTAX, maxDepth: 3 }, "((((1))))")).toMatchObject({ message: "The text is deeper than 3 levels." });
+  });
+
+  it("[SYNTAX.SPAN] a span without its own length is the token at its offset, and it ends inside the text", () => {
+    // Each of these spans went past the end of the text, had the length of another token, or cut a character in two.
+    expect(issue(STD_SYNTAX, '"abc\\')).toEqual({ offset: 4, length: 1, message: "The escape \\ is not valid." });
+    expect(issue(STD_SYNTAX, "{ab cde: 1}")).toMatchObject({ offset: 1, length: 2 });
+    expect(issue(STD_SYNTAX, "{12: 1}")).toMatchObject({ offset: 1, length: 2 });
+    expect(issue(STD_SYNTAX, "{a")).toMatchObject({ offset: 1, length: 1 });
+    expect(issue(STD_SYNTAX, "{")).toMatchObject({ offset: 1, length: 0 });
+    expect(issue(STD_SYNTAX, "let {a: 1}")).toMatchObject({ offset: 10, length: 0 });
+    expect(issue(STD_SYNTAX, "1 + \u{1F600}")).toEqual({ offset: 4, length: 2, message: 'The text "\u{1F600}" cannot start a term.' });
+    expect(issue(STD_SYNTAX, '"\\\u{1F600}"')).toMatchObject({ offset: 1, length: 3 });
+    expect(issue({ ...STD_SYNTAX, literals: { numbers: false } }, "x + -12.5e3")).toMatchObject({ offset: 4, length: 7 });
+  });
+
+  it("[SYNTAX.SPAN] each span of a damaged or a cut text is inside the text", () => {
+    const outside: string[] = [];
+    let bad = 0;
+    for (let index = 0; index < 400; index += 1) {
+      for (const [name, gen] of [...Object.entries(GENERATORS), ["steps", { ...(GENERATORS["standard"] as Generator), profile: { ...STD_SYNTAX, refs: { index: "ops.at", filter: "ops.pluck" } } }] as const]) {
+        const printed = print(gen.profile, generateDoc(gen, random(index + 1), 0));
+        if (!printed.ok) continue;
+        const rng = random(index * 11 + 3);
+        for (const made of [printed.value.slice(0, rng.int(printed.value.length + 1)), `${printed.value.slice(0, rng.int(printed.value.length + 1))}\\`, damaged(rng, printed.value, 2), damaged(rng, `${printed.value}\u{1F600}`, 3)]) {
+          const result = parse(gen.profile, made);
+          if (result.ok) continue;
+          bad += 1;
+          if (result.issues.some((each) => each.offset < 0 || each.length < 0 || each.offset + each.length > made.length)) outside.push(`${name}: ${made} ${JSON.stringify(result.issues)}`);
+        }
+      }
+    }
+    expect(outside.slice(0, 3)).toEqual([]);
+    expect(bad).toBeGreaterThan(1000);
+  });
+
+  it("[SYNTAX.DEPTH] maxDepth limits the depth of the document, also for a chain that nests to the left", () => {
+    const steps: SyntaxProfile = { ...STD_SYNTAX, refs: { index: "ops.at", filter: "ops.pluck" }, operators: [...(STD_SYNTAX.operators ?? []), { symbol: "!", fixity: "postfix", prec: 9, kind: "ops.done" }] };
+    const depth = (value: unknown): number => (Array.isArray(value) ? Math.max(0, ...value.map(depth)) : typeof value === "object" && value !== null ? ("type" in value ? 1 : 0) + Math.max(0, ...Object.entries(value).map(([key, part]) => (key === "type" ? 0 : depth(part)))) : 0);
+    // Each text has a chain of n steps after x, thus the document has n + 1 levels.
+    const chains: Readonly<Record<string, (n: number) => string>> = {
+      infix: (n) => `x${" - x".repeat(n)}`,
+      postfix: (n) => `x${"!".repeat(n)}`,
+      index: (n) => `x${"[y]".repeat(n)}`,
+      name: (n) => `x[y]${".a".repeat(n - 1)}`,
+      right: (n) => `x${" ^ x".repeat(n)}`,
+      prefix: (n) => `${"- ".repeat(n)}x`,
+      nested: (n) => `x - y[${"- ".repeat(n - 2)}x]`,
+      left: (n) => `${"- ".repeat(n - 1)}x - x`,
+    };
+    for (const [name, chain] of Object.entries(chains)) {
+      const profile = { ...steps, maxDepth: 9 };
+      const fits = doc(profile, chain(8));
+      expect(depth(fits), name).toBe(9);
+      expect(issue(profile, chain(9)), name).toMatchObject({ message: "The text is deeper than 9 levels." });
+    }
+    // The group of the first call is one level more, because each pair of parentheses counts.
+    expect(depth(doc({ ...steps, maxDepth: 9 }, `(x)${"(y)".repeat(7)}`))).toBe(8);
+    expect(issue({ ...steps, maxDepth: 9 }, `(x)${"(y)".repeat(8)}`)).toEqual({ offset: 24, length: 1, message: "The text is deeper than 9 levels." });
+    // A sibling does not add its levels, and a flat chain is one level.
+    expect(depth(doc({ ...steps, maxDepth: 5 }, "(x - x) + (x - x) + (x - x)"))).toBe(4);
+    expect(depth(doc({ ...steps, maxDepth: 2 }, `x${" and x".repeat(500)}`))).toBe(2);
+    expect(issue({ ...STD_SYNTAX, maxDepth: 3 }, "x - x - x - x")).toEqual({ offset: 10, length: 1, message: "The text is deeper than 3 levels." });
+    // The default limit stays under the limit of the kernel, thus a text that parses does not give #DEPTH! at check.
+    const text = (n: number): string => `1${" - 1".repeat(n)}`;
+    expect(check(formulaMachine({ ops: { sub: (a: number, b: number) => a - b } }), doc(STD_SYNTAX, text(255)), {})).toEqual([]);
+    expect(issue(STD_SYNTAX, text(256))).toMatchObject({ message: "The text is deeper than 256 levels." });
+  });
+
+  it("[SYNTAX.SPELLINGS] two symbols of one flat kind with two precedences do not make one chain", () => {
+    const profile: SyntaxProfile = { operators: [{ symbol: "&&", fixity: "infix", prec: 5, assoc: "flat", kind: "and" }, { symbol: "and", fixity: "infix", prec: 1, assoc: "flat", kind: "and" }, { symbol: "+", fixity: "infix", prec: 3, kind: "ops.add" }] };
+    const and = (...value: Json[]): Json => ({ type: "and", value });
+    expect(doc(profile, "x && y and z + x")).toEqual(and(and(x, y), op("add", z, x)));
+    expect(doc(profile, "x and y && z and x")).toEqual(and(x, and(y, z), x));
+    const same: SyntaxProfile = { operators: (profile.operators ?? []).map((each) => (each.kind === "and" ? { ...each, prec: 1 } : each)) };
+    expect(doc(same, "x && y and z")).toEqual(and(x, y, z));
   });
 
   it("[SYNTAX.PRINT] print writes the fewest parentheses that keep the tree, and the verb format uses it by default", () => {
@@ -865,8 +941,9 @@ describe("the syntax kit", () => {
     }
     it("[SYNTAX.ISSUES-GENERATED] the parts of a generator give the pinned summary and digest", () => {
       expect(seeds.unfinished(), "parts that did not finish").toEqual([]);
-      // A fault in a quote mark can pair with a mark inside a text that holds each mark (D138, Limits). A digest comes
-      // from the parser before D138. A change to a generator or to `print` changes it.
+      // A fault in a quote mark can pair with a mark inside a text that holds each mark (D138, Limits). The offsets and the
+      // messages of a digest are those of the parser before D138, and the lengths are those of D287. A change to a
+      // generator or to `print` changes a digest.
       expect({ ...summary, quoteCascades: quoteCascades.length, digest }).toEqual(GENERATED_PINS[name]);
     });
   });
@@ -973,15 +1050,15 @@ const HANDLERS: SyntaxProfile = {
 
 /** The expected summary of [SYNTAX.ISSUES-GENERATED] for each generator. */
 const GENERATED_PINS: Readonly<Record<string, unknown>> = {
-  standard: { texts: 4586, most: 3, single: 1197, quoteCascades: 0, digest: 3920759258 },
-  constructs: { texts: 4896, most: 5, single: 1309, quoteCascades: 9, digest: 359370749 },
+  standard: { texts: 4586, most: 3, single: 1197, quoteCascades: 0, digest: 119426773 },
+  constructs: { texts: 4896, most: 5, single: 1309, quoteCascades: 9, digest: 188649651 },
   sheet: { texts: 4716, most: 3, single: 1271, quoteCascades: 0, digest: 1508490836 },
-  paths: { texts: 4728, most: 3, single: 1241, quoteCascades: 0, digest: 2906695574 },
+  paths: { texts: 4728, most: 3, single: 1241, quoteCascades: 0, digest: 3380777420 },
   algebra: { texts: 5114, most: 3, single: 1473, quoteCascades: 0, digest: 4265921408 },
-  records: { texts: 4823, most: 3, single: 1291, quoteCascades: 0, digest: 21554679 },
-  world: { texts: 5018, most: 3, single: 1388, quoteCascades: 0, digest: 215319946 },
-  envelopes: { texts: 5008, most: 3, single: 1372, quoteCascades: 0, digest: 1774173964 },
-  handlers: { texts: 5047, most: 3, single: 1433, quoteCascades: 1, digest: 3993650308 },
+  records: { texts: 4823, most: 3, single: 1291, quoteCascades: 0, digest: 1270675447 },
+  world: { texts: 5018, most: 3, single: 1388, quoteCascades: 0, digest: 2618492429 },
+  envelopes: { texts: 5008, most: 3, single: 1372, quoteCascades: 0, digest: 4004010169 },
+  handlers: { texts: 5047, most: 3, single: 1433, quoteCascades: 1, digest: 2607179670 },
 };
 
 const GENERATORS: Readonly<Record<string, Generator>> = {
