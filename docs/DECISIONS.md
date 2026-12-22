@@ -7839,7 +7839,7 @@ Two walks also used the stack of the host with no limit. One is the split of a d
 **Limits.**
 
 - A list with `distinct` that holds many lists or records takes the square of their count.
-- The rungs of the ladder have at most 2000 parts, and 16,000 parameters for the function. A parameter costs little, thus the constant part of `prepare` lowers the slope of a short function below 1. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
+- The rungs of the ladder have at most 2000 terms, 500 bindings, 500 children and 16,000 parameters. A parameter costs little, thus the constant part of `prepare` lowers the slope of a short function below 1. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
 
 **SemVer.** PATCH: the time is shorter. A list with an equal item and an item of a wrong shape gives the reason of the shape.
 

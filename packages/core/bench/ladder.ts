@@ -18,7 +18,9 @@
  * Four walks read a wide document of n parts at one level (K267, D278): `prepare` of a function with n parameters, of an
  * operator with n terms and of a `let` with n bindings, and `check` of a panel with n children. A parameter costs less than
  * a term or a binding, thus the function has 8 n parameters. With n parameters, the constant part of `prepare` had the
- * cost of 83 parameters, and the linear walk read a slope of 0.86 to 0.89.
+ * cost of 83 parameters, and the linear walk read a slope of 0.86 to 0.89. A child and a binding cost more than a level of
+ * the chain, thus the panel has n / 4 children and the `let` has n / 4 bindings (D209). With n of them, these two walks took
+ * a third of the ladder, and the job of the plain gate passed its limit of 15 minutes on a slow runner.
  *
  * All rungs run in one process, in turns. Each round has some passes, and each pass measures each arm one time. The
  * order of the arms turns by one place in each pass, and it goes back to front in each second round. Thus no rung
@@ -565,12 +567,12 @@ async function measure(): Promise<void> {
     { name: "check tree ref", make: (n) => panels(quarter(n), true), call: (doc) => kernel.check(deep, doc).length, work: (doc) => kernel.attributeGraph(deep, doc).edges.length },
     // A wide tree: n / 4 references to one node of n / 4 boxes. Each reference reads one JSON vertex (K256, TREE.GRAPH-JSON).
     { name: "check shared", make: (n) => shared(quarter(n)), call: (doc) => kernel.check(deep, doc).length, work: (doc) => kernel.attributeGraph(deep, doc).edges.length },
-    // A list of n children, thus the previous sibling of each child comes from its index (K267, D204).
-    { name: "check siblings", make: siblings, call: (doc) => kernel.check(deep, doc).length, work: (doc) => kernel.attributeGraph(deep, doc).edges.length },
+    // A list of n / 4 children, thus the previous sibling of each child comes from its index (K267, D204).
+    { name: "check siblings", make: (n) => siblings(quarter(n)), call: (doc) => kernel.check(deep, doc).length, work: (doc) => kernel.attributeGraph(deep, doc).edges.length },
     // The compilation of a document with n parts at one level (K267, PLAN.WIDE).
     ...(["fn", "operator", "let"] as const).map((form): Walk => ({
       name: `prepare wide ${form}`,
-      make: (n) => wide(form, form === "fn" ? 8 * n : n),
+      make: (n) => wide(form, form === "fn" ? 8 * n : form === "let" ? quarter(n) : n),
       call: (doc) => {
         kernel.prepare(wideFormulas, doc);
         return 1;
