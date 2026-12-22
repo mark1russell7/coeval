@@ -6,6 +6,7 @@ import {
   type Clause,
   type InputWithRuntime,
   type Machine,
+  type Part,
   type Plan,
   type Result,
   type RunInput,
@@ -440,14 +441,10 @@ interface NodeState extends LoopNode {
    * @returns The record, or `undefined` before the end of the demand.
    */
   trace(key: string): AttributeTrace | undefined;
-  /**
-   * This function gives the JSON of the node: each attribute in the order of the parts, with the JSON of each node in
-   * its value.
-   *
-   * @param path - The nodes and the containers whose JSON is in progress. A node on it gives `#CYCLE!`.
-   * @returns The JSON, or the first error.
-   */
-  json(path: JsonWalk): Result;
+  /** The own parts, in the order of the document. The JSON of the node has them in this order. */
+  readonly parts: readonly Part[];
+  /** The evaluation that made the node. The JSON of the node counts its work there (WORK.SHARED). */
+  readonly runtime: Runtime | undefined;
 }
 
 /** The answer of the ladder for one attribute of one node (TREE.CELL, D108). */
@@ -981,50 +978,86 @@ function putField(target: Record<string, unknown>, key: string, value: unknown):
  */
 type JsonWalk = Map<object, boolean>;
 
+/** A node, a list or a record whose JSON is in progress. */
+interface JsonFrame {
+  readonly source: object;
+  /** The state of a node. A list and a record have none. */
+  readonly state: NodeState | undefined;
+  /** The keys of a record. A list and a node have none: the walk reads the indexes, or the parts of the node. */
+  readonly keys: readonly string[] | undefined;
+  readonly size: number;
+  /** The evaluation that counts the second visits. */
+  readonly runtime: Runtime | undefined;
+  at: number;
+  /** The JSON of a node, or the copy of a container. A copy exists after the first item that changes. */
+  out: Record<string, unknown> | unknown[] | undefined;
+}
+
 /**
- * This function gives a value with the JSON of each node of a tree in it. A list or a plain record is new only when
- * it holds a node. A container that holds itself stays as it is.
+ * This function gives the JSON of a node (TREE.RESULT). It holds each attribute in the order of the parts, with the
+ * JSON of each node in its value. A list or a plain record is new only when it holds a node. A container that holds itself stays
+ * as it is there, and a node that holds itself gives `#CYCLE!`. The first error ends the walk. The walk keeps its own
+ * stack, thus a value of any depth gets its JSON (TREE.DEEP).
  */
-function plainOf(value: unknown, path: JsonWalk, runtime: Runtime | undefined): Result {
-  if (typeof value !== "object" || value === null) return ok(value);
-  const state = stateOf(value);
-  const open = path.get(value);
-  if (state !== undefined) {
-    if (open === true) return fail("#CYCLE!", `The JSON of the node ${state.type} at [${state.place.join(", ")}] holds the node itself.`);
-    if (open === false) runtime?.spend?.(1);
-    return state.json(path);
-  }
-  if (open === true || isHostThing(value)) return ok(value);
-  if (!Array.isArray(value) && !isRecord(value)) return ok(value);
-  // WORK.SHARED: a second visit of a container counts one point, because a chain of shared containers doubles the walk.
-  if (open === false) runtime?.spend?.(1);
-  path.set(value, true);
-  try {
-    if (Array.isArray(value)) {
-      let list: unknown[] | undefined;
-      for (let index = 0; index < value.length; index += 1) {
-        const item = plainOf(value[index], path, runtime);
-        if (!item.ok) return item;
-        if (item.value !== value[index]) (list ??= [...(value as readonly unknown[])])[index] = item.value;
-      }
-      return ok(list ?? value);
+function jsonOf(root: HostThing): Result {
+  const path: JsonWalk = new Map();
+  const stack: JsonFrame[] = [jsonFrame(root, stateOf(root), undefined, path)];
+  for (;;) {
+    const top = stack[stack.length - 1] as JsonFrame;
+    if (top.at === top.size) {
+      path.set(top.source, false);
+      stack.pop();
+      const parent = stack[stack.length - 1];
+      if (parent === undefined) return ok(top.out);
+      putJson(parent, top.source, top.out ?? top.source);
+      continue;
     }
-    const record = value as Readonly<Record<string, unknown>>;
-    let out: Record<string, unknown> | undefined;
-    for (const key of Object.keys(record)) {
-      const item = plainOf(record[key], path, runtime);
-      if (!item.ok) return item;
-      if (item.value === record[key]) continue;
-      if (out === undefined) {
-        out = {};
-        for (const other of Object.keys(record)) putField(out, other, record[other]);
-      }
-      putField(out, key, item.value);
+    let item: unknown;
+    if (top.state !== undefined) {
+      const result = top.state.read((top.state.parts[top.at] as Part).key as string) as Result;
+      if (!result.ok) return result;
+      item = result.value;
+    } else item = top.keys === undefined ? (top.source as readonly unknown[])[top.at] : (top.source as Readonly<Record<string, unknown>>)[top.keys[top.at] as string];
+    if (typeof item !== "object" || item === null) {
+      putJson(top, item, item);
+      continue;
     }
-    return ok(out ?? value);
-  } finally {
-    path.set(value, false);
+    const state = stateOf(item);
+    const open = path.get(item);
+    if (state !== undefined) {
+      if (open === true) return fail("#CYCLE!", `The JSON of the node ${state.type} at [${state.place.join(", ")}] holds the node itself.`);
+    } else if (open === true || isHostThing(item) || (!Array.isArray(item) && !isRecord(item))) {
+      putJson(top, item, item);
+      continue;
+    }
+    // WORK.SHARED: a second visit counts one point, because a chain of shared containers doubles the walk.
+    if (open === false) top.runtime?.spend?.(1);
+    stack.push(jsonFrame(item, state, top.runtime, path));
   }
+}
+
+/** This function starts the JSON of a node, a list or a record. A container counts its work where its node does. */
+function jsonFrame(source: object, state: NodeState | undefined, runtime: Runtime | undefined, path: JsonWalk): JsonFrame {
+  path.set(source, true);
+  if (state !== undefined) return { source, state, keys: undefined, size: state.parts.length, runtime: state.runtime, at: 0, out: {} };
+  const keys = Array.isArray(source) ? undefined : Object.keys(source);
+  return { source, state, keys, size: keys === undefined ? (source as readonly unknown[]).length : keys.length, runtime, at: 0, out: undefined };
+}
+
+/** This function puts the JSON of the item at the index of a frame into the frame, and steps on. */
+function putJson(frame: JsonFrame, before: unknown, item: unknown): void {
+  if (frame.state !== undefined) putField(frame.out as Record<string, unknown>, (frame.state.parts[frame.at] as Part).key as string, item);
+  else if (item !== before) {
+    if (frame.keys === undefined) ((frame.out ??= [...(frame.source as readonly unknown[])]) as unknown[])[frame.at] = item;
+    else {
+      if (frame.out === undefined) {
+        frame.out = {};
+        for (const key of frame.keys) putField(frame.out, key, (frame.source as Readonly<Record<string, unknown>>)[key]);
+      }
+      putField(frame.out as Record<string, unknown>, frame.keys[frame.at] as string, item);
+    }
+  }
+  frame.at += 1;
 }
 
 /**
@@ -1429,22 +1462,8 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
       const rungs = ATTRIBUTE_RUNGS.slice(0, end);
       return cell.by === undefined ? { attribute: key, rungs } : { attribute: key, rungs, by: cell.by };
     },
-    json(path) {
-      path.set(node, true);
-      try {
-        const out: Record<string, unknown> = {};
-        for (const part of parts) {
-          const result = read(part.key) as Result;
-          if (!result.ok) return result;
-          const value = plainOf(result.value, path, runtime);
-          if (!value.ok) return value;
-          putField(out, part.key, value.value);
-        }
-        return ok(out);
-      } finally {
-        path.set(node, false);
-      }
-    },
+    parts,
+    runtime,
   };
   const node: HostThing & { readonly type: string; readonly [TREE_NODE]: NodeState } = {
     [THING]: true,
@@ -1466,7 +1485,7 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
       return cell !== undefined && !cell.busy && cell.result !== undefined;
     },
     toJson(): unknown {
-      const result = state.json(new Map());
+      const result = jsonOf(node);
       if (!result.ok) throw new Failure(result.error);
       return result.value;
     },
@@ -1525,7 +1544,7 @@ function treeNode(input: EvalInput, host: AttributeCell | undefined): Result {
   build.open = true;
   const root = treeThing(input, place, build, outer, host);
   try {
-    return (stateOf(root) as NodeState).json(new Map());
+    return jsonOf(root);
   } finally {
     build.open = false;
   }

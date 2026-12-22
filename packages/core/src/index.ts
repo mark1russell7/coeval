@@ -157,6 +157,8 @@ export {
   type Plan,
   type PlanRunOptions,
   type PrepareOptions,
+  type RegionCompiler,
+  type RegionNode,
   type Read,
   type Run,
   type RunCode,
@@ -298,6 +300,7 @@ export {
 export { type StdOps, STD_OPS } from "./std-ops.ts";
 export { type Configuration, type Frame, type StepperOptions, decodeConfiguration, encodeConfiguration, stepper, stepperNext, stepperStart } from "./stepper.ts";
 export { type Definitions, type ReferenceOptions, type ReferenceRunOptions, STD_DEFINITIONS, formulaDefinitions, reference, referenceRun } from "./reference.ts";
+export { jsRegions } from "./regions.ts";
 export { type AgreeOptions, type AgreeRunOptions, type Agreement, type AgreeTypesOptions, type TypeAgreement, agreeTypes, type Tier, type TierInput, type TierReport, type TierResult, agree, agreeRun, sameValue } from "./agree.ts";
 export { type ConformOptions, type ConformProbe, type Finding, type Obligation, conforms } from "./conform.ts";
 export { sameResult } from "./same.ts";
@@ -353,7 +356,19 @@ export {
   recorder,
   replayer,
 } from "./replay.ts";
-export { type GenerateAlphabet, type GenerateOptions, type Random, generate, random, typesOf } from "./generate.ts";
+export {
+  type GenerateAlphabet,
+  type GenerateOptions,
+  type GeneratedEquation,
+  type GeneratedRung,
+  type GeneratedTreeKinds,
+  type Random,
+  type TreeKindOptions,
+  generate,
+  generateTreeKinds,
+  random,
+  typesOf,
+} from "./generate.ts";
 export { type Domain, type DomainCodec, type Proof, type TypeIssue, type ValueType, STD_DOMAINS, fieldTypeOf, fits, fnOf, isUnknown, itemOf, join, member, typeIssues, typeText } from "./types.ts";
 export { type Boundary, type Declared, type PartType, type PathTypes, type Proven, type RootTypes, type TypeInput, type TypeProblem, type TypeRule, type Typed, CAPS_TYPE, boundariesOf } from "./typing.ts";
 export { type SampleOptions, type TypeReading, typeFromSamples, typeFromSchema } from "./providers.ts";

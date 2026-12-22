@@ -96,6 +96,9 @@ type Frame: build/index.d.ts#Frame
 GENERATION_LIMIT: build/index.d.ts#GENERATION_LIMIT
 type GenerateAlphabet: build/index.d.ts#GenerateAlphabet
 type GenerateOptions: build/index.d.ts#GenerateOptions
+type GeneratedEquation: build/index.d.ts#GeneratedEquation
+type GeneratedRung: build/index.d.ts#GeneratedRung
+type GeneratedTreeKinds: build/index.d.ts#GeneratedTreeKinds
 type Give: build/index.d.ts#Give
 type GraphCycle: build/index.d.ts#GraphCycle
 type GraphEdge: build/index.d.ts#GraphEdge
@@ -167,6 +170,8 @@ type Recorder: build/index.d.ts#Recorder
 type RefUse: build/index.d.ts#RefUse
 type ReferenceOptions: build/index.d.ts#ReferenceOptions
 type ReferenceRunOptions: build/index.d.ts#ReferenceRunOptions
+type RegionCompiler: build/index.d.ts#RegionCompiler
+type RegionNode: build/index.d.ts#RegionNode
 type ReplayCausePartsJson: build/index.d.ts#ReplayCausePartsJson
 type ReplayEntry: build/index.d.ts#ReplayEntry
 type ReplayEntryJson: build/index.d.ts#ReplayEntryJson
@@ -257,6 +262,7 @@ type TierReport: build/index.d.ts#TierReport
 type TierResult: build/index.d.ts#TierResult
 type TraceNode: build/index.d.ts#TraceNode
 type TreeContract: build/index.d.ts#TreeContract
+type TreeKindOptions: build/index.d.ts#TreeKindOptions
 type TreeOptions: build/index.d.ts#TreeOptions
 type TypeAgreement: build/index.d.ts#TypeAgreement
 type TypeInput: build/index.d.ts#TypeInput
@@ -355,6 +361,7 @@ formulaKnown: build/index.d.ts#formulaKnown
 formulaMachine: build/index.d.ts#formulaMachine
 fromJson: build/index.d.ts#fromJson
 generate: build/index.d.ts#generate
+generateTreeKinds: build/index.d.ts#generateTreeKinds
 heights: build/index.d.ts#heights
 ifRunner: build/index.d.ts#ifRunner
 intersectCaps: build/index.d.ts#intersectCaps
@@ -374,6 +381,7 @@ isTypeRef: build/index.d.ts#isTypeRef
 isUnknown: build/index.d.ts#isUnknown
 itemOf: build/index.d.ts#itemOf
 join: build/index.d.ts#join
+jsRegions: build/index.d.ts#jsRegions
 jsTruthy: build/index.d.ts#jsTruthy
 kindDocument: build/index.d.ts#kindDocument
 kindNamed: build/index.d.ts#kindNamed
@@ -1387,6 +1395,23 @@ interface GenerateOptions {
   readonly keys?: readonly Key[];
   readonly roots?: readonly Root[];
   readonly steps?: number;
+  readonly paths?: (type: readonly Key[], path: readonly Key[]) => readonly (readonly Json[])[] | undefined;
+}
+
+### build/index.d.ts#GeneratedEquation
+interface GeneratedEquation {
+  readonly attribute: string;
+  readonly rung: GeneratedRung;
+  readonly circular: boolean;
+}
+
+### build/index.d.ts#GeneratedRung
+type GeneratedRung = "equations" | "down" | "at" | "default" | "higher";
+
+### build/index.d.ts#GeneratedTreeKinds
+interface GeneratedTreeKinds {
+  readonly kinds: Readonly<Record<string, Kind>>;
+  readonly options: Omit<GenerateOptions, "seed">;
 }
 
 ### build/index.d.ts#Give
@@ -1661,7 +1686,7 @@ interface NodeRunOptions {
 }
 
 ### build/index.d.ts#Obligation
-type Obligation = "C1" | "C2" | "C3" | "C4" | "C5" | "C6" | "C7" | "C8" | "local" | "agree" | "parallel" | "truth" | "cover" | "result" | "ladder" | "hops" | "has" | "typed";
+type Obligation = "C1" | "C2" | "C3" | "C4" | "C5" | "C6" | "C7" | "C8" | "local" | "agree" | "parallel" | "truth" | "cover" | "result" | "ladder" | "hops" | "has" | "typed" | "samples";
 
 ### build/index.d.ts#OpFn
 type OpFn = (...args: never[]) => unknown;
@@ -1762,6 +1787,7 @@ interface PrepareOptions {
     readonly names?: Readonly<Record<string, unknown>>;
   };
   readonly guards?: readonly Boundary[];
+  readonly regions?: RegionCompiler;
 }
 
 ### build/index.d.ts#PrintOptions
@@ -1864,6 +1890,19 @@ interface ReferenceOptions {
 interface ReferenceRunOptions extends ReferenceOptions {
   readonly perform?: Perform;
   readonly signal?: StopSignal;
+}
+
+### build/index.d.ts#RegionCompiler
+interface RegionCompiler {
+  readonly join: (evaluator: Evaluator, input: CompileInput, parts: readonly (RegionNode | undefined)[]) => ((code: Code) => RegionNode) | undefined;
+  readonly constant: (value: unknown, code: Code) => RegionNode;
+  readonly code: (node: RegionNode, machine: Machine) => Code;
+}
+
+### build/index.d.ts#RegionNode
+interface RegionNode {
+  readonly size: number;
+  readonly code: Code;
 }
 
 ### build/index.d.ts#ReplayCausePartsJson
@@ -2505,7 +2544,7 @@ export declare const THING: unique symbol;
 type Thing = unknown;
 
 ### build/index.d.ts#Tier
-type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "stepper" | "other";
+type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "regions" | "stepper" | "other";
 
 ### build/index.d.ts#TierInput
 interface TierInput {
@@ -2553,6 +2592,14 @@ interface TreeContract {
   readonly contributes?: Readonly<Record<string, Json>>;
   readonly at?: Readonly<Record<string, AtEquation>>;
   readonly forwards?: string;
+}
+
+### build/index.d.ts#TreeKindOptions
+interface TreeKindOptions {
+  readonly seed: number;
+  readonly count?: number;
+  readonly limit?: number;
+  readonly wrap?: (term: Json, at: GeneratedEquation) => Json;
 }
 
 ### build/index.d.ts#TreeOptions
@@ -2996,6 +3043,9 @@ export declare function fromJson(value: unknown): Envelope | undefined;
 ### build/index.d.ts#generate
 export declare function generate(world: World, options: GenerateOptions): unknown;
 
+### build/index.d.ts#generateTreeKinds
+export declare function generateTreeKinds(options: TreeKindOptions): GeneratedTreeKinds;
+
 ### build/index.d.ts#heights
 export declare function heights<Id>(graph: NodeGraph<Id>, options?: GraphOptions): ReadonlyMap<Id, number>;
 
@@ -3054,6 +3104,9 @@ export declare function itemOf(type: unknown, domains?: Readonly<Record<string, 
 
 ### build/index.d.ts#join
 export declare function join(a: ValueType, b: ValueType, domains?: Readonly<Record<string, Domain>>): ValueType;
+
+### build/index.d.ts#jsRegions
+export declare const jsRegions: RegionCompiler;
 
 ### build/index.d.ts#jsTruthy
 export declare function jsTruthy(value: unknown): boolean;

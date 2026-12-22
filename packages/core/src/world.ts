@@ -346,7 +346,7 @@ export function atArgsOf(params: readonly string[], args: unknown): AtArgs {
  * @returns The JSON text, or `undefined` for a value that is not JSON data: a number that is not finite, a host value or a cycle.
  */
 export function argsKey(value: unknown): string | undefined {
-  return keyOf(value, new Set());
+  return keyOf(value, true);
 }
 
 /**
@@ -358,23 +358,50 @@ export function argsKey(value: unknown): string | undefined {
  * @returns The JSON text, or `undefined` for a value that is not JSON data.
  */
 export function documentKey(doc: unknown): string | undefined {
-  return keyOf(doc, new Set(), false);
+  return keyOf(doc, false);
 }
 
-function keyOf(value: unknown, open: Set<object>, sorted = true): string | undefined {
-  if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
-  if (typeof value === "number") return !Number.isFinite(value) ? undefined : Object.is(value, -0) ? "-0" : JSON.stringify(value);
-  if (typeof value !== "object" || open.has(value) || (!Array.isArray(value) && !isRecord(value))) return undefined;
-  open.add(value);
-  try {
-    const list = Array.isArray(value);
-    const names = list ? [] : sorted ? Object.keys(value).sort() : Object.keys(value);
-    const items = list ? value.map((item) => keyOf(item, open, sorted)) : names.map((name) => keyOf(field(value as JsonRecord, name), open, sorted));
-    if (items.includes(undefined)) return undefined;
-    return list ? `[${items.join(",")}]` : `{${names.map((name, index) => `${JSON.stringify(name)}:${String(items[index])}`).join(",")}}`;
-  } finally {
-    open.delete(value);
+/** A step of the walk of `keyOf`: a value to write, or a text that is ready. The text after a container closes it. */
+type KeyStep = { readonly value: unknown } | { readonly text: string; readonly closes?: object };
+
+/** This function writes the text of a value with a list of steps of its own. Thus no depth uses the stack (TREE.DEEP). */
+function keyOf(value: unknown, sorted: boolean): string | undefined {
+  const open = new Set<object>();
+  const texts: string[] = [];
+  const steps: KeyStep[] = [{ value }];
+  for (let step = steps.pop(); step !== undefined; step = steps.pop()) {
+    if ("text" in step) {
+      texts.push(step.text);
+      if (step.closes !== undefined) open.delete(step.closes);
+      continue;
+    }
+    const item = step.value;
+    if (item === null || typeof item === "boolean" || typeof item === "string") texts.push(JSON.stringify(item));
+    else if (typeof item === "number") {
+      if (!Number.isFinite(item)) return undefined;
+      texts.push(Object.is(item, -0) ? "-0" : JSON.stringify(item));
+    } else if (Array.isArray(item)) {
+      if (open.has(item)) return undefined;
+      open.add(item);
+      texts.push("[");
+      steps.push({ text: "]", closes: item });
+      for (let index = item.length - 1; index >= 0; index -= 1) {
+        steps.push({ value: item[index] });
+        if (index > 0) steps.push({ text: "," });
+      }
+    } else if (isRecord(item)) {
+      if (open.has(item)) return undefined;
+      open.add(item);
+      texts.push("{");
+      steps.push({ text: "}", closes: item });
+      const names = sorted ? Object.keys(item).sort() : Object.keys(item);
+      for (let index = names.length - 1; index >= 0; index -= 1) {
+        const name = names[index] as string;
+        steps.push({ value: item[name] }, { text: `${index > 0 ? "," : ""}${JSON.stringify(name)}:` });
+      }
+    } else return undefined;
   }
+  return texts.join("");
 }
 
 /**

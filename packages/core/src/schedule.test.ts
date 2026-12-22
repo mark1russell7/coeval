@@ -1117,7 +1117,9 @@ describe("a certain cycle longer than the stack", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("[SCHED.DEEP-CYCLE-BOUND] the walks of one data epoch evaluate each node at most two times, and the count does not grow with the reads of a node", () => {
+  // The ring must overflow the stack. The mutation lane starts the tests in a thread with a larger stack, in which the
+  // ring does not overflow, thus the test shows as skipped there (D312).
+  it.skipIf(process.env["STRYKER_MUTATOR_WORKER"] !== undefined)("[SCHED.DEEP-CYCLE-BOUND] the walks of one data epoch evaluate each node at most two times, and the count does not grow with the reads of a node", () => {
     const { machine, ticks } = ticking();
     const s = schedule(machine, flagged(true));
     ring(s, (next) => op("tick", next));

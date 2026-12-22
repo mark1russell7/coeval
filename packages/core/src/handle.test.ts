@@ -99,9 +99,10 @@ describe("the kind handle", () => {
     expect(out).toEqual({ value: 1, host: [] });
   });
 
-  it("[HANDLE.DEEP] answers a kind under the kind of its clause, by the keys (CAP.KEYS)", () => {
-    const machine: Machine = { ...STD_MACHINE };
-    expect(check(machine, handle([{ op: "log", do: num(1) }], log(num(9)))).filter((issue) => issue.code === "#CAP!")).toEqual([]);
+  it("[HANDLE.DEEP] answers a kind under the kind of its clause, by the keys (CAP.KEYS)", async () => {
+    const doc = handle([{ op: "log", do: num(1) }], log(num(9)));
+    expect(check(STD_MACHINE, doc).filter((issue) => issue.code === "#CAP!")).toEqual([]);
+    expect(await both(doc)).toEqual({ value: 1, host: [] });
   });
 
   it("[HANDLE.NARROW] keeps the rules around an effect: pure stops a handled effect", async () => {

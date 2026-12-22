@@ -102,3 +102,7 @@ temp/
 
 # Astro
 .astro/
+
+# Stryker: its copy of a package, and its reports (mutation.json)
+.stryker-tmp/
+reports/

@@ -372,6 +372,14 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     expect(prepare(treeMachine(0), big).evaluate(treeContext()).ok).toBe(true);
   });
 
+  it("[WORK.NODE] a node of the text costs nothing, also when an equation is the first that reads it", () => {
+    const tree = formulaMachine({ ops });
+    const machine: Machine = { ...tree, evaluators: { ...STD_MACHINE.evaluators, ...tree.evaluators }, world: { ...tree.world, kinds: { ...STD_MACHINE.world.kinds, ...tree.world.kinds, outer: treeKind({ equations: { first: self("kid", "a") } }) } }, maxWork: 0 };
+    // The demand of z evaluates the equation, and the equation demands the part kid of the text.
+    const doc: Json = { type: "outer", value: { z: self("first"), kid: { type: "outer", value: { a: 1 } } } };
+    expect(agreed(machine, doc, makeContext({}, STD_CAPS), { definitions: { ...definitions } })).toEqual(ok({ z: 1, kid: { a: 1 } }));
+  });
+
   it("[WORK.EQUATION] each equation of a tree adds to the one count of the evaluation", () => {
     const each: Json = { type: "let", value: { bind: { f: fn(["n"], op("add", name("n"), 1)) }, body: call(name("f"), 1) } };
     const tree = formulaMachine({ ops });
@@ -389,6 +397,16 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     expect(agreed(treeMachine(2026), doc).ok).toBe(true);
     expect(agreed(treeMachine(2025), doc)).toMatchObject({ ok: false, error: { code: "#WORK!" } });
     expect(prepare(treeMachine(), sharedChain(40)).evaluate(treeContext())).toMatchObject({ ok: false, error: { code: "#WORK!" } });
+  });
+
+  it("[WORK.SHARED] a list without a node stays one list in the JSON of a node, thus its second visit counts in each tier", () => {
+    const tree = formulaMachine({ ops });
+    const machine = (maxWork: number): Machine => ({ ...tree, evaluators: { ...STD_MACHINE.evaluators, ...tree.evaluators }, world: { ...tree.world, kinds: { ...STD_MACHINE.world.kinds, ...tree.world.kinds, outer: treeKind({ equations: { none: 0 } }) } }, maxWork });
+    // The reference y gives the JSON of the node x. That JSON holds the list of the node x.
+    const doc: Json = { type: "outer", value: { x: { type: "outer", value: { items: list(1) } }, y: self("x") } };
+    const all = { definitions: { ...definitions } };
+    expect(agreed(machine(1), doc, makeContext({}, STD_CAPS), all)).toEqual(ok({ x: { items: [1] }, y: { items: [1] } }));
+    expect(agreed(machine(0), doc, makeContext({}, STD_CAPS), all)).toMatchObject({ ok: false, error: { code: "#WORK!" } });
   });
 
   // With the stepper, the 60 cases used 0.614 of the timeout in CI, thus each test examines one part of 15 cases (K250, D96).
