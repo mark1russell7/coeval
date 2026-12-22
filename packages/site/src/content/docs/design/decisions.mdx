@@ -243,6 +243,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D362 | A live query keeps its result by change. Each total has a derivative, the change gives the rows that enter and leave, and the reference evaluator is its oracle. |
 | D363 | A query of SQLite finds its rows in an index, also for a range. Its plan is a list of steps in plain words, with a proposal of an index for each table that it reads as a whole. |
 | D364 | The record of a run has a byte limit, 100 MB by default. A run at the limit starts no more work and ends as failed, with the two numbers. |
+| D365 | A sweep removes the blobs that no run record names, after a grace time. An append of another process during the sweep loses no blob. |
 
 ## Open
 

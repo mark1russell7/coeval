@@ -107,6 +107,19 @@ The record of a run is also the log of its resume. `runner.resume(run)` answers 
 
 The decision D225 in `docs/DECISIONS.md` gives the reasons and the case against.
 
+`sweepBlobs` removes the blobs that no record names, for example the blob of an append that stopped before its entry (D365). A blob goes only after a grace time, one day by default. Use a blob store that has blobs of the runs only.
+
+```ts
+import { blobStore, folderBytes } from "@mark1russell7/backup";
+import { blobRecords, sweepBlobs } from "@mark1russell7/workflow-runner";
+
+const bytes = folderBytes("data/run-blobs");
+const blobs = blobStore(bytes);
+const store = blobRecords(records, blobs);
+const report = await sweepBlobs({ blobs, bytes, records: { runs: listRuns, stored: store.stored }, state, now: Date.now() });
+// Keep report.state for the next sweep.
+```
+
 The limit `recordBytes` bounds the record of one run (default 100,000,000 bytes of JSON text). A run at the limit starts no more work and ends as `failed`. Its reason gives the bytes of the record and the limit. An effect that started still writes its outcome. The decision D364 gives the reasons.
 
 ## The reconcile port

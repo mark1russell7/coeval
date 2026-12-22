@@ -10,10 +10,20 @@ type AccessAnswer: build/engine.chunk.d.ts#AccessAnswer
 type AccessRequest: build/engine.chunk.d.ts#AccessRequest
 BLOB_FIELDS: build/index.d.ts#BLOB_FIELDS
 BLOB_INLINE_BYTES: build/index.d.ts#BLOB_INLINE_BYTES
+BLOB_SWEEP_ATTRIBUTES: build/index.d.ts#BLOB_SWEEP_ATTRIBUTES
+BLOB_SWEEP_FAILURE_EVENT: build/index.d.ts#BLOB_SWEEP_FAILURE_EVENT
+BLOB_SWEEP_GRACE: build/index.d.ts#BLOB_SWEEP_GRACE
+BLOB_SWEEP_MAX: build/index.d.ts#BLOB_SWEEP_MAX
+BLOB_SWEEP_METRICS: build/index.d.ts#BLOB_SWEEP_METRICS
+BLOB_SWEEP_SPAN: build/index.d.ts#BLOB_SWEEP_SPAN
 BlobMissing: build/index.d.ts#BlobMissing
 type BlobRecordOptions: build/index.d.ts#BlobRecordOptions
 type BlobRef: build/index.d.ts#BlobRef
 type BlobRunStore: build/index.d.ts#BlobRunStore
+type BlobSweepOptions: build/index.d.ts#BlobSweepOptions
+type BlobSweepOutcome: build/index.d.ts#BlobSweepOutcome
+type BlobSweepReport: build/index.d.ts#BlobSweepReport
+type BlobSweepState: build/index.d.ts#BlobSweepState
 type JobFacts: build/graph.d.ts#JobFacts
 type Outcome: build/record.chunk.d.ts#Outcome
 type PassRun: build/graph.d.ts#PassRun
@@ -52,6 +62,9 @@ STEP_MACHINE: build/index.d.ts#STEP_MACHINE
 type StartRequest: build/engine.chunk.d.ts#StartRequest
 type StepRun: build/graph.d.ts#StepRun
 type StepStatus: build/record.chunk.d.ts#StepStatus
+type SweepBytes: build/index.d.ts#SweepBytes
+type SweepKeys: build/index.d.ts#SweepKeys
+type SweepRecords: build/index.d.ts#SweepRecords
 type TriggerEvent: build/record.chunk.d.ts#TriggerEvent
 type TriggerInputs: build/engine.chunk.d.ts#TriggerInputs
 WORKFLOW_ATTRIBUTES: build/index.d.ts#WORKFLOW_ATTRIBUTES
@@ -75,6 +88,7 @@ runFactsOf: build/index.d.ts#runFactsOf
 runFold: build/graph.d.ts#runFold
 runGraph: build/graph.d.ts#runGraph
 runGraphOf: build/graph.d.ts#runGraphOf
+sweepBlobs: build/index.d.ts#sweepBlobs
 triggerInputs: build/engine.chunk.d.ts#triggerInputs
 workflowRunner: build/engine.chunk.d.ts#workflowRunner
 
@@ -441,6 +455,35 @@ export declare const BLOB_FIELDS: Readonly<Partial<Record<RunEntry["type"], read
 ### build/index.d.ts#BLOB_INLINE_BYTES
 export declare const BLOB_INLINE_BYTES: number;
 
+### build/index.d.ts#BLOB_SWEEP_ATTRIBUTES
+export declare const BLOB_SWEEP_ATTRIBUTES: {
+  readonly outcome: "coeval.workflow.blobs.sweep.outcome";
+  readonly blobs: "coeval.workflow.blobs.count";
+  readonly waiting: "coeval.workflow.blobs.waiting_count";
+  readonly removed: "coeval.workflow.blobs.removed_count";
+  readonly bytes: "coeval.workflow.blobs.removed_bytes";
+  readonly restored: "coeval.workflow.blobs.restored_count";
+  readonly missing: "coeval.workflow.blobs.missing_count";
+};
+
+### build/index.d.ts#BLOB_SWEEP_FAILURE_EVENT
+export declare const BLOB_SWEEP_FAILURE_EVENT = "coeval.workflow.blobs.sweep.failure";
+
+### build/index.d.ts#BLOB_SWEEP_GRACE
+export declare const BLOB_SWEEP_GRACE: number;
+
+### build/index.d.ts#BLOB_SWEEP_MAX
+export declare const BLOB_SWEEP_MAX = 100;
+
+### build/index.d.ts#BLOB_SWEEP_METRICS
+export declare const BLOB_SWEEP_METRICS: {
+  readonly duration: "coeval.workflow.blobs.sweep.duration";
+  readonly removed: "coeval.workflow.blobs.removed";
+};
+
+### build/index.d.ts#BLOB_SWEEP_SPAN
+export declare const BLOB_SWEEP_SPAN = "coeval.workflow.blobs.sweep";
+
 ### build/index.d.ts#BlobMissing
 export declare class BlobMissing extends Error {
   readonly run: string;
@@ -463,6 +506,35 @@ interface BlobRef {
 ### build/index.d.ts#BlobRunStore
 interface BlobRunStore extends RunStore {
   readonly stored: (run: string) => Promise<readonly RunEntry[]>;
+}
+
+### build/index.d.ts#BlobSweepOptions
+interface BlobSweepOptions {
+  readonly blobs: SweepKeys;
+  readonly bytes: SweepBytes;
+  readonly records: SweepRecords;
+  readonly state?: BlobSweepState;
+  readonly now: number;
+  readonly grace?: number;
+  readonly max?: number;
+}
+
+### build/index.d.ts#BlobSweepOutcome
+type BlobSweepOutcome = "ok" | "missing" | "error";
+
+### build/index.d.ts#BlobSweepReport
+interface BlobSweepReport {
+  readonly state: BlobSweepState;
+  readonly blobs: number;
+  readonly removed: readonly string[];
+  readonly bytes: number;
+  readonly restored: readonly string[];
+  readonly missing: readonly string[];
+}
+
+### build/index.d.ts#BlobSweepState
+interface BlobSweepState {
+  readonly orphans: Readonly<Record<string, number>>;
 }
 
 ### build/index.d.ts#RUN_MACHINE
@@ -496,6 +568,7 @@ interface RunBlobs {
     readonly id: string;
   }>;
   readonly get: (id: string) => Promise<Uint8Array | undefined>;
+  readonly has?: (id: string) => Promise<boolean>;
 }
 
 ### build/index.d.ts#RunFacts
@@ -510,6 +583,25 @@ interface RunFacts {
 
 ### build/index.d.ts#STEP_MACHINE
 export declare const STEP_MACHINE: Machine;
+
+### build/index.d.ts#SweepBytes
+interface SweepBytes {
+  readonly get: (key: string) => Promise<Uint8Array | undefined>;
+  readonly put: (key: string, bytes: Uint8Array) => Promise<void>;
+  readonly delete: (key: string) => Promise<boolean>;
+}
+
+### build/index.d.ts#SweepKeys
+interface SweepKeys {
+  readonly blobKeys: () => AsyncIterable<string>;
+  readonly keyOf: (id: string) => Promise<string>;
+}
+
+### build/index.d.ts#SweepRecords
+interface SweepRecords {
+  readonly runs: () => Promise<Iterable<string>> | Iterable<string>;
+  readonly stored: (run: string) => Promise<readonly RunEntry[]>;
+}
 
 ### build/index.d.ts#WORKFLOW_ATTRIBUTES
 export declare const WORKFLOW_ATTRIBUTES: {
@@ -577,6 +669,9 @@ export declare function retentionProblems(value: unknown): string[];
 
 ### build/index.d.ts#runFactsOf
 export declare function runFactsOf(entries: readonly RunEntry[]): RunFacts | undefined;
+
+### build/index.d.ts#sweepBlobs
+export declare function sweepBlobs(options: BlobSweepOptions): Promise<BlobSweepReport>;
 
 ### build/record.chunk.d.ts#Outcome
 type Outcome = {

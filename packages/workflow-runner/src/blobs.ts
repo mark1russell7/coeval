@@ -6,6 +6,7 @@
  *   Thus the runner reads the same entries as with no blob store, and a record stays small.
  * - The blob port is the part of a blob store that the adapter needs. The blob store of the home of backups fits it.
  * - `retentionPlan` is a query over the facts of all runs: rules as data keep runs, and each other ended run goes.
+ * - `sweepBlobs` of `blob-sweep.ts` removes the blobs that no record names.
  * - `blobsToRelease` gives the blobs that only the removed runs name. A blob that a kept run names stays.
  */
 import { readRecord } from "@mark1russell7/optional/read";
@@ -18,6 +19,11 @@ export interface RunBlobs {
   readonly put: (bytes: Uint8Array) => Promise<{ readonly id: string }>;
   /** This method gives the bytes of the blob, or `undefined` when the store does not have it. */
   readonly get: (id: string) => Promise<Uint8Array | undefined>;
+  /**
+   * This method tells if the store has the blob. With it, an append looks for its blobs after its entry, and puts a blob
+   * again when a sweep removed it. A host with a sweep in another process gives this method (D365).
+   */
+  readonly has?: (id: string) => Promise<boolean>;
 }
 
 /** The reference of one value of an entry that moved to the blob store. */
@@ -130,6 +136,7 @@ const pathOf = (pointer: string): string[] =>
  * This function gives a run store that keeps each large value of an entry in the blob store.
  * - An append moves each value of `BLOB_FIELDS` with more than `inlineBytes` bytes. The blob goes first, and the entry last.
  *   Thus each blob that an entry names is in the store.
+ * - With the port `has`, the append looks for each blob again after the entry. It puts a blob that a sweep removed.
  * - The adapter computes the SHA-256 of each blob. A blob store that gives another id stops the append.
  * - A read gives each value back. A blob that is not there, or that has other bytes, gives `BlobMissing`.
  * - The order of the keys of a moved value is the canonical order. A value is JSON: the inner store also keeps JSON.
@@ -138,9 +145,10 @@ export function blobRecords(store: RunStore, blobs: RunBlobs, options: BlobRecor
   const inline = options.inlineBytes ?? BLOB_INLINE_BYTES;
   const stored = async (run: string): Promise<readonly RunEntry[]> => store.read(run);
 
-  async function moved(entry: RunEntry): Promise<RunEntry> {
+  async function moved(entry: RunEntry): Promise<{ readonly entry: RunEntry; readonly put: ReadonlyMap<string, Uint8Array> }> {
     let next: Record<string, unknown> = { ...entry };
     const refs: BlobRef[] = [];
+    const written = new Map<string, Uint8Array>();
     for (const path of BLOB_FIELDS[entry.type] ?? []) {
       const value = valueAt(next, path);
       if (value === undefined) continue;
@@ -151,8 +159,17 @@ export function blobRecords(store: RunStore, blobs: RunBlobs, options: BlobRecor
       if (put.id !== id) throw new Error(`The blob store gave the id ${put.id} for bytes with the SHA-256 ${id}.`);
       next = withValueAt(next, path, null);
       refs.push({ at: pointerOf(path), id, bytes: bytes.length });
+      written.set(id, bytes);
     }
-    return (refs.length === 0 ? entry : { ...next, blobs: refs }) as RunEntry;
+    return { entry: (refs.length === 0 ? entry : { ...next, blobs: refs }) as RunEntry, put: written };
+  }
+
+  async function append(run: string, seq: number, entry: RunEntry): Promise<void> {
+    const { entry: small, put } = await moved(entry);
+    await store.append(run, seq, small);
+    if (blobs.has === undefined) return;
+    // A put of an old blob writes nothing, and a sweep can remove that blob before the entry is in the record.
+    for (const [id, bytes] of put) if (!(await blobs.has(id))) await blobs.put(bytes);
   }
 
   async function resolved(run: string, entry: RunEntry): Promise<RunEntry> {
@@ -170,7 +187,7 @@ export function blobRecords(store: RunStore, blobs: RunBlobs, options: BlobRecor
   }
 
   return {
-    append: async (run, seq, entry) => store.append(run, seq, await moved(entry)),
+    append,
     read: async (run) => Promise.all((await stored(run)).map((entry) => resolved(run, entry))),
     ...(store.open === undefined ? {} : { open: store.open }),
     ...(store.starts === undefined ? {} : { starts: store.starts }),

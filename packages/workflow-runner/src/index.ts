@@ -55,6 +55,8 @@ export {
   retentionProblems,
   runFactsOf,
 } from "./blobs.ts";
+export { BLOB_SWEEP_GRACE, BLOB_SWEEP_MAX, type BlobSweepOptions, type BlobSweepReport, type BlobSweepState, type SweepBytes, type SweepKeys, type SweepRecords, sweepBlobs } from "./blob-sweep.ts";
+export { BLOB_SWEEP_ATTRIBUTES, BLOB_SWEEP_FAILURE_EVENT, BLOB_SWEEP_METRICS, BLOB_SWEEP_SPAN, type BlobSweepOutcome } from "./blob-telemetry.ts";
 export { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 export { WORKFLOW_CALL_ATTRIBUTES, WORKFLOW_CALL_DURATION, WORKFLOW_CALL_FAILURE_EVENT, WORKFLOW_CALL_SPAN, type WorkflowCallOutcome } from "./call-telemetry.ts";
 export { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, memoryStore } from "./record.ts";

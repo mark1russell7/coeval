@@ -7890,3 +7890,31 @@ A first look at the plans showed a fault. SQLite found the rows of an equality i
 | A blob store makes the entries small, and the limit then counts values that are not in the record. | The runner holds the values in memory, so it counts them. A host with a blob store can raise the limit. |
 
 **SemVer.** `@mark1russell7/workflow-runner` gets MINOR: a run with a record above the default limit ended as `succeeded` before, and it ends as `failed` with this version.
+
+## D365 (2026-12-22): a sweep removes the blobs that no run record names, also with a runner in another process
+
+**Context.** An append writes the blob first and the entry last (D249). A stop between the two leaves a blob that no record names. `blobsToRelease` reads the records only, so it does not see that blob.
+
+**The decision.**
+
+- `sweepBlobs` reads the keys of a blob store of the runs, then the records. A key that no record names is an orphan.
+- The first sweep that sees an orphan notes the time and removes nothing. A later sweep removes it after the grace time, one day by default.
+- The notes are JSON data. The host keeps them between two sweeps. With no notes, each grace time starts again.
+- After the removal, the sweep reads the records again. It puts a blob back when a record names it at that time.
+- An append looks for its blobs after its entry, and it puts a blob again when it is gone. The port `has` of the blob store does this.
+- An error during the removal puts each blob back, and the error goes to the host.
+- The report has each blob that a record names and the store does not have.
+- The sweep works on keys, so it also works on a store with sealed blobs. The blob store of the home of backups fits the ports.
+- Each sweep gives a span, a point of a histogram and the count of the removed blobs. An error or a missing blob gives a log record.
+
+**The probe.** A test runs an append and a sweep in each order of their port calls, on an old orphan with the bytes of the append. No order loses the blob. Without the look of the append, or without the second read, some orders lose it.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| The time of the blob in the store is simpler than notes. | A second put of the same bytes writes nothing, so it does not change the time. The byte store of the home gives no time. |
+| The process of the append or of the sweep can stop between its two steps. | It loses a blob only when the other one acts on the same old orphan at that moment. The report of the next sweep then names the missing blob. |
+| A lock between the runners and the sweep is easier to prove. | It stops each append during a sweep, and the blob store port has no lock. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new exports and an optional method of a port. Before 1.0.0, a feature is a PATCH.
