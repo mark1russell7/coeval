@@ -33,7 +33,7 @@ import {
   type DerefCode,
   mergeMachines,
 } from "./index.ts";
-import { compilePath } from "./deref.ts";
+import { compilePath, followCount } from "./deref.ts";
 
 const run = (doc: Json, names: Record<string, Json> = {}) => evaluate(STD_MACHINE, doc, makeContext(names, STD_CAPS));
 
@@ -61,6 +61,33 @@ describe("resolve", () => {
     const found = resolve(STD_MACHINE, aliasCtx, ["names", "alias"]);
     expect(found).toMatchObject({ ok: true, thing: 42 });
     if (found.ok) expect(found.hops.some((hop) => hop.by === "collapse")).toBe(true);
+  });
+
+  it("[DEREF.COLLAPSE] counts each resolution that follows a reference one time, also after a failure and an exception", () => {
+    const broken: HostThing = {
+      [THING]: true,
+      label: "broken",
+      deref: () => {
+        throw new Error("The host thing stops.");
+      },
+      toJson: () => null,
+    };
+    const ctx = context({ names: { a: ref("names", "b"), b: ref("names", "c"), c: 42, loop: ref("names", "loop"), bad: ref("names", "broken", "x"), broken, data: { x: 1 } } });
+    const counted = (step: () => unknown): number => {
+      const before = followCount();
+      try {
+        step();
+      } catch {
+        // The count of an exception is part of the test.
+      }
+      return followCount() - before;
+    };
+    expect(counted(() => resolve(STD_MACHINE, ctx, ["names", "data", "x"]))).toBe(0);
+    // Two references are in this path. The code of each step without a reference has no count.
+    expect(counted(() => resolve(STD_MACHINE, ctx, ["names", "a"]))).toBe(1);
+    expect(counted(() => resolve(STD_MACHINE, ctx, ["names", "loop"]))).toBe(1);
+    expect(() => resolve(STD_MACHINE, ctx, ["names", "bad"])).toThrow("The host thing stops.");
+    expect(counted(() => resolve(STD_MACHINE, ctx, ["names", "bad"]))).toBe(1);
   });
 
   it("[DEREF.CYCLE] stops a cycle of references with #CYCLE!", () => {
