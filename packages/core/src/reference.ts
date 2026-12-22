@@ -47,6 +47,7 @@ import {
   workFailure,
 } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
 
 /*
  * The reference interpreter: a direct reading of the rules of docs/SPEC.md. It compiles nothing and caches nothing.
@@ -419,22 +420,22 @@ function* causeAndWait(env: Env, ctx: Context, kind: Cap, payload: unknown, plac
   if (!env.running) return cause(env, ctx, kind, payload, place);
   const effect = recordEffect(env, ctx, kind, payload, place);
   if ("ok" in effect) return effect;
-  const perform = env.perform;
-  if (perform === undefined) return (effect.outcome = ok(payload));
   if (env.held > 0) {
     // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD).
     effect.outcome = fail("#CALC!", heldReason(kind), { place });
     yield Promise.resolve(undefined);
     return effect.outcome;
   }
+  const perform = env.perform;
+  if (perform === undefined) return (effect.outcome = ok(payload));
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return (effect.outcome = ok(given));
   } catch (error) {
     return (effect.outcome = hostError(effect, place, error));
   }
-  if (!(given instanceof Promise)) return (effect.outcome = ok(given));
-  const outcome = (yield given.then(
+  const outcome = (yield Promise.resolve(given).then(
     (value: unknown) => ok(value),
     (error: unknown) => hostError(effect, place, error),
   )) as Result;
@@ -481,11 +482,11 @@ function answer(perform: Perform | undefined, effect: Effect, place: readonly Ke
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return ok(given);
   } catch (error) {
     return hostError(effect, place, error);
   }
-  if (!(given instanceof Promise)) return ok(given);
-  void given.catch(() => undefined);
+  unread(given);
   return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
 }
 
@@ -538,7 +539,7 @@ function* runSeen(env: Env, seen: Seen, at: At, runner: RunFn): Steps {
 function drive(steps: Steps, place: readonly Key[], kindText: string): Result {
   const step = steps.next();
   if (step.done === true) return step.value;
-  void step.value.catch(() => undefined);
+  unread(step.value);
   const waited = fail("#CALC!", waitedReason(kindText), { place });
   steps.return(waited);
   return waited;
@@ -646,7 +647,7 @@ interface Resumed {
  * (RUN.ADDRESS).
  */
 function* together(env: Env, list: readonly RunPart[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
-  const limit = Math.max(1, options.concurrency ?? list.length);
+  const limit = limitOf(options.concurrency, list.length);
   const failFast = options.failFast === true;
   const results: (Result | undefined)[] = list.map(() => undefined);
   const scopes: Scope[] = [];

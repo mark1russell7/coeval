@@ -285,7 +285,8 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | RUN.SAME | A run gives the same result as an evaluation with the same `perform`, when the host answers each effect at once and no evaluator causes an effect. Thus a document without effects runs to the result of its evaluation. |
 | RUN.IF-TRUTH | `ifRunner` gives an `if` with a truth of the host, and a branch of it can wait for the host. A missing test and a test without a truth give `#VALUE!`. A failed test gives its failure. A missing branch gives `null`. |
 | RUN.NESTED-WAIT | A step that waits inside a part that cannot wait gives `#CALC!`. |
-| RUN.HELD | In a run, an effect under a runner whose parent cannot wait does not reach the host. The effect keeps `#CALC!`. |
+| RUN.HELD | In a run, an effect under a runner whose parent cannot wait does not reach the host. The effect keeps `#CALC!`. A run without `perform` gives the same result. |
+| RUN.THENABLE | An answer of the host with a function `then` waits, also a promise of another realm and a thenable of a library. Each tier and the recorder read it the same way. In an evaluation, such an answer gives `#CALC!`. |
 | RUN.NEEDS-RUNNER | In a run, an effect of an evaluator gives `#CALC!` before the test of its capability, also when the host does not wait. |
 | RUN.DRIVES | A kind declares in `drives` the parts that its runner evaluates with its code, without a wait, in the form of the lazy rules. The answer of the hook `facts` for the code wins. A check of a run gives such a part no wait, as under an evaluator. Thus its `#CALC!` is the `#CALC!` of the run. `conform` accepts the code of such a part in a runner (C6). |
 | RUN.DRIVE-NESTED | A run drives a runner under an evaluator without a wait, as an evaluation does. Only a step that really waits gives `#CALC!`. A branch that does not run does not wait. |
@@ -295,6 +296,7 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | RUN.EFFECT | An effect has its kind, its keys, its place and its context. |
 | RUN.CAUSE | An error of the host stays the cause of the error value. |
 | RUN.ALL | Parts can run at the same time, with a limit. The results keep the order of the parts. |
+| RUN.LIMIT | The limit of `all` is the option `concurrency` when it is a finite number of 1 or more, rounded down. Each other value gives the default: each part runs at the same time. |
 | RUN.FAIL-FAST | With `failFast`, the first failed part stops the parts at the same time. The later parts do not start, and the results come before a slow part finishes. |
 | RUN.ABORT | A run stops with `#ABORT` when the host aborts it. |
 | RUN.MOCK | An evaluation can get a mock `perform`. The answer of the mock is the result of the effect, as in a run with the same `perform`. A promise from the mock gives `#CALC!`, because an evaluation does not wait. |

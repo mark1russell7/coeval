@@ -253,7 +253,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K274 | The playground keeps the text that the reader types. The path field reads its text on blur or Enter, an empty number stays empty, and the JSON field changes no text value. From a review. | done (2026-11-13, D214) | D151 |
 | K275 | The link "Open in the playground" carries the names and the capabilities of the figure. The playground reads a link with a limit of size and depth, and each island has an error boundary. From a review. | later | D61 |
 | K276 | A render test covers each component of the site, and the site check opens each guide page. An accessibility check runs at the two themes and at the width of a phone. From a review. | later | D8 |
-| K277 | The three tiers read a thenable, the concurrency of `all` and a held effect in one way. The docs of the stepper state its effects. From a review. | later | D91 |
+| K277 | The three tiers read a thenable, the concurrency of `all` and a held effect in one way. The docs of the stepper state its effects. From a review. | done (2026-12-22, D305) | D91 |
 | K278 | The three tiers share one function for the handled kinds, one for the meet of capabilities and one for the test of a key. `stepOf` does not read an unknown step as the lowest step. From a review. | later | D53 |
 | K279 | An effect kind keeps its keys through `conforms`, `effectsOf` and the facts. A key with a dot stays one key, as CAP.KEYS states. From a review. | later | D27 |
 | K280 | A log decodes with a reader for the grammar of `encodeValue`, not as a formula program. A replay refuses two entries with one address. From a review. | later | D75 |

@@ -7755,3 +7755,26 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D305 (2026-12-22): each tier reads a promise, the limit of all and a held effect in one way
+
+**Context.** Each tier had its own reading of three things. The test for a promise was `instanceof Promise`, thus a thenable of a library became the value of its effect. A limit of `NaN` in `all` started no part. A run without `perform` gave the payload of an effect under a parent that cannot wait, and a run with `perform` gave `#CALC!`.
+
+**The decision.**
+
+- The module `waits.ts` has the three readings, and each tier uses it: the plan, the reference, the stepper, `conforms` and the recorder.
+- A value waits when it is an object or a function with a function `then`. The kernel calls `Promise.resolve` one time on it, and only when it waits.
+- The recorder only tests the answer. A lazy thenable thus starts its work one time.
+- An evaluation does not read a promise. It handles the rejection of a promise, and it does not call the `then` of another thenable, because that call can start work.
+- A `then` that throws on its read is a throw of the host.
+- The limit of `all` is a finite number of 1 or more, rounded down. Each other value gives the default: each part.
+- The test of a held effect comes before the test of `perform`. A run thus gives one result for a document with a held effect, with or without a host.
+
+**Alternatives.**
+
+- A limit of 0 or less runs one part at a time, as before. Rejected. The reading of a bad number is then two rules, one for `NaN` and one for the rest.
+- An error for a bad limit. Rejected. The runner is code of the language, and its author gets no more from an error than from the default.
+
+**Limits.** A host that gives an object with a function `then` as plain data makes the run wait for it. JSON has no functions, thus no JSON value changes.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.

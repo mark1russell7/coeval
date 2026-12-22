@@ -7,6 +7,7 @@ import type { World } from "./ladder.ts";
 import { pathMatches } from "./parts.ts";
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
 import { STD_EVALUATORS } from "./stdlib.ts";
+import { isThenable, unread } from "./waits.ts";
 import { type CapsRule, type Kind, type Shape, type WorldEntry, isAlias, isKind, isNamespace } from "./world.ts";
 
 /**
@@ -913,12 +914,12 @@ function answer(perform: Perform | undefined, effect: Effect, place: readonly Ke
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return ok(given);
   } catch (error) {
     if (error instanceof Failure) return placed({ ok: false, error: error.error }, place);
     return fail("#CALC!", `The host failed the effect ${effect.kind}: ${describe(error)}`, { place, cause: error });
   }
-  if (!(given instanceof Promise)) return ok(given);
-  void given.catch(() => undefined);
+  unread(given);
   return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
 }
 
@@ -1245,7 +1246,10 @@ export function decodeConfiguration(data: Json): Configuration {
  * This function evaluates a document with an explicit stack (K95, D158). It gives the result of `reference` for each
  * document of the kernel and the formula kit (AGREE.STEPPER). The nesting of a document does not use the stack of the
  * host (STEPPER.DEEP). A host evaluator is opaque: one step starts it, and each of its handles starts a nested
- * stepper. The stepper does no effects and no runs.
+ * stepper.
+ *
+ * An effect of a host evaluator gets the answer of the mock `perform` of the options, or its payload, as in `reference`. The
+ * effect goes in the list `effects` (STEPPER.EFFECT). The stepper has no runners and no runs: a runner gives `#NOEVAL`.
  *
  * @param machine - The world, the evaluators and the other code.
  * @param doc - The document.

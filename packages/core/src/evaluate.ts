@@ -5,6 +5,7 @@ import type { CapsRule, Kind, KindFacts, Side } from "./world.ts";
 import { type Domain, type ValueType, member, typeText } from "./types.ts";
 import type { Boundary, TypeRule } from "./typing.ts";
 import type { StaticRead } from "./facts.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
 import { type ErrorCode, type EvalError, type Result, Failure, fail, ok, placed, thrown, describe } from "./errors.ts";
 import {
   type Cap,
@@ -516,8 +517,8 @@ function isFree(root: Context, ctx: Context, path: readonly unknown[]): boolean 
 }
 
 /**
- * The host side of a run: it does one effect, and gives its result. A throw or a rejection is an error value, and a
- * `Failure` gives its own error value. In an evaluation, this function is a mock: it answers at once, and a promise
+ * The host side of a run: it does one effect, and gives its result. A promise or another thenable makes the run wait
+ * (RUN.THENABLE). A throw or a rejection is an error value, and a `Failure` gives its own error value. In an evaluation, this function is a mock: it answers at once, and a promise
  * from it gives `#CALC!` (RUN.MOCK).
  */
 export type Perform = (effect: Effect) => unknown;
@@ -687,7 +688,8 @@ export interface Runtime {
 /**
  * The options of a drive of parts at the same time.
  *
- * - `concurrency`: the most parts that run at the same time. The default is each part.
+ * - `concurrency`: the most parts that run at the same time. The default is each part. A value that is not a finite
+ *   number of 1 or more gives the default (RUN.LIMIT).
  * - `failFast`: `true` stops at the first part that fails. The parts that did not start do not start, the parts that
  *   run stop at their wait, and the results come at once. Each part without a result gives `#ABORT`.
  */
@@ -1503,12 +1505,12 @@ class Session implements Runtime {
     let done: unknown;
     try {
       done = perform(effect);
+      if (!isThenable(done)) return (effect.outcome = ok(done));
     } catch (error) {
       return (effect.outcome = hostFailed(effect.kind, place, error));
     }
-    if (!(done instanceof Promise)) return (effect.outcome = ok(done));
     // The evaluation does not read the promise, thus its rejection must not be unhandled.
-    void done.catch(() => undefined);
+    unread(done);
     return (effect.outcome = fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place }));
   }
 
@@ -1546,23 +1548,25 @@ class Session implements Runtime {
     if (clause !== undefined) return "ok" in clause ? clause : yield* clause.answer(payload);
     const made = this.record(ctx, kind, payload, place);
     if ("ok" in made) return made;
-    const perform = this.perform;
-    if (!this.running || perform === undefined) return this.answer(made, place);
+    if (!this.running) return this.answer(made, place);
     if (this.held > 0) {
-      // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD).
+      // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD). The test comes
+      // before the test of `perform`: a run without a host gives the same result as a run with one.
       made.outcome = fail("#CALC!", heldReason(made.kind), { place });
       // The drive stops at this wait, and gives the #CALC! of the runner.
       yield HELD;
       return made.outcome;
     }
+    const perform = this.perform;
+    if (perform === undefined) return this.answer(made, place);
     let done: unknown;
     try {
       done = perform(made);
+      if (!isThenable(done)) return (made.outcome = ok(done));
     } catch (error) {
       return (made.outcome = hostFailed(made.kind, place, error));
     }
-    if (!(done instanceof Promise)) return (made.outcome = ok(done));
-    const result = (yield done.then(
+    const result = (yield Promise.resolve(done).then(
       (value: unknown) => ok(value),
       (error: unknown) => hostFailed(made.kind, place, error),
     )) as Result;
@@ -1572,7 +1576,7 @@ class Session implements Runtime {
 
   *all(list: readonly (() => Steps)[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
     const results: Result[] = new Array<Result>(list.length);
-    const limit = Math.max(1, options.concurrency ?? list.length);
+    const limit = limitOf(options.concurrency, list.length);
     const failFast = options.failFast === true;
     // The address of this call, and a scope for each item (RUN.ADDRESS). The journal of a replay reads the address.
     const outer = (this.scope ??= { prefix: "", counts: undefined, alls: 0 });
@@ -1763,7 +1767,7 @@ const HELD: Promise<unknown> = /* @__PURE__ */ Promise.resolve(undefined);
 function drive(steps: Steps, kindText: string): Result {
   const step = steps.next();
   if (step.done === true) return step.value;
-  void step.value.catch(() => undefined);
+  unread(step.value);
   const waited = fail("#CALC!", waitedReason(kindText));
   void steps.return(waited);
   return waited;

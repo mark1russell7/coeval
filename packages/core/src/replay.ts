@@ -3,6 +3,7 @@ import { type Json, type Key, equalWith, isKey, isRecord } from "./doc.ts";
 import { type ErrorCode, type EvalError, type Result, Failure, describe, fail, ok } from "./errors.ts";
 import { type Effect, type Journal, type Machine, type Perform, JOURNAL } from "./evaluate.ts";
 import { formulaMachine } from "./formula.ts";
+import { isThenable } from "./waits.ts";
 
 /*
  * Record and replay (R2 P2, D19). A recorder wraps the function `perform` of a host and keeps a log. The log has each
@@ -90,7 +91,7 @@ export function recorder(perform?: Perform): Recorder {
     const entry = { effect, waited: false };
     seen.push(entry);
     const answer = perform === undefined ? effect.payload : perform(effect);
-    if (answer instanceof Promise) entry.waited = true;
+    if (isThenable(answer)) entry.waited = true;
     return answer;
   };
   return {

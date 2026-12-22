@@ -48,6 +48,7 @@ import { type PartSlot, type Split, ScopeLayer, pathMatches, splitParts } from "
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
 import { STD_EVALUATORS } from "./stdlib.ts";
 import { sameValue } from "./agree.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
 import { type FormulaProfile, type ProfileReader, declaredTruthOf, profileReaderOf, signaturesOf } from "./formula.ts";
 import { type ValueType, falseCovers, member, membersOf, typeIssues, typeText } from "./types.ts";
 import { type Random, random } from "./generate.ts";
@@ -475,11 +476,11 @@ class Shot implements Runtime {
     let answer: unknown;
     try {
       answer = this.perform(effect);
+      if (!isThenable(answer)) return ok(answer);
     } catch (error) {
       return placed(thrown(error, `the mock of the effect ${effect.kind}`), place);
     }
-    if (!(answer instanceof Promise)) return ok(answer);
-    void answer.catch(() => undefined);
+    unread(answer);
     return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
   }
 
@@ -490,7 +491,7 @@ class Shot implements Runtime {
   *all(list: readonly (() => Steps)[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
     if (!this.runner) this.problems.push("The code of an evaluator starts the steps of all. Only a runner waits.");
     const results: Result[] = new Array<Result>(list.length);
-    const limit = Math.max(1, options.concurrency ?? list.length);
+    const limit = limitOf(options.concurrency, list.length);
     const failFast = options.failFast === true;
     interface Active {
       readonly index: number;
@@ -812,7 +813,7 @@ function drive(shot: Shot, steps: Steps): Result {
           ? "The runner yields a promise that no part and no effect gave. A runner passes on only the waits of its parts and its effects."
           : `The runner yields the wait of ${wait.what} two times.`,
       );
-      if (step.value instanceof Promise) void step.value.catch(() => undefined);
+      if (isThenable(step.value)) unread(step.value);
       try {
         steps.return(STOPPED);
       } catch {
@@ -1049,10 +1050,6 @@ function report(env: BaseEnv, obligation: Obligation, reason: string, probe: () 
   if (!env.found.has(obligation)) env.found.set(obligation, { obligation, reason, probe: probe() });
 }
 
-function thenable(value: unknown): boolean {
-  return (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { readonly then?: unknown }).then === "function";
-}
-
 /** This function checks the record of one shot: the capabilities, the effects, the eager parts, the waits and the names. */
 function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scenario, shot: Shot): void {
   const probe = (): ConformProbe => probeOf(sample, scenario);
@@ -1091,7 +1088,7 @@ function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scena
   }
   // C6: only a runner waits, and it passes each wait through.
   for (const problem of shot.problems) report(env, "C6", problem, probe);
-  if (!env.runner && shot.result.ok && thenable(shot.result.value)) {
+  if (!env.runner && shot.result.ok && isThenable(shot.result.value)) {
     report(env, "C6", "The code of an evaluator gives a promise. Only a runner waits, with the steps of its parts and its effects.", probe);
   }
   // C7: the names of each part are the names of the scope rules.

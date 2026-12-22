@@ -665,7 +665,7 @@ An evaluation and a run evaluate the same steps. The handler `evaluate` does not
 
 ```text
 X-EVALUATE  [RUN.EVAL, RUN.MOCK, RUN.OUTCOME]
-    the handler evaluate, or an effect of a runner in a run without perform: the effect does not wait
+    the handler evaluate, or an effect of a runner in a run without perform and not under drive: the effect does not wait
         no mock                         ⇒  ok(u)
         the mock gives a                ⇒  ok(a)
         the mock throws Failure(e)      ⇒  place(err(e), ρ)
@@ -673,11 +673,12 @@ X-EVALUATE  [RUN.EVAL, RUN.MOCK, RUN.OUTCOME]
         the mock gives a promise        ⇒  err(#CALC!, ρ)
     the outcome of the effect is this result
 
-X-RUN  [RUN.SEQ, RUN.CAUSE, RUN.OUTCOME]
+X-RUN  [RUN.SEQ, RUN.CAUSE, RUN.OUTCOME, RUN.THENABLE]
     the handler run with perform, for an effect of a runner
         perform(e) = a, and a is no promise      ⇒  done(ok(a))
         perform(e) = a promise p                 ⇒  wait(p, a ↦ done(ok(a))), and a rejection x gives done(failed(x))
         perform throws x                         ⇒  done(failed(x))
+    a promise is each value with a function then, also of another realm or of a library
     failed(Failure(e)) = place(err(e), ρ), and failed(x) = err(#CALC!, ρ) with the cause x
     the outcome of the effect is this result, and a run that stops at the wait gives it no outcome
 
@@ -689,7 +690,7 @@ DRIVE  [RUN.WAIT, RUN.EVAL, RUN.DRIVE-NESTED, RUN.NESTED-WAIT, RUN.HELD]
     drive(done(r)) = r
     drive(wait(p, k)) = err(#CALC!), and the steps stop
     both handlers drive the code of a runner document under an evaluator, by the rule E-RUNNER
-    in a run, an effect under drive does not go to perform: its outcome is err(#CALC!, ρ)
+    in a run, an effect under drive does not go to perform: its outcome is err(#CALC!, ρ), also without perform
     the effect reaches drive as a wait, thus drive gives the #CALC! of the runner
 
 WAIT  [RUN.SEQ, RUN.EAGER]
@@ -700,8 +701,9 @@ WAIT  [RUN.SEQ, RUN.EAGER]
 ABORT  [RUN.ABORT]
     the signal of the host aborts the run        ⇒  err(#ABORT), and the steps stop
 
-ALL  [RUN.ALL, RUN.FAIL-FAST, RUN.REPLAY]
+ALL  [RUN.ALL, RUN.LIMIT, RUN.FAIL-FAST, RUN.REPLAY]
     all(q̄, limit, failFast) starts the items in order, with at most limit items at one time
+    a limit that is not a finite number of 1 or more is the count of the items
     each item goes on until it gives done(r) or waits, in its own scope of addresses
     the handler evaluate: a wait of an item makes all wait, thus drive gives #CALC!
     the handler run: the next wait that settles resumes its item, and more items start
