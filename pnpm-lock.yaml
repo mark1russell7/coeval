@@ -242,7 +242,7 @@ importers:
         version: 0.9.18(zod@4.6.7)
       '@mark1russell7/board':
         specifier: ^0.2.0
-        version: 0.2.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
+        version: 0.2.2(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
       '@mark1russell7/cue':
         specifier: ^2.1.1
         version: 2.1.5
@@ -455,7 +455,7 @@ importers:
     devDependencies:
       '@mark1russell7/board':
         specifier: ^0.2.0
-        version: 0.2.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
+        version: 0.2.2(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
       '@mark1russell7/conventions':
         specifier: ^0.70.0
         version: 0.70.1
@@ -1670,8 +1670,8 @@ packages:
     resolution: {integrity: sha512-kxL9yM9CfOZHGJJQFNdCvVJSt1mBOfsiUlKqe34ho0EXCLmFxSJoxgX1a5sBYHmu5LeZc8adAxs/4+AqMa5lbg==}
     engines: {node: '>=22'}
 
-  '@mark1russell7/board@0.2.0':
-    resolution: {integrity: sha512-NOGapsmCGdu+xdZPEzmAeIISXp5UCg/L1wVo6yewgDXEvnRf1byFQGyEIj3wX+BjU2I5kS44XjNLy1Sp7CmkIg==}
+  '@mark1russell7/board@0.2.2':
+    resolution: {integrity: sha512-cnCsYq/0VWbbbylusMCjFE2IdDZOpSzQIl5AocVVXPQ8AaJuDsKZCPjTK5+uhxk2eDrxW/mzKp1Rw6KpXIfQGw==}
     engines: {node: '>=22.12'}
 
   '@mark1russell7/code-shape@0.0.2':
@@ -5253,7 +5253,7 @@ snapshots:
       - ws
       - zod
 
-  '@mark1russell7/board@0.2.0(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)':
+  '@mark1russell7/board@0.2.2(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)':
     dependencies:
       '@mark1russell7/layout-contract': 0.12.1(@opentelemetry/core@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.1.2(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
       '@mark1russell7/optional': 1.8.0
