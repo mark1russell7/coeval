@@ -7866,3 +7866,27 @@ A first look at the plans showed a fault. SQLite found the rows of an equality i
 - A model of the cost in our code. Rejected. SQLite has one, and a host can make the index and read the plan again.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, one new field of `SqliteQuery`, and the same rows. Before 1.0.0, a feature is a PATCH.
+
+## D364 (2026-12-22): the record of a run has a byte limit, and a run at the limit ends with the two numbers
+
+**Context.** A run can write a large record with no single large value: a matrix, a loop and the calls of a step each add entries. The runner keeps the entries in memory, and a resume reads all of them.
+
+**The decision.**
+
+- The limit `recordBytes` of the runner is a count of bytes: the length of the JSON text of the entries. The default is 100,000,000.
+- A run at the limit starts no more work. A job, a row, a step, a pass, a try and a call with an effect are work.
+- The run ends as `failed`. Its reason gives the bytes of the record and the limit.
+- An effect that started still writes its outcome. A stop there makes an unknown state of the world, which is worse than some more bytes.
+- A call at the limit throws `#SIZE!` and writes no entry. A record only grows, so a resume of the run gets the same answer.
+- The span of the run has the bytes in `workflow.record.bytes`. A run at the limit also has the error event `record-bytes`.
+
+**The probe.** Tests run a loop, a matrix, a chain of jobs, tries and the calls of one step at a small limit. A second group stops the runner after each append. The resume gives the same status and the same reason, with no call two times.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| The record can pass the limit by the outcomes that are open. | The bound is the count of open effects times `outcomeBytes`. The limit is a guard, not a quota. |
+| A blob store makes the entries small, and the limit then counts values that are not in the record. | The runner holds the values in memory, so it counts them. A host with a blob store can raise the limit. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: a run with a record above the default limit ended as `succeeded` before, and it ends as `failed` with this version.

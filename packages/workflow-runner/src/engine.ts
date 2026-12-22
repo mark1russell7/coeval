@@ -161,6 +161,12 @@ export interface RunnerLimits {
    * `passes` above it is an error of the check. The default is 100.
    */
   readonly repeatPasses?: number;
+  /**
+   * The most bytes of the record of one run, as the length of the JSON text of its entries (D364). A run at the limit starts no
+   * more work, and it ends as `failed` with the two numbers. An effect that started still writes its outcome. Thus the
+   * record can pass the limit by the outcomes of the open effects. The default is 100000000.
+   */
+  readonly recordBytes?: number;
 }
 
 /**
@@ -633,7 +639,7 @@ interface RunWait {
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, releaseWait: 60_000, repeatPasses: 100 };
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, releaseWait: 60_000, repeatPasses: 100, recordBytes: 100_000_000 };
 
 /** The most bytes of the value `carry` of one pass of a repeated step, as JSON text (D254). */
 const CARRY_BYTES = 10_000;
@@ -902,6 +908,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private readonly doc: unknown;
     /** The count of the passes of the repeated steps and groups of the run that started, for the limit `repeatPasses`. */
     private passCount: number;
+    /** The bytes of the entries of the record, for the limit `recordBytes`. A resume counts the entries that it reads. */
+    private bytes: number;
     /** The groups of jobs that repeat, by the id of each of their jobs. */
     private readonly groups: ReadonlyMap<string, GroupRun>;
 
@@ -919,6 +927,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       this.first = first;
       this.document = first.document ?? first.docHash;
       this.entries = entries;
+      this.bytes = entries.reduce((sum, entry) => sum + JSON.stringify(entry).length, 0);
       this.prior = prior;
       this.span = span;
       this.doc = first.doc;
@@ -942,10 +951,21 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         if (this.lost.signal.aborted) throw this.lostReason();
         await options.store.append(this.id, this.entries.length, entry);
         this.entries.push(entry);
+        this.bytes += JSON.stringify(entry).length;
         if (entry.type === "end") this.ended = true;
       });
       this.tail = next.catch(() => undefined);
       return next;
+    }
+
+    /** This function tells if the record is at the limit `recordBytes`. The run then starts no more work. A record only grows, so a resume gets the same answer. */
+    private full(): boolean {
+      return this.bytes >= limits.recordBytes;
+    }
+
+    /** The reason of a run whose record is at its limit. */
+    private fullWhy(): string {
+      return `The record of the run has ${String(this.bytes)} bytes. The limit recordBytes is ${String(limits.recordBytes)} bytes, so the run started no more work.`;
     }
 
     /** This function stops the run when the status of a step stops it: a refusal or a doubt. The first one gives the reason. */
@@ -962,6 +982,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
     private async finish(event: string, status: RunStatus, why: string, outputs?: Readonly<Record<string, unknown>>): Promise<RunResult> {
       await this.move(event);
+      this.span.set({ [WORKFLOW_ATTRIBUTES.recordBytes]: this.bytes });
       await this.write({ type: "end", status, why, ...(outputs === undefined ? {} : { outputs }), time: wall() });
       return { run: this.id, status, why, entries: this.entries, ...(outputs === undefined ? {} : { outputs }) };
     }
@@ -1184,7 +1205,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         if (running.size > 0) await Promise.race(running.values());
       }
       if (this.halt !== undefined) return this.finish(this.halt.status === "refused" ? "refuse" : "doubt", this.halt.status, this.halt.why);
-      if (this.failed) return this.finish("fail", "failed", "A job failed.");
+      if (this.failed) {
+        if (this.full()) this.span.error("record-bytes", this.fullWhy());
+        return this.finish("fail", "failed", this.full() ? this.fullWhy() : "A job failed.");
+      }
       const outputs = await this.workflowOutputs(done);
       if (typeof outputs === "string") return this.finish("fail", "failed", `The outputs of the workflow failed: ${outputs}`);
       return this.finish("succeed", "succeeded", "Each job succeeded or was skipped.", outputs);
@@ -1383,6 +1407,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       };
       const j = valueOf(job);
       if (this.halt !== undefined) return end("cancelled");
+      // A job that started before a stop goes on: its open effects keep their rules.
+      if (this.full() && !this.prior.jobStarts.has(id)) {
+        this.failed = true;
+        return end("cancelled");
+      }
       const needNames: Record<string, unknown> = {};
       for (const need of needs) needNames[need] = { result: done.get(need)?.status, outputs: done.get(need)?.outputs ?? {} };
       if (needs.some((need) => done.get(need)?.status !== "succeeded")) return end("skipped");
@@ -1418,6 +1447,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         const ends = [typeof j["timeout"] === "number" ? started + j["timeout"] * 1000 : undefined, unit.group?.end(wall())].filter((time): time is number => time !== undefined);
         const deadline = ends.length > 0 ? options.clock.now() + Math.max(0, Math.min(...ends) - wall()) : undefined;
         for (const instance of instances) {
+          // A row that did not start writes nothing when the record is at its limit. Thus a large matrix adds no entries.
+          if (this.full() && ![...this.prior.states.keys()].some((step) => step.startsWith(`${instance.key}/`))) {
+            status = "cancelled";
+            continue;
+          }
           const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline, { job: unit.job, span });
           if (ended.status !== "succeeded") status = ended.status;
           outputs = ended.outputs;
@@ -1495,7 +1529,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       const state = { value: was?.state ?? "pending" };
       const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], names)) };
       const scope = { ...names, env };
-      if (this.halt !== undefined || (state.value === "pending" && deadline !== undefined && options.clock.now() >= deadline)) {
+      if (this.halt !== undefined || (state.value === "pending" && (this.full() || (deadline !== undefined && options.clock.now() >= deadline)))) {
         await this.stepMove(instance, state, "cancel");
         return this.stepEnd(instance, "cancelled");
       }
@@ -1545,7 +1579,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           await this.stepMove(instance, state, outcome.status === "refused" ? "refuse" : "doubt");
           return this.stepEnd(instance, outcome.status, { why: outcome.why });
         }
-        if (attempt >= tries || this.halt !== undefined) {
+        if (attempt >= tries || this.halt !== undefined || this.full()) {
           await this.stepMove(instance, state, outcome.kind === "expired" ? "expire" : "fail");
           return this.stepEnd(instance, outcome.kind === "expired" ? "timed-out" : "failed", { why: outcome.why });
         }
@@ -1581,7 +1615,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         // The first pass did not start: the condition, the cancel and the skip of the step, as for a step with no repeat.
         const state = { value: this.prior.states.get(instance)?.state ?? "pending" };
         if (state.value !== "pending") return this.lateEnd(instance, state.value as StepStatus, place.span);
-        if (this.halt !== undefined || (deadline !== undefined && options.clock.now() >= deadline)) {
+        if (this.halt !== undefined || this.full() || (deadline !== undefined && options.clock.now() >= deadline)) {
           await this.stepMove(instance, state, "cancel");
           return this.stepEnd(instance, "cancelled");
         }
@@ -1956,6 +1990,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
       const started = before?.time ?? wall();
       if (before === undefined) {
+        // No outcome goes into the record: the same record gives the same answer at a resume.
+        if (this.full()) throw new Failure({ code: "#SIZE!", reason: this.fullWhy() });
         await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: started });
       }
       open.add(at);

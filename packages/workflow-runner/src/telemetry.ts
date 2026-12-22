@@ -58,6 +58,8 @@ export const WORKFLOW_ATTRIBUTES = {
   groupPass: "workflow.group.pass",
   /** On an error event: the number of the try that gave the error. */
   attempt: "workflow.step.try",
+  /** The bytes of the record of the run at its end. Only the span of the run has it. */
+  recordBytes: "workflow.record.bytes",
   /** The class of the error: the code of the runner, for example `#CALL!`, or the final status. */
   error: "error.type",
 } as const;

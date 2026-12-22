@@ -107,6 +107,8 @@ The record of a run is also the log of its resume. `runner.resume(run)` answers 
 
 The decision D225 in `docs/DECISIONS.md` gives the reasons and the case against.
 
+The limit `recordBytes` bounds the record of one run (default 100,000,000 bytes of JSON text). A run at the limit starts no more work and ends as `failed`. Its reason gives the bytes of the record and the limit. An effect that started still writes its outcome. The decision D364 gives the reasons.
+
 ## The reconcile port
 
 A host can give the optional port `reconcile`. At a resume, the runner asks it about each call in doubt of a procedure that is not idempotent. The host finds the call by the key and the try.

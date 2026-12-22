@@ -102,6 +102,7 @@ describe("the span tree of a run", () => {
       [A.workspace]: "technical",
       [A.document]: "doc-1",
       [A.trigger]: "manual",
+      [A.recordBytes]: expect.any(Number),
       [A.resumed]: false,
       [A.status]: "succeeded",
       [A.result]: "success",
