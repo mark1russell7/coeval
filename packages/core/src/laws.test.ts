@@ -954,6 +954,8 @@ describe("the laws of the semantics", () => {
         totals.replaced += outcome.replaced;
         totals.skipped += outcome.skipped;
         if (config !== PEEKING) expect(report(outcome.findings)).toEqual([]);
+        // The parts of a broken kind only collect findings for the last test, thus each part tells that it did work.
+        expect(outcome.findings.length + outcome.replaced + outcome.skipped).toBeGreaterThan(0);
       });
     }
     it("[EVAL.SEALED] the parts of " + config.name + " replace enough parts, and a kind that reads doc.value breaks the law", () => {

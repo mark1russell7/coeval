@@ -17,6 +17,8 @@
     "bench/**/*.ts",
     "tsdown.config.ts",
     "vitest.config.ts",
+    "vitest.mutation.config.ts",
+    "vitest.rules.ts",
     "vitest.share.ts"
   ],
   "exclude": []

@@ -1156,6 +1156,7 @@ describe("value types and value domains", () => {
         totals.cover += counts.cover;
         totals.checked += counts.checked;
         totals.bad.push(...counts.bad);
+        expect(counts.checked).toBeGreaterThan(0);
         if (domains === COVERED) expect(counts.bad).toEqual([]);
       });
     }

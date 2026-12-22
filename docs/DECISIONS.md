@@ -7775,3 +7775,21 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Changed expected values.** `deriveSeed` reads the seed as text before the document, thus the four seeded orders of D128 are other orders for the same seed. No test holds an order. The reason of C4 also names the capabilities.
 
 **SemVer.** MINOR: the type `Obligation` has the new member `samples`, and `conforms` gives findings for code that passed before.
+
+## D276 (2026-12-22): a rule counts only when its test ran, passed and asserted, and the kernel has a mutation lane
+
+**Context.** From a review. The gate of the specification read the titles of the tests as text. A test that returned early, or that did not run, thus counted as the test of its rule. AGREE.LEAN returned with no comparison when the variable of the model was absent. PLAN.LEAN examined its limit only in the job `measure`, and showed as passed in each other run. PLAN.TRACE examined only a plan with a trace. No run told which changes of the kernel the tests detect.
+
+**Decision.**
+
+- An assertion is necessary in each test, by the config of Vitest. Four tests had none: the parts of a corpus with a broken kind or a false cover only collected findings. Each of them asserts that its part did work.
+- The reporter `vitest.rules.ts` reads each test of a run. A run of all tests fails when a rule has no test that ran and passed, and when a test names an unknown rule. A run with a filter gives no verdict.
+- A half of a test that needs a variable is a test of its own with `it.skipIf`. The reporter prints each rule with a skipped test. The table `RUNS_IN` names a rule whose only test runs in another workflow, today only AGREE.LEAN. `spec.test.ts` makes sure that the workflow sets the variable. A rule of the table with no skipped test fails.
+- The tests of PLAN.TRACE, HANDLE.DEEP and STATIC.AGREES examine the full text of their rule.
+- `mutation.json` is the lane of `evaluate.ts`, `reference.ts` and `stdlib.ts`, with the shared workflow `reusable-mutation.yml`. It starts each week. A pull request starts the plan, or a dry run when it changes the lane.
+
+**Alternatives.** A floor for the coverage. A line that a test starts is not a line that a test examines, and a mutant tells the difference. The title gate alone, with a list of weak tests. The list gets old. A failure of each skipped test in CI. The limit of PLAN.LEAN then needs its measure on each runner, and D104 rejects that.
+
+**Limits.** An assertion can still examine too little. The mutation lane shows that, and a reader decides. The lane has no gate, because no full run gave a baseline. A plan on one computer estimates 57 minutes for `evaluate.ts`, with 2099 mutants. The runner starts the tests in a thread with a larger stack, thus SCHED.DEEP-CYCLE-BOUND shows as skipped in the lane.
+
+**SemVer.** No release: only tests and CI change.

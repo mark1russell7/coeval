@@ -1,6 +1,6 @@
 # The specification of the kernel
 
-This file gives each rule of the kernel one requirement ID. Each ID has at least one test, and the title of the test starts with the ID in brackets. The test `spec.test.ts` makes sure that each ID of this file has a test, and that each ID of a test is in this file.
+This file gives each rule of the kernel one requirement ID. Each ID has at least one test, and the title of the test starts with the ID in brackets. A run of all tests fails when an ID has no test that ran, passed and asserted (`vitest.rules.ts`, D276). A test that needs a variable of the environment shows as skipped without it. A rule whose only test needs one names the workflow that sets it. The test `spec.test.ts` makes sure that each ID of a test is in this file.
 
 [`SEMANTICS.md`](SEMANTICS.md) gives the same rules as a small calculus. Each inference rule of that page names the IDs of this file that it covers.
 

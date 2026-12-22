@@ -427,8 +427,21 @@ describe("the static kit", () => {
   });
 
   it("[STATIC.AGREES] a document that checks evaluates without the errors that check finds", () => {
-    const ok = prepare(machine, doc).evaluate(context({ names: { x: 2 }, world: { n1: 3 } }));
-    expect(ok).toEqual({ ok: true, value: 5 });
+    const at = context({ names: { x: 2 }, world: { n1: 3 } });
+    expect(check(machine, doc, { names: ["x"] })).toEqual([]);
+    expect(prepare(machine, doc).evaluate(at)).toEqual({ ok: true, value: 5 });
+    // Each error that check finds is the error of the evaluation, at the same place.
+    const add = (value: Json): Json => ({ type: ["ops", "add"], value: [1, value] });
+    for (const [bad, code] of [
+      [{ type: "nothing", value: 1 }, "#KIND?"],
+      [{ type: "ref", value: ["names", "y"] }, "#NAME?"],
+      [{ type: "ref", value: ["nowhere", "y"] }, "#REF!"],
+      [{ type: "let", value: { body: 1 } }, "#VALUE!"],
+    ] as const) {
+      const issues = check(machine, add(bad), { names: ["x"] });
+      expect(issues, code).toMatchObject([{ code, place: [1] }]);
+      expect(prepare(machine, add(bad)).evaluate(at), code).toMatchObject({ ok: false, error: { code, place: [1] } });
+    }
   });
 
   it("[STATIC.AGREES] check finds the #CAP! of a run at the same place, also when a kind narrows the capabilities", async () => {
