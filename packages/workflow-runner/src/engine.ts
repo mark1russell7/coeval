@@ -334,6 +334,12 @@ class Halt extends Error {
   }
 }
 
+/** The code of the outcome of an effect that the grant check refused. */
+const REFUSED = "#GRANT!";
+
+/** The statuses of a job that do not fail its run. */
+const RESULTS_GOOD: ReadonlySet<StepStatus> = new Set(["succeeded", "skipped"]);
+
 /** The error of a document part that the runner cannot evaluate. */
 class PartError extends Error {
   override readonly name = "PartError";
@@ -919,6 +925,9 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       this.event = eventValueOf(first.trigger);
       // A job id and a step id have no `#`, thus only the instance of a pass has one.
       this.passCount = [...prior.states.keys()].filter((instance) => instance.includes("#")).length;
+      // The status of the run comes from its record too: a job that failed before a stop, and a step that a refusal or a doubt ended.
+      this.failed = [...prior.jobs.values()].some((end) => !RESULTS_GOOD.has(end.status));
+      for (const end of prior.steps.values()) this.stopBy(end.status, readRecord(end.value)?.["why"]);
     }
 
     /** This function appends one entry. The appends of one run go in one order, and a conflict stops the run. */
@@ -933,6 +942,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       });
       this.tail = next.catch(() => undefined);
       return next;
+    }
+
+    /** This function stops the run when the status of a step stops it: a refusal or a doubt. The first one gives the reason. */
+    private stopBy(status: StepStatus, why: unknown): void {
+      if (status === "refused" || status === "in-doubt") this.halt ??= { status, why: typeof why === "string" ? why : "The record of the step has no reason." };
     }
 
     private async move(event: string): Promise<void> {
@@ -1336,6 +1350,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private lateEnd(instance: string, status: StepStatus, span: WorkflowSpan): Promise<StepStatus> {
       const why = "The record ended after the last transition of the step.";
       if (isError(status)) span.error(status, why);
+      this.stopBy(status, why);
       return this.stepEnd(instance, status, { why });
     }
 
@@ -1763,12 +1778,14 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       const ended = this.prior.ends.get(at);
       if (ended !== undefined) {
         if (ended.ok) return ended.value;
+        // A recorded refusal stops the run again, as it did before the stop.
+        if (ended.code === REFUSED) throw new Halt("refused", ended.why);
         throw new Failure({ code: ended.code as `#${string}`, reason: ended.why });
       }
       const refuse = async (why: string): Promise<never> => {
         // An effect that started before can have happened. A refusal now writes no outcome for it, so the record stays true.
         if (this.prior.starts.has(at)) throw new Halt("refused", `${why} The effect ${at} started before, and its outcome is not known.`);
-        await this.write({ type: "effect-end", at, outcome: { ok: false, code: "#GRANT!", why }, time: wall() });
+        await this.write({ type: "effect-end", at, outcome: { ok: false, code: REFUSED, why }, time: wall() });
         throw new Halt("refused", why);
       };
       const namespace = String(effect.path[0]);
