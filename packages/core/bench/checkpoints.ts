@@ -10,10 +10,11 @@
  * depend on the machine. The A/A pair (full, full) gives the noise.
  *
  * `paths.ts` starts the gate after its table, in each job of the workflow `bench.yml`. A block or a no read fails the job.
+ * The variable `GATE_RECORD_DIR` names the folder of the gate record. Without it, the gate writes no record.
  */
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { gateLine, limitVerdict, timeArm, writeGateLine, type LimitOutcome, type PairedTime } from "@mark1russell7/rigor-bench";
+import { gateLine, gateRecord, gateRunPlace, limitVerdict, timeArm, writeGateLine, writeGateRecord, type GateRecordCase, type LimitOutcome, type PairedTime } from "@mark1russell7/rigor-bench";
 import { freshRun } from "@mark1russell7/rigor-bench/fresh";
 import { ok } from "@mark1russell7/optional";
 import { CHECKPOINT_EVERY, type ChangeAlgebra, type DocAt, isCheckpointVersion, replayAt, type VersionStep } from "../src/versions.ts";
@@ -105,6 +106,11 @@ export function rungReads(candidate: readonly PairedTime[], aa: readonly PairedT
   });
 }
 
+/** This function gives the cases of the gate record: the ratio and the limit of each rung. A rung with no times has no value. */
+export function checkpointCases(reads: readonly RungRead[]): GateRecordCase[] {
+  return reads.map((read) => ({ case: read.case, outcome: read.outcome, ...(Number.isFinite(read.ratio) ? { value: read.ratio } : {}), limit: read.limit, unit: "ratio" }));
+}
+
 /** This function runs the gate, and prints one line for each rung. The result is `true` when each rung is within its limit. */
 export async function checkpointGate(rounds: number, run: string, flags: readonly string[] = []): Promise<boolean> {
   const file = fileURLToPath(import.meta.url);
@@ -122,8 +128,10 @@ export async function checkpointGate(rounds: number, run: string, flags: readonl
   const reads = rungReads(fresh.pairs["checkpoint"] ?? [], fresh.pairs["full~aa"] ?? []);
   console.log(`The replay from a checkpoint of each ${String(CHECKPOINT_EVERY)} versions against the full replay (K320, D271), ${String(rounds)} rounds:`);
   for (const read of reads) console.log(`  ${read.case}: ${read.outcome}, ratio ${read.ratio.toFixed(4)}, limit ${String(read.limit)}.`);
-  const line = gateLine(reads, { title: "Checkpoint replay gate", enforced: true });
+  const title = "Checkpoint replay gate";
+  const line = gateLine(reads, { title, enforced: true });
   writeGateLine(line);
+  writeGateRecord(gateRecord({ gate: "checkpoint-replay", title, enforced: true, at: new Date(), ...gateRunPlace(process.env), cases: checkpointCases(reads) }));
   return line === undefined;
 }
 
