@@ -7,9 +7,9 @@ on:
     - cron: "4 4 * * *"
   workflow_dispatch:
     inputs:
-      count:
-        description: The number of documents
-        default: "20000"
+      scale:
+        description: The number of documents, as a multiple of 2000
+        default: "10"
   pull_request:
 
 permissions:
@@ -75,8 +75,9 @@ jobs:
         working-directory: packages/core
         env:
           COEVAL_LEAN_MODEL: ${{ github.workspace }}/proofs/.lake/build/bin/coeval-model
-          COEVAL_LEAN_COUNT: ${{ inputs.count || '20000' }}
-          COEVAL_LEAN_SEED: ${{ github.run_number }}
+          # Lean compares 2000 documents, times the scale.
+          COEVAL_SCALE: ${{ inputs.scale || '10' }}
+          COEVAL_SEED: ${{ github.run_number }}
 
   lean-ok:
     name: Lean OK

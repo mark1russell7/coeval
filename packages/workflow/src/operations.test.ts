@@ -49,14 +49,14 @@ describe("the operations of a workflow document", () => {
   it("refuses an unknown operation and a bad input, and the document does not change", () => {
     const doc = newGeneralWorkflow(catalog);
     expect(applyOperation(doc, { op: "explode" })).toEqual({ ok: false, why: "The operation explode does not exist." });
-    expect(applyOperation(doc, { op: "toString" })).toMatchObject({ ok: false });
+    expect(applyOperation(doc, { op: "toString" })).toMatchObject({ ok: false, why: "The operation toString does not exist." });
     expect(applyOperation(doc, { op: "removeJob", job: "none" })).toEqual({ ok: false, why: "The workflow has no job none." });
-    expect(applyOperation(doc, { op: "moveStep", job: "main", from: 0, to: 4 })).toMatchObject({ ok: false });
-    expect(applyOperation(doc, { op: "removeStep", job: "main", index: -1 })).toMatchObject({ ok: false });
-    expect(applyOperation(doc, { op: "addStep", job: "main", step: "a text" })).toMatchObject({ ok: false });
+    expect(applyOperation(doc, { op: "moveStep", job: "main", from: 0, to: 4 })).toMatchObject({ ok: false, why: "The job main has 1 steps, thus the move is not possible." });
+    expect(applyOperation(doc, { op: "removeStep", job: "main", index: -1 })).toMatchObject({ ok: false, why: "The job main has no step -1." });
+    expect(applyOperation(doc, { op: "addStep", job: "main", step: "a text" })).toMatchObject({ ok: false, why: "The field step is not a step document." });
     expect(applyOperation(doc, { op: "addProcedureStep", job: "main", procedure: "git.clone" })).toEqual({ ok: false, why: "The catalog has no procedure git.clone." });
-    expect(applyOperation(doc, { op: "set", at: [] })).toMatchObject({ ok: false });
-    expect(applyOperation(doc, { op: "setNeed", job: "main", need: "main", on: "yes" })).toMatchObject({ ok: false });
+    expect(applyOperation(doc, { op: "set", at: [] })).toMatchObject({ ok: false, why: "The field at is not a JSON path into the document." });
+    expect(applyOperation(doc, { op: "setNeed", job: "main", need: "main", on: "yes" })).toMatchObject({ ok: false, why: "The field on is not true or false." });
   });
 
   it("stops a list at the first refusal, and names its index", () => {

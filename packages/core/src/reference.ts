@@ -47,7 +47,7 @@ import {
   reachedOf,
   waitedReason,
 } from "./evaluate.ts";
-import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
+import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
 
 /*
  * The reference interpreter: a direct reading of the rules of docs/SPEC.md. It compiles nothing and caches nothing.
@@ -1649,7 +1649,7 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
     const closure = (...args: readonly unknown[]): unknown => {
       // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
       if (RUNNING.machine === undefined && maker !== undefined) return entered(maker, () => closure(...args));
-      if (clock.applying >= limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
+      if (clock.applying >= limit) throw new Failure(callTooDeep(limit).error);
       // WORK.LIMIT: each application counts one point, after the clock of its depth.
       if (maker !== undefined) spend(maker, 1);
       clock.applying += 1;

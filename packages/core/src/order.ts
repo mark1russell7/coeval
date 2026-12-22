@@ -8,27 +8,43 @@ export interface StepSpec {
 /** An edge from a step that must come first to a step that must come after it. */
 export type Edge = readonly [before: string, after: string];
 
-/** A reference that a sequence cannot resolve. */
+/** A problem of a written sequence: a reference that it cannot resolve, or an ID that two steps have. */
 export interface OrderProblem {
   readonly step: string;
+  /** The name that the step reads. For `duplicate-id`, it is the ID that an earlier step has also. */
   readonly reads: string;
-  /** `unknown-name`: no step has this name. `read-before-defined`: the step with this name comes later. */
-  readonly problem: "unknown-name" | "read-before-defined";
+  /**
+   * `unknown-name`: no step has this name. `read-before-defined`: the step with this name comes later.
+   * `duplicate-id`: an earlier step has the same ID, and each read of the ID reaches the earlier step.
+   */
+  readonly problem: "unknown-name" | "read-before-defined" | "duplicate-id";
+}
+
+/** This function gives the place of each ID. When two steps have one ID, the first step has the place. */
+function places(steps: readonly StepSpec[]): ReadonlyMap<string, number> {
+  const out = new Map<string, number>();
+  steps.forEach(({ id }, index) => {
+    if (!out.has(id)) out.set(id, index);
+  });
+  return out;
 }
 
 /**
- * This function finds the references that a sequence cannot resolve. A step can read only the steps before it.
+ * This function finds the problems of a sequence. A step can read only the steps before it, and each step has its
+ * own ID. The time is linear in the count of the steps and their reads (ORDER.LINEAR).
  *
  * @param steps - The steps, in the written order.
- * @returns One problem for each bad reference, in the written order.
+ * @returns One problem for each bad reference and for each repeated ID, in the written order.
  */
 export function checkSteps(steps: readonly StepSpec[]): readonly OrderProblem[] {
   const problems: OrderProblem[] = [];
-  steps.forEach((step, index) => {
-    for (const name of step.reads) {
-      const at = steps.findIndex((other) => other.id === name);
-      if (at === -1) problems.push({ step: step.id, reads: name, problem: "unknown-name" });
-      else if (at >= index) problems.push({ step: step.id, reads: name, problem: "read-before-defined" });
+  const place = places(steps);
+  steps.forEach(({ id, reads }, index) => {
+    if (place.get(id) !== index) problems.push({ step: id, reads: id, problem: "duplicate-id" });
+    for (const name of reads) {
+      const at = place.get(name);
+      if (at === undefined) problems.push({ step: id, reads: name, problem: "unknown-name" });
+      else if (at >= index) problems.push({ step: id, reads: name, problem: "read-before-defined" });
     }
   });
   return problems;
@@ -42,10 +58,11 @@ export function checkSteps(steps: readonly StepSpec[]): readonly OrderProblem[] 
  */
 export function dataEdges(steps: readonly StepSpec[]): readonly Edge[] {
   const edges: Edge[] = [];
-  steps.forEach((step, index) => {
-    for (const name of step.reads) {
-      const at = steps.findIndex((other) => other.id === name);
-      if (at !== -1 && at < index) edges.push([name, step.id]);
+  const place = places(steps);
+  steps.forEach(({ id, reads }, index) => {
+    for (const name of reads) {
+      const at = place.get(name);
+      if (at !== undefined && at < index) edges.push([name, id]);
     }
   });
   return edges;
@@ -79,9 +96,12 @@ export function effectEdges(steps: readonly StepSpec[]): readonly Edge[] {
  */
 export function isAllowedOrder(steps: readonly StepSpec[], order: readonly string[]): boolean {
   if (order.length !== steps.length) return false;
-  if (new Set(order).size !== order.length) return false;
-  if (!steps.every((step) => order.includes(step.id))) return false;
   const position = new Map(order.map((id, index) => [id, index] as const));
+  if (position.size !== order.length) return false;
+  // The order has no name two times. Thus two steps with one ID leave a name of the order with no step.
+  const ids = places(steps);
+  if (ids.size !== steps.length) return false;
+  for (const id of ids.keys()) if (!position.has(id)) return false;
   return [...dataEdges(steps), ...effectEdges(steps)].every(
     ([before, after]) => (position.get(before) ?? 0) < (position.get(after) ?? 0),
   );
@@ -89,23 +109,29 @@ export function isAllowedOrder(steps: readonly StepSpec[], order: readonly strin
 
 /**
  * This function puts the steps in layers. Each step goes one layer after the last step that it must follow.
- * The steps of one layer do not depend on each other, thus they can run at the same time.
+ * The steps of one layer do not depend on each other, thus they can run at the same time. The time is linear in the
+ * count of the steps and their reads (ORDER.LINEAR).
  *
  * @param steps - The steps, in the written order.
  * @returns The layers, first to last. Each layer keeps the written order.
  */
 export function layers(steps: readonly StepSpec[]): readonly (readonly string[])[] {
-  const edges = [...dataEdges(steps), ...effectEdges(steps)];
-  const depth = new Map<string, number>();
-  for (const step of steps) {
-    const before = edges.filter(([, after]) => after === step.id).map(([first]) => depth.get(first) ?? 0);
-    depth.set(step.id, before.length === 0 ? 0 : Math.max(...before) + 1);
-  }
+  const place = places(steps);
+  const depth = new Int32Array(steps.length);
   const result: string[][] = [];
-  for (const step of steps) {
-    const at = depth.get(step.id) ?? 0;
-    while (result.length <= at) result.push([]);
-    result[at]?.push(step.id);
-  }
+  // The layer after the last step with an effect. Each step with an effect goes there or deeper.
+  let afterEffect = 0;
+  steps.forEach(({ id, reads, effect }, index) => {
+    let own = effect ? afterEffect : 0;
+    for (const name of reads) {
+      const at = place.get(name);
+      if (at !== undefined && at < index) own = Math.max(own, (depth[at] as number) + 1);
+    }
+    depth[index] = own;
+    if (effect) afterEffect = own + 1;
+    const layer = result[own];
+    if (layer === undefined) result.push([id]);
+    else layer.push(id);
+  });
   return result;
 }

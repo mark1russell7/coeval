@@ -35,7 +35,7 @@ describe("contracts with data", () => {
     expect(splitParts(axis, { type: ["ops", "add"], value: [] })).toMatchObject({ ok: false, reason: "The kind ops.add is not permitted here. The permitted kinds are axes, ref." });
     expect(splitParts(axis, 3)).toMatchObject({ ok: false, reason: "A value without an envelope is not permitted here. The permitted kinds are axes, ref." });
     expect(splitParts({ shape: "term", of: "lit", kinds: [["lit"]] }, 3)).toMatchObject({ ok: true });
-    expect(splitParts({ shape: "term", kinds: [["axes", "all"]] }, { type: ["axes"], value: {} })).toMatchObject({ ok: false });
+    expect(splitParts({ shape: "term", kinds: [["axes", "all"]] }, { type: ["axes"], value: {} })).toMatchObject({ ok: false, reason: "The kind axes is not permitted here. The permitted kinds are axes.all." });
   });
 
   it("[SHAPE.DISTINCT] a list can permit no two equal items", () => {

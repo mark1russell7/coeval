@@ -141,7 +141,7 @@ describe("documents", () => {
   });
 
   it("[DOC.RECORD] only a plain object is a record", () => {
-    expect(splitParts({ shape: "map" }, new Date(0) as never)).toMatchObject({ ok: false });
+    expect(splitParts({ shape: "map" }, new Date(0) as never)).toMatchObject({ ok: false, reason: "The value must be a record." });
   });
 
   it("[DOC.HOST-EQUALS] a value that is not plain JSON is equal only to itself, and a cycle does not stop the comparison", () => {
@@ -332,6 +332,73 @@ describe("the static kit", () => {
     expect(next.value.body.value[1]).toEqual({ type: "ref", value: ["names", "n1"] });
     expect(next.value.bind).toBe(doc.value.bind);
     expect(doc.value.body.value[1]).toEqual({ type: "ref", value: ["world", "n1"] });
+  });
+
+  describe("the changes of a document", () => {
+    const stepped = {
+      ...world,
+      kinds: { ...world.kinds, ref: { verbs: { eval: "formula.ref" }, parts: { shape: "deep" as const } }, at: { verbs: { step: "walk.at" }, parts: { shape: "deep" as const } } },
+    };
+    const nested = (inner: Json): Json => ({ type: "ref", value: ["world", "list", { type: "at", value: inner }] });
+    const number = (value: number): Json => ({ type: "number", value });
+
+    it("[STATIC.MAP-NESTED] mapRefs does not go into the steps of a reference that got a change", () => {
+      const doc: Json = { type: "list", value: [nested({ type: "ref", value: ["world", "index"] }), nested({ type: "ref", value: ["names", "i"] })] };
+      const seen: string[] = [];
+      const next = mapRefs(stepped, doc, (use) => {
+        seen.push(use.path.filter((step) => typeof step === "string").join("."));
+        if (use.path[1] === "list" && seen.length === 1) return { type: "ref", value: ["names", "moved"] };
+        return use.path[1] === "i" ? number(2) : undefined;
+      });
+      expect(next).toEqual({ type: "list", value: [{ type: "ref", value: ["names", "moved"] }, nested(number(2))] });
+      expect(seen).toEqual(["world.list", "world.list", "names.i"]);
+    });
+
+    it("[STATIC.EDIT-LINEAR] a list with a change at each item gets one copy", () => {
+      const count = 200_000;
+      const doc = { type: "list", value: Array.from({ length: count }, (_, index) => ({ type: "ref", value: ["world", `n${index}`] })) };
+      const next = mapRefs(world, doc, (use) => number(Number(String(use.path[1]).slice(1)))) as { readonly value: readonly unknown[] };
+      expect(next.value).toHaveLength(count);
+      expect(next.value.every((item, index) => docEquals(item, number(index)))).toBe(true);
+    }, 20_000);
+
+    it("[STATIC.EDIT-LINEAR] a change at the depth 100000 does not overflow, also with a change at each level", () => {
+      let deep: Json = { type: "ref", value: ["world", "x"] };
+      for (let index = 0; index < 100_000; index += 1) deep = { type: "list", value: [deep] };
+      const bottomOf = (value: unknown, type: string): unknown => {
+        let here = value as { readonly type: string; readonly value: readonly unknown[] };
+        while (here.type === type) here = here.value[0] as typeof here;
+        return here;
+      };
+      expect(bottomOf(mapRefs(world, deep, () => number(1)), "list")).toEqual(number(1));
+      const renamed = mapDocs({ ...world, kinds: { ...world.kinds, seq: { verbs: {}, parts: { shape: "list" } } } }, deep, (visit) =>
+        visit.doc.type === "list" ? { to: { ...visit.doc, type: "seq" }, into: true } : { to: number(1) },
+      );
+      expect(bottomOf(renamed, "seq")).toEqual(number(1));
+    }, 20_000);
+
+    it("[STATIC.EDIT-LINEAR] a change keeps the order of the fields and a field with the name __proto__", () => {
+      const source = JSON.parse('{"type":"let","value":{"bind":{"a":{"type":"ref","value":["world","x"]},"__proto__":{"type":"ref","value":["world","y"]},"b":{"type":"number","value":3}},"body":{"type":"number","value":4}}}') as Json;
+      const next = mapRefs(world, source, () => number(0));
+      expect(JSON.stringify(next)).toBe('{"type":"let","value":{"bind":{"a":{"type":"number","value":0},"__proto__":{"type":"number","value":0},"b":{"type":"number","value":3}},"body":{"type":"number","value":4}}}');
+    });
+
+    it("[STATIC.AT-BARE] the JSON path of a step of a bare path goes to the step", () => {
+      const holder = { ...world, kinds: { ...world.kinds, hold: { verbs: { eval: "formula.list" }, parts: { shape: "list" as const, of: "ref" } } } };
+      const read = (value: unknown, at: readonly (string | number)[] | undefined): unknown => {
+        let here = value;
+        for (const key of at ?? []) here = (here as Readonly<Record<string | number, unknown>>)[key];
+        return here;
+      };
+      const doc = { type: "hold", value: [["names", "lost"], ["here", "x"], { type: "ref", value: ["names", "gone"] }, ["names", "a", { type: "nothing" }]] };
+      const issues = check({ ...machine, world: { ...machine.world, ...holder } }, doc, { names: ["a"] });
+      expect(issues.map((issue) => [issue.code, issue.at, read(doc, issue.at)])).toEqual([
+        ["#NAME?", ["value", 0, 1], "lost"],
+        ["#REF!", ["value", 1, 0], "here"],
+        ["#NAME?", ["value", 2, "value", 1], "gone"],
+        ["#STEP?", ["value", 3, 2], { type: "nothing" }],
+      ]);
+    });
   });
 
   describe("mapDocs", () => {

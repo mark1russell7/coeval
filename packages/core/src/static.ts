@@ -313,6 +313,11 @@ class Visit implements DocVisit {
   get at(): readonly Key[] {
     return keysOf(this.#at);
   }
+
+  /** The path of `at` as a trail. The changes of a document read it, thus they copy no path. */
+  get trail(): Trail | undefined {
+    return this.#at;
+  }
 }
 
 /**
@@ -498,6 +503,14 @@ export interface RefUse {
  */
 export function refsOf(world: World, doc: unknown, options: WalkOptions = {}): readonly RefUse[] {
   const out: RefUse[] = [];
+  eachRef(world, doc, options, (use) => {
+    out.push(use);
+  });
+  return out;
+}
+
+/** This function gives each reference of a document to `visit`. With the answer `"skip"`, it does not go into the steps of the reference. */
+function eachRef(world: World, doc: unknown, options: WalkOptions, visit: (use: RefUse) => void | "skip"): void {
   // The walk gets no names of the host: a name that the host binds is a dependency, thus its reference is free.
   const rest: WalkOptions = options.names === undefined ? options : withoutNames(options);
   walk(
@@ -514,32 +527,108 @@ export function refsOf(world: World, doc: unknown, options: WalkOptions = {}): r
       Object.defineProperty(use, "place", { enumerable: true, get: () => v.place });
       Object.defineProperty(use, "at", { enumerable: true, get: () => v.at });
       Object.defineProperty(use, "visit", { enumerable: false, value: v });
-      out.push(use);
-      return undefined;
+      return visit(use);
     },
     rest,
   );
-  return out;
 }
 
-function setAt(value: unknown, path: readonly Key[], next: unknown): unknown {
-  if (path.length === 0) return next;
-  const [key, ...rest] = path as [Key, ...Key[]];
+/** One value on the way to a change: the key from its parent, and the values below it that hold a change. */
+interface Place {
+  readonly up: Place | undefined;
+  readonly key: Key;
+  /** The new value of this place. Without a change of its own, it is `undefined`. */
+  change: { readonly to: unknown } | undefined;
+  below: Map<string, Place> | undefined;
+  /** The value of this place: the value before its changes, and then the new value. */
+  value: unknown;
+}
+
+/** This function gives the value at one key of a value. A key that the value does not own gives `undefined`. */
+function under(value: unknown, key: Key): unknown {
+  if (Array.isArray(value)) return value[Number(key)];
+  return isRecord(value) && Object.hasOwn(value, String(key)) ? value[String(key)] : undefined;
+}
+
+/** This function gives a copy of a list or a record with the new value of each place below it. */
+function withBelow(value: unknown, below: ReadonlyMap<string, Place>): unknown {
   if (Array.isArray(value)) {
-    const copy = [...value];
-    copy[Number(key)] = setAt(value[Number(key)], rest, next);
+    const copy: unknown[] = [...value];
+    for (const place of below.values()) copy[Number(place.key)] = place.value;
     return copy;
   }
-  const record = (isRecord(value) ? value : {}) as Readonly<Record<string, unknown>>;
   const copy: Record<string, unknown> = {};
-  for (const name of Object.keys(record)) Object.defineProperty(copy, name, { value: record[name], enumerable: true, writable: true, configurable: true });
-  Object.defineProperty(copy, String(key), { value: setAt(record[String(key)], rest, next), enumerable: true, writable: true, configurable: true });
+  // The function defines each field, because an assignment to `__proto__` changes the prototype.
+  const put = (name: string, item: unknown): unknown => Object.defineProperty(copy, name, { value: item, enumerable: true, writable: true, configurable: true });
+  if (isRecord(value)) for (const name of Object.keys(value)) put(name, value[name]);
+  for (const [name, place] of below) put(name, place.value);
   return copy;
+}
+
+/**
+ * The changes of one document (STATIC.EDIT-LINEAR). A walk adds each change with the trail of its visit, from the root
+ * to the parts. Then `build` makes the new document one time, from the leaves to the root. Each list and each record on
+ * the way to a change gets one copy. No function calls itself, thus the depth of a change has no limit.
+ */
+class Edits {
+  readonly #root: Place = { up: undefined, key: "", change: undefined, below: undefined, value: undefined };
+  /** Each place, with a parent before its parts. */
+  readonly #places: Place[] = [this.#root];
+  readonly #trails = new Map<Trail, Place>();
+
+  /** This function gives the place of a trail. Two trails with the same keys have one place. */
+  #placeOf(trail: Trail | undefined): Place {
+    const steps: Trail[] = [];
+    let here = trail;
+    let place: Place | undefined;
+    while (here !== undefined && (place = this.#trails.get(here)) === undefined) {
+      steps.push(here);
+      here = here.up;
+    }
+    let at = place ?? this.#root;
+    for (let index = steps.length - 1; index >= 0; index -= 1) {
+      const step = steps[index] as Trail;
+      for (const key of step.keys) at = this.#below(at, key);
+      this.#trails.set(step, at);
+    }
+    return at;
+  }
+
+  #below(up: Place, key: Key): Place {
+    const below = (up.below ??= new Map());
+    let place = below.get(String(key));
+    if (place === undefined) {
+      place = { up, key, change: undefined, below: undefined, value: undefined };
+      below.set(String(key), place);
+      this.#places.push(place);
+    }
+    return place;
+  }
+
+  /** This function puts a value in the place of a visit. A later change of a part goes into the new value. */
+  put(visit: DocVisit, to: unknown): void {
+    this.#placeOf((visit as Visit).trail).change = { to };
+  }
+
+  /** This function gives the new document. Without a change, it gives the old document itself. */
+  build(doc: unknown): unknown {
+    for (const place of this.#places) {
+      place.value = place.change === undefined ? (place.up === undefined ? doc : under(place.up.value, place.key)) : place.change.to;
+    }
+    for (let index = this.#places.length - 1; index >= 0; index -= 1) {
+      const place = this.#places[index] as Place;
+      if (place.below !== undefined) place.value = withBelow(place.value, place.below);
+    }
+    return this.#root.value;
+  }
 }
 
 /**
  * This function changes the free references of a document. The document is not changed: the function gives a new
  * document that shares each part without a change.
+ *
+ * A path can hold references in its step documents. When a reference gets a change, the function does not go into its
+ * steps, because the new document of the reference takes their place (STATIC.MAP-NESTED).
  *
  * @param world - The world of the kinds.
  * @param doc - The document, as JSON.
@@ -548,13 +637,14 @@ function setAt(value: unknown, path: readonly Key[], next: unknown): unknown {
  * @returns The new document.
  */
 export function mapRefs(world: World, doc: unknown, change: (use: RefUse) => unknown, options: WalkOptions = {}): unknown {
-  let out = doc;
-  for (const use of refsOf(world, doc, options)) {
-    if (!use.free) continue;
-    const next = change(use);
-    if (next !== undefined) out = setAt(out, use.at, next);
-  }
-  return out;
+  const edits = new Edits();
+  eachRef(world, doc, options, (use) => {
+    const next = use.free ? change(use) : undefined;
+    if (next === undefined) return undefined;
+    edits.put(use.visit, next);
+    return "skip";
+  });
+  return edits.build(doc);
 }
 
 /**
@@ -581,19 +671,19 @@ export type DocChange = undefined | "skip" | { readonly to: unknown; readonly in
  * @returns The new document, or `doc` itself when no document changes.
  */
 export function mapDocs(world: World, doc: unknown, change: (visit: DocVisit) => DocChange, options: WalkOptions = {}): unknown {
-  let out = doc;
+  const edits = new Edits();
   walk(
     world,
     doc,
     (visit) => {
       const next = change(visit);
       if (next === undefined || next === "skip") return next;
-      out = setAt(out, visit.at, next.to);
+      edits.put(visit, next.to);
       return next.into === true ? undefined : "skip";
     },
     options,
   );
-  return out;
+  return edits.build(doc);
 }
 
 /** A problem that a check finds before a document runs. */
@@ -1234,15 +1324,22 @@ function contractIssues(kind: Kind, kindText: string): readonly Issue[] {
 }
 
 /**
+ * This function gives the JSON path of a value inside the value of a document (STATIC.AT). An envelope has its value
+ * in the field `value`. A bare value has no envelope, thus it is its own value.
+ */
+function insideOf(v: DocVisit, ...keys: readonly Key[]): readonly Key[] {
+  return [...v.at, ...(v.declared ? [] : ["value"]), ...keys];
+}
+
+/**
  * This function finds the issues of a node of a document (D106). An own part with the name of a structural step is
  * not read at any time (TREE.CHECK-RESERVED). Each need of the kind gets an answer from a rung (TREE.CHECK-COMPLETE).
  */
 function nodeIssues(machine: Machine, node: SeenNode, state: TreeState, v: DocVisit): readonly Issue[] {
   const out: Issue[] = [];
-  const at = (key: string): readonly Key[] => [...v.at, ...(v.declared ? [] : ["value"]), key];
   for (const name of node.own ?? []) {
     const why = Object.hasOwn(STRUCTURAL, name) ? STRUCTURAL[name] : undefined;
-    if (why !== undefined) out.push({ code: "#NAME?", place: v.place, reason: `The part ${name} of the kind ${node.text} has a reserved name: ${why}.`, at: at(name) });
+    if (why !== undefined) out.push({ code: "#NAME?", place: v.place, reason: `The part ${name} of the kind ${node.text} has a reserved name: ${why}.`, at: insideOf(v, name) });
   }
   const done = new Set<string>();
   for (const need of state.needs.get(node.kind) ?? []) {
@@ -1476,13 +1573,13 @@ function checkAll(
       }
       const isPath = isRef(v.doc);
       if (!isPath && v.typePath?.length === 1 && v.typePath[0] === "ref") {
-        push({ code: "#VALUE!", place: v.place, reason: "The value of ref is a path: a list that starts with a root.", at: [...v.at, ...(v.declared ? [] : ["value"])] });
+        push({ code: "#VALUE!", place: v.place, reason: "The value of ref is a path: a list that starts with a root.", at: insideOf(v) });
       }
       if (!isPath) return undefined;
       const path = v.doc.value as readonly Json[];
       const root = path[0];
       // The JSON path of a problem of a path goes to its step.
-      const stepAt = (index: number): readonly Key[] => [...v.at, "value", ...(index < path.length ? [index] : [])];
+      const stepAt = (index: number): readonly Key[] => (index < path.length ? insideOf(v, index) : insideOf(v));
       if (typeof root !== "string" || !(ROOTS as readonly string[]).includes(root)) {
         push({ code: "#REF!", place: v.place, reason: `A path starts with a root: ${ROOTS.join(", ")}.`, at: stepAt(0) });
         // The step documents of the path are parts, and they evaluate before the path, thus the walk visits them.

@@ -2,6 +2,7 @@ import { runModel, step, type Step } from "@mark1russell7/rigor-testkit/model";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { canRedo, canUndo, type EditHistory, historyOf, isDirty, mapHistory, markSaved, recordEdit, redo, undo } from "./versions.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
  * The model of the edit history: one line of documents and a cursor on it. The implementation keeps three lists (past,
@@ -105,8 +106,8 @@ describe("the edit history (model)", () => {
       steps,
       check,
       maxSteps: 60,
-      numRuns: 300,
-      parameters: { seed: 1212 },
+      numRuns: scaled(300),
+      parameters: { seed: seedAt(1212) },
     });
   });
 });
@@ -123,7 +124,7 @@ describe("the edit history (laws)", () => {
         if (canRedo(history)) expect(undo(redo(history)).present).toBe(history.present);
         if (canUndo(history)) expect(redo(undo(history)).present).toBe(history.present);
       }),
-      { seed: 1212, numRuns: 300 },
+      { seed: seedAt(1212), numRuns: scaled(300) },
     );
   });
 
@@ -135,7 +136,7 @@ describe("the edit history (laws)", () => {
         expect(history.present).toBe(-1);
         expect(isDirty(history)).toBe(false);
       }),
-      { seed: 1212, numRuns: 300 },
+      { seed: seedAt(1212), numRuns: scaled(300) },
     );
   });
 
@@ -179,7 +180,7 @@ describe("the edit history (laws)", () => {
           expect(isDirty(a)).toBe(isDirty(b));
         }
       }),
-      { seed: 1218, numRuns: 300 },
+      { seed: seedAt(1218), numRuns: scaled(300) },
     );
   });
 

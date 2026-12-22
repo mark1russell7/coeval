@@ -249,7 +249,7 @@ export {
   walk,
 } from "./static.ts";
 export { type DocFacts, type FactsOptions, type StaticRead, factsOf } from "./facts.ts";
-export { type EffectsOptions, checkLatent, effectsOf } from "./effects.ts";
+export { type EffectsOptions, type ProcedureOptions, checkLatent, checkProcedure, effectsOf } from "./effects.ts";
 export {
   type Closure,
   type ExtFn,
@@ -298,7 +298,7 @@ export {
 export { type StdOps, STD_OPS } from "./std-ops.ts";
 export { type Configuration, type Frame, type StepperOptions, decodeConfiguration, encodeConfiguration, stepper, stepperNext, stepperStart } from "./stepper.ts";
 export { type Definitions, type ReferenceOptions, type ReferenceRunOptions, STD_DEFINITIONS, formulaDefinitions, reference, referenceRun } from "./reference.ts";
-export { type AgreeOptions, type AgreeRunOptions, type Agreement, type AgreeTypesOptions, type TypeAgreement, agreeTypes, type Tier, type TierInput, type TierResult, agree, agreeRun, sameValue } from "./agree.ts";
+export { type AgreeOptions, type AgreeRunOptions, type Agreement, type AgreeTypesOptions, type TypeAgreement, agreeTypes, type Tier, type TierInput, type TierReport, type TierResult, agree, agreeRun, sameValue } from "./agree.ts";
 export { type ConformOptions, type ConformProbe, type Finding, type Obligation, conforms } from "./conform.ts";
 export { sameResult } from "./same.ts";
 export { type PrintOptions, type ReadPrints, type ReadsCheck, type VerifyOptions, printReads, verifyReads } from "./reads.ts";
@@ -353,7 +353,8 @@ export {
   recorder,
   replayer,
 } from "./replay.ts";
-export { type GenerateOptions, type Random, generate, random, typesOf } from "./generate.ts";
-export { type Domain, type DomainCodec, type Proof, type TypeIssue, type ValueType, STD_DOMAINS, fits, join, member, typeIssues, typeText } from "./types.ts";
+export { type GenerateAlphabet,
+  type GenerateOptions, type Random, generate, random, typesOf } from "./generate.ts";
+export { type Domain, type DomainCodec, type Proof, type TypeIssue, type ValueType, STD_DOMAINS, fieldTypeOf, fits, fnOf, isUnknown, itemOf, join, member, typeIssues, typeText } from "./types.ts";
 export { type Boundary, type Declared, type PartType, type Proven, type RootTypes, type TypeInput, type TypeProblem, type TypeRule, type Typed, CAPS_TYPE, boundariesOf } from "./typing.ts";
 export { type SampleOptions, type TypeReading, typeFromSamples, typeFromSchema } from "./providers.ts";

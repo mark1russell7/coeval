@@ -21,6 +21,7 @@ import {
   sameResult,
 } from "./index.ts";
 import { cycleOf, runSide } from "./schedule.ts";
+import { seedAt } from "./corpus.test-support.ts";
 
 /**
  * A reference adapter for signals (S3b, R4 P6, D155). It lives only in the tests: the kernel has no signals. A change
@@ -316,7 +317,7 @@ describe("a reference adapter for signals", () => {
   const signalTotals = { compared: 0, cycles: 0, runs: 0, parts: 0 };
   for (let part = 0; part < signalParts; part += 1) {
     it(`[SCHED.SIGNALS] agreeSchedule finds no stale answer in a push-pull engine of signals: part ${part + 1} of ${signalParts}`, () => {
-      const outcome = agreeSchedule(signalEngine, { count: 250, steps: 30, seed: 9_000_011 + part * 250 });
+      const outcome = agreeSchedule(signalEngine, { count: 250, steps: 30, seed: seedAt(9_000_011, part * 250) });
       expect(outcome).toMatchObject({ ok: true });
       if (!outcome.ok) return;
       signalTotals.compared += outcome.counts.compared;

@@ -2,7 +2,7 @@ import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, fir
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
 import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
 import { type Effect, type EvalInput, type Machine, type Part, type Perform, RUNNING, counting, intersectCaps, makeContext, overWork, permits, placeText } from "./evaluate.ts";
-import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
+import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
 import type { World } from "./ladder.ts";
 import { pathMatches } from "./parts.ts";
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
@@ -610,7 +610,7 @@ function apply(p: Program, c: Configuration, target: unknown, args: readonly unk
     }
   }
   const limit = Math.ceil(p.maxDepth / 4);
-  if (c.applying >= limit) return back(c, fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`));
+  if (c.applying >= limit) return back(c, callTooDeep(limit));
   // WORK.LIMIT: each application counts one point, after the clock of its depth.
   const over = overWork(1);
   if (over !== undefined) return back(c, { ok: false, error: over });
@@ -642,7 +642,7 @@ function hostClosure(p: Program, value: object, closure: Closure): unknown {
     // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
     if (RUNNING.machine === undefined) return entered(p, () => fn(...args));
     const limit = Math.ceil(p.maxDepth / 4);
-    if (p.applying >= limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
+    if (p.applying >= limit) throw new Failure(callTooDeep(limit).error);
     // WORK.CALLER: the point goes to the evaluation that runs, also when another evaluation made the closure.
     const over = overWork(1);
     if (over !== undefined) throw new Failure(over);
