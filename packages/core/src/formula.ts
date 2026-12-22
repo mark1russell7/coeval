@@ -2,12 +2,12 @@ import { type Json, type Key, docEquals, isRecord } from "./doc.ts";
 import type { Kind, KindFacts, LazyRule, WorldEntry } from "./world.ts";
 import { type CompiledPath, type Context, type Resolution, type Root, compilePath, valueOfThing } from "./deref.ts";
 import { type EvalError, type Failed, type Result, Failure, fail, ok, thrown } from "./errors.ts";
-import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart, type Evaluator, type Machine, type Runtime, resolveCompiled, totalCode } from "./evaluate.ts";
+import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart, type Evaluator, type Machine, type QuietEvaluator, type Runtime, RUNNING, resolveCompiled, totalCode } from "./evaluate.ts";
 import { type MachinePart, mergeMachines } from "./merge.ts";
 import { type Domain, type Proof, type ValueType, STD_DOMAINS, callable, fieldTypeOf, fits, fnOf, isPrecise, isUnknown, join, member, typeIssues, typeText } from "./types.ts";
 import { LIST_RULE, REF_RULE, ifRule } from "./rules.ts";
 import type { Declared, PartType, Proven, TypeInput, TypeRule } from "./typing.ts";
-import { decodeDomain, domainTypeOf } from "./codec.ts";
+import { decodeDomain, domainTypeOf, decodeNumber } from "./codec.ts";
 import { type StaticRead, factsOf } from "./facts.ts";
 
 /** An operation of a formula language: a function of the values of its arguments. */
@@ -152,7 +152,7 @@ export function isClosure(value: unknown): value is Closure {
  * The runtime of an evaluation with the clock of `call` (FORMULA.CALL-DEPTH, D125): the count of the applications of
  * closures that run at this time. The first application adds the field, thus an evaluation without one has no field.
  */
-type Clocked = Runtime & { applying?: number; active?: number; top?: Clocked | undefined };
+type Clocked = Runtime & { applying?: number };
 
 /**
  * The standard extensions: the values that JSON cannot write. `ext.domain` reads a member of a domain through the
@@ -160,13 +160,7 @@ type Clocked = Runtime & { applying?: number; active?: number; top?: Clocked | u
  */
 export const STD_EXT: Readonly<Record<string, ExtFn>> = {
   undefined: () => ok(undefined),
-  number: (data) => {
-    if (data === "NaN") return ok(Number.NaN);
-    if (data === "Infinity") return ok(Number.POSITIVE_INFINITY);
-    if (data === "-Infinity") return ok(Number.NEGATIVE_INFINITY);
-    if (data === "-0") return ok(-0);
-    return fail("#VALUE!", "The value of ext.number is NaN, Infinity, -Infinity or -0.");
-  },
+  number: decodeNumber,
   domain: (data, _context, domains) => decodeDomain(data, domains),
 };
 
@@ -190,6 +184,11 @@ export function setOwn(target: Record<string, unknown>, key: string, value: unkn
 
 function compiled(compile: (input: CompileInput) => Code, keeps?: true): CompiledEvaluator {
   return keeps === undefined ? { compile } : { compile, keeps };
+}
+
+/** This function makes a compiled evaluator whose own code adds no work and applies no closure (WORK.QUIET). */
+function quiet(compile: (input: CompileInput) => Code): QuietEvaluator {
+  return { compile, quiet: true };
 }
 
 /** This function evaluates parts in order. It gives the value of each part, or the first error. */
@@ -872,13 +871,13 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
   };
 
   return {
-    "formula.lit": compiled(({ doc }) => {
+    "formula.lit": quiet(({ doc }) => {
       // A literal cannot fail, thus its code needs no place (PLAN.TOTAL).
       const result = ok(doc.value);
       return totalCode(() => result);
     }),
 
-    "formula.ref": compiled(({ doc, parts, fill, address, machine }) => {
+    "formula.ref": quiet(({ doc, parts, fill, address, machine }) => {
       const path = doc.value;
       if (!Array.isArray(path) || path.length === 0) {
         const bad = fail("#VALUE!", 'The value of ref is a path: a list that starts with a root, for example ["names", "a"].');
@@ -891,7 +890,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       return stepsRef(parts, fill, head, address === true);
     }),
 
-    "formula.step": compiled(({ doc, parts, fill }) => {
+    "formula.step": quiet(({ doc, parts, fill }) => {
       // A step document without parts is its own value. A step document with parts gets the result of each part.
       if (parts.length === 0) {
         const same = ok(doc);
@@ -903,7 +902,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       };
     }),
 
-    "formula.record": compiled(({ value }) => {
+    "formula.record": quiet(({ value }) => {
       const fields = partsOf(value);
       const keys = Object.keys(fields);
       const codes = keys.map((key) => (fields[key] as CompiledPart).code);
@@ -934,12 +933,12 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       };
     }),
 
-    "formula.list": compiled(({ parts }) => (ctx, rt) => {
+    "formula.list": quiet(({ parts }) => (ctx, rt) => {
       const values = collect(parts, ctx, rt);
       return Array.isArray(values) ? ok(values) : (values as Failed);
     }),
 
-    "formula.let": compiled(({ value }) => {
+    "formula.let": quiet(({ value }) => {
       const record = partsOf(value);
       const bindings = Object.entries(partsOf(record["bind"]));
       const body = record["body"] as CompiledPart;
@@ -981,16 +980,15 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
         rt.keepsContext?.(ctx, reads);
         const clock = rt as Clocked;
         const closure = (...args: readonly unknown[]): unknown => {
+          // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
+          if (RUNNING.machine === undefined && clock.entered !== undefined) return clock.entered(() => closure(...args));
           // Each application counts one level on the runtime of its evaluation, and the count goes down after it (FORMULA.CALL-DEPTH).
           const level = (clock.applying ?? 0) + 1;
           if (level > limit) throw new Failure(callTooDeep(limit).error);
-          // WORK.LIMIT: an application is a place where work can multiply, thus each one counts one point (D134).
+          // WORK.LIMIT: an application is a place where work can multiply, thus each one counts one point (D134). The point
+          // goes to the evaluation that runs, also when another evaluation made the closure (WORK.CALLER).
           rt.spend?.(1);
-          // WORK.AFTER: the runtime of the root counts the applications of each runtime of the evaluation. An equation of
-          // a tree in the body has its own runtime, and its work does not start a new count.
-          const root = clock.top ?? clock;
           clock.applying = level;
-          root.active = (root.active ?? 0) + 1;
           try {
             const scope: Record<string, unknown> = { ...ctx.names };
             names.forEach((name, index) => setOwn(scope, name, args[index]));
@@ -999,7 +997,6 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
             return result.value;
           } finally {
             clock.applying = level - 1;
-            root.active = (root.active ?? 1) - 1;
           }
         };
         Object.defineProperty(closure, CLOSURE, { value: { params: names } });
@@ -1030,7 +1027,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       };
     }),
 
-    "formula.if": compiled(({ value }) => {
+    "formula.if": quiet(({ value }) => {
       const record = partsOf(value);
       const test = record["test"] as CompiledPart;
       const then = record["then"] as CompiledPart;
@@ -1045,7 +1042,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       };
     }),
 
-    "formula.and": compiled(({ parts }) => (ctx, rt) => {
+    "formula.and": quiet(({ parts }) => (ctx, rt) => {
       let last: Result = ok(true);
       for (const part of parts) {
         last = part.code(ctx, rt);
@@ -1057,7 +1054,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
       return logicValue ? last : ok(true);
     }),
 
-    "formula.or": compiled(({ parts }) => (ctx, rt) => {
+    "formula.or": quiet(({ parts }) => (ctx, rt) => {
       let last: Result = ok(false);
       for (const part of parts) {
         last = part.code(ctx, rt);

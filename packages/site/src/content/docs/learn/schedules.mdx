@@ -15,12 +15,14 @@ A schedule answers one question: something changed, so what runs, and in which o
 | --- | --- | --- |
 | Pull | When a reader asks for a value. A change only marks the readers as old. | Signals in a browser |
 | Push | When a value changes. Its readers compute in the order of the graph, until the values stop changing. | A reactive store with epochs |
-| Demand | When a cell is read, one time for each run, with a check for cycles | A spreadsheet |
+| Demand | When a cell is read, and one of its reads changed. It also checks for cycles | A spreadsheet |
 | Once | One time, in the written order | A server, or a command line |
 
 ## Try the four schedules
 
 Three formula cards read the inputs `a` and `b`. Change `a`, then read a cell. Each column is one schedule. A lit cell computed in the last step, and a count shows how many times each cell computed.
+
+The kernel evaluates each cell. The column Demand is the function `schedule` of the kernel, and its counts are the counts of that schedule. The other three columns are small schedules of this page.
 
 <ScheduleDiagram client:visible />
 
@@ -37,7 +39,7 @@ A schedule needs two things:
 - **The graph of the data.** Each kind declares what it reads, in its contract. From the contracts, a tool can make the graph of a document before it runs.
 - **The side of each kind.** A schedule can repeat derive work, and it must not repeat a run.
 
-The diagram above gets its graph from the formulas: `refsOf` finds the names that each formula reads.
+The diagram above gets its graph from the formulas: the function `graph` of the schedule gives the reads of each cell.
 
 From the graph, a static analysis gives three results before the start. It finds the cycles, an order for a push schedule, and the independent groups of nodes. Independent groups can compute at the same time.
 

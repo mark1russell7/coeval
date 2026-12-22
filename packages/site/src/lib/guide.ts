@@ -16,6 +16,7 @@ export const GUIDE = [
   "direction",
   "derive-and-run",
   "schedules",
+  "shapes",
 ] as const;
 
 /** A page of the guide, by the name of its file. */

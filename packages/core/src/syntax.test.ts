@@ -25,6 +25,7 @@ import {
   isNamespace,
   makeContext,
   mergeMachines,
+  normalForm,
   ok,
   parse,
   prepare,
@@ -526,6 +527,13 @@ describe("the syntax kit", () => {
       value: { a: [[1, {}], { k: [true, null], "a b": op("add", ref("names", "x"), 1) }, []] },
     });
     for (const each of ["f([[1, {}], {k: [true, null], `a b`: add(x, 1)}, []])", "f({})", 'f(["a", -2])', "f(x)"]) expect(text(nested, doc(nested, each)), each).toBe(each);
+    // A record construct in data gets parentheses, because the bare braces are a record of data. So does an operator that starts with one.
+    const both: SyntaxProfile = { ...STD_SYNTAX, calls: { forms: [{ name: "f", kind: "f", fields: ["a"], data: ["a"] }] } };
+    const record: Json = { type: "record", value: { k: 1 } };
+    for (const [a, each] of [[record, "f(({k: 1}))"], [{ k: 1 }, "f({k: 1})"], [[record, { k: record }], "f([({k: 1}), {k: ({k: 1})}])"], [op("add", record, 1), "f(({k: 1} + 1))"]] as const) {
+      expect(text(both, { type: "f", value: { a } })).toBe(each);
+      expect(doc(both, each)).toEqual({ type: "f", value: { a } });
+    }
     // A record with the key type is a document, thus print writes it as a document.
     expect(print(nested, { type: "f", value: { a: [op("add", 1, 2)] } })).toEqual(ok("f([add(1, 2)])"));
     expect(issue(nested, 'f({type: "x"})')).toEqual({ offset: 3, length: 4, message: "A record of data has no key type, because the key type makes a document." });
@@ -799,9 +807,90 @@ describe("the syntax kit", () => {
     expect(withOp("let", "prefix", { fn: "fn" })).not.toThrow();
   });
 
+  it("[SYNTAX.NORMAL-FORM] normalForm gives the one document of the documents with the same text", () => {
+    // The types of one key and of more keys, and a reference to a type.
+    expect(normalForm(STD_SYNTAX, { type: ["if"], value: { test: { type: ["ops", "f"], value: [] } } })).toEqual({ type: "if", value: { test: op("f") } });
+    expect(normalForm(STD_SYNTAX, { type: { type: "ref", value: ["world", "ops", "add"] }, value: [1, 2] })).toEqual(op("add", 1, 2));
+    expect(normalForm(STD_SYNTAX, { type: { type: "ref", value: ["world", "list"] }, value: [] })).toEqual({ type: "list", value: [] });
+    // A key with a dot is one key, thus it is another type.
+    expect(normalForm(STD_SYNTAX, { type: "ext.number", value: "NaN" })).toEqual({ type: "ext.number", value: "NaN" });
+    // The literals, with and without a header.
+    expect(normalForm(STD_SYNTAX, { type: "lit", value: 1 })).toBe(1);
+    expect(normalForm(STD_SYNTAX, { type: ["lit"], value: "a", name: undefined, own: undefined })).toBe("a");
+    expect(normalForm(STD_SYNTAX, { type: ["lit"], value: 1, name: "a" })).toEqual({ type: "lit", value: 1, name: "a" });
+    for (const [value, made] of [[Number.NaN, NUMBERS["nan"]], [-0, NUMBERS["nzero"]], [Number.POSITIVE_INFINITY, NUMBERS["inf"]], [undefined, { type: ["ext", "undefined"], value: null }]] as const) {
+      expect(normalForm(STD_SYNTAX, value)).toEqual(made);
+      expect(normalForm(STD_SYNTAX, { type: "lit", value })).toEqual(made);
+      expect(normalForm(STD_SYNTAX, { type: "lit", value, name: "a" })).toEqual({ ...(made as object), name: "a" });
+    }
+    expect(normalForm(STD_SYNTAX, { type: ["ext", "undefined"], value: 5 })).toEqual({ type: ["ext", "undefined"], value: null });
+    // The names of a record and of a `let` can be `type` and `value`, and an argument with these keys is a document.
+    const fields = { type: "lit", value: 1 };
+    expect(normalForm(STD_SYNTAX, { type: "record", value: fields })).toEqual({ type: "record", value: fields });
+    expect(normalForm(STD_SYNTAX, { type: ["let"], value: { bind: fields, body: fields } })).toEqual({ type: "let", value: { bind: fields, body: 1 } });
+    expect(normalForm({}, { type: "let", value: { bind: fields, body: fields } })).toEqual({ type: "let", value: { bind: 1, body: 1 } });
+    // The content of a literal list or record stays, and so does a value that is not JSON.
+    const held = [{ type: "lit", value: 1 }];
+    expect(normalForm(STD_SYNTAX, { type: ["lit"], value: held })).toEqual({ type: "lit", value: held });
+    const day = new Date(0);
+    expect(normalForm(STD_SYNTAX, [day, { type: "lit", value: 1 }])).toEqual([day, 1]);
+    // The form is its own form, and it does not change its input. A shared list has one copy, and a cycle stays a cycle.
+    const shared = [{ type: "lit", value: 1 }];
+    const twice = normalForm(STD_SYNTAX, Object.freeze([shared, shared])) as readonly unknown[];
+    expect(twice).toEqual([[1], [1]]);
+    expect(twice[0]).toBe(twice[1]);
+    const cycle: unknown[] = [];
+    cycle.push(cycle);
+    const again = normalForm(STD_SYNTAX, cycle) as readonly unknown[];
+    expect(again[0]).toBe(again);
+    let deep: unknown = { type: "lit", value: 1 };
+    let flat: unknown = 1;
+    for (let level = 0; level < 100_000; level += 1) {
+      deep = { type: ["list"], value: [deep] };
+      flat = { type: "list", value: [flat] };
+    }
+    expect(docEquals(normalForm(STD_SYNTAX, deep), flat)).toBe(true);
+    const keys = normalForm(STD_SYNTAX, JSON.parse('{"__proto__": {"type": "lit", "value": 1}}')) as object;
+    expect(Object.entries(keys)).toEqual([["__proto__", 1]]);
+  });
+
+  it("[SYNTAX.ROUNDTRIP] a type path decides the text of a literal and of a reference, and lit is the bare literal in a step", () => {
+    // The one key "ext.number" is not the path of the extension.
+    for (const type of ["ext.number", "ext.undefined"]) expect(print(STD_SYNTAX, { type, value: "NaN" })).toMatchObject({ ok: false, error: { code: "#VALUE!" } });
+    expect(print(STD_SYNTAX, { type: ["ref"], value: ["names", "x"] })).toEqual(ok("x"));
+    const lit = (value: Json): Json => ({ type: "lit", value });
+    // parse reads a literal key of a reference as a step, thus the index kind has no text here.
+    expect(print(STEPS, op("at", x, lit("a")))).toMatchObject({ ok: false, error: { code: "#VALUE!" } });
+    expect(print(STEPS, op("at", { type: ["ref"], value: ["names", "x"] }, "a"))).toMatchObject({ ok: false, error: { code: "#VALUE!" } });
+    expect(print(STEPS, op("at", { type: ["lit"], value: true }, "a"))).toEqual(ok("true['a']"));
+    const words: SyntaxProfile = { ...STEPS, literals: { ...STEPS.literals, words: { NaN: Number.NaN } } };
+    expect(print(words, op("at", NUMBERS["nan"] as Json, "a"))).toEqual(ok("NaN['a']"));
+  });
+
+  it("[SYNTAX.ROUNDTRIP] parse(print(doc)) gives the normal form of each document that has a text", () => {
+    const bad: string[] = [];
+    for (const [name, gen] of Object.entries({ ...GENERATORS, ...MORE_GENERATORS })) {
+      let printed = 0;
+      for (let seed = 1; seed <= 300; seed += 1) {
+        const made = generateDoc(gen, random(seed), 0);
+        const original = gen.envelopes === true ? withEnvelopes(gen.profile, made, true) : made;
+        const loose = loosened(random(seed), original);
+        if (!docEquals(normalForm(gen.profile, original), original)) bad.push(`${name} ${String(seed)}: not normal ${JSON.stringify(original)}`);
+        if (!docEquals(normalForm(gen.profile, loose), original)) bad.push(`${name} ${String(seed)}: normal ${JSON.stringify(loose)}`);
+        const source = print(gen.profile, loose);
+        if (!source.ok) continue;
+        printed += 1;
+        const back = parse(gen.profile, source.value);
+        if (!back.ok || !docEquals(back.doc, original)) bad.push(`${name} ${String(seed)}: ${source.value} ${JSON.stringify(loose)}`);
+      }
+      expect(printed, name).toBeGreaterThan(100);
+    }
+    expect(bad.slice(0, 3)).toEqual([]);
+  });
+
   it("[SYNTAX.ROUNDTRIP] parse(print(doc)) gives each generated document of a profile again", () => {
     const bad: string[] = [];
-    for (const [name, gen] of Object.entries(GENERATORS)) {
+    for (const [name, gen] of Object.entries({ ...GENERATORS, ...MORE_GENERATORS })) {
       for (let seed = 1; seed <= scaled(300); seed += 1) {
         const made = generateDoc(gen, random(seedAt(seed)), 0);
         const original = gen.envelopes === true ? withEnvelopes(gen.profile, made, true) : made;
@@ -1038,6 +1127,8 @@ interface Generator {
   readonly envelopes?: boolean;
   /** `true` gives some documents a construct form, with the keys of `keys` as keys and parameters (D127). */
   readonly constructs?: boolean;
+  /** `true` gives some documents an index step or a filter step (SYNTAX.INDEX, SYNTAX.FILTER). */
+  readonly index?: boolean;
 }
 
 /** The names of the forms of `WORLD_SYNTAX` for an operator document with fewer or more terms (K163, D65). */
@@ -1182,6 +1273,7 @@ function generateDoc(gen: Generator, rng: Random, depth: number): Json {
 /** This function builds a random document without a name: operators, call forms, calls and leaves. */
 function generateBare(gen: Generator, rng: Random, depth: number): Json {
   if (gen.constructs === true && depth <= 3 && rng.int(2) === 0) return constructDoc(gen, rng, depth);
+  if (gen.index === true && depth <= 3 && rng.int(3) === 0) return indexDoc(gen, rng, depth);
   const choice = depth > 3 ? 0 : rng.int(5);
   const terms = (count: number): Json[] => Array.from({ length: count }, () => generateDoc(gen, rng, depth + 1));
   if (choice <= 1) return gen.steps === true && rng.int(3) === 0 ? stepRef(gen, rng, depth) : pick(rng, gen.leaves);
@@ -1205,6 +1297,40 @@ function generateBare(gen: Generator, rng: Random, depth: number): Json {
   }
   const name = pick(rng, gen.calls);
   return { type: ["ops", ...name.split(".")], value: terms(name === "floor" || name === "neg" ? 1 : 1 + rng.int(3)) };
+}
+
+/** This function builds a random document of an index step or a filter step. A reference gets no literal key, because it has no text. */
+function indexDoc(gen: Generator, rng: Random, depth: number): Json {
+  const term = generateDoc(gen, rng, depth + 1);
+  if (rng.int(3) === 0) return { type: ["ops", "pluck"], value: [term, ...["b", "c-d"].slice(0, rng.int(3))] };
+  const key = rng.int(2) === 0 ? pick<Json>(rng, ["b", "c d", 0, 2]) : generateDoc(gen, rng, depth + 1);
+  const read = typeof term === "object" && term !== null && (term as { type?: unknown }).type === "ref";
+  return { type: ["ops", "at"], value: [term, read && (typeof key === "string" || typeof key === "number") ? term : key] };
+}
+
+/**
+ * This function writes a document of a generator in another way with the same normal form: a type as a list or as a
+ * reference, a literal in `lit`, an absent header, and a number that JSON does not write (SYNTAX.NORMAL-FORM).
+ */
+function loosened(rng: Random, value: Json, inside = false, names = false): unknown {
+  const wrap = (item: unknown): unknown => (rng.int(5) === 0 ? { type: rng.int(2) === 0 ? "lit" : ["lit"], value: item } : item);
+  if (Array.isArray(value)) return value.map((item) => loosened(rng, item, true));
+  if (typeof value !== "object" || value === null) return inside ? wrap(value) : value;
+  // The value of a document and the `bind` of a `let` have names as their keys, and `type` can be such a name.
+  if (names || !isDoc(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, loosened(rng, item, true, names && key === "bind")]));
+  const { type, value: held, name } = value as { readonly type: Json; readonly value: Json; readonly name?: string };
+  const keys = Array.isArray(type) ? type : [type];
+  const again = pick<Json>(rng, [type, type, keys, { type: "ref", value: ["world", ...keys] }]);
+  const header = name === undefined ? (rng.int(6) === 0 ? { name: undefined, own: undefined } : {}) : { name };
+  if (JSON.stringify(type) === '["ext","undefined"]') return { type: again, value: pick<Json>(rng, [null, 0, "x"]), ...header };
+  // The name of a reference stays a text: a step document in the first place has no text.
+  if (type === "ref") return { type: again, value: held, ...header };
+  if (JSON.stringify(type) === '["ext","number"]' && name === undefined && rng.int(3) === 0) return wrap(Number(held));
+  return { type: again, value: loosened(rng, held, false, true), ...header };
+}
+
+function isDoc(value: object): boolean {
+  return Object.hasOwn(value, "type") && Object.hasOwn(value, "value");
 }
 
 /** This function builds a random document of one construct form: `record`, `let`, `fn` or `call`. */
@@ -1312,6 +1438,29 @@ const STEPS: SyntaxProfile = {
   literals: { strings: { quote: "'", escape: "double" }, words: { true: true, false: false, null: null }, hex: true },
   refs: { roots: [], dash: true, index: "ops.at", filter: "ops.pluck" },
   calls: { ops: ["contains", "startsWith", "fromJSON", "success"], caseless: true },
+};
+
+/** The generators of the round trip that came with SYNTAX.NORMAL-FORM: data with constructs in it, and steps with documents. */
+const MORE_GENERATORS: Readonly<Record<string, Generator>> = {
+  data: {
+    ...(GENERATORS["constructs"] as Generator),
+    profile: {
+      ...STD_SYNTAX,
+      calls: {
+        forms: [
+          ...(STD_SYNTAX.calls?.forms ?? []),
+          { name: "with", kind: "with", args: "named", fields: ["clauses", "body"], data: ["clauses"] },
+          { name: "use", kind: "use", fields: ["a", "b"], min: 1, data: ["b"] },
+        ],
+      },
+    },
+  },
+  steps: {
+    profile: STEPS,
+    leaves: [0, 2.5, -3, 1e21, true, false, null, "", "a\"b'", NUMBERS["inf"] as Json, NUMBERS["nzero"] as Json, x, ref("names", "a-b"), ref("names", "a", 0, "b c")],
+    calls: ["contains", "fromJSON"],
+    index: true,
+  },
 };
 
 describe("the index and filter steps of a profile", () => {

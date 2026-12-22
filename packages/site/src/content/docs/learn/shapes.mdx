@@ -1,0 +1,35 @@
+---
+title: Shapes
+description: Each language on coeval has a shape of data flow. This page names the shape of each language, what it takes from the kernel, and what is its own.
+tableOfContents: false
+---
+
+import { LanguageTable, ShapeTable } from "../../../components/ShapeTable.tsx";
+
+Two languages can look different and move data in the same way. The shape of a language tells where a value comes from and where it goes. It does not tell what the value means.
+
+The kernel does not know the shape. It gives each language the same tools, and the kinds of the language make the shape.
+
+## The shapes
+
+<ShapeTable />
+
+## The languages
+
+<LanguageTable />
+
+The last two languages are in other repositories. Their rows tell the shape, and their packages give the details.
+
+## What each language shares
+
+Each language in this repository is a document of envelopes with a contract for each kind. Thus these tools of the kernel read each of them: the check, the facts, the merge and the editor of the playground.
+
+A query is the exception. Its document has its own schema and its own evaluator, and it shares the syntax kit.
+
+## What a new language picks
+
+1. Pick the shape first. A chain of effects needs runners, and each other shape needs only evaluators.
+2. Look for a language with the same shape. Its contracts are a good start.
+3. Write only the kinds that the shape does not give.
+
+A test reads the source of the repository and finds each language. It fails when a language has no row on this page.

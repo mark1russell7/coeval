@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type DocVisit, type EvalError, type Machine, check, context, formulaKinds, formulaMachine, ok, prepare, refsOf, splitParts, walk } from "./index.ts";
+import { type DocVisit, type EvalError, type Json, type Machine, check, context, formulaKinds, formulaMachine, ok, prepare, refsOf, splitParts, walk } from "./index.ts";
 
 const ref = (...path: unknown[]): unknown => ({ type: "ref", value: path });
 const op = (name: string, ...args: unknown[]): unknown => ({ type: ["ops", name], value: args });
@@ -43,6 +43,20 @@ describe("contracts with data", () => {
     expect(splitParts(params, ["a", "b"])).toMatchObject({ ok: true, parts: [] });
     expect(splitParts(params, ["a", "b", "a"])).toMatchObject({ ok: false, reason: "The items of the list must be different.", at: [2] });
     expect(splitParts(params, ["a", 1])).toMatchObject({ ok: false, reason: "The value must be a text.", at: [1] });
+    // The shape of each item comes before the test of the equal items.
+    expect(splitParts(params, ["a", "a", 1])).toMatchObject({ ok: false, reason: "The value must be a text.", at: [2] });
+    const data = { shape: "list", item: { shape: "none" }, distinct: true } as const;
+    const twice = (...items: unknown[]): unknown => splitParts(data, items as Json[]);
+    const fault = (at: number): object => ({ ok: false, reason: "The items of the list must be different.", at: [at] });
+    // The equality is that of docEquals: by content for lists and records, and by Object.is for each other value.
+    expect(twice({ a: [1] }, { a: [2] }, 1, { a: [1] })).toMatchObject(fault(3));
+    expect(twice([], {}, [])).toMatchObject(fault(2));
+    expect(twice(Number.NaN, 0, Number.NaN)).toMatchObject(fault(2));
+    expect(twice(-0, 0, "0", null, undefined, false)).toMatchObject({ ok: true });
+    expect(twice(0, -0, -0)).toMatchObject(fault(2));
+    const day = new Date(0);
+    expect(twice(day, new Date(0))).toMatchObject({ ok: true });
+    expect(twice(day, new Date(0), day)).toMatchObject(fault(2));
   });
 });
 

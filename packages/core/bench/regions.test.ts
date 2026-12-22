@@ -1,7 +1,7 @@
 import { firstArm, type PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
 import { makeFunction, regionsWith } from "../src/regions.ts";
-import { rungReads } from "./checkpoints.ts";
+import { limitReads } from "./limit-gate.ts";
 import { evaluationOf, type HotPart, PARTS, planOf, resultsOf } from "./regions.ts";
 
 /** The paired times of each hot part: 8 rounds of one ratio, with a noise of 1 percent. */
@@ -9,7 +9,7 @@ const records = (ratioOf: (part: HotPart) => number): PairedTime[] =>
   PARTS.flatMap((part) => Array.from({ length: 8 }, (_, round) => ({ case: part.name, round, first: firstArm(round), a: 10, b: 10 * ratioOf(part) * (1 + (round % 3) / 100) })));
 
 const aa = records(() => 1);
-const outcomes = (ratioOf: (part: HotPart) => number): readonly string[] => rungReads(records(ratioOf), aa, PARTS).map((read) => read.outcome);
+const outcomes = (ratioOf: (part: HotPart) => number): readonly string[] => limitReads(records(ratioOf), aa, PARTS).map((read) => read.outcome);
 
 describe("the speed gate of the regions (D316)", () => {
   it("gives the two arms the same results for each hot part, and each result is a value", () => {
@@ -45,6 +45,6 @@ describe("the speed gate of the regions (D316)", () => {
   });
 
   it("does not pass a hot part with no times", () => {
-    expect(rungReads([], [], PARTS).map((read) => read.outcome)).toEqual(PARTS.map(() => "cannot decide"));
+    expect(limitReads([], [], PARTS).map((read) => read.outcome)).toEqual(PARTS.map(() => "cannot decide"));
   });
 });

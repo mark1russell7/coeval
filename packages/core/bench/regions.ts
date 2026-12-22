@@ -21,7 +21,7 @@ import { gateLine, timeArm, writeGateLine } from "@mark1russell7/rigor-bench";
 import { freshRun } from "@mark1russell7/rigor-bench/fresh";
 import { median } from "@mark1russell7/rigor-statistics";
 import { type Context, type Machine, type Plan, type RegionCompiler, context, formulaMachine, jsRegions, prepare } from "../src/index.ts";
-import { rungReads } from "./checkpoints.ts";
+import { limitReads } from "./limit-gate.ts";
 import { SAMPLES, TARGET_MS } from "./settings.ts";
 
 /** One hot pure part: its document, the names of its evaluations, and the limit of the ratio `regions / closures`. */
@@ -134,7 +134,7 @@ export async function regionGate(rounds: number, run: string, flags: readonly st
     args: (name) => [String(cases.indexOf(name))],
   });
   const [pairs, aa] = [fresh.pairs["regions"] ?? [], fresh.pairs["closures~aa"] ?? []];
-  const reads = rungReads(pairs, aa, PARTS);
+  const reads = limitReads(pairs, aa, PARTS);
   const timesOf = (name: string): readonly [closures: number, regions: number] => {
     const own = pairs.filter((record) => record.case === name);
     return [median(own.map((record) => record.a)) * 1e6, median(own.map((record) => record.b)) * 1e6];
