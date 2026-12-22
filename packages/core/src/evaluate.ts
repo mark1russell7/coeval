@@ -1062,6 +1062,11 @@ export interface StopSignal {
   readonly aborted: boolean;
   readonly reason?: unknown;
   addEventListener(type: "abort", listener: () => void, options?: { readonly once?: boolean }): void;
+  /**
+   * This function removes a listener. A run removes its listener at its end, thus a signal that lives for many runs
+   * keeps nothing of them (RUN.LISTENER). A signal without the function keeps one listener for each run.
+   */
+  removeEventListener?(type: "abort", listener: () => void): void;
 }
 
 /**
@@ -1584,9 +1589,23 @@ class Session implements Runtime {
     interface Active {
       readonly index: number;
       readonly steps: Steps;
-      pending: Promise<unknown>;
+    }
+    /** An item with a wait that settled, and the input of its next step. */
+    interface Settled {
+      readonly item: Active;
+      readonly value?: unknown;
+      readonly error?: unknown;
+      readonly threw: boolean;
     }
     const active: Active[] = [];
+    // The items whose wait settled, in the order of the host. Each wait gets one reaction, thus a slow wait keeps no
+    // reaction for each turn of the loop (RUN.ALL-QUEUE).
+    const queue: Settled[] = [];
+    let wake: () => void = () => undefined;
+    const arrive = (settled: Settled): void => {
+      queue.push(settled);
+      wake();
+    };
     let next = 0;
     let before = 0;
     const settle = (index: number, result: Result): void => {
@@ -1609,12 +1628,12 @@ class Session implements Runtime {
         settle(index, step.value);
         return;
       }
-      const item: Active = { index, steps, pending: Promise.resolve() };
-      item.pending = step.value.then(
-        (value) => ({ item, value, threw: false }),
-        (error: unknown) => ({ item, error, threw: true }),
-      );
+      const item: Active = { index, steps };
       active.push(item);
+      step.value.then(
+        (value) => arrive({ item, value, threw: false }),
+        (error: unknown) => arrive({ item, error, threw: true }),
+      );
     };
     const start = (): void => {
       while (!failed && active.length < limit && next < list.length) {
@@ -1637,33 +1656,39 @@ class Session implements Runtime {
         advance(index, steps, { threw: false });
       }
     };
-    start();
-    while (active.length > 0 && !failed) {
-      // A replay settles the waits in the recorded order. Each other run takes the first wait that settles.
-      const chosen = journal?.next?.(address, active.map((item) => item.index), before);
-      const pick = chosen === undefined ? undefined : active.find((item) => item.index === chosen);
-      const settled = (yield pick === undefined ? Promise.race(active.map((item) => item.pending)) : pick.pending) as {
-        readonly item: Active;
-        readonly value?: unknown;
-        readonly error?: unknown;
-        readonly threw: boolean;
-      };
-      journal?.settled?.(address, settled.item.index);
-      before += 1;
-      active.splice(active.indexOf(settled.item), 1);
-      advance(settled.item.index, settled.item.steps, settled);
-      start();
-    }
-    if (!failed) return results;
     const stopped = fail("#ABORT", "The part stopped: a part before it failed, and the parts run with failFast.");
-    for (const item of active) {
-      try {
-        item.steps.return(stopped);
-      } catch {
-        // The finally code of a part threw. The part stops with the abort.
+    try {
+      start();
+      while (active.length > 0 && !failed) {
+        // A replay settles the waits in the recorded order. Each other run takes the first wait that settles.
+        const chosen = journal?.next?.(address, active.map((item) => item.index), before);
+        const pick = chosen === undefined ? undefined : active.find((item) => item.index === chosen);
+        const at = (): number => (pick === undefined ? (queue.length === 0 ? -1 : 0) : queue.findIndex((entry) => entry.item === pick));
+        // Each item that goes on takes one wait of these steps, also when its own wait settled before. Thus an `all`
+        // around these steps counts the same waits in a run and in its replay (RUN.REPLAY).
+        yield new Promise<void>((resolve) => {
+          wake = () => {
+            if (at() >= 0) resolve();
+          };
+          wake();
+        });
+        const [settled] = queue.splice(at(), 1) as [Settled];
+        journal?.settled?.(address, settled.item.index);
+        before += 1;
+        active.splice(active.indexOf(settled.item), 1);
+        advance(settled.item.index, settled.item.steps, settled);
+        start();
+      }
+    } finally {
+      // The items that wait stop here: after a failure with `failFast`, and when the parent of these steps stops (RUN.UNWIND).
+      for (const item of active) {
+        const around: Scope | undefined = this.scope;
+        this.scope = scopes[item.index] as Scope;
+        unwind(item.steps, stopped);
+        this.scope = around;
       }
     }
-    for (let index = 0; index < list.length; index += 1) if (results[index] === undefined) results[index] = stopped;
+    if (failed) for (let index = 0; index < list.length; index += 1) results[index] ??= stopped;
     return results;
   }
 
@@ -1759,50 +1784,77 @@ export function heldReason(kind: Cap): string {
 /** The wait of an effect that a run does not give to the host. A drive without a wait stops at it (RUN.HELD). */
 const HELD: Promise<unknown> = /* @__PURE__ */ Promise.resolve(undefined);
 
+/** The limit of the turns of `unwind`. The code of a `finally` with an endless loop of waits then stops too. */
+const UNWIND_TURNS = 100;
+
+/**
+ * This function stops steps at their wait. The `finally` code of each runner in the steps runs, from the inner runner
+ * to the outer runner (RUN.UNWIND). A `finally` that waits gets no answer: it stops at its wait, and the runner around
+ * it stops next. An exception of such code ends the steps too, and it does not change the result.
+ */
+function unwind(steps: Steps, result: Result): void {
+  try {
+    for (let turn = 0; turn < UNWIND_TURNS; turn += 1) {
+      const step = steps.return(result);
+      if (step.done === true) return;
+      void step.value.catch(() => undefined);
+    }
+  } catch {
+    // The finally code of a runner threw. The steps end with the abort.
+  }
+}
+
 /** This function drives steps that cannot wait. A step that waits stops the steps, and gives `#CALC!`. */
 function drive(steps: Steps, kindText: string): Result {
   const step = steps.next();
   if (step.done === true) return step.value;
   void step.value.catch(() => undefined);
   const waited = fail("#CALC!", waitedReason(kindText));
-  void steps.return(waited);
+  unwind(steps, waited);
   return waited;
 }
 
 const ABORTED = /* @__PURE__ */ Symbol("aborted");
 
-/** This function drives steps that can wait. The steps before the first wait happen at once, in the call. */
+/**
+ * This function drives steps that can wait. The steps before the first wait happen at once, in the call. One listener
+ * serves the run: it settles the current wait, and the run removes it at its end (RUN.LISTENER).
+ */
 async function driveWaiting(steps: Steps, signal: StopSignal | undefined): Promise<Result> {
   const abort = (): Result => {
     const reason = fail("#ABORT", `The host stopped the run: ${describe(signal?.reason ?? "no reason")}`, { cause: signal?.reason });
-    try {
-      steps.return(reason);
-    } catch {
-      // The finally code of a runner threw. The run stops with the abort.
-    }
+    unwind(steps, reason);
     return reason;
   };
-  const aborted =
-    signal === undefined
-      ? undefined
-      : new Promise<typeof ABORTED>((resolve) => {
-          if (signal.aborted) resolve(ABORTED);
-          else signal.addEventListener("abort", () => resolve(ABORTED), { once: true });
-        });
   if (signal?.aborted === true) return abort();
-  let step = steps.next();
-  while (step.done !== true) {
-    let value: unknown;
-    try {
-      value = aborted === undefined ? await step.value : await Promise.race([step.value, aborted]);
-    } catch (error) {
-      step = steps.throw(error);
-      continue;
+  let stop: (() => void) | undefined;
+  const onAbort = (): void => stop?.();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  /** This function gives a wait that also settles when the signal aborts. Only the current wait holds a reaction. */
+  const orAbort = (wait: Promise<unknown>): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      stop = () => resolve(ABORTED);
+      wait.then(resolve, reject);
+      if (signal?.aborted === true) stop();
+    });
+  try {
+    let step = steps.next();
+    while (step.done !== true) {
+      let value: unknown;
+      try {
+        value = await (signal === undefined ? step.value : orAbort(step.value));
+      } catch (error) {
+        step = steps.throw(error);
+        continue;
+      }
+      if (value === ABORTED) return abort();
+      step = steps.next(value);
     }
-    if (value === ABORTED) return abort();
-    step = steps.next(value);
+    return step.value;
+  } finally {
+    stop = undefined;
+    signal?.removeEventListener?.("abort", onAbort);
   }
-  return step.value;
 }
 
 function isCompiledEvaluator(evaluator: Evaluator): evaluator is CompiledEvaluator {
@@ -1930,30 +1982,46 @@ function finish(c: Compiler, meta: Meta, code: Code, steps: RunCode | undefined)
     const steps = run(ctx, rt);
     let input: unknown;
     let threw = false;
-    for (;;) {
-      const before = s.current;
-      s.current = node;
-      let step: IteratorResult<Promise<unknown>, Result>;
-      try {
-        step = threw ? steps.throw(input) : steps.next(input);
-      } finally {
+    // `true` while the steps of the document wait. A parent that stops these steps then ends them here (RUN.UNWIND).
+    let waits = false;
+    try {
+      for (;;) {
+        const before = s.current;
+        s.current = node;
+        let step: IteratorResult<Promise<unknown>, Result>;
+        try {
+          step = threw ? steps.throw(input) : steps.next(input);
+        } finally {
+          s.current = before;
+        }
+        if (step.done === true) {
+          s.exit(node, step.value);
+          return step.value;
+        }
+        waits = true;
+        try {
+          input = yield step.value;
+          threw = false;
+        } catch (error) {
+          input = error;
+          threw = true;
+        }
+        waits = false;
+      }
+    } finally {
+      if (waits) {
+        const before = s.current;
+        s.current = node;
+        unwind(steps, UNWOUND);
         s.current = before;
-      }
-      if (step.done === true) {
-        s.exit(node, step.value);
-        return step.value;
-      }
-      try {
-        input = yield step.value;
-        threw = false;
-      } catch (error) {
-        input = error;
-        threw = true;
       }
     }
   };
   return { code: tracedCode, run: tracedRun };
 }
+
+/** The result that a traced document gives its steps when its parent stops it. No reader sees it. */
+const UNWOUND: Result = /* @__PURE__ */ fail("#ABORT", "The parent stopped the document.");
 
 /** The meta of a node of a compilation without a trace. Only a trace reads the meta of a node. */
 const NO_META: Meta = /* @__PURE__ */ Object.freeze({ path: [], doc: { type: "?", value: null }, declared: false, answer: NO_ANSWER, side: "derive" });

@@ -540,7 +540,7 @@ function drive(steps: Steps, place: readonly Key[], kindText: string): Result {
   if (step.done === true) return step.value;
   void step.value.catch(() => undefined);
   const waited = fail("#CALC!", waitedReason(kindText), { place });
-  steps.return(waited);
+  stopSteps(steps, waited);
   return waited;
 }
 
@@ -618,11 +618,10 @@ function runInput(env: Env, seen: Seen, at: At): RunInput {
   };
 }
 
-/** A part of `all` that waits, and the promise that gives its next input. */
+/** A part of `all` that waits, and its next input after its wait settled. */
 interface Waiter {
   readonly index: number;
   readonly steps: Steps;
-  next: Promise<Resumed>;
 }
 
 /** The input of a part after its wait: the value of the promise, or its rejection. */
@@ -642,6 +641,9 @@ interface Resumed {
  * (RUN.REPLAY), and it gets each part that settled (RUN.RECORD). In an evaluation, the drive stops at the first wait
  * and gives `#CALC!`. In a run, the host settles the wait, and the part goes on in its own scope.
  *
+ * The parts stop when a part failed with `failFast`, or when the parent stops these steps. Then each part that waits
+ * stops at its wait, in the order of the list (RUN.UNWIND).
+ *
  * Each part has its own scope of addresses. Its prefix names the use of `all` in the scope around it, and the part
  * (RUN.ADDRESS).
  */
@@ -654,9 +656,11 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
   const outer = env.scope;
   const address = `${outer.prefix}all${outer.alls}`;
   outer.alls += 1;
+  const settled: Resumed[] = [];
   let failed = false;
   let started = 0;
   let before = 0;
+  let tell: () => void = () => undefined;
   const end = (index: number, result: Result): void => {
     results[index] = result;
     if (failFast && !result.ok) failed = true;
@@ -678,12 +682,16 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
       end(index, step.value);
       return;
     }
-    const waiter: Waiter = { index, steps, next: Promise.resolve() as unknown as Promise<Resumed> };
-    waiter.next = step.value.then(
-      (value: unknown): Resumed => ({ waiter, value, threw: false }),
-      (error: unknown): Resumed => ({ waiter, error, threw: true }),
-    );
+    const waiter: Waiter = { index, steps };
     waiting.push(waiter);
+    const done = (resumed: Resumed): void => {
+      settled.push(resumed);
+      tell();
+    };
+    step.value.then(
+      (value: unknown) => done({ waiter, value, threw: false }),
+      (error: unknown) => done({ waiter, error, threw: true }),
+    );
   };
   /** This function starts the next parts in their order, while the limit permits it and no part failed. */
   const startMore = (): void => {
@@ -705,27 +713,56 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
       goOn(index, steps, { threw: false });
     }
   };
-  startMore();
-  while (waiting.length > 0 && !failed) {
-    const chosen = env.journal?.next?.(address, waiting.map((waiter) => waiter.index), before);
-    const pick = chosen === undefined ? undefined : waiting.find((waiter) => waiter.index === chosen);
-    const resumed = (yield pick === undefined ? Promise.race(waiting.map((waiter) => waiter.next)) : pick.next) as Resumed;
-    env.journal?.settled?.(address, resumed.waiter.index);
-    before += 1;
-    waiting.splice(waiting.indexOf(resumed.waiter), 1);
-    goOn(resumed.waiter.index, resumed.waiter.steps, resumed);
-    startMore();
-  }
-  if (!failed) return results as readonly Result[];
   const stopped = fail("#ABORT", "The part stopped: a part before it failed, and the parts run with failFast.");
-  for (const waiter of waiting) {
-    try {
-      waiter.steps.return(stopped);
-    } catch {
-      // The finally code of a part threw. The part stops with the abort.
+  try {
+    startMore();
+    while (waiting.length > 0 && !failed) {
+      const chosen = env.journal?.next?.(address, waiting.map((waiter) => waiter.index), before);
+      const known = waiting.some((waiter) => waiter.index === chosen);
+      /** The part that goes on next, or `undefined` while its wait has not settled. */
+      const ready = (): Resumed | undefined => (known ? settled.find((entry) => entry.waiter.index === chosen) : settled[0]);
+      // Each part that goes on takes one wait of these steps, also when its own wait settled before. Thus an `all` around
+      // these steps counts the same waits in a run and in its replay.
+      yield new Promise<void>((resolve) => {
+        tell = () => {
+          if (ready() !== undefined) resolve();
+        };
+        tell();
+      });
+      const resumed = ready() as Resumed;
+      settled.splice(settled.indexOf(resumed), 1);
+      env.journal?.settled?.(address, resumed.waiter.index);
+      before += 1;
+      waiting.splice(waiting.indexOf(resumed.waiter), 1);
+      goOn(resumed.waiter.index, resumed.waiter.steps, resumed);
+      startMore();
+    }
+  } finally {
+    for (const waiter of waiting) {
+      const around = env.scope;
+      env.scope = scopes[waiter.index] as Scope;
+      stopSteps(waiter.steps, stopped);
+      env.scope = around;
     }
   }
   return results.map((result) => result ?? stopped);
+}
+
+/**
+ * This function stops steps at their wait, thus the `finally` code of each runner runs (RUN.UNWIND). A wait in that
+ * code gets no answer, and it stops too. After 100 waits, the steps stop without their last `finally` code.
+ */
+function stopSteps(steps: Steps, result: Result): void {
+  let left = 100;
+  try {
+    let step = steps.return(result);
+    while (step.done !== true && (left -= 1) > 0) {
+      void step.value.catch(() => undefined);
+      step = steps.return(result);
+    }
+  } catch {
+    // The finally code of a part threw. The part stops with the abort.
+  }
 }
 
 /**
@@ -849,39 +886,48 @@ const STOPPED: unique symbol = /* @__PURE__ */ Symbol("stopped");
 
 /**
  * This function drives the steps of a run. Each step waits for its promise. A rejection goes into the steps as an
- * exception. A signal that aborts stops the steps with `#ABORT`, also before the first step (RUN.ABORT).
+ * exception. A signal that aborts stops the steps with `#ABORT`, also before the first step (RUN.ABORT). The run
+ * listens to the signal one time, and it stops to listen at its end (RUN.LISTENER).
  */
 async function driveRun(env: Env, steps: Steps, signal: StopSignal | undefined): Promise<Result> {
   const stop = (): Result => {
     const why = signal?.reason ?? "no reason";
     const aborted = fail("#ABORT", `The host stopped the run: ${describe(why)}`, { cause: signal?.reason });
-    try {
-      within(env, () => steps.return(aborted));
-    } catch {
-      // The finally code of a runner threw. The run stops with the abort.
-    }
+    within(env, () => stopSteps(steps, aborted));
     return aborted;
   };
   if (signal?.aborted === true) return stop();
-  const stopping =
-    signal === undefined
-      ? undefined
-      : new Promise<typeof STOPPED>((resolve) => {
-          signal.addEventListener("abort", () => resolve(STOPPED), { once: true });
-        });
-  let step = within(env, () => steps.next());
-  while (step.done !== true) {
-    let input: unknown;
-    try {
-      input = await (stopping === undefined ? step.value : Promise.race([step.value, stopping]));
-    } catch (error) {
-      step = within(env, () => steps.throw(error));
-      continue;
+  let end: (mark: typeof STOPPED) => void = () => undefined;
+  const listener = (): void => end(STOPPED);
+  const settled = (wait: Promise<unknown>): Promise<unknown> => {
+    if (signal === undefined) return wait;
+    if (signal.aborted) {
+      void wait.catch(() => undefined);
+      return Promise.resolve(STOPPED);
     }
-    if (input === STOPPED) return stop();
-    step = within(env, () => steps.next(input));
+    return new Promise((resolve, reject) => {
+      end = resolve;
+      wait.then(resolve, reject);
+    });
+  };
+  signal?.addEventListener("abort", listener, { once: true });
+  try {
+    let step = within(env, () => steps.next());
+    while (step.done !== true) {
+      let input: unknown;
+      try {
+        input = await settled(step.value);
+      } catch (error) {
+        step = within(env, () => steps.throw(error));
+        continue;
+      }
+      if (input === STOPPED) return stop();
+      step = within(env, () => steps.next(input));
+    }
+    return step.value;
+  } finally {
+    signal?.removeEventListener?.("abort", listener);
   }
-  return step.value;
 }
 
 /** The evaluations of the reference that run at this time, the innermost last. */

@@ -2336,6 +2336,7 @@ interface StopSignal {
   addEventListener(type: "abort", listener: () => void, options?: {
     readonly once?: boolean;
   }): void;
+  removeEventListener?(type: "abort", listener: () => void): void;
 }
 
 ### build/index.d.ts#Stored

@@ -7755,3 +7755,31 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D275 (2026-12-22): a stop unwinds each runner that waits, and a run frees its abort listener
+
+**Context.** K263, from a review. A test on main showed three faults:
+
+- A traced run and `all` drove the steps of their parts by hand. A stop ended the outer steps only. Thus the `finally` code of an inner runner did not run, and the frame of a handler stayed open after an abort.
+- Each run added a listener to its signal and kept it. A signal that serves many runs held each of them.
+- Each wait raced against one promise of the signal, and `all` raced all its items at each turn. A promise that settles late collected one reaction for each step of the run.
+
+**The decision.**
+
+- `tracedRun` and `all` end the steps that wait in a `finally`. Thus a stop goes from the outer runner to each inner runner, and the `finally` code runs from the inside to the outside (RUN.UNWIND).
+- A wait in `finally` code gets no answer, because the run has ended. The stop goes on to the next runner. After 100 such waits the steps stop.
+- A run has one listener on its signal. The listener settles the current wait, and the run removes it at its end (RUN.LISTENER). `StopSignal` has the optional function `removeEventListener`.
+- `all` gives each wait one reaction, which puts the item in a queue (RUN.ALL-QUEUE). Each item that goes on takes one wait of the steps of `all`, also when its own wait settled before.
+- `reference` has the same rules in its own code, and `agreeRun` compares the two.
+
+**Why.** One wait for each item that goes on keeps the order of a replay. The first version took two settled items with one wait. An `all` around it then counted fewer waits in the run than in its replay, and the tests of RUN.REPLAY-ORDER and RUN.AGREES failed.
+
+**Alternatives.**
+
+- A run waits for the `finally` code after an abort. Rejected. A host that aborts wants an end, and an effect that does not settle then holds the run.
+- A `FinalizationRegistry` for the listeners. Rejected. The end of a run is known, and the registry gives no time.
+- `removeEventListener` as a needed function. Rejected. It breaks a host with its own small signal.
+
+**Limits.** An effect in `finally` code reaches the host, but its answer is lost. A signal without `removeEventListener` keeps one listener for each run, as before.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. The `finally` code of a runner runs after an abort, and it did not run in these cases before. Before 1.0.0, a change of behaviour raises MINOR.

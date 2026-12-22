@@ -297,6 +297,9 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | RUN.ALL | Parts can run at the same time, with a limit. The results keep the order of the parts. |
 | RUN.FAIL-FAST | With `failFast`, the first failed part stops the parts at the same time. The later parts do not start, and the results come before a slow part finishes. |
 | RUN.ABORT | A run stops with `#ABORT` when the host aborts it. |
+| RUN.UNWIND | A stop ends each runner that waits, also in a trace and in the items of `all`. The `finally` code of each runner runs, from the inner runner to the outer runner. A wait in that code gets no answer. An abort and a failure with `failFast` are such stops. |
+| RUN.LISTENER | A run has one listener on its signal, and it removes the listener at its end. A signal without `removeEventListener` still stops a run. |
+| RUN.ALL-QUEUE | `all` gives each wait of an item one reaction. Thus a slow item does not collect a reaction for each step of the fast items. |
 | RUN.MOCK | An evaluation can get a mock `perform`. The answer of the mock is the result of the effect, as in a run with the same `perform`. A promise from the mock gives `#CALC!`, because an evaluation does not wait. |
 | RUN.OUTCOME | Each effect records its outcome: the result that it gave its document. A throw of the host gives `#CALC!` with the cause, and a `Failure` gives its own error value. An effect of a run that stopped at its wait has no outcome. |
 | RUN.ADDRESS | Each effect has an address: the keys of its place and the count of the earlier effects at that place in its scope. The root is one scope, and each item of `all` is a scope. Thus the order of the host does not change an address. |
