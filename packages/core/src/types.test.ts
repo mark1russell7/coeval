@@ -1305,6 +1305,34 @@ describe("value types and value domains", () => {
     expect(member(Number.NaN, "number")).toBe(true);
   });
 
+  it("[TYPE.CONTENT-ID] two installed copies of one domain merge by their content id, and a changed copy is a conflict that names both ids", () => {
+    // Each call is one installed copy of a module: the same source with new function objects.
+    const copy = (id?: string): Domain => ({
+      is: (value) => typeof value === "string" && value.startsWith("#"),
+      under: ["text"],
+      codec: { encode: (value) => value as string, decode: (data) => data },
+      samples: [new Date(0)],
+      ...(id === undefined ? {} : { id }),
+    });
+    const merged = (a: Domain, b: Domain) => mergeMachines({ domains: { color: a } }, { domains: { color: b } });
+    const reasons = (a: Domain, b: Domain): readonly string[] => conflictsOf(() => merged(a, b)).map((item) => item.reason);
+    const first = copy("v1:aa");
+    expect(merged(first, copy("v1:aa")).domains?.["color"]).toBe(first);
+    expect(reasons(first, copy("v1:bb"))).toEqual(["Two parts give two different domains for this base type, with the content ids v1:aa and v1:bb."]);
+    // An id tells a changed copy also when the two copies share their functions.
+    expect(reasons(first, { ...first, id: "v1:bb" })).toHaveLength(1);
+    // Without two ids, only the functions tell, as before.
+    const old = "Two parts give two different domains for this base type.";
+    expect([reasons(copy(), copy()), reasons(first, copy()), reasons(copy(""), copy(""))]).toEqual([[old], [old], [old]]);
+    expect(reasons(first, { ...first, id: "" })).toEqual([]);
+    // An extension keeps the id, and its new parents, steps and covers still count.
+    const extended = mergeMachines({ domains: { color: first } }, extendDomain("color", { steps: { r: "number" } })).domains?.["color"] as Domain;
+    expect(extended.id).toBe("v1:aa");
+    expect(reasons(extended, copy("v1:aa"))).toEqual(["Two parts extend the domain with the content id v1:aa in two different ways."]);
+    const again = mergeMachines({ domains: { color: copy("v1:aa") } }, extendDomain("color", { steps: { r: "number" } })).domains?.["color"] as Domain;
+    expect(reasons(extended, again)).toEqual([]);
+  });
+
   it("[TYPE.MERGE] mergeMachines merges domains name by name, and two different domains with one name are a conflict", () => {
     const color = DOMAINS["color"] as Domain;
     const other: Domain = { is: (value) => typeof value === "string", under: ["text"] };

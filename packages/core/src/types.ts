@@ -82,6 +82,13 @@ export interface Domain {
    * names this domain or a name that is not under it, does not count. `conforms` tests each cover from samples (D94).
    */
   readonly covers?: readonly (readonly string[])[];
+  /**
+   * The content id of the definition, for example a hash of its generated source (TYPE.CONTENT-ID, D346). Two copies of one
+   * module give two function objects with one id, thus their domains merge. The kernel compares the text and does not
+   * read its format. The language gives a new id for each change of the test, the codec, the summary, the values or
+   * the samples. An empty text is no id.
+   */
+  readonly id?: string;
 }
 
 /**

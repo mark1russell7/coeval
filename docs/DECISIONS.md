@@ -7921,3 +7921,26 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** A part with a free name compiles one time for each place, and its evaluation also reads each way. The count stops the compilation. The reference interpreter and the stepper read each way to a shared part.
 
 **SemVer.** MINOR: a document with more than 200000 repeated open parts gives `#WORK!`. Before 1.0.0 a change of a result raises MINOR.
+
+## D346 (2026-12-22): a domain can have a content id, and two copies with one id merge
+
+**Context.** Two languages with a domain of one name merge only when the functions of the domain are the same objects (D80). A package manager can install two copies of one module. Each copy makes its own functions, thus the two languages did not merge.
+
+**Decision.**
+
+- A domain gets the optional field `id`, the content id of its definition. Two domains with one id are the same domain, when their parents, steps and covers are equal.
+- One name with two ids is a conflict, and its reason names both ids. This is true also for the same functions.
+- When one of the two domains has no id, the functions decide, as in D80.
+- `extendDomain` keeps the id. An extension changes only the parents, the steps and the covers, thus the merge still compares these fields.
+- The kernel compares the text of the id. It does not read a format and does not make a hash.
+
+**Why.** A function has no content that the kernel can compare. The module that defines the domain knows its source, thus it can name it.
+
+**Alternatives.**
+
+- The kernel hashes the text of each function. A build step can change the text, and a closure hides its state.
+- The kernel fixes the format of the id. A generator of types then depends on the kernel for its format, and the merge needs only the equality.
+
+**Limits.** The id is a claim of the module, as `values` and `covers` are. A wrong id merges two different domains. The merge keeps the functions of the first part. A test with `instanceof` then refuses the members that the class of the other copy makes.
+
+**SemVer.** PATCH: a new optional field. A domain without an id merges as before.

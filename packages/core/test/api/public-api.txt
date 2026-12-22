@@ -1147,6 +1147,7 @@ interface Domain {
   readonly values?: readonly unknown[];
   readonly samples?: readonly unknown[];
   readonly covers?: readonly (readonly string[])[];
+  readonly id?: string;
 }
 
 ### build/index.d.ts#DomainCodec
