@@ -7797,3 +7797,24 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The clock of FORMULA.CALL-DEPTH stays with the evaluation that made the closure. An operation of the host that applies a closure after a wait is an entry from the host.
 
 **SemVer.** MINOR before 1.0.0: an evaluation that applies a closure of another evaluation can give `#WORK!`.
+
+## D277 (2026-12-22): a compilation that throws fails at the place of its part
+
+**Context.** PLAN.FAIL-LATE tells that a document that does not compile fails when it evaluates. The kernel did this only for a compiler of the machine that throws. A throw at another point, for example an overflow of the stack of the host, failed the whole plan at the root. An untaken `else` then failed its `if`. Such a plan had no node in the trace, thus `evaluate` and `run` threw an internal error.
+
+Two walks also used the stack of the host with no limit. One is the split of a deep shape. The other is the search of a document in the data of a step `tree.at`. A trace made the JSON of `self` at each node and kept 40 characters of it.
+
+**The decision.**
+
+- The compilation of each part catches a throw, and it makes a document that fails at the place of that part (PLAN.FAIL-PART). The root has the same rule, and such a document has a node in a trace.
+- The split of a deep shape keeps its own stack in the kernel and in the stepper (SHAPE.DEEP-STACK). A list or a record that holds itself gives `#VALUE!` with its place.
+- The search of a document in the data of a step keeps its own stack, and it visits each list and each record one time.
+- A trace keeps the text of each object `self` (TRACE.SELF).
+
+**Why.** The catch is around the compilation of a part and not in the function that compiles, thus the function uses no more stack.
+
+**Alternatives.** The limit `maxDepth` for the levels of the data. Rejected. That limit counts documents, and data of more levels is correct in a deep shape at this time.
+
+**Limits.** An overflow has no fixed place: it depends on the stack that the host has left. The document fails at the first part that has no space.
+
+**SemVer.** PATCH: a document that failed with the wrong place, or that threw, gives its correct result. A deep value that holds itself gives `#VALUE!` and not `#DEPTH!`.

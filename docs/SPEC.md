@@ -90,6 +90,7 @@ The modes of composition come from Erdweg, Giarrusso and Rendel (2012), through 
 | SHAPE.RECORD | A record shape names a shape for each field. The other fields have the shape `rest`, and the default is data. |
 | SHAPE.REQUIRED | A value without a field that `required` names, or without the form of its shape, gives a reason and a place. |
 | SHAPE.DEEP | A deep shape makes each envelope at any depth a part, and keeps the rest as data. |
+| SHAPE.DEEP-STACK | The split of a deep shape keeps its own stack, thus the depth of the value has no limit. A list or a record that holds itself gives a reason and a place. |
 | SHAPE.PROTO | A field with the name `__proto__` stays a field. It does not change a prototype. |
 | SHAPE.DATA | A data shape gives the type of a value: a text, a number with optional limits, or one of some values. Another value gives a reason and a place. |
 | SHAPE.CLOSED | A closed record shape permits only its named fields. Another field gives a reason and its place. |
@@ -190,6 +191,7 @@ The modes of composition come from Erdweg, Giarrusso and Rendel (2012), through 
 | PLAN.ONCE | A plan compiles a document one time. It evaluates many times with the same result as `evaluate`. |
 | PLAN.FAIL-LATE | A document that does not compile gives a plan that fails when that document evaluates. A compiler that throws fails only its own document. The error has its place. |
 | PLAN.TOTAL | The kits of the kernel mark compiled code that cannot fail (D50). Such code gives a value and throws nothing, and it does not read its context. The plan does not wrap it in the code that places errors. The formula kit marks `lit` and a step document without parts. Each result, each error and each place stay the same. A host cannot mark code. |
+| PLAN.FAIL-PART | The compilation of a document can also throw outside its compiler, for example with an overflow of the stack of the host. Then that document fails at its place when it evaluates, and an untaken part fails nothing. `evaluate` and `run` give such a document a node in the trace, and they do not throw. |
 | PLAN.TRACE | A traced evaluation records each document. An evaluation of a plan without a trace records nothing. |
 | PLAN.CACHE | A planner compiles one document object one time. |
 | PLAN.CACHE-ZERO | A planner keeps the bare values `-0` and `0` apart, thus `-0` evaluates to `-0`. |
@@ -248,6 +250,7 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 
 | ID | Rule |
 | --- | --- |
+| TRACE.SELF | A trace makes the text of an object `self` one time, at the first node that has it. |
 | PLAN.AGREES | A plan, a traced plan, a second evaluation of the plan, the plan with the other choice of folds, the plan with fixed names and the reference interpreter give the same result for each generated document. With the option `observe`, the plan has no folds, and `agree` compares only the result and the effects of the tiers `folds` and `fixed`. |
 | REF.DIRECT | The reference interpreter evaluates a document by the rules, and it compiles nothing. A compiled evaluator needs a definition, or the reference gives `#NOEVAL`. |
 | REF.FORMULA | `formulaDefinitions` gives a definition for each evaluator of the formula kit: a function evaluator, written from this specification. |

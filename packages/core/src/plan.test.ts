@@ -2,6 +2,7 @@ import { getHeapSpaceStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
+  type Json,
   type CompiledEvaluator,
   type Context,
   type CompiledRunner,
@@ -206,6 +207,70 @@ describe("plans", () => {
     const machine: Machine = { ...STD_MACHINE, maxDepth: 10 };
     expect(prepare(machine, doc).evaluate()).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
     expect(prepare(STD_MACHINE, doc).evaluate()).toEqual({ ok: true, value: 1 });
+  });
+
+  /** A nest of lists of the formula language, deeper than the stack of the host. */
+  const nest = (levels: number): Json => {
+    let doc: Json = 1;
+    for (let index = 0; index < levels; index += 1) doc = { type: "list", value: [doc] };
+    return doc;
+  };
+
+  it("[PLAN.FAIL-PART] a document too deep for the stack of the host fails under plan, evaluate and run, and an untaken part of that depth does not", async () => {
+    const machine: Machine = { ...formulaMachine(), maxDepth: Number.POSITIVE_INFINITY };
+    const deep = nest(50000);
+    expect(prepare(machine, deep).evaluate()).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    const traced = evaluate(machine, deep);
+    expect(traced.result).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    expect(traced.trace.path).toEqual([]);
+    const ran = await run(machine, deep);
+    expect(ran.result).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    expect(ran.trace.path).toEqual([]);
+    const untaken = { type: "if", value: { test: true, then: "yes", else: deep } };
+    expect(prepare(machine, untaken).evaluate()).toEqual(ok("yes"));
+    expect(evaluate(machine, untaken).result).toEqual(ok("yes"));
+    expect((await run(machine, untaken)).result).toEqual(ok("yes"));
+  });
+
+  it("[PLAN.FAIL-PART] a compilation that throws outside a compiler fails at the place of the part, with a node in the trace", async () => {
+    const machine = formulaMachine();
+    const trap = {
+      type: "list",
+      get value(): Json {
+        throw new Error("The value has no read.");
+      },
+    };
+    const error = { code: "#CALC!", reason: "The compilation threw: Error: The value has no read." };
+    for (const [doc, place] of [
+      [trap, []],
+      [{ type: "list", value: [1, trap] }, [1]],
+      [{ type: "if", value: { test: true, then: { type: "list", value: [trap] }, else: 2 } }, ["then", 0]],
+    ] as const) {
+      const failed = { ok: false, error: { ...error, place } };
+      expect(prepare(machine, doc).evaluate()).toMatchObject(failed);
+      const traced = evaluate(machine, doc);
+      expect(traced.result).toMatchObject(failed);
+      expect(nodeAt(traced.trace, place)?.result).toMatchObject(failed);
+      expect((await run(machine, doc)).result).toMatchObject(failed);
+    }
+    const untaken = { type: "if", value: { test: true, then: "yes", else: trap } };
+    expect(prepare(machine, untaken).evaluate()).toEqual(ok("yes"));
+    expect(evaluate(machine, untaken).result).toEqual(ok("yes"));
+  });
+
+  it("[TRACE.SELF] a trace makes the text of an object self one time, also when each node has it", () => {
+    let reads = 0;
+    const self = {
+      get size(): number {
+        reads += 1;
+        return 1;
+      },
+    };
+    const doc = { type: "list", value: Array.from({ length: 200 }, (_, index) => ({ type: "list", value: [index] })) };
+    const traced = evaluate(formulaMachine(), doc, { ...makeContext(), self });
+    expect(traced.trace.children).toHaveLength(200);
+    for (const child of traced.trace.children) expect(child.self).toBe('{"size":1}');
+    expect(reads).toBe(1);
   });
 
   it("[VALUE.FAILURES] failures lists the errors where they started", () => {

@@ -1317,6 +1317,8 @@ class Session implements Runtime {
   declare work?: number;
   /** The count of the applications of closures that run at this time. `formula.fn` writes it (FORMULA.CALL-DEPTH). */
   declare applying?: number;
+  /** The text of each object that was `self` in the trace. The first text adds the field. */
+  declare private labels?: WeakMap<object, string>;
   readonly machine: Machine;
   /**
    * The epoch of the evaluation: the list of capabilities that the host gave the root (CAP.NARROW-KEPT). A context
@@ -1384,8 +1386,8 @@ class Session implements Runtime {
   }
 
   /**
-   * This function adds work to the count of the evaluation that runs (WORK.LIMIT, WORK.CALLER). Thus each equation of a
-   * tree adds to the count of its tree, and a closure adds to the count of the evaluation that applies it. When no
+   * This function adds work to the count of the evaluation that runs (WORK.LIMIT, WORK.CALLER). Each equation of a
+   * tree adds to the count of its tree. A closure adds to the count of the evaluation that applies it. When no
    * evaluation runs, the point is an entry from the host.
    *
    * @param points - The work.
@@ -1754,6 +1756,21 @@ class Session implements Runtime {
     return results;
   }
 
+  /**
+   * This function gives the text of the root `self` for a trace. The text needs the JSON of the whole object, thus the
+   * trace makes it one time for each object (TRACE.SELF).
+   */
+  private labelOf(self: Thing): string {
+    if (typeof self !== "object" || self === null || isHostThing(self)) return selfLabel(self);
+    const labels = (this.labels ??= new WeakMap());
+    let label = labels.get(self);
+    if (label === undefined) {
+      label = selfLabel(self);
+      labels.set(self, label);
+    }
+    return label;
+  }
+
   enter(meta: Meta, ctx: Context): Building {
     const node: Building = {
       id: this.nextId,
@@ -1765,7 +1782,7 @@ class Session implements Runtime {
       names: Object.keys(ctx.names),
       scope: ctx.names,
       caps: ctx.caps,
-      self: selfLabel(ctx.self),
+      self: this.labelOf(ctx.self),
       enter: this.tick,
       exit: this.tick,
       result: fail("#NOEVAL", "The evaluation did not end."),
@@ -2023,6 +2040,24 @@ function failingWith(c: Compiler, meta: Meta, result: Result): Compiled {
 }
 
 /**
+ * This function gives the code of a document whose compilation throws outside a compiler of the machine. An example is
+ * an overflow of the stack of the host. The document fails at its place, and it has a node in a trace
+ * (PLAN.FAIL-PART).
+ */
+function broken(c: Compiler, item: unknown, place: readonly Key[], declared: string | undefined, error: unknown): Compiled {
+  let meta = NO_META;
+  if (c.traced) {
+    meta = { path: place.map(String), doc: { type: declared ?? "?", value: item as Json }, declared: true, answer: c.noAnswer, side: "derive" };
+    try {
+      if (isEnvelope(item)) meta = { ...meta, doc: item, declared: false };
+    } catch {
+      // A read of the document can throw again. The node then holds the value without its type.
+    }
+  }
+  return failingWith(c, meta, placed(thrown(error, "the compilation"), place));
+}
+
+/**
  * This function gives the code of a document in a trace. Each node records the context that its grant permits
  * (CAP.NARROW-CODE), as the code of the document gets it.
  */
@@ -2137,7 +2172,13 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   const parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
+    const at = place.concat(slot.path);
+    let own: Compiled;
+    try {
+      own = compileNode(c, item, at, slot.of, depth + 1, slot.address === true);
+    } catch (error) {
+      own = broken(c, item, at, slot.of, error);
+    }
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
     const compiled = rules.length === 0 ? own : gated(rules, own);
@@ -2930,8 +2971,7 @@ export function prepare(machine: Machine, doc: unknown, options: PrepareOptions 
   try {
     root = compileNode(c, doc, [], options.declaredType, 0);
   } catch (error) {
-    const result = placed(thrown(error, "the compilation"), []);
-    root = { code: () => result, run: undefined };
+    root = broken(c, doc, [], options.declaredType, error);
   }
   return new CompiledPlan(machine, c.traced, c.keeps === true ? endingCode(root.code) : root.code, root.run);
 }

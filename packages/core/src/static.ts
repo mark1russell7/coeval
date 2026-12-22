@@ -1319,11 +1319,21 @@ export function atStepOf(kind: Kind, kindText: string, data: unknown): AtStep {
   return { kind: "exact", attr, key: given.key, equation: rule.equation, params: rule.params, names: given.names };
 }
 
-/** This function tells if a value holds a document. A document in the data of a step can be a part, thus only the run knows its value. */
+/**
+ * This function tells if a value holds a document. A document in the data of a step can be a part, thus only the run
+ * knows its value. The function keeps its own stack, and it visits each list and each record one time.
+ */
 function holdsDocument(value: unknown): boolean {
-  if (isEnvelope(value)) return true;
-  if (Array.isArray(value)) return value.some(holdsDocument);
-  return isRecord(value) && Object.values(value).some(holdsDocument);
+  const todo = [value];
+  const seen = new Set<unknown>();
+  while (todo.length > 0) {
+    const item = todo.pop();
+    if (isEnvelope(item)) return true;
+    if ((!Array.isArray(item) && !isRecord(item)) || seen.has(item)) continue;
+    seen.add(item);
+    for (const child of Object.values(item)) todo.push(child);
+  }
+  return false;
 }
 
 /** The self of the root of a walk for the checks of attributes: the node of an equation, and the function for its reads. */

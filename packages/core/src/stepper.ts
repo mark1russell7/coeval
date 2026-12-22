@@ -331,20 +331,48 @@ function split(shape: Shape | undefined, value: Json): { readonly slots: readonl
   };
   const term = (of: string | undefined): Shape => (of === undefined ? { shape: "term" } : { shape: "term", of });
   const listData = (items: readonly (Json | typeof PART)[]): Json => (items.every((item) => item === PART) ? null : items.map((item) => (item === PART ? null : item)));
-  const deep = (item: Json, path: readonly Key[], of: string | undefined): Json | typeof PART => {
-    if (isEnvelope(item)) return slot(item, path, of, false);
-    const before = slots.length;
-    if (Array.isArray(item)) {
-      const items = (item as readonly Json[]).map((child, index) => deep(child, [...path, index], of));
-      return slots.length === before ? item : listData(items);
+  // SHAPE.DEEP-STACK: the frames of this function are a list, thus the depth of the value has no limit.
+  const deep = (root: Json, path: readonly Key[], of: string | undefined): Json | typeof PART => {
+    if (isEnvelope(root)) return slot(root, path, of, false);
+    if (!Array.isArray(root) && !isRecord(root)) return root;
+    const frameOf = (item: Json, at: readonly Key[] | undefined) => {
+      const keys: readonly Key[] = Array.isArray(item) ? item.map((_, index) => index) : Object.keys(item as object);
+      return { item, key: at?.[0], keys, before: slots.length, kept: [] as (Json | typeof PART)[] };
+    };
+    const frames = [frameOf(root, undefined)];
+    const inside = new Set<Json>([root]);
+    for (;;) {
+      const top = frames[frames.length - 1] as (typeof frames)[number];
+      const { item, keys, kept } = top;
+      const key = keys[kept.length];
+      if (key !== undefined) {
+        const child = (item as Readonly<Record<Key, Json>>)[key] as Json;
+        const place = (): Key[] => [...path, ...frames.slice(1).map((frame) => frame.key as Key), key];
+        if (isEnvelope(child)) kept.push(slot(child, place(), of, false));
+        else if (Array.isArray(child) || isRecord(child)) {
+          if (inside.has(child)) throw new Bad("The value holds itself.", place());
+          inside.add(child);
+          frames.push(frameOf(child, [key]));
+        } else kept.push(child);
+        continue;
+      }
+      frames.pop();
+      inside.delete(item);
+      let done: Json = item;
+      if (slots.length > top.before) {
+        if (Array.isArray(item)) done = listData(kept);
+        else {
+          const out: Record<string, unknown> = {};
+          keys.forEach((name, index) => {
+            if (kept[index] !== PART) setField(out, name as string, kept[index]);
+          });
+          done = out as Json;
+        }
+      }
+      const parent = frames[frames.length - 1];
+      if (parent === undefined) return done;
+      parent.kept.push(done);
     }
-    if (!isRecord(item)) return item;
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(item)) {
-      const kept = deep(item[key] as Json, [...path, key], of);
-      if (kept !== PART) setField(out, key, kept);
-    }
-    return slots.length === before ? item : (out as Json);
   };
   const walk = (spec: Shape | undefined, item: Json, path: readonly Key[]): Json | typeof PART => {
     if (spec === undefined || spec.shape === "none") return item;
