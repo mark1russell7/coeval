@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useState, type RefObject } from "react";
 import type { Link } from "../lib/scope.ts";
 import type { Move } from "../lib/moves.ts";
-import { pathKey } from "./overlay.ts";
+import { pathKey } from "../lib/path-key.ts";
 
 interface Drawn {
   readonly key: string;

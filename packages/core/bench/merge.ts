@@ -18,7 +18,8 @@
  * Node removes the types of this script. The job installs the packages, because the script imports the bench core.
  * The script fails when a run is absent or when a run found different results. A "slower" case does not fail it.
  * The script writes the state of the runs and its reason as outputs of the job, and `Speed OK` reads them (K235, D167).
- * A slower case under a hold gives the state "held", unless a record of `bench/accepted` accepts it (K239, D173).
+ * A slower case under a hold gives the state "held", unless a record of `bench/accepted` accepts it (K239, D173). The
+ * bench core reads the records and decides the hold (`readHoldAcceptances`, `holdGate`, K240, D325).
  * The variable `BENCH_ACCEPTED` names another folder of records, for a test.
  *
  * The script also prints the gate of the claim "not slower by more than the margin" (K225, D163). This gate is report only.
@@ -26,8 +27,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { familyRead, gateLine, jobModels, notSlowerVerdict, writeGateLine, pooledVerdict, timeVerdict, type NotSlowerVerdict, type PairedTime, type PooledVerdict, type TimeOutcome, type TimeVerdict, type VerdictOptions } from "@mark1russell7/rigor-bench";
-import { acceptHold, readAccepted, type Acceptance } from "./accepted.ts";
+import { familyRead, gateLine, gateOf, holdGate, holdPasses, jobModels, notSlowerVerdict, pooledVerdict, readHoldAcceptances, timeVerdict, writeGateLine, type HoldAcceptanceRead, type HoldGate, type NotSlowerVerdict, type PairedTime, type PooledVerdict, type TimeOutcome, type TimeVerdict, type VerdictOptions } from "@mark1russell7/rigor-bench";
 import { FAMILIES, limitsOf, limitsRecord, percentOf, type Family } from "./limits.ts";
 
 /** The measurement of one case in one run. The change and the noise are percents. */
@@ -110,6 +110,9 @@ export function armHash(code: string): string {
   return createHash("sha256").update(code.replace(PATH_COMMENT, "")).digest("hex");
 }
 
+/** The folder of the records that accept a slower case on one head (K239, D173). A file has the number of its pull request as its name. */
+export const ACCEPTED_DIR: string = fileURLToPath(new URL("./accepted", import.meta.url));
+
 /** The answer to the question "does a slower reading hold this merge under D117?". */
 export interface Hold {
   readonly hold: boolean;
@@ -138,11 +141,30 @@ export function holdRead(slower: number, runs: readonly (BenchRun | undefined)[]
 }
 
 /**
+ * This function gives the hold of the slower cases with the records of the pull request (K239, K240). Each slower case is
+ * a block of the gate, and `holdGate` of the bench core accepts it or holds it. The function starts only under a hold.
+ */
+export function heldCases(slower: readonly string[], runs: readonly (BenchRun | undefined)[], read: HoldAcceptanceRead): HoldGate {
+  return holdGate(gateOf(slower.map((name) => ({ case: name, outcome: "beyond" }))), runs.map((run) => run?.arms?.head), read);
+}
+
+/**
  * The states of a Speed run that `Speed OK` reads (K235, D167). The state "no read" comes from a fault, and it says nothing about noise.
  * The state "different results" is a finding: the copies gave different results. On equal arms this is a fault of determinism.
  * On different arms, a changed result can explain it, as K236 read.
+ * The state "no decision" has no slower case and one unread case or more. In the state "no case read", no case has a read (D203, D327).
  */
-export type SpeedState = "same" | "slower" | "held" | "accepted" | "no read" | "different results";
+export type SpeedState = "same" | "no decision" | "no case read" | "slower" | "held" | "accepted" | "no read" | "different results";
+
+/** The counts of the verdicts of a Speed run. A case that is not in `slower`, `undecided` or `noRead` has a read. */
+export interface SpeedCounts {
+  readonly cases: number;
+  readonly slower: number;
+  /** The cases with the verdict "cannot decide". */
+  readonly undecided: number;
+  /** The cases of a mixed CPU pair whose jobs do not agree (D183). */
+  readonly noRead: number;
+}
 
 /**
  * This function gives the state of a Speed run and its reason, on one line. Different results come first, then a fault,
@@ -151,13 +173,12 @@ export type SpeedState = "same" | "slower" | "held" | "accepted" | "no read" | "
  * The line `mixed` of a mixed CPU pair goes at the end of each reason that has counts (D183).
  */
 export function speedState(
-  slower: number,
-  undecided: number,
+  { cases, slower, undecided, noRead }: SpeedCounts,
   hold: string,
   faults: readonly string[],
   different = 0,
   equal = false,
-  acceptance?: Acceptance,
+  acceptance?: HoldGate,
   mixed = "",
 ): { readonly state: SpeedState; readonly reason: string } {
   const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
@@ -166,11 +187,13 @@ export function speedState(
   if (faults.length > 0) return { state: "no read", reason: oneLine(faults.join(" ")) };
   const counted = `${String(slower)} slower, ${String(undecided)} cannot decide. ${hold}`;
   if (slower > 0 && acceptance !== undefined) {
-    const state: SpeedState = acceptance.missing.length > 0 ? "held" : "accepted";
+    const state: SpeedState = holdPasses(acceptance.outcome) ? "accepted" : "held";
     return { state, reason: oneLine(`${counted} ${acceptance.lines.join(" ")} ${mixed}`) };
   }
   if (slower > 0) return { state: "slower", reason: oneLine(`${counted} ${mixed}`) };
-  return { state: "same", reason: oneLine(`0 slower, ${String(undecided)} cannot decide. ${mixed}`) };
+  const unread = undecided + noRead;
+  const state: SpeedState = unread === 0 ? "same" : unread < cases ? "no decision" : "no case read";
+  return { state, reason: oneLine(`0 slower, ${String(unread)} of ${String(cases)} cases with no decision. ${mixed}`) };
 }
 
 /** This function gives the line with the hashes of the arms of each run. */
@@ -204,7 +227,6 @@ export function caseVerdict(head: readonly PairedTime[], aa: readonly PairedTime
   return timeVerdict(roundsAsCases(head), roundsAsCases(aa), options);
 }
 
-/** The verdict of one case over the two runs. */
 /** The verdict of one case over two runs. The verdict "no read" comes from a mixed CPU pair whose jobs do not agree (D183). */
 export type Verdict = TimeOutcome | "different results" | "one run only" | "no read";
 
@@ -412,7 +434,7 @@ function main(): void {
     ...(names.length === 0 ? ["The two run files have no cases."] : []),
     ...runs.flatMap((run) => (run?.results?.faults ?? []).map((line) => `Run ${run?.run ?? "?"}: ${line}`)),
   ];
-  const records = readAccepted(process.env["BENCH_ACCEPTED"] || undefined);
+  const records = readHoldAcceptances(process.env["BENCH_ACCEPTED"] || ACCEPTED_DIR);
   faults.push(...records.faults);
   const changed = [...new Set(runs.flatMap((run) => run?.results?.lines ?? []))];
   if (changed.length > 0) lines.push("", "Changed results (K237):", ...changed);
@@ -420,13 +442,13 @@ function main(): void {
   const slower = counts.get("slower") ?? 0;
   const held = holdRead(slower, runs, faults.length === 0 && different === 0);
   const hold = held.line;
-  const acceptance = held.hold && slower > 0 ? acceptHold(slowerNames, runs.map((run) => run?.arms?.head), records.records) : undefined;
+  const acceptance = held.hold && slower > 0 ? heldCases(slowerNames, runs, records) : undefined;
   const gate = gateRead(runs);
   lines.push("", ...gateLines(gate));
   lines.push("", ...familyLines(runs, names));
   const mixed = pair === undefined ? "" : mixedLine(pair, noReadNames);
   lines.push("", armLine(runs), hold, ...(acceptance?.lines ?? []), ...(mixed === "" ? [] : [mixed]));
-  const { state, reason } = speedState(slower, counts.get("cannot decide") ?? 0, hold, faults, different, equalArms(runs), acceptance, mixed);
+  const { state, reason } = speedState({ cases: names.length, slower, undecided: counts.get("cannot decide") ?? 0, noRead: noReadNames.length }, hold, faults, different, equalArms(runs), acceptance, mixed);
   const check = gateCheck(gate, runs);
   const output = process.env["GITHUB_OUTPUT"];
   if (output !== undefined && output !== "") appendFileSync(output, `state=${state}\nreason=${reason}\ngate=${check.text}\ngate_annotation=${check.annotation}\ngate_outcome=${gate.outcome}\n`);

@@ -11,8 +11,11 @@ import {
   type PartSlot,
   type ScopeRule,
   type World,
+  STD_CAPS,
   STD_MACHINE,
   check,
+  evaluate,
+  flatten,
   formulaMachine,
   generate,
   isEnvelope,
@@ -365,6 +368,52 @@ function answersOf(corpus: Corpus, doc: unknown): string {
 }
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
+
+/** The count of the documents for the bindings. A generated reference reads a name of a step only at times. */
+const SEEDS = 3000;
+
+describe("the binding of each reference", () => {
+  it("[STATIC.LINEAR] [STATIC.BINDING] each reference of a sequence of 20000 steps has the binding of the step that it reads", () => {
+    const { doc } = wideSeq(20_000);
+    const wrong = refsOf(STD_MACHINE.world, doc).filter((use) => {
+      const step = use.binding?.[0];
+      const name = String(use.path[1]);
+      const reader = Number(use.place[0]);
+      const want = name === "last" ? reader - 1 : Number(name.slice(1));
+      return Number(step) !== want;
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it("[STATIC.BINDING] a reference has a binding only when it is not free, on generated documents", () => {
+    let bound = 0;
+    for (const corpus of [SEQUENCES, BINDERS]) {
+      const declared = corpus.options.declaredType === undefined ? {} : { declaredType: corpus.options.declaredType };
+      for (let seed = 1; seed <= SEEDS; seed += 1) {
+        for (const use of refsOf(corpus.machine.world, generate(corpus.machine.world, { ...corpus.options, seed }), declared)) {
+          expect(use.binding === undefined).toBe(use.free);
+          if (!use.free) bound += 1;
+        }
+      }
+    }
+    expect(bound).toBeGreaterThan(400);
+  });
+
+  it("[STATIC.BINDING] in a run of a sequence, a reference gives the result of the step that binds its name", () => {
+    let read = 0;
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      const doc = generate(STD_MACHINE.world, { ...SEQUENCES.options, seed });
+      const results = new Map(flatten(evaluate(STD_MACHINE, doc, makeContext(HOST_VALUES, STD_CAPS)).trace).map((node) => [node.path.join("/"), node.result]));
+      for (const use of refsOf(STD_MACHINE.world, doc)) {
+        const got = results.get(use.place.join("/"));
+        if (use.binding === undefined || use.path.length !== 2 || got === undefined) continue;
+        expect(got).toEqual(results.get(use.binding.join("/")));
+        read += 1;
+      }
+    }
+    expect(read).toBeGreaterThan(40);
+  });
+});
 
 describe("the answers on generated documents", () => {
   it("[STATIC.LINEAR] [STATIC.REFS] the issues, the references, the types and the values equal those of main before K257", () => {

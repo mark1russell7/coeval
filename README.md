@@ -29,7 +29,15 @@ The kernel is on npm as `@mark1russell7/coeval`. Its API is not stable before ve
 
 ## What the gates read
 
-`Speed OK` does not read a slower case. No code line fails it on a slower case, so a green `Speed OK` is not a result. The reader of a merge reads the line `Hold (D117)` in the log of the job `verdict`.
+`Speed OK` reads the pooled verdict of two jobs. A slower case has one of three results:
+
+- On different arms, the case holds the merge, and `Speed OK` is red (D173).
+- A record in `packages/core/bench/accepted` accepts the cost of a case on one head. `Speed OK` is then green, and it names the record.
+- On equal arms, the reading is noise of the method. `Speed OK` is green, and it says "slower, report only" (D166).
+
+A green `Speed OK` does not say that no case is slower. Many cases read `cannot decide`, and `Speed OK` then says "no decision" with their number. When no case has a read, it gives a warning. The line `Speed gate (D163)` answers the stricter question "not slower by more than the margin". This line is report only, and the variable `GATE_MODE` of `bench.yml` changes that (D327).
+
+The margins and the noise caps come from 6 jobs of 3 runs (`packages/core/bench/limits.json`). The noise cap of a family is 3 to 18 times its margin. Thus a noisy job still gives a verdict.
 
 A crash, a short run, a missing arm or a case with different results turns `Speed OK` red, with the reason in its log. The job `verdict` writes its state, and an empty state is red.
 

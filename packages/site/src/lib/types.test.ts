@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { STD_MACHINE, formulaMachine, type Json } from "@mark1russell7/coeval";
 import { placeTypes } from "./types.ts";
-import { pathKey } from "../glyphs/overlay.ts";
 import { PROGRAMS } from "./programs.ts";
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { readText } from "./syntax.ts";
+import { pathKey } from "./path-key.ts";
 
 const machine = formulaMachine({ ops: { add: (a: number, b: number) => a + b }, sigs: { add: { params: ["number", "number"], to: "number" } } });
 const add = (...value: Json[]): Json => ({ type: ["ops", "add"], value });
@@ -52,8 +52,17 @@ describe("the programs of the site", () => {
     for (const program of PROGRAMS) expect(placeTypes(SITE_MACHINE, program.doc, program.names ?? {}).issues, program.id).toEqual([]);
   });
 
-  it("show a type for the root of each document", () => {
-    const typed = PROGRAMS.filter((program) => placeTypes(SITE_MACHINE, program.doc, program.names ?? {}).types.get(pathKey([])) !== "unknown");
-    expect(typed.length).toBeGreaterThan(0);
+  it("show the type of the root of each document, or unknown for a kind with no rule", () => {
+    const roots = Object.fromEntries(PROGRAMS.map((program) => [program.id, placeTypes(SITE_MACHINE, program.doc, program.names ?? {}).types.get(pathKey([]))]));
+    expect(roots).toEqual({
+      add: "number",
+      names: "unknown",
+      choice: "unknown",
+      effects: "unknown",
+      pure: "unknown",
+      missing: "number",
+      tree: "unknown",
+      alias: "number",
+    });
   });
 });

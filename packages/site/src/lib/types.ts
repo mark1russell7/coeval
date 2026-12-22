@@ -1,5 +1,5 @@
 import { typeCheck, typeText, type Json, type Machine } from "@mark1russell7/coeval";
-import { pathKey } from "../glyphs/overlay.ts";
+import { pathKey } from "./path-key.ts";
 
 /** The codes of the issues of the check that the cards show: a wrong type, and a wrong value of a declared kind (D185). */
 export const CHECK_CODES: readonly string[] = ["#TYPE!", "#VALUE!"];

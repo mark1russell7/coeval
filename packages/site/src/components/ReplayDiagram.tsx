@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { resultText } from "../lib/effects.ts";
 import { DOCUMENT_CHANGES, RECORDED_TEXT, countingHost, logJson, recordRun, replayRun, shownReplay, type JournalRow, type JournalRun, type KeptReplay } from "../lib/replay.ts";
+import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const WIDTH = 372;
 const ROW_H = 74;
@@ -26,8 +28,8 @@ function RowArrows({ row, index }: { readonly row: JournalRow; readonly index: n
   if (row.state === "not reached") {
     return (
       <g opacity="0.75">
-        <circle cx={LOG_X} cy={y + 11} r="4" style={{ fill: "none", stroke: "var(--ce-move)" }} strokeWidth="1.5" />
-        <text x={LOG_X + 12} y={y + 15} fontSize="13" style={{ fill: "var(--ce-move)" }}>not reached</text>
+        <circle cx={LOG_X} cy={y + 11} r="4" style={{ fill: "none", stroke: "var(--color-ink-muted)" }} strokeWidth="1.5" />
+        <text x={LOG_X + 12} y={y + 15} fontSize="13" style={{ fill: "var(--color-ink-muted)" }}>not reached</text>
       </g>
     );
   }
@@ -81,7 +83,7 @@ function Picture({ out, step, mode }: { readonly out: JournalRun; readonly step:
         );
       })}
       {mode === "replay" && (
-        <text x={HOST_X} y="46" textAnchor="middle" fontSize="13" style={{ fill: "var(--ce-move)" }}>no call</text>
+        <text x={HOST_X} y="46" textAnchor="middle" fontSize="13" style={{ fill: "var(--color-ink-muted)" }}>no call</text>
       )}
       {out.rows.slice(0, step).map((row, index) => (
         <RowArrows key={row.address} row={row} index={index} />
@@ -98,7 +100,7 @@ function stateText(row: JournalRow): string {
 }
 
 /** This component records a run, replays its log against a document, and steps through each effect. */
-export default function ReplayDiagram() {
+function ReplayDiagram() {
   const host = useRef(countingHost());
   const [recorded, setRecorded] = useState<JournalRun | undefined>(undefined);
   const [kept, setKept] = useState<KeptReplay | undefined>(undefined);
@@ -187,7 +189,7 @@ export default function ReplayDiagram() {
               </span>
             </div>
 
-            <div className="ce-scroll scroll-cue">
+            <ScrollBox label="The effects of the run">
               <table className="ce-matrix" style={{ marginTop: "var(--space-4)" }}>
                 <thead>
                   <tr>
@@ -214,7 +216,7 @@ export default function ReplayDiagram() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollBox>
 
             <div className="ce-result" data-state={failed ? "stop" : "go"} aria-live="polite">
               {!finished ? (
@@ -236,7 +238,7 @@ export default function ReplayDiagram() {
         {recorded !== undefined && (
           <details style={{ marginTop: "var(--space-3)" }}>
             <summary>The log as JSON</summary>
-            <pre className="ce-mono" style={{ overflowX: "auto", fontSize: "0.8rem" }}>{JSON.stringify(logJson(recorded.log), null, 2)}</pre>
+            <pre className="ce-mono" role="region" aria-label="The log as JSON" tabIndex={0} style={{ overflowX: "auto", fontSize: "0.8rem" }}>{JSON.stringify(logJson(recorded.log), null, 2)}</pre>
           </details>
         )}
       </div>
@@ -247,3 +249,5 @@ export default function ReplayDiagram() {
     </figure>
   );
 }
+
+export default island(ReplayDiagram);

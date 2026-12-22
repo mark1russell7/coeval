@@ -1,4 +1,5 @@
 import { STD_MACHINE, evaluate, flatten, isRecord, makeContext, type Json, type Result } from "@mark1russell7/coeval";
+import { pathKey } from "./path-key.ts";
 
 /*
  * The trees of the attribute diagram: a panel with one box. The model evaluates each tree as a decorated tree, and
@@ -48,7 +49,7 @@ export interface Slot {
   readonly node: "panel" | "box";
   readonly key: "width" | "height";
   /** The path of the attribute in the document, as the trace writes it. */
-  readonly path: string;
+  readonly path: readonly string[];
   /** The text of the attribute in the reason of a cycle. */
   readonly text: string;
   readonly x: number;
@@ -58,10 +59,10 @@ export interface Slot {
 
 /** The four attributes of the picture, with their places in the drawing. */
 export const SLOTS: readonly Slot[] = [
-  { id: "panel.width", node: "panel", key: "width", path: "width", text: "width of panel at []", x: 62, y: 48, right: 306 },
-  { id: "panel.height", node: "panel", key: "height", path: "height", text: "height of panel at []", x: 62, y: 88, right: 306 },
-  { id: "box.width", node: "box", key: "width", path: "children/0/width", text: "width of box at [children, 0]", x: 66, y: 168, right: 296 },
-  { id: "box.height", node: "box", key: "height", path: "children/0/height", text: "height of box at [children, 0]", x: 66, y: 208, right: 296 },
+  { id: "panel.width", node: "panel", key: "width", path: ["width"], text: "width of panel at []", x: 62, y: 48, right: 306 },
+  { id: "panel.height", node: "panel", key: "height", path: ["height"], text: "height of panel at []", x: 62, y: 88, right: 306 },
+  { id: "box.width", node: "box", key: "width", path: ["children", "0", "width"], text: "width of box at [children, 0]", x: 66, y: 168, right: 296 },
+  { id: "box.height", node: "box", key: "height", path: ["children", "0", "height"], text: "height of box at [children, 0]", x: 66, y: 208, right: 296 },
 ];
 
 /** This function writes a formula for a reader: a path after `self`, a sum or a value. */
@@ -142,7 +143,7 @@ export function attributeModel(doc: Json): AttributeModel {
   const nodes = flatten(out.trace);
   const results = new Map<string, Result>();
   const order = new Map<string, number>();
-  const evaluated = SLOTS.map((slot) => ({ slot, node: nodes.find((node) => node.path.join("/") === slot.path) }))
+  const evaluated = SLOTS.map((slot) => ({ slot, node: nodes.find((node) => pathKey(node.path) === pathKey(slot.path)) }))
     .filter((item) => item.node !== undefined)
     .sort((a, b) => (a.node?.enter ?? 0) - (b.node?.enter ?? 0));
   evaluated.forEach((item, index) => {
