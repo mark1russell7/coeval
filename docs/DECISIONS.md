@@ -7791,6 +7791,43 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** No export of the package changes.
 
+## D278 (2026-12-22): the series of the Speed gate, a state for unread cases, and a mode that blocks
+
+**Context.** K225. The owner of the gate set three bars for a rule that turns `Speed OK` red. The first bar is 73 A/A units or more. The upper end of the Wilson interval of their false blocks is then 5 % or less. The second bar is a seeded slowdown that the rule finds in 90 % of the units. The third bar is the fewest rounds that meet the two. No count existed. `Speed OK` also said "same" when no case had a read, against D203.
+
+**Decision.**
+
+- The script `bench/series.ts` reads the records of the Speed runs with equal arms. A unit is one pair of jobs, as a pull request gets it. The file `series.json` keeps the counts, and a test reads the bars from them.
+- The series has 157 units from 121 runs. The control run at 48 rounds gives 37 units. The runs with an update of a dependency give 120 units.
+- `Speed OK` has two new states, and each of them is green. The state "no decision" has a case with no read. In the state "no case read", all cases have no read, and the check gives a warning.
+- The variable `GATE_MODE` of `bench.yml` tells if the gate "not slower" can turn `Speed OK` red. The mode is `report`. The mode `block` makes a slower case red. The mode `strict` makes a case with no read red too.
+- A test slows the head by 10 %, and `Speed OK` goes red in the mode `block`.
+
+The bars, for each rule and each count of rounds:
+
+| Rule | Rounds | Units | False blocks | Upper end | A slowdown of 1 margin in all cases | A slowdown of 2 margins in all cases |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hold (D117) | 12 | 157 | 2 | 4.5 % | 156 of 157 | 156 of 157 |
+| Gate (D163) | 12 | 157 | 0 | 2.4 % | 0 of 157 | 32 of 157 |
+| Hold (D117) | 24 | 37 | 0 | 9.4 % | 37 of 37 | 37 of 37 |
+| Gate (D163) | 24 | 37 | 0 | 9.4 % | 0 of 37 | 31 of 37 |
+| Hold (D117) | 48 | 37 | 0 | 9.4 % | 37 of 37 | 37 of 37 |
+| Gate (D163) | 48 | 37 | 0 | 9.4 % | 0 of 37 | 36 of 37 |
+
+Thus the hold, which is the rule that turns `Speed OK` red today, meets the bars at 12 rounds for a slowdown in all cases. The gate "not slower" does not find a slowdown at 12 rounds, thus its mode stays `report`.
+
+**Alternatives.** Turn on the mode `block` with this change. It has no false block, but at 12 rounds it finds 20 % of the slowdowns of 2 margins. The mode `strict` at 12 rounds. It turns almost each pull request red, because 117 of 157 units have no read at all.
+
+**Limits.**
+
+- A slowdown in one case only is more difficult. At 12 rounds the hold finds 48 % of the slowed cases at 1 margin and 84 % at 2 margins. At 48 rounds it finds 86 % and 96 %.
+- At 12 rounds the hold reads no case in 37 of 157 units. Such a run gives the warning "no case read".
+- The counts at 24 and 48 rounds need 73 units, and one control run gave 37. These 37 units share one commit and one hour.
+- The slowdown is a factor on the measured times. No program ran slower for this table.
+- The owner of the gate decides the mode and the number of rounds.
+
+**SemVer.** No export of the package changes.
+
 ## D279 (2026-12-22): a reference knows the place of its binding
 
 **Context.** K295. The site found the binding of a reference with its own walk, which knew only `seq`. A reference to `payload` in a clause of `handle` had no arrow, or it had an arrow to an earlier step with the name `payload`. A kind of a host with its own scope rule had no arrow.

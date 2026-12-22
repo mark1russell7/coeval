@@ -152,8 +152,19 @@ export function heldCases(slower: readonly string[], runs: readonly (BenchRun | 
  * The states of a Speed run that `Speed OK` reads (K235, D167). The state "no read" comes from a fault, and it says nothing about noise.
  * The state "different results" is a finding: the copies gave different results. On equal arms this is a fault of determinism.
  * On different arms, a changed result can explain it, as K236 read.
+ * The state "no decision" has no slower case and one unread case or more. In the state "no case read", no case has a read (D203, D278).
  */
-export type SpeedState = "same" | "slower" | "held" | "accepted" | "no read" | "different results";
+export type SpeedState = "same" | "no decision" | "no case read" | "slower" | "held" | "accepted" | "no read" | "different results";
+
+/** The counts of the verdicts of a Speed run. A case that is not in `slower`, `undecided` or `noRead` has a read. */
+export interface SpeedCounts {
+  readonly cases: number;
+  readonly slower: number;
+  /** The cases with the verdict "cannot decide". */
+  readonly undecided: number;
+  /** The cases of a mixed CPU pair whose jobs do not agree (D183). */
+  readonly noRead: number;
+}
 
 /**
  * This function gives the state of a Speed run and its reason, on one line. Different results come first, then a fault,
@@ -162,8 +173,7 @@ export type SpeedState = "same" | "slower" | "held" | "accepted" | "no read" | "
  * The line `mixed` of a mixed CPU pair goes at the end of each reason that has counts (D183).
  */
 export function speedState(
-  slower: number,
-  undecided: number,
+  { cases, slower, undecided, noRead }: SpeedCounts,
   hold: string,
   faults: readonly string[],
   different = 0,
@@ -181,7 +191,9 @@ export function speedState(
     return { state, reason: oneLine(`${counted} ${acceptance.lines.join(" ")} ${mixed}`) };
   }
   if (slower > 0) return { state: "slower", reason: oneLine(`${counted} ${mixed}`) };
-  return { state: "same", reason: oneLine(`0 slower, ${String(undecided)} cannot decide. ${mixed}`) };
+  const unread = undecided + noRead;
+  const state: SpeedState = unread === 0 ? "same" : unread < cases ? "no decision" : "no case read";
+  return { state, reason: oneLine(`0 slower, ${String(unread)} of ${String(cases)} cases with no decision. ${mixed}`) };
 }
 
 /** This function gives the line with the hashes of the arms of each run. */
@@ -436,7 +448,7 @@ function main(): void {
   lines.push("", ...familyLines(runs, names));
   const mixed = pair === undefined ? "" : mixedLine(pair, noReadNames);
   lines.push("", armLine(runs), hold, ...(acceptance?.lines ?? []), ...(mixed === "" ? [] : [mixed]));
-  const { state, reason } = speedState(slower, counts.get("cannot decide") ?? 0, hold, faults, different, equalArms(runs), acceptance, mixed);
+  const { state, reason } = speedState({ cases: names.length, slower, undecided: counts.get("cannot decide") ?? 0, noRead: noReadNames.length }, hold, faults, different, equalArms(runs), acceptance, mixed);
   const check = gateCheck(gate, runs);
   const output = process.env["GITHUB_OUTPUT"];
   if (output !== undefined && output !== "") appendFileSync(output, `state=${state}\nreason=${reason}\ngate=${check.text}\ngate_annotation=${check.annotation}\ngate_outcome=${gate.outcome}\n`);
