@@ -7875,3 +7875,24 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A warning with no exit code. Nobody reads the summary of a green weekly job.
 
 **Limits.** Five runs give a rough spread. A pool of runs that are near each other by chance reads a margin that is too large. The pull request job `ladder-verdict` prints the margin, and it does not fail on it.
+
+## D344 (2026-12-22): a closure with a step document keeps each root when its data can lead to another root
+
+**Context.** A closure adds a kept read of each static read of its body (READS.CLOSURE). A step document can walk outside the keys of its path, so such a read kept its whole root. But a reference in the data of that root can read another root. The list had no read of the other root. Thus `verifyReads` kept an old closure after a change of the other root.
+
+**Decision.** The kernel walks the data of the root one time, when it adds the kept read. The closure keeps only the root when no value can lead to another root. In each other case it keeps each whole root, as an exact path through a reference does (READS.CLOSURE-WALK).
+
+- A reference to the same root with keys only stays in the root, thus it does not count.
+- The walk runs no code of a host. A host thing, a getter and a document whose kind has a `deref` count as a reference.
+- The walk reads at most 1000 values. A larger root counts as a root with a reference.
+
+**Why.** A cache must not give an old result. An extra kept root only costs a new evaluation.
+
+**Alternatives.**
+
+- Each closure with a step document keeps each root. It is simpler, but a change of the event then discards a closure that reads only names.
+- The closure keeps only the roots that the references name. A reference can lead to a second reference in another root, so the walk then follows each of them. The case is rare.
+
+**Limits.** The path of an exact kept read still ends at a host thing (READS.CLOSURE). A host thing that gives a reference to another root must be a new thing when that root changes.
+
+**SemVer.** PATCH: a cache discards a closure that it kept in error. No export changes.

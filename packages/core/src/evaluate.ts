@@ -1188,6 +1188,48 @@ function keptPath(nav: Navigator, root: Context, path: readonly unknown[]): Kept
   }
 }
 
+/** The largest count of values that `leavesRoot` reads. A root with more values keeps each whole root. */
+const LEAVES_LIMIT = 1000;
+
+/**
+ * This function tells if a walk in a root can reach another root (READS.CLOSURE-WALK). A step document can walk to each
+ * part of the root, thus a reference at each place of the data counts. A reference to the same root with keys only
+ * stays in the root. The function does not run code of a host. A host thing, a getter and a document whose kind has a
+ * `deref` can give a reference, thus they count as one.
+ *
+ * @param nav - The world and the code of the evaluators.
+ * @param value - The thing at the root.
+ * @param root - The name of the root.
+ * @returns `true` when a walk can leave the root, or when the root has too many values to tell.
+ */
+function leavesRoot(nav: Navigator, value: Thing, root: Root): boolean {
+  if (nav.plain === true) return false;
+  const adopt = nav.adopt ?? ((item: unknown): Thing => item);
+  const seen = new Set<object>();
+  const stack: unknown[] = [value];
+  let count = 1;
+  while (stack.length > 0) {
+    const item = adopt(stack.pop());
+    if (typeof item !== "object" || item === null || seen.has(item)) continue;
+    seen.add(item);
+    if (isHostThing(item)) return true;
+    if (isRef(item)) {
+      if (item.value[0] !== root || !item.value.every(isKey)) return true;
+      continue;
+    }
+    if (nav.derefs !== undefined && isEnvelope(item)) return true;
+    const names = Object.keys(item);
+    count += names.length;
+    if (count > LEAVES_LIMIT) return true;
+    for (const name of names) {
+      const field = Object.getOwnPropertyDescriptor(item, name);
+      if (field?.get !== undefined) return true;
+      stack.push(field?.value);
+    }
+  }
+  return false;
+}
+
 /**
  * This function resolves the path of a kept read. A reference on the path can reach a node of a schedule, thus the
  * resolution goes through `keeping` of the root `world` (SCHED.OWN-NODE).
@@ -1418,7 +1460,7 @@ class Session implements Runtime {
    * context at the root, one time in an evaluation. A name that a kind binds in the kept context gives no read,
    * because the reads of its binding are already in the list.
    *
-   * @returns `false` when the path meets a reference in the data. Then the closure keeps each whole root.
+   * @returns `false` when the read can meet a reference to another root in the data. Then the closure keeps each whole root.
    */
   private keepRead(reading: Reading, ctx: Context, read: StaticRead): boolean {
     const root = read.root;
@@ -1433,6 +1475,8 @@ class Session implements Runtime {
     // A step document can walk outside the keys of its path, thus such a read keeps the whole root.
     const walk = keptPath(this.machine, reading.root, read.exact ? exact : [root]);
     if (walk === undefined) return false;
+    // Such a step can also reach a reference to another root, thus the closure then keeps each whole root (READS.CLOSURE-WALK).
+    if (!read.exact && leavesRoot(this.machine, reading.root[root], root)) return false;
     const path = walk.path;
     const paths = (reading.paths ??= new Set());
     const text = JSON.stringify(path);

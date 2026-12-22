@@ -679,6 +679,42 @@ describe("the reads of an evaluation", () => {
     expect(viaData.map((read) => read.path)).toEqual([["self"], ["names"], ["world"], ["event"], ["caps"]]);
   });
 
+  it("[READS.CLOSURE-WALK] a closure with a step document keeps each whole root when the data has a reference to another root", () => {
+    const steps = { type: "fn", value: { params: [], body: ref("names", "x", { type: ["moves", "at"], value: ["a"] }) } };
+    const plan = prepare(language, steps);
+    const readsOf = (ctx: Context): Read[] => {
+      const reads: Read[] = [];
+      plan.evaluate(ctx, { reads });
+      return reads;
+    };
+    const paths = (ctx: Context): unknown[] => readsOf(ctx).map((read) => read.path);
+    const all = [["self"], ["names"], ["world"], ["event"], ["caps"]];
+    // The reference reads self, thus a change of self must discard the closure. The names stay the same object.
+    const data = { x: { a: ref("self", "w") } };
+    const at = (w: number): Context => context({ names: data, self: { w } });
+    const reads = readsOf(at(1));
+    const value = (ctx: Context): unknown => (plan.evaluate(ctx) as { readonly value: () => unknown }).value();
+    expect([value(at(1)), value(at(2))]).toEqual([1, 2]);
+    expect(verifyReads(plan, reads, at(1)).same).toBe(true);
+    expect(verifyReads(plan, reads, at(2))).toMatchObject({ same: false, index: 0 });
+    expect(reads.map((read) => read.path)).toEqual(all);
+    // A step can walk to each part of the root, thus a reference outside the keys counts too.
+    expect(paths(names({ x: { a: 1 }, other: [{ b: ref("event", "k") }] }))).toEqual(all);
+    // A step document in a reference can read each root. A host thing and a getter can give a reference.
+    expect(paths(names({ x: { a: 1 }, y: ref("names", { type: ["moves", "at"], value: ["x"] }) }))).toEqual(all);
+    expect(paths(names({ x: { a: 1 }, h: thing("host", { a: 4 }, true) }))).toEqual(all);
+    let asked = 0;
+    const getter = Object.defineProperty({ x: { a: 1 } }, "g", { enumerable: true, get: () => (asked += 1) });
+    expect(paths(names(getter))).toEqual(all);
+    expect(asked).toBe(0);
+    // A root with too many values gives no answer in a short time, thus the closure keeps each root.
+    expect(paths(names({ x: { a: 1 }, big: Array.from({ length: 2000 }, () => 0) }))).toEqual(all);
+    // A reference to the same root with keys only stays in the root. A cycle in the data ends.
+    const cycle: Record<string, unknown> = { x: { a: ref("names", "b") }, b: 1 };
+    cycle["loop"] = cycle;
+    expect(paths(names(cycle))).toEqual([["names"]]);
+  });
+
   it("[READS.VERIFY] verifyReads resolves each free read again and compares it with sameResult; the same things keep the old result", () => {
     const doc = { type: ["ops", "pair"], value: [ref("names", "a"), ref("names", "x")] };
     const plan = prepare(machine, doc);
