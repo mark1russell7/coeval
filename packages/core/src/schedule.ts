@@ -2,6 +2,7 @@ import type { Key } from "./doc.ts";
 import { type Context, type HostThing, type Thing, THING, context as contextOf } from "./deref.ts";
 import { type Failed, type Result, Failure, fail, overflowCount } from "./errors.ts";
 import { type Machine, type Perform, type StopSignal, rootContext } from "./evaluate.ts";
+import { dataEdges } from "./data-edges.ts";
 import { type DurableCounts, type DurableOptions, type Epochs, durable } from "./durable.ts";
 import type { DocFacts, StaticRead } from "./facts.ts";
 import { type NodeGraph, cycles, deepestFirst } from "./graph.ts";
@@ -27,8 +28,14 @@ export interface NodeEdge {
   readonly field: readonly Key[];
   /** `true` when only a lazy part reaches the read. An evaluation can then give a value without it (FACTS.LAZY). */
   readonly lazy: boolean;
-  /** The static read of `factsOf`, with its path, its place and its mark `exact`. */
+  /**
+   * The static read of `factsOf`, with its path, its place and its mark `exact`. On an edge through data, it is the
+   * read of the document that reaches the data. For a reference inside a value, it is the read of that reference, with
+   * the place of the document that reaches the value.
+   */
   readonly read: StaticRead;
+  /** `true` when a reference in data gives the edge (SCHED.DATA-EDGES). Only a schedule with the option `dataEdges` has such an edge. */
+  readonly data?: true;
 }
 
 /** One node of a schedule, with what the static facts tell about it (SCHED.GRAPH). */
@@ -60,6 +67,14 @@ export interface ScheduleOptions extends DurableOptions {
    * @returns The `self` of the node, or `undefined` for the `self` of the host.
    */
   readonly selfOf?: (id: string, host: Context) => Thing;
+  /**
+   * `true`: the graph also has the edges that references in data give (SCHED.DATA-EDGES, D289). The default is
+   * `false`: the edges belong to the documents, and `graph()` reads no data of the host.
+   *
+   * With the option, `graph()` reads the context of each node one time in a data epoch, and it evaluates no node. A
+   * demand then goes ahead along these edges too. Each value stays the same.
+   */
+  readonly dataEdges?: boolean;
 }
 
 /** The work of a schedule since its start: the work of its `durable` cache, and the demands ahead of a node. */
@@ -94,7 +109,8 @@ export interface Schedule {
   readonly context: Context;
   /**
    * This function gives each node with its facts, its side and its edges (SCHED.GRAPH). The map stays the same object
-   * in one structure epoch, thus a schedule can keep what it computes from it, for example an order.
+   * in one structure epoch, thus a schedule can keep what it computes from it, for example an order. With the option
+   * `dataEdges`, the map stays for one data epoch.
    *
    * @returns The nodes, by name.
    */
@@ -158,8 +174,8 @@ export interface Schedule {
  * `world` is an edge to the node of its first key. The keys after that key are the field of the edge (SCHED.GRAIN).
  * A read of another root reads the data of the host, thus it is not an edge.
  *
- * A reference in the value of a node can lead a read to a third node (DEREF.COLLAPSE). The edges do not show such a
- * read, but the reads of an evaluation do (S1d).
+ * A reference in data can lead a read to a third node (DEREF.COLLAPSE). These edges do not show such a read. The option
+ * `dataEdges` of `schedule` adds an edge for it (SCHED.DATA-EDGES).
  *
  * @param facts - The static facts of the document of the node.
  * @returns The edges, in the order of the reads.
@@ -262,6 +278,8 @@ export function checkCycles(target: { graph(): NodeGraph<string> }): readonly Cy
  * - A node on the run side is a sink. Only `run` evaluates it, and only the host uses `run`.
  * - The option `selfOf` gives a node its own `self` (D135). The plan, the facts and the edges stay for each document
  *   object, thus nodes with one document share them. The value, the reads and the place on a cycle stay for each node.
+ * - The option `dataEdges` follows the static reads into the data of the host and the literals (D289). The graph then
+ *   shows each node that a reference in data can lead to, before a run.
  *
  * The host keeps the promises of `durable`. The documents and the values of a context do not change in place.
  *
@@ -270,13 +288,15 @@ export function checkCycles(target: { graph(): NodeGraph<string> }): readonly Cy
  * @returns The schedule.
  */
 export function schedule(machine: Machine, options: ScheduleOptions = {}): Schedule {
-  const { context: given, selfOf, ...cacheOptions } = options;
+  const { context: given, selfOf, dataEdges: throughData = false, ...cacheOptions } = options;
   const cache = durable(machine, cacheOptions);
   const docs = new Map<string, unknown>();
   const edges = new WeakMap<DocFacts, readonly NodeEdge[]>();
   let base: Context = given ?? contextOf();
   let now: Epoch | undefined;
-  let nodes: { readonly structure: number; readonly map: ReadonlyMap<string, NodeInfo> } | undefined;
+  let nodes: { readonly structure: number; readonly data: number; readonly map: ReadonlyMap<string, NodeInfo> } | undefined;
+  // The search of the edges through data keeps what it knows of the documents for one machine.
+  let search = throughData ? dataEdges(machine, options.declaredType) : undefined;
 
   // The nodes in evaluation, in the order of their demands. The top of the stack is the node whose read demands.
   const stack: string[] = [];
@@ -331,6 +351,10 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
   /** This function gives the edges of a node, for the walk of a demand. A known node, a missing node and a node on the run side need no walk. */
   const edgesFor = (id: string): readonly NodeEdge[] | undefined => {
     if (current().values.has(id) || !docs.has(id)) return undefined;
+    if (search !== undefined) {
+      const info = graph().get(id) as NodeInfo;
+      return info.side === "run" ? undefined : info.edges;
+    }
     const facts = cache.facts(docs.get(id));
     return facts.side === "run" ? undefined : edgesFrom(facts);
   };
@@ -659,6 +683,23 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     return now;
   };
 
+  /** This function gives the graph of the epoch, for the host and for a demand with the edges through data. */
+  const graph = (): ReadonlyMap<string, NodeInfo> => {
+    const { structure, data } = cache.epochs;
+    if (nodes?.structure === structure && (search === undefined || nodes.data === data)) return nodes.map;
+    const map = new Map<string, NodeInfo>();
+    for (const [id, doc] of docs) {
+      const facts = cache.facts(doc);
+      map.set(id, { id, doc, facts, side: facts.side, edges: edgesFrom(facts) });
+    }
+    if (search !== undefined) {
+      const shared = current().context;
+      for (const [id, found] of search(map, (node) => contextFor(node, shared))) map.set(id, { ...(map.get(id) as NodeInfo), edges: found });
+    }
+    nodes = { structure, data, map };
+    return map;
+  };
+
   const changed = (structure: boolean): void => {
     if (structure) cache.changeStructure();
     else cache.changeData();
@@ -675,17 +716,7 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     get context() {
       return current().context;
     },
-    graph() {
-      const structure = cache.epochs.structure;
-      if (nodes?.structure === structure) return nodes.map;
-      const map = new Map<string, NodeInfo>();
-      for (const [id, doc] of docs) {
-        const facts = cache.facts(doc);
-        map.set(id, { id, doc, facts, side: facts.side, edges: edgesFrom(facts) });
-      }
-      nodes = { structure, map };
-      return map;
-    },
+    graph,
     read: (id) => (docs.has(id) ? demand(id) : missing(id)),
     set(id, doc) {
       docs.set(id, doc);
@@ -703,6 +734,7 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     },
     changeMachine(next) {
       cache.changeStructure(next);
+      if (throughData) search = dataEdges(next, options.declaredType);
       now = undefined;
     },
     run(id, runOptions = {}) {

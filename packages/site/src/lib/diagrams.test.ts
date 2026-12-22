@@ -24,7 +24,7 @@ describe("the swap diagram", () => {
   });
 
   it("gives the error of the kernel for a part with an error", () => {
-    expect(swapResult(SITE_MACHINE, "evaluate", typed("add", ["x", 3])).ok).toBe(false);
+    expect(swapResult(SITE_MACHINE, "evaluate", typed("add", ["x", 3]))).toMatchObject({ ok: false, error: { code: "#VALUE!" } });
   });
 });
 

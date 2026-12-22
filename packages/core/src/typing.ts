@@ -2,7 +2,7 @@ import { type Envelope, type Json, type Key, isRecord, typeName } from "./doc.ts
 import type { Machine } from "./evaluate.ts";
 import type { NameCount, ScopeLayer } from "./parts.ts";
 import type { DocVisit, Issue, WorldIssue } from "./static.ts";
-import { type Domain, type Proof, type ValueType, domainOf, fieldTypeOf, fits, isPrecise, isUnknown, itemOf, join, narrowType, typeIssues, typeText } from "./types.ts";
+import { type Domain, type Proof, type StepType, type ValueType, domainOf, fieldTypeOf, fits, isPrecise, isUnknown, itemOf, join, narrowType, typeIssues, typeText } from "./types.ts";
 import { type Kind, type Shape, eachKind, kindAt } from "./world.ts";
 
 /*
@@ -47,9 +47,18 @@ export interface TypeInput {
    * `unknown`.
    *
    * @param root - The root.
-   * @returns The type. It is `unknown` for a root without a type.
+   * @returns The type. It is `unknown` for a root without a type, and for a root whose types come on demand.
    */
   rootType(root: string): ValueType;
+  /**
+   * This function gives the type of the shortest part of a path that has a type (TYPE.ON-DEMAND). A root with one type
+   * gives that type at the first key. A root with a `PathTypes` gives the first answer of that function.
+   *
+   * @param path - The path. Its first key is the root. The function reads the keys before the first step document.
+   * @returns The type, or the fields when no field has the last key, and the count of the keys that the answer covers.
+   * The type `unknown` with the count 0 tells that no part of the path has an answer.
+   */
+  rootPath(path: readonly unknown[]): StepType & { readonly keys: number };
   /**
    * This function examines a value type of a contract with `typeIssues`, one time in a check. The first problem of a
    * type becomes an issue at the document. A term with a problem reads as `unknown`.
@@ -105,6 +114,25 @@ export interface PartType {
 }
 
 /**
+ * The types of a root on demand (TYPE.ON-DEMAND, D286), for a store whose schema is too large for one type. The check
+ * asks for a path only when a reference of the document reads it. It asks for each path at most one time.
+ *
+ * The check asks for the keys below the root from the shortest path to the full path, and it stops at the first answer.
+ * The other steps of the reference go through the type of the answer (TYPE.PATH).
+ *
+ * - A value type is the type of what the path reaches. `unknown` also is an answer, and it stops the questions.
+ * - `{ missing }` tells that the path reaches nothing. It lists the fields that exist, for the reason of the issue.
+ * - `undefined` tells that this path alone has no type. The check then asks for one more key.
+ *
+ * The host keeps each answer true, as it keeps a type of `RootTypes` true. A path that has an answer does not go
+ * through an envelope or a reference document.
+ *
+ * @param path - The keys below the root, as texts. The first question has no key.
+ * @returns The answer.
+ */
+export type PathTypes = (path: readonly string[]) => ValueType | { readonly missing: readonly string[] } | undefined;
+
+/**
  * The value types of the roots of a context, for a check of types (TYPE.ROOTS). The host gives them in the option
  * `rootTypes` of `check` and `typeCheck`. A root without a type has the type `unknown`. The root `caps` always has the
  * type `CAPS_TYPE`, because the kernel narrows it.
@@ -116,12 +144,15 @@ export interface PartType {
 export interface RootTypes {
   /** The type of each name that the host binds. A name of the host without a type here has the type `unknown`. */
   readonly names?: Readonly<Record<string, ValueType>>;
-  /** The type of `self`: the node or the position that the document is part of. */
-  readonly self?: ValueType;
-  /** The type of `world`, for example the schema of a store. The context then gives the world. */
-  readonly world?: ValueType;
-  /** The type of `event`: the event that started a run. */
-  readonly event?: ValueType;
+  /** The type of `self`: the node or the position that the document is part of. It can also give its types on demand. */
+  readonly self?: ValueType | PathTypes;
+  /**
+   * The type of `world`, for example the schema of a store. The context then gives the world. A function gives the types
+   * of the paths on demand, for a large store (TYPE.ON-DEMAND).
+   */
+  readonly world?: ValueType | PathTypes;
+  /** The type of `event`: the event that started a run. It can also give its types on demand. */
+  readonly event?: ValueType | PathTypes;
 }
 
 /**
@@ -175,6 +206,11 @@ export interface TypeRule {
   readonly declared?: () => readonly Declared[];
   /** The field of the value that the check types before each other part. A branch then reads the proofs of its test. */
   readonly first?: string;
+  /**
+   * `true` when each part of the document is an attribute of the `self` of the parts, as in a node of a tree. The check
+   * types a part after the parts that it reads from `self`, thus the order of the fields does not change a type.
+   */
+  readonly attributes?: true;
   /** `true` when the rule reads `provenBy`. The check asks the rule `proves` only of a part of such a rule. */
   readonly usesProofs?: boolean;
   /**
@@ -293,10 +329,24 @@ interface Need {
 
 /** The types of the roots that an evaluator can change for its parts. */
 interface Roots {
-  readonly self: ValueType;
-  readonly world: ValueType;
-  readonly event: ValueType;
+  readonly self: ValueType | OnDemand;
+  readonly world: ValueType | OnDemand;
+  readonly event: ValueType | OnDemand;
 }
+
+/** The types of a root on demand at one place of the pass: the function that gives them and the proofs that hold there. */
+interface OnDemand {
+  readonly ask: PathTypes;
+  readonly proofs: readonly Proof[];
+}
+
+/** This function tells if a root gives its types on demand. A value type is JSON data, thus it holds no function. */
+function isOnDemand(root: ValueType | OnDemand): root is OnDemand {
+  return typeof root === "object" && typeof (root as { readonly ask?: unknown }).ask === "function";
+}
+
+/** The answer to one question: a type, the fields of a path that reaches nothing, or no answer. */
+type Answer = StepType | undefined;
 
 /** The roots that can change, as a rule gives them in `PartType.roots`. */
 const CHANGING = ["self", "world", "event"] as const;
@@ -421,6 +471,64 @@ function composedType(value: unknown, input: TypeInput): ValueType {
     return { record: Object.fromEntries(Object.entries(item).map(([key, each]) => [key, compose(each, tree.under.get(key))])), closed: true };
   };
   return compose(value, root.type === undefined && root.under.size === 0 ? undefined : root);
+}
+
+/**
+ * This function gives, for each part of each document with a rule `attributes`, the parts that it reads from `self`. A
+ * reference that starts with `self` and some keys `parent` reads the document that is that many documents higher. The
+ * time is linear in the size of the document (STATIC.LINEAR).
+ */
+function readsOf(machine: Machine, nodes: readonly TypeNode[]): ReadonlyMap<number, ReadonlySet<string>> | undefined {
+  if (!nodes.some((node) => ruleOf(machine, node.evaluator)?.attributes === true)) return undefined;
+  const reads = new Map<number, Set<string>>();
+  // The nearest part around each document whose parent has such a rule, and the parent.
+  const around = new Array<{ readonly owner: number; readonly part: number } | undefined>(nodes.length);
+  nodes.forEach((node, index) => {
+    const rule = ruleOf(machine, node.evaluator);
+    const owns = rule?.attributes === true;
+    for (const child of node.children) around[child] = owns ? { owner: index, part: child } : around[index];
+    const path: unknown = rule?.reads === undefined ? undefined : node.visit.doc.value;
+    if (!Array.isArray(path) || path[0] !== "self") return;
+    let at = around[index];
+    let step = 1;
+    for (; at !== undefined && path[step] === "parent"; step += 1) at = around[at.owner];
+    const key: unknown = path[step];
+    if (at === undefined || (typeof key !== "string" && typeof key !== "number")) return;
+    const known = reads.get(at.part);
+    if (known === undefined) reads.set(at.part, new Set([String(key)]));
+    else known.add(String(key));
+  });
+  return reads;
+}
+
+/** This function gives the order of the parts of a document with a rule `attributes`: a part comes after the parts that it reads. A cycle keeps the order of the document. */
+function attributeOrder(node: TypeNode, nodes: readonly TypeNode[], reads: ReadonlyMap<number, ReadonlySet<string>>): readonly number[] {
+  if (!node.children.some((child) => reads.has(child))) return node.children;
+  const byKey = new Map(node.children.map((child) => [String((nodes[child] as TypeNode).visit.slot[0]), child]));
+  const order: number[] = [];
+  const seen = new Set<number>();
+  for (const start of node.children) {
+    // The stack holds each open part with the names that are left. The pass has no recursion, thus a long chain is safe.
+    const stack: { readonly part: number; readonly left: Iterator<string> }[] = [];
+    const open = (part: number): void => {
+      if (seen.has(part)) return;
+      seen.add(part);
+      stack.push({ part, left: (reads.get(part) ?? new Set<string>()).values() });
+    };
+    open(start);
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1] as { readonly part: number; readonly left: Iterator<string> };
+      const next = top.left.next();
+      if (next.done === true) {
+        order.push(top.part);
+        stack.pop();
+        continue;
+      }
+      const part = byKey.get(next.value);
+      if (part !== undefined) open(part);
+    }
+  }
+  return order;
 }
 
 /** This function gives the order of the parts of a document. The part `first` of the rule comes first, or else the parts that give the names of a rule `keysAt`. */
@@ -554,7 +662,15 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
       typeOf: (path) => typed.get(pathKey(path)) ?? "unknown",
       // On the top of the stack, the frames below decide. A rule that reads the input later reads the chain.
       nameType: (name) => (stack[stack.length - 1] === frame ? typeBelow(frame, name) : chainType(names, name)),
-      rootType: (root) => (root === "caps" ? CAPS_TYPE : root === "self" || root === "world" || root === "event" ? roots[root] : "unknown"),
+      rootType: (root) => {
+        const given = rootOf(roots, root);
+        return isOnDemand(given) ? "unknown" : given;
+      },
+      rootPath: (path) => {
+        const root = String(path[0]);
+        const given = rootOf(roots, root);
+        return isOnDemand(given) ? onDemand(index, root, given, path) : { type: given, keys: 1 };
+      },
       contract: (type, what) => contract(index, type, what),
       readOf: (path) => {
         const key = pathKey(path);
@@ -570,7 +686,7 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
       index,
       rule,
       input,
-      order: orderOf(node, nodes, rule?.first),
+      order: rule?.attributes === true && reads !== undefined ? attributeOrder(node, nodes, reads) : orderOf(node, nodes, rule?.first),
       next: 0,
       typed,
       needs,
@@ -599,12 +715,60 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
     issueAt(part ?? frame.index, problem);
   };
 
+  const reads = readsOf(machine, nodes);
+
+  // The answers of each function of types on demand, by the keys of the path. Thus the check asks one time for each path.
+  const asked = new Map<PathTypes, Map<string, Answer>>();
+  const answerOf = (index: number, root: string, ask: PathTypes, keys: readonly string[]): Answer => {
+    let answers = asked.get(ask);
+    if (answers === undefined) asked.set(ask, (answers = new Map()));
+    const key = pathKey(keys);
+    if (answers.has(key)) return answers.get(key);
+    const text = (): string => [root, ...keys].join(".");
+    let answer: Answer;
+    try {
+      const given: unknown = ask(keys);
+      const missing = isRecord(given) ? given["missing"] : undefined;
+      if (Array.isArray(missing)) answer = { missing: missing.map(String) };
+      else if (given !== undefined) answer = { type: contract(index, given, `type of the path ${text()}`) };
+    } catch (error) {
+      issueAt(index, { reason: `The function that gives the types of ${root} fails at ${text()}: ${message(error)}` });
+      answer = { type: "unknown" };
+    }
+    answers.set(key, answer);
+    return answer;
+  };
+  // A proof of a longer path narrows the type of an answer. A proof of a shorter path has no type to narrow.
+  const provenAt = (type: ValueType, proofs: readonly Proof[], keys: readonly string[]): ValueType =>
+    proofs.reduce<ValueType>((now, proof) => (proof.path.length > keys.length && keys.every((key, at) => key === proof.path[at + 1]) ? narrowType(now, proof, keys.length + 1, domains) : now), type);
+  const onDemand = (index: number, root: string, paths: OnDemand, path: readonly unknown[]): StepType & { readonly keys: number } => {
+    const end = path.findIndex((step, at) => at > 0 && typeof step !== "string" && typeof step !== "number");
+    const keys = path.slice(1, end < 0 ? path.length : end).map(String);
+    for (let count = 0; count <= keys.length; count += 1) {
+      const prefix = keys.slice(0, count);
+      const answer = answerOf(index, root, paths.ask, prefix);
+      if (answer === undefined) continue;
+      return "missing" in answer ? { ...answer, keys: count + 1 } : { type: provenAt(answer.type, paths.proofs, prefix), keys: count + 1 };
+    }
+    // Without an answer, a proof alone can give a type.
+    for (let count = 0; count <= keys.length; count += 1) {
+      const type = provenAt("unknown", paths.proofs, keys.slice(0, count));
+      if (!isUnknown(type, domains)) return { type, keys: count + 1 };
+    }
+    return { type: "unknown", keys: 0 };
+  };
+  const rootOf = (roots: Roots, root: string): ValueType | OnDemand => (root === "caps" ? CAPS_TYPE : root === "self" || root === "world" || root === "event" ? roots[root] : "unknown");
+
   const rootNeeds: Need[] = expect === undefined || isUnknown(contract(0, expect, "expected type of the check"), domains) ? [] : [{ type: expect, what: "document" }];
   // The check examines each type of the host at the root, one time. A kind that binds a name hides the name of the host.
   const hostNames = new Map<string, ValueType>();
   const given: Readonly<Record<string, ValueType>> = isRecord(rootTypes.names) ? rootTypes.names : {};
   for (const name of Object.keys(given)) hostNames.set(name, contract(0, given[name], `type of the name ${name} of the host`));
-  const hostRoot = (root: (typeof CHANGING)[number]): ValueType => (rootTypes[root] === undefined ? "unknown" : contract(0, rootTypes[root], `type of the root ${root}`));
+  const hostRoot = (root: (typeof CHANGING)[number]): ValueType | OnDemand => {
+    const given = rootTypes[root];
+    if (typeof given === "function") return { ask: given, proofs: [] };
+    return given === undefined ? "unknown" : contract(0, given, `type of the root ${root}`);
+  };
   const stack: Frame[] = [];
   stack.push(enter(0, rootNeeds, { t: "host", types: hostNames }, { self: hostRoot("self"), world: hostRoot("world"), event: hostRoot("event") }));
   while (stack.length > 0) {
@@ -655,7 +819,8 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
             const before = own.has(name) ? own.get(name) : keptType(frame, name);
             own.set(name, narrowType(before ?? "unknown", proof, 2, domains));
           } else if ((head === "self" || head === "world" || head === "event") && !rootsChange()) {
-            kept = { ...kept, [head]: narrowType(kept[head], proof, 1, domains) };
+            const before = kept[head];
+            kept = { ...kept, [head]: isOnDemand(before) ? { ask: before.ask, proofs: [...before.proofs, proof] } : narrowType(before, proof, 1, domains) };
           }
         }
         if (own !== undefined) names = { t: "narrow", up: names, own };
@@ -686,8 +851,11 @@ export function typePass(machine: Machine, nodes: readonly TypeNode[], verb: str
       let roots = frame.rule === undefined ? UNKNOWN_ROOTS : kept;
       const changes = part.roots;
       if (typeof changes === "object" && changes !== null) {
-        const copy: Record<(typeof CHANGING)[number], ValueType> = { ...roots };
-        for (const root of CHANGING) if (changes[root] !== undefined) copy[root] = changes[root] as ValueType;
+        const copy: Record<(typeof CHANGING)[number], ValueType | OnDemand> = { ...roots };
+        for (const root of CHANGING) {
+          const given = changes[root];
+          if (given !== undefined) copy[root] = typeof given === "function" ? { ask: given, proofs: [] } : given;
+        }
         roots = copy;
       }
       stack.push(enter(child, needs, names, roots));

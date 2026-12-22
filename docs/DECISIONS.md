@@ -8037,3 +8037,211 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 
 - A separate table of types for runners. Rejected, because a rule must follow the code that the ladder gives.
 - A new kind of entry for procedures. Rejected. A procedure entry is a kind with effects (CAP.LATENT), and one contract serves the check, the run and the facts.
+
+## D285 (2026-12-22): the semantics page names each row without a rule, and the laws of the merge state three limits
+
+**Context.** `SEMANTICS.md` had no rule for five features of the tree: `circular`, `collect`, `tree.at`, `higher` and `forwards`. Handlers and fixed names had no rule too. Some of its sentences were false with these features. The test SEM.RULES read the page in one direction. It found a bad ID in a rule, but not a row without a rule. The row WORLD.LAWS gave associativity with no limit, but D156 knew one. The generators of its test made no part with `verbs` or `extends`.
+
+**The decision.**
+
+- The page has rules for each of these features: T-COLLECT, T-NAMED, T-AT, T-HIGHER, T-FORWARD, T-CIRCULAR, T-APPROXIMATION, T-ROUND, X-FRAME, X-NO-CLAUSE, X-ENDED, X-CLAUSE, ST-HANDLE and P-FIXED.
+- A new table of the page holds each row of `SPEC.md` that no rule names, with the reason. The row SEM.ROWS has a test. It fails for a row in neither place, and for an entry of the table that is not true.
+- A star in the table stands for a prefix with no rule at all. A rule for one row of that prefix makes the star false. The table then needs each other row by its ID.
+- WORLD.LAWS states three limits of a merge of merges. New generators make parts with `verbs` and `extends`. The test computes the limits from the parts and permits a difference only there.
+
+**The third limit.** The work found a limit that D156 did not have. After an inner merge, an entry of `extends` is a part of the kind. A later part that gives the same base kind again is then a conflict, although one flat merge accepts it.
+
+**What it means for a language.** Give each part to one merge. A host that merges the results of merges puts an extension in the group of its base. It also checks the owners of the verbs itself.
+
+**Alternatives.**
+
+- A merged world keeps the owners and the entries. Rejected. A world is plain data that a store writes and `docEquals` compares, and a record of its parts changes both. A flat merge has no limit and is always available.
+- The test names only the rows of a prefix that a rule covers. Rejected. A new prefix then enters `SPEC.md` with no rule and no reason.
+
+**SemVer.** None: the package code does not change.
+
+## D286 (2026-12-22): a function gives the types of the paths into a root on demand
+
+**Context.** D28 has one type for the whole root `world`, and it left a function of a path for later. A large store has a schema of many tables. A host then makes and examines the type of each table for a check that reads one of them.
+
+**The decision.**
+
+- The type of `self`, `world` or `event` in `rootTypes` is a value type, as before, or a function `PathTypes`. A value type is JSON data, thus a function is not a value type.
+- The check asks for the keys below the root from the shortest path to the full path. It stops at the first answer. The rules of D28 decide each step after the answer.
+- The answer `undefined` asks for one more key. The answer `{ missing }` tells that the path reaches nothing, and the reference gets the issue of TYPE.CLOSED.
+- A check keeps each answer, thus it asks one time for each path. A document without a reference into the root asks nothing.
+- A bad type and an error of the function give one issue at the first reference that asks. The path then reads as `unknown`.
+- A proof of a branch narrows each answer at its path or above it (STATIC.OCCURRENCE). A proof of a shorter path has no type to narrow.
+- A rule reads such a type with `TypeInput.rootPath`. For a root on demand, `rootType` gives `unknown`. Thus a rule from before this decision stays sound.
+- A rule can also give its parts a function as the type of a root in `PartType.roots`. The rule of a node of the tree does this (D287).
+
+**Limits.**
+
+- The function answers at once. A store that needs a request for its schema reads the schema before the check.
+- The function keeps its answers true. A path with an answer does not go through an envelope or a reference document. The check does not see the values above the answer.
+- A path that ends before an answer has the type `unknown`, although the function knows a type of a longer path.
+
+**Alternatives.**
+
+- One question with the full path. Rejected. Each path of a table then needs its own answer, and the function repeats the rules of lists, unions and domains.
+- A function for `world` only. Rejected. The type rule of the tree gives the types of `self` on demand too (D287).
+- A question that gives a promise. Rejected. `check` gives its result at once, and an editor calls it for each key press.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new type, a new method of `TypeInput` and a wider option. Before 1.0.0, a feature is a PATCH.
+
+## D287 (2026-12-22): a node of the tree gives its parts the types of `self`
+
+**Context.** The parts of a node had `unknown` roots, because the tree kit had no type rule. Thus a formula in an attribute knew no type of a different attribute, and the check found no error there.
+
+**The decision.**
+
+- The evaluator `tree.node` has a type rule. The rule gives each part a function `PathTypes` as the type of `self` (D286).
+- A path to a part of the same node has the type of that part. The path `type` has the type text.
+- A path through `parent` has the types of the `self` around the node. At the top, that is the type of `self` that the host gives.
+- A type rule can have `attributes: true`. The check then types each part after the parts that it reads from `self`. The pass stays linear in the size of the document.
+- The node has a type only when its `self` has a type that is not a node. The document then gives the JSON of the node, a closed record of its parts.
+- A kind of an application that uses `tree.node` or `treeNodeEvaluator` gets the rule with no change.
+
+**Limits.** These paths have the type `unknown`, and the check finds no issue there.
+
+- An attribute that an equation, a copy, a fold, a default, a collection or a forwarded node gives.
+- A circular attribute, because a demand in the cycle can read its start value. A cycle of other parts leaves one part of the cycle `unknown`.
+- A node as a value: `children`, a part of `children` that the check did not type before, and the result of a walker.
+- The steps `nearest`, `tree.named` and `tree.at`. They have no type rule.
+
+**Alternatives.**
+
+- A closed record of the parts as the type of `self`. Rejected. The contract of a kind, its equations and the ladder give more names, thus a correct document gets an issue.
+- The types of the equations of a contract. Later. An equation belongs to the machine, and the check of one document does not type it.
+- A second pass for a cycle of parts. Rejected. A cycle that is not circular is `#CYCLE!` in a run.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. A check with `types: true` can give an issue in a node that it accepted before. Before 1.0.0, such a change is a MINOR.
+
+## D288 (2026-12-22): the reaction kit starts a run at an event, and one event starts each reaction at most one time
+
+**Context.** D31 keeps a node on the run side as a sink, and only the host starts its run. Each host then writes its own table from events to nodes, and its own rule for an event that comes two times. A signal library runs an effect again after each change of its reads, and that repeats the effects.
+
+**The decision.**
+
+- The kit is the new entry `/reactions`. A reaction is data: the kind of an event (`on`) and a node of the schedule (`run`).
+- `emit` is the only function that starts a run. The kit does not watch the schedule, thus a change of data cannot start or repeat a run.
+- The whole event is the root `event` of the run. A document reads `["event", "kind"]` and `["event", "data", "total"]`.
+- An event with an `id` is one event for each kind and `id`. The kit keeps the promise of each run before the run starts. Thus a second `emit` gets the same answer, also from an effect of the run.
+- A failed run also is an answer. Some of its effects can be done, thus only the host decides to run it again, with `forget`.
+- The runs of one event do not wait for each other. Each one reads the values of the nodes at the time of its reads.
+- The harness `agreeReactions` uses the session of `agreeSchedule` (D58). The model is a new plan with the values of a graph from scratch at the root `world`.
+- The entry has the telemetry. The root entry keeps no import of `@opentelemetry/api`.
+
+**Limits.**
+
+- The kit keeps the answers in memory. A host that needs the rule after a restart keeps the `id` of each event in its own store.
+- An effect that waits for the answer to its own event waits without an end.
+- Without the option `keep` and without `forget`, the answers stay for the life of the kit.
+- The harness does not compare the order of the effects of two runs of one event.
+
+**Alternatives.**
+
+- A run again after each change of its reads, as an effect of a signal library. Rejected. It repeats the effects.
+- A kind of the standard world for a reaction. Rejected. Each document has the same meaning without an event, and the table of the events belongs to the host.
+- A condition in the reaction. Rejected. An `if` in the document of the node gives it, with the data of the event.
+- A new run after a failure. Rejected. The effects before the failure then occur two times.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new entry. Before 1.0.0, a feature is a PATCH.
+
+## D289 (2026-12-22): a schedule can show the edges that references in data give, before a run
+
+**Context.** A read follows a reference in the data (DEREF.COLLAPSE). The static facts belong to a document (D24), thus the edges of D31 do not show the node behind such a reference. D135 named the cost of a walk of the data in each epoch as an open item. A host then finds a cycle through data only at a run, and no demand goes ahead of a long column.
+
+**The decision.**
+
+- `schedule` takes the option `dataEdges`. The default is `false`, thus a host without the option pays nothing, and its graph stays the same.
+- With the option, `graph()` follows each static read into the data of the host. It resolves the keys of the read with a root `world` that only notes the node and the field. It evaluates no node.
+- A reference on the path of a read gives an edge with the lazy mark of the read, because the evaluation does that read. Thus `checkCycles` can find a certain cycle through data.
+- A reference inside a value gives a lazy edge, because only a later step follows it. The literals of the document count as such values.
+- The value of a node can hold a reference to `self`. Each reader follows it with its own `self`, thus the search gives that reference to each reader.
+- Each edge through data has the mark `data: true`. A demand goes ahead along its eager edges, as along each other edge (D33).
+- The map of the graph stays for one data epoch.
+
+**The measure.** The gate SCHED.DATA-AGREES compares the graph with the nodes that an evaluation reads, for generated graphs. In a column of 2000 cells, the `self` of each cell refers to the cell above. A demand of the last cell demands 1999 cells ahead, with one evaluation for each cell.
+
+**Limits.**
+
+- A reference that code makes in an evaluation is not in the data, thus no edge shows it.
+- A run with an event of its own can read a reference in that event. The graph shows only the event of the context.
+- The search reads `toJson` of a host thing that a read reaches as a whole.
+- The code of a step document does not start. Each reference in the value before the step gives a lazy edge.
+- A reference in a value at a node gives an edge at that node, also when only a reader follows it. The node is then behind the edges of the reader.
+
+**Alternatives.**
+
+- The edges in `factsOf`. Rejected. The facts depend only on the document and the machine, and each change of data then computes them again.
+- The option as the default. Rejected. Each change of data then costs a walk of the data of each node.
+- The edges from the reads of the last evaluation. Rejected. They come after a run, and the first run is the one that needs them.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new option with a default that keeps the behavior. Before 1.0.0, a feature is a PATCH.
+
+## D290 (2026-12-22): a read that follows a reference in a bound value keeps the roots of the host
+
+**Context.** The gate SCHED.DATA-AGREES found a stale answer. A `let` binds a name to the value of a node, and that value holds a reference to `self` or to another node. A read of the name is not free (READS.FREE), thus `verifyReads` skips it. The reference leads that read to a root of the host, and no read in the list showed it. A change of the target then kept the old result.
+
+**The decision.** The record of the reads finds a followed reference with a count of the resolver. When a read is not free and it followed a reference, the evaluation adds a read of each whole root (READS.KEPT). A closure with an unknown document does the same. The list of the reads then holds each source of the value, and `verifyReads` stays the same.
+
+**Limits.** Such a node evaluates again after each change of the data, because the root `world` of a schedule is a new thing in each epoch. A document without a followed reference in a bound value keeps its reuse.
+
+**Alternatives.**
+
+- A read of only the target of the reference. Rejected for this step. The reference resolves in the context of the read, and a name in its path can have a binding of a kind.
+- The hops of each resolution in the list. Rejected. Each read of a bound name then makes a list of hops, and most reads follow no reference.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a fix.
+
+## D291 (2026-12-22): a syntax profile has literals of data, one name for each call, pairs, `$` in names and a sign before a word
+
+**Context.** M17. The formula language of render has its own parser of 280 lines and its own printer. D41 gave the syntax kit so that such a language is a profile. The review of that language found six texts that no profile could describe. The parser and the printer of the language thus stayed.
+
+**The decision.** Each text gets an option of the profile. No option changes a profile without it.
+
+- `literals.data` reads a list and a record of data as one literal, as JSON writes them (SYNTAX.DATA-LITERAL). A record with the shape of a document gets the envelope `lit`, because the kernel reads such a bare record as a document.
+- `calls.quoted` makes the name of a call one name (SYNTAX.QUOTED-CALL). A name in backticks is always an operation. Thus an operator with three terms, and an operation with the name of a form, have a text.
+- `args: "pairs"` is a form with a text and a document in turn (SYNTAX.PAIRS).
+- `refs.dollar` puts `$` into a name (SYNTAX.DOLLAR).
+- `literals.signed: "words"` puts the minus sign into `-Infinity` and `- 3` (SYNTAX.SIGNED-WORD).
+- A step of digits stays a text when a number does not write it again (SYNTAX.DIGITS-STEP). Before, `a.007` read as the key `7`, and a long key lost digits. This part is a fix, and it has no option.
+
+**The measure.** A profile in the tests has each option. 2000 generated documents come back from their text, and `checkSyntax` finds no fault. The formula language gives equal documents before and after the change for 20000 generated expressions.
+
+**Limits.**
+
+- An item of a literal of data is a literal that JSON writes. `[NaN]` and `[undefined]` give an issue.
+- The kit has no scope for the parameters of a function. The language gives such a reference its root after `parse`, and before `print`.
+- A nesting of approximately 700 calls uses the stack of the host. `parse` then gives an issue, and it does not throw.
+
+**Alternatives.**
+
+- The rules of the language in a pattern of `refs.patterns`. Rejected. A regular expression does not read nested brackets, and the pattern becomes a second tokenizer.
+- The sign before a word in each profile. Rejected. Some texts with an issue then become valid in the profiles that exist, and the pinned issues of D138 change.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new options with defaults that keep the behavior, and a fix. Before 1.0.0, a feature is a PATCH.
+
+## D292 (2026-12-22): a syntax profile can keep the exact text of a number, and a test compares the timer arithmetic with its profile
+
+**Context.** M18. The timer arithmetic of the package `@mark1russell7/algebra` is one of the four languages of D41. It has a parser of its own, and its values are exact rational numbers. The kit read each number as a float. Thus `0.12345678901234567890123` lost digits, and no profile described the language.
+
+**The decision.**
+
+- `literals.decimal` is the kind of a number as its exact text (SYNTAX.DECIMAL). With the kind `dec`, `0.10` gives `{ type: "dec", value: "0.10" }`. The code of the kind reads the text.
+- The file `syntax-algebra.test.ts` holds the profile of the timer arithmetic. It reads 3000 generated texts with the kit and with the parser of the package. Each pair of trees is equal.
+- The package keeps its parser. `coeval` depends on `@mark1russell7/collections`, and `collections` depends on `algebra`. A dependency of `algebra` on `coeval` makes a cycle of packages across three repositories.
+
+**Limits.**
+
+- The profile also reads a number with an exponent, for example `1e3`. The parser of the package refuses it.
+- The parser of the package reads `007` as `7` and keeps the last dot of `a.` in the name. The profile gives an issue for each.
+- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue.
+
+**Alternatives.**
+
+- The syntax kit as a package without dependencies. The module imports only five modules of the kernel, thus this is possible. It needs a new package on npm, and one parser of 55 lines is a small gain. The decision stays open.
+- The float and its shortest text. Rejected. A number with more than 17 digits is then not exact.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new option, and the behavior without it stays. Before 1.0.0, a feature is a PATCH.

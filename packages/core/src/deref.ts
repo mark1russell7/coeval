@@ -708,6 +708,19 @@ function walkSteps(nav: Navigator): WalkSteps {
   return lastSteps;
 }
 
+/** The count of the references that the resolutions followed. */
+let follows = 0;
+
+/**
+ * This function gives the count of the references in data that the resolutions followed (DEREF.COLLAPSE). The record of
+ * the reads compares two counts. Thus it finds a followed reference with no record of hops (READS.BOUND-DATA).
+ *
+ * @returns The count since the start of the process.
+ */
+export function followCount(): number {
+  return follows;
+}
+
 /**
  * This function resolves a path with the full algorithm of `resolve`.
  *
@@ -732,6 +745,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
     while (isRef(here)) {
       if (open?.includes(here) === true) return failed("#CYCLE!", "The references form a cycle.");
       collapses += 1;
+      follows += 1;
       if (collapses > MAX_COLLAPSE) return failed("#CYCLE!", CHAIN_REASON);
       open ??= [];
       open.push(here);

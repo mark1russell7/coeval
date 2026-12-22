@@ -31,8 +31,12 @@ export interface SyntaxOperator {
 export interface SyntaxLiterals {
   /** `false` removes the decimal numbers. The default is `true`. */
   readonly numbers?: boolean;
-  /** `true` puts a minus sign right before a digit into the number, where a term starts. The default is `true`. */
-  readonly signed?: boolean;
+  /**
+   * `true` puts a minus sign right before a digit into the number, where a term starts. The default is `true`. With
+   * `"words"`, the sign can also stand before a space and before the word of a number, for example `-Infinity`
+   * (D291). Such a syntax has no prefix operator `-`.
+   */
+  readonly signed?: boolean | "words";
   /** `true` adds the hexadecimal numbers, for example `0xff`. The default is `false`. */
   readonly hex?: boolean;
   /** The texts: the quote and the escape of a quote. `false` removes the texts. The default is `"` with backslashes. */
@@ -46,6 +50,19 @@ export interface SyntaxLiterals {
    * writes the envelope as the bare literal there. Without this field, a literal stays bare in each place.
    */
   readonly envelopes?: SyntaxEnvelopes;
+  /**
+   * `true` adds the literals of data (D291): a list `[1, "a"]` and a record `{"k": [true]}`, as JSON writes them.
+   * Each key is a text, and each item is a literal that JSON writes or a literal of data. The field needs the texts,
+   * and the form `{a: 1}` of `constructs.record` takes the same text. The default is `false`.
+   */
+  readonly data?: boolean;
+  /**
+   * The kind of a number as its exact text, with dots between the keys (D292). With `dec`, the text `0.10` gives the
+   * document `{ type: "dec", value: "0.10" }`. The code of the kind reads the text, for example as a rational number,
+   * thus no digit is lost. A bare number has no text in such a syntax. The field takes no `data` and no
+   * `envelopes.number`. Without this field, a number is a float.
+   */
+  readonly decimal?: string;
 }
 
 /** The kinds of the data envelopes of the literals (K159, D65). A literal without a kind stays bare, for example `null`. */
@@ -80,6 +97,8 @@ export interface SyntaxRefs {
   readonly patterns?: readonly SyntaxRefPattern[];
   /** `true` puts `-` into a name after its first character, for example `full-name`. The default is `false`. */
   readonly dash?: boolean;
+  /** `true` puts `$` into a name, also as its first character, for example `$item` (D291). The default is `false`. */
+  readonly dollar?: boolean;
   /**
    * The kind of an index step `a[key]`, for example `ops.at`. A literal key of a reference extends the path of the
    * reference. Each other key gives this kind, with the value `[doc, key]`. A name step after a term that is not a
@@ -116,6 +135,8 @@ export interface SyntaxForm {
    * - `fields`: the arguments go into the fields, in order, for example `if(test, then, else)`.
    * - `named`: each argument is a key and a document, and the value is a record, for example `panel(width: 300)`.
    * - `literal`: the one argument is a literal, and the value is its data, for example `text("big")`.
+   * - `pairs`: the arguments are a key and a document in turn, and the value is a record (D291). Each key is a text,
+   *   for example `record("a", 1, "b", x)`. The fields limit the keys, as in a form `named`.
    */
   readonly args?: SyntaxFormArgs;
   /**
@@ -139,7 +160,7 @@ export interface SyntaxForm {
 }
 
 /** The way that the arguments of a call form make the value of its document (D63). */
-export type SyntaxFormArgs = "list" | "fields" | "named" | "literal";
+export type SyntaxFormArgs = "list" | "fields" | "named" | "literal" | "pairs";
 
 /** The call syntax of a syntax profile. */
 export interface SyntaxCalls {
@@ -154,6 +175,12 @@ export interface SyntaxCalls {
    * name of the form or of the list `ops`. The field needs a list in `ops`. The default is `false`.
    */
   readonly caseless?: boolean;
+  /**
+   * `true` reads the name of a call as one name (D291). A name in backticks is then always an operation, thus
+   * `` `+`(1, 2, 3) `` applies `ops.+` to three terms, and `` `math.sum`(1) `` applies `ops.math.sum`. A name with dots
+   * and without backticks is an issue. A call form has a plain name. The default is `false`.
+   */
+  readonly quoted?: boolean;
 }
 
 /** The text of the header of a document (K157, D62). */
@@ -312,6 +339,8 @@ interface Compiled {
   readonly byKind: ReadonlyMap<string, readonly Op[]>;
   readonly numbers: boolean;
   readonly signed: boolean;
+  /** `true` when a minus sign can stand before a space and before the word of a number (D291). */
+  readonly signedWords: boolean;
   readonly quote: string | undefined;
   readonly doubled: boolean;
   readonly words: ReadonlyMap<string, unknown>;
@@ -335,9 +364,18 @@ interface Compiled {
   /** `true` when a form has a field of data (D177). Such a field reads brackets and braces. */
   readonly brackets: boolean;
   readonly hex: boolean;
+  /** `true` when lists and records of data are literals (D291). */
+  readonly data: boolean;
+  /** The kind of a number as its exact text (D292). */
+  readonly decimal: EnvelopeKind | undefined;
+  /** `true` when the name of a call is one name, plain or in backticks (D291). */
+  readonly quoted: boolean;
   /** The pattern of a whole name of a reference, and its sticky form. */
   readonly name: RegExp;
   readonly nameAt: RegExp;
+  /** The pattern of the whole name of a call, and the sticky form of a word operator. They have no `-`. */
+  readonly callName: RegExp;
+  readonly wordAt: RegExp;
   /** The kind of an index step and of a filter step, with the path of the kind as a JSON text. */
   readonly index: { readonly type: Json; readonly key: string } | undefined;
   readonly filter: { readonly type: Json; readonly key: string } | undefined;
@@ -349,13 +387,18 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const NAME_AT = /[A-Za-z_][A-Za-z0-9_]*/y;
 const DASH_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const DASH_NAME_AT = /[A-Za-z_][A-Za-z0-9_-]*/y;
+const DOLLAR_NAME = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const DOLLAR_NAME_AT = /[A-Za-z_$][A-Za-z0-9_$]*/y;
+const DOLLAR_DASH_NAME = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
+const DOLLAR_DASH_NAME_AT = /[A-Za-z_$][A-Za-z0-9_$-]*/y;
 const HEX_AT = /0[xX][0-9a-fA-F]+/y;
 const DIGITS_AT = /[0-9]+/y;
 const NUMBER_AT = /(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
+const DECIMAL = /^(-?)(?:(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|(0[xX][0-9a-fA-F]+))$/;
 const SYMBOL = /^[^\sA-Za-z0-9_"'`()$.]+$/;
 const DEFAULT_WORDS: Readonly<Record<string, unknown>> = { true: true, false: false, null: null };
 const DEFAULT_ROOTS: readonly string[] = ["self", "world", "event", "caps"];
-const FORM_ARGS: readonly SyntaxFormArgs[] = ["list", "fields", "named", "literal"];
+const FORM_ARGS: readonly SyntaxFormArgs[] = ["list", "fields", "named", "literal", "pairs"];
 const CONSTRUCTS: readonly (keyof SyntaxConstructs)[] = ["record", "let", "fn", "call"];
 
 const compiledProfiles = new WeakMap<SyntaxProfile, Compiled>();
@@ -456,12 +499,23 @@ function compileWrap(given: SyntaxForm, args: SyntaxFormArgs): boolean | Readonl
 /** This function examines the field `data` of a call form (D177). Each name is a field of the form, and no name is in `wrap`. */
 function compileData(given: SyntaxForm, wrap: boolean | ReadonlySet<string>): ReadonlySet<string> {
   const data = given.data ?? [];
+  if (data.length > 0 && given.args === "pairs") throw new TypeError(`The call form "${given.name}" with the arguments pairs takes no data.`);
   if (data.length > 0 && given.fields === undefined) throw new TypeError(`The call form "${given.name}" takes data only with fields.`);
   for (const name of data) {
     if (given.fields?.includes(name) !== true) throw new TypeError(`The call form "${given.name}" has no field ${name} for its data.`);
     if (wrap === true || (wrap !== false && wrap.has(name))) throw new TypeError(`The call form "${given.name}" has the field ${name} in wrap and in data.`);
   }
   return new Set(data);
+}
+
+/** This function examines the field `decimal` of the literals (D292). A second rule for a number, or another use of the kind, throws. */
+function compileDecimal(literals: SyntaxLiterals, used: ReadonlySet<string>): EnvelopeKind | undefined {
+  if (literals.decimal === undefined) return undefined;
+  if (literals.numbers === false) throw new TypeError("The kind of a decimal needs the numbers.");
+  if (literals.data === true || literals.envelopes?.number !== undefined) throw new TypeError("The kind of a decimal takes no literals of data and no data envelope of a number.");
+  const kind = typeOfKind(literals.decimal);
+  if (used.has(kind.key)) throw new TypeError(`The kind "${literals.decimal}" of a decimal has an operator, a form, a construct or a step too.`);
+  return kind;
 }
 
 function compileEnvelopes(given: SyntaxEnvelopes | undefined): Compiled["envelopes"] {
@@ -480,8 +534,9 @@ function compileSteps(
   ops: ReturnType<typeof compileOps>,
   formsByKind: ReadonlyMap<string, readonly Form[]>,
   constructs: SyntaxConstructs | undefined,
-): Pick<Compiled, "name" | "nameAt" | "index" | "filter"> {
+): Pick<Compiled, "name" | "nameAt" | "callName" | "wordAt" | "index" | "filter"> {
   const dash = refs.dash ?? false;
+  const dollar = refs.dollar ?? false;
   if (dash && ops.binary.get("-")?.fixity === "infix") throw new TypeError('A name with "-" takes the text of the operator "-".');
   if (refs.filter !== undefined && refs.index === undefined) throw new TypeError("A filter step needs an index step.");
   const used = new Set([...ops.byKind.keys(), ...formsByKind.keys(), ...Object.values(constructs ?? {}).flatMap((kind) => (kind === undefined ? [] : [typeOfKind(kind).key]))]);
@@ -497,7 +552,8 @@ function compileSteps(
   for (const symbol of index === undefined ? [] : [...ops.prefixSymbols, ...ops.binarySymbols]) {
     if (/^[[\]]/.test(symbol)) throw new TypeError(`The operator "${symbol}" takes the text of an index step.`);
   }
-  return { name: dash ? DASH_NAME : NAME, nameAt: dash ? DASH_NAME_AT : NAME_AT, index, filter };
+  const [name, nameAt] = dollar ? (dash ? [DOLLAR_DASH_NAME, DOLLAR_DASH_NAME_AT] : [DOLLAR_NAME, DOLLAR_NAME_AT]) : dash ? [DASH_NAME, DASH_NAME_AT] : [NAME, NAME_AT];
+  return { name, nameAt, callName: dollar ? DOLLAR_NAME : NAME, wordAt: dollar ? DOLLAR_NAME_AT : NAME_AT, index, filter };
 }
 
 /** This function gives the name of each form and operation by its lower case, for a profile with calls without case. */
@@ -529,32 +585,44 @@ function compileProfile(profile: SyntaxProfile): Compiled {
   for (const given of calls.forms ?? []) {
     const keys = given.name.split(".");
     if (!keys.every((key) => NAME.test(key))) throw new TypeError(`The call form "${given.name}" is not a plain name or a path of plain names.`);
+    if (keys.length > 1 && calls.quoted === true) throw new TypeError(`The call form "${given.name}" has dots, but the name of a call is one name in this syntax.`);
     if (keys.length > 1 && refs.fields === false) throw new TypeError(`The call form "${given.name}" has dots, but the syntax has no field steps.`);
     if (keys.length > 1 && ops.opWords.has(keys[0] as string)) throw new TypeError(`The call form "${given.name}" starts with the word operator "${keys[0] as string}".`);
     const { type, key } = typeOfKind(given.kind);
     const args = given.args ?? (given.fields === undefined ? "list" : "fields");
     if (!FORM_ARGS.includes(args)) throw new TypeError(`The call form "${given.name}" has the unknown arguments ${String(args)}.`);
-    if ((args === "fields") !== (given.fields !== undefined) && args !== "named") throw new TypeError(`The call form "${given.name}" with the arguments ${args} ${args === "fields" ? "needs" : "takes no"} fields.`);
-    if (given.min !== undefined && (args === "named" || args === "literal")) throw new TypeError(`The call form "${given.name}" with the arguments ${args} takes no min.`);
+    if ((args === "fields") !== (given.fields !== undefined) && args !== "named" && args !== "pairs") throw new TypeError(`The call form "${given.name}" with the arguments ${args} ${args === "fields" ? "needs" : "takes no"} fields.`);
+    if (given.min !== undefined && (args === "named" || args === "literal" || args === "pairs")) throw new TypeError(`The call form "${given.name}" with the arguments ${args} takes no min.`);
     const wrap = compileWrap(given, args);
     const form: Form = { name: given.name, type, args, fields: given.fields, min: given.min ?? given.fields?.length ?? 0, wrap, domain: compileDomain(given, args), data: compileData(given, wrap) };
     forms.set(form.name, form);
     addTo(formsByKind, key, form);
   }
-  // A field of data reads brackets and braces, thus no operator starts with one of them (D177).
-  const brackets = [...forms.values()].some((form) => form.data.size > 0);
+  // A field of data and a literal of data read brackets and braces, thus no operator starts with one of them (D177).
+  const data = literals.data ?? false;
+  if (data && strings === undefined) throw new TypeError("The literals of data need the texts, because each key of a record is a text.");
+  if (data && profile.constructs?.record !== undefined) throw new TypeError("The literals of data take the text of the construct form record.");
+  const brackets = data || [...forms.values()].some((form) => form.data.size > 0);
   for (const symbol of brackets ? [...ops.prefixSymbols, ...ops.binarySymbols] : []) {
     if (/^[[\]{}]/.test(symbol)) throw new TypeError(`The operator "${symbol}" reads the text of a field of data.`);
   }
+  if (literals.signed === "words" && ops.prefix.has("-")) throw new TypeError('The prefix operator "-" takes the text of the minus sign of a number.');
   const steps = compileSteps(refs, ops, formsByKind, profile.constructs);
   const callNames = compileCallNames(calls, forms);
+  const constructs = compileConstructs(profile.constructs, ops);
+  const stepKeys = [steps.index, steps.filter].flatMap((step) => (step === undefined ? [] : [step.key]));
+  const decimal = compileDecimal(literals, new Set([...ops.byKind.keys(), ...formsByKind.keys(), ...constructs.constructKinds.keys(), ...stepKeys]));
   const compiled: Compiled = {
     ...ops,
     ...steps,
     callNames,
     hex: literals.hex ?? false,
+    data,
+    decimal,
+    quoted: calls.quoted ?? false,
     numbers: literals.numbers ?? true,
-    signed: literals.signed ?? true,
+    signed: (literals.signed ?? true) !== false,
+    signedWords: literals.signed === "words",
     quote: strings === undefined ? undefined : (strings.quote ?? '"'),
     doubled: strings !== undefined && strings.escape === "double",
     words,
@@ -571,7 +639,7 @@ function compileProfile(profile: SyntaxProfile): Compiled {
     formsByKind,
     separator,
     bind: compileBind(profile.header?.bind, separator, ops.binary),
-    ...compileConstructs(profile.constructs, ops),
+    ...constructs,
     reserved: new Set([...words.keys(), ...ops.opWords, ...roots]),
     maxDepth: profile.maxDepth ?? 256,
     brackets,
@@ -736,7 +804,7 @@ class Parser {
   }
 
   private tokenLength(pos: number): number {
-    return (this.at(NAME_AT, pos) ?? this.at(DIGITS_AT, pos) ?? this.charAt(pos)).length;
+    return (this.at(this.syn.wordAt, pos) ?? this.at(DIGITS_AT, pos) ?? this.charAt(pos)).length;
   }
 
   /**
@@ -832,7 +900,7 @@ class Parser {
 
   /** This method finds an infix or a postfix operator at the position. */
   private operatorAt(): { readonly op: Op; readonly length: number } | undefined {
-    const name = this.at(NAME_AT);
+    const name = this.at(this.syn.wordAt);
     if (name !== undefined) {
       const op = this.syn.binary.get(name);
       return op !== undefined && op.word ? { op, length: name.length } : undefined;
@@ -928,10 +996,12 @@ class Parser {
     }
     if (/[0-9]/.test(c)) return this.number(false);
     if (c === "-" && this.syn.signed && /[0-9]/.test(this.text[start + 1] ?? "")) return this.number(true);
+    if (c === "-" && this.syn.signedWords) return this.negative();
     if (c === this.syn.quote) return this.string();
     if (c === "(") return this.parenthesized();
     if (c === "{" && this.syn.constructs.record !== undefined) return { type: this.syn.constructs.record, value: this.entries(undefined) };
-    if (c === "`" || /[A-Za-z_]/.test(c)) return this.named();
+    if (this.syn.data && (c === "[" || c === "{")) return this.dataLiteral();
+    if (c === "`" || this.at(this.syn.nameAt) !== undefined) return this.named();
     for (const symbol of this.syn.prefixSymbols) {
       if (this.text.startsWith(symbol, start)) {
         this.pos += symbol.length;
@@ -950,8 +1020,71 @@ class Parser {
     const digits = (this.syn.hex ? this.at(HEX_AT) : undefined) ?? (this.at(NUMBER_AT) as string);
     this.pos += digits.length;
     if (!this.syn.numbers) this.stop("This syntax has no numbers.", start, this.pos - start);
+    if (this.syn.decimal !== undefined) return { type: this.syn.decimal.type, value: negative ? `-${digits}` : digits };
     const value = Number(digits);
     return literalDoc(negative ? -value : value);
+  }
+
+  /** This method reads a minus sign before a space or the word of a number, when the profile permits it (D291). */
+  private negative(): Json {
+    const start = this.pos;
+    this.pos += 1;
+    this.skip();
+    if (/[0-9]/.test(this.text[this.pos] ?? "")) {
+      const digits = this.number(false);
+      if (isEnvelope(digits) && this.syn.decimal !== undefined) return { ...digits, value: `-${digits.value as string}` };
+      return literalDoc(typeof digits === "number" ? -digits : Number.NEGATIVE_INFINITY);
+    }
+    const word = this.at(this.syn.nameAt);
+    const value = word === undefined ? undefined : this.syn.words.get(word);
+    if (word === undefined || typeof value !== "number") {
+      const other = this.syn.binary.get("-")?.fixity === "infix" ? " For another value, write 0 - x." : "";
+      return this.stop(`A minus sign is valid only before a number.${other}`, start, 1);
+    }
+    this.pos += word.length;
+    return literalDoc(-value);
+  }
+
+  /**
+   * This method reads a list or a record of data (D291). A record with the shape of a document gets the
+   * envelope `lit`. The kernel reads such a bare record as a document.
+   */
+  private dataLiteral(): Json {
+    const value = this.dataItem();
+    return isEnvelope(value) ? { type: "lit", value } : value;
+  }
+
+  private dataItem(): Json {
+    this.skip();
+    const start = this.pos;
+    const c = this.text[start];
+    if (c === "[" || c === "{") {
+      this.depth += 1;
+      this.reach = Math.max(this.reach, this.depth);
+      if (this.depth > this.syn.maxDepth) this.tooDeep(start, 0);
+      const value = c === "[" ? this.argumentsOf(() => this.dataItem(), "]") : this.dataRecord();
+      this.depth -= 1;
+      return value;
+    }
+    const value = this.term();
+    if (!isScalar(value)) this.stop("Each item of a literal of data is a literal that JSON writes, not a document.", start, this.pos - start);
+    return value;
+  }
+
+  private dataRecord(): Json {
+    const value: Record<string, Json> = {};
+    this.argumentsOf(() => {
+      this.skip();
+      const at = this.pos;
+      const key = this.text[at] === this.syn.quote ? this.string() : undefined;
+      const end = this.pos;
+      this.skip();
+      if (typeof key !== "string" || this.text[this.pos] !== ":") this.stop('Each entry of a record of data is a text, a ":" and a literal.', at, key === undefined ? undefined : end - at);
+      if (Object.hasOwn(value, key)) this.stop(`The record of data has the key ${key} two times.`, at, end - at);
+      this.pos += 1;
+      setOwn(value, key, this.dataItem());
+    }, "}");
+    return value;
   }
 
   private string(): Json {
@@ -1145,12 +1278,15 @@ class Parser {
       const digits = name === undefined ? this.at(DIGITS_AT) : undefined;
       if (name === undefined && digits === undefined) this.stop(this.syn.filter === undefined ? "A name is missing after the dot." : "A name or * is missing after the dot.", this.pos, 0);
       this.pos += (name ?? (digits as string)).length;
-      path.push(name ?? Number(digits));
+      // Digits that a number does not write again stay a text, for example `007` (D291).
+      path.push(name ?? (String(Number(digits)) === digits ? Number(digits) : (digits as string)));
       if (name === undefined) allPlain = false;
     }
     const back = this.pos;
     this.skip();
     if (this.text[this.pos] === "(") {
+      if (this.syn.quoted && path.length > 1) this.stop("The name of a call has no dots. Write the name in backticks.", start, back - start);
+      if (this.syn.quoted && !plain) return this.quotedCall(first, start, back - start);
       if (!allPlain) this.stop("Each key of the name of a call is a plain name.", start, back - start);
       return this.call(path.join("."), start, back - start);
     }
@@ -1237,10 +1373,39 @@ class Parser {
     return value;
   }
 
+  /** This method reads the arguments of an operation in backticks (D291). Such a name selects no form. */
+  private quotedCall(name: string, start: number, nameLength: number): Json {
+    const args = this.argumentsOf(() => this.bound());
+    if (this.syn.ops !== true && !this.syn.ops.has(name)) this.stop(`This syntax has no function ${name}.`, start, nameLength);
+    return { type: ["ops", ...name.split(".")], value: args };
+  }
+
+  /** This method reads the arguments of a form `pairs` (D291): a text and a document in turn. */
+  private pairs(form: Form): Json {
+    const value: Record<string, Json> = {};
+    this.argumentsOf(() => {
+      this.skip();
+      const at = this.pos;
+      const key = this.text[at] === this.syn.quote ? this.string() : undefined;
+      const end = this.pos;
+      this.skip();
+      if (typeof key !== "string" || !this.text.startsWith(this.syn.separator, this.pos)) {
+        this.stop(`The arguments of the form ${form.name} are a text and a document in turn.`, at, key === undefined ? undefined : end - at);
+      }
+      if (form.fields !== undefined && !form.fields.includes(key)) this.stop(`The form ${form.name} has no field ${key}.`, at, end - at);
+      if (Object.hasOwn(value, key)) this.stop(`The form ${form.name} has the field ${key} two times.`, at, end - at);
+      this.pos += this.syn.separator.length;
+      const arg = this.bound();
+      setOwn(value, key, wraps(form, key) ? envelop(this.syn, arg) : arg);
+    });
+    return value;
+  }
+
   private call(written: string, start: number, nameLength: number): Json {
     const name = this.syn.callNames?.get(written.toLowerCase()) ?? written;
     const form = this.syn.forms.get(name);
     if (form?.args === "named") return opDoc(form, this.entries(form));
+    if (form?.args === "pairs") return opDoc(form, this.pairs(form));
     let index = 0;
     const args = this.argumentsOf(() => {
       const key = form?.fields?.[index];
@@ -1478,7 +1643,7 @@ type SubText = (child: unknown, path: readonly Key[], wrapped?: boolean) => Resu
 type Shape =
   | { readonly tag: "text"; readonly text: string }
   | { readonly tag: "op"; readonly op: Op; readonly terms: readonly unknown[] }
-  | { readonly tag: "call"; readonly name: string; readonly args: readonly (readonly [Key, unknown, boolean?, boolean?])[]; readonly named?: boolean }
+  | { readonly tag: "call"; readonly name: string; readonly args: readonly (readonly [Key, unknown, boolean?, boolean?])[]; readonly keys?: "names" | "texts" }
   | { readonly tag: "path"; readonly segments: readonly (string | readonly [Key, unknown])[] }
   | { readonly tag: "bind"; readonly name: string; readonly doc: unknown }
   | { readonly tag: "index"; readonly term: unknown; readonly key: unknown; readonly dot: boolean }
@@ -1515,16 +1680,58 @@ function textOfString(syn: Compiled, value: string): string | undefined {
 }
 
 function textOfNumber(syn: Compiled, value: number): string | undefined {
-  if (!syn.numbers) return wordFor(syn, value);
+  if (!syn.numbers || (syn.decimal !== undefined && Number.isFinite(value))) return wordFor(syn, value);
   const negative = value < 0 || Object.is(value, -0);
   if (negative && !syn.signed) return wordFor(syn, value);
   if (Number.isFinite(value)) return negative ? `-${String(-value)}` : String(value);
-  return wordFor(syn, value) ?? (Number.isNaN(value) ? undefined : negative ? "-1e999" : "1e999");
+  const word = wordFor(syn, value);
+  if (word !== undefined) return word;
+  const positive = negative && syn.signedWords ? wordFor(syn, -value) : undefined;
+  return positive !== undefined ? `-${positive}` : (Number.isNaN(value) || syn.decimal !== undefined ? undefined : negative ? "-1e999" : "1e999");
+}
+
+/** This function gives the text of a number that the document holds as its exact text (D292). */
+function decimalShape(syn: Compiled, value: unknown): Shape {
+  const [, sign, hex] = (typeof value === "string" ? DECIMAL.exec(value) : null) ?? [];
+  if (sign === undefined || (hex !== undefined && !syn.hex)) return none("The value of a decimal is not the text of a number.");
+  if (sign !== "" && !syn.signed) return none("This syntax has no text for a decimal with a minus sign.");
+  return { tag: "text", text: value as string };
 }
 
 function literalShape(syn: Compiled, value: unknown): Shape {
   const text = typeof value === "string" ? textOfString(syn, value) : typeof value === "number" ? textOfNumber(syn, value) : wordFor(syn, value);
   return text === undefined ? none(`This syntax has no text for the literal ${describe(value)}.`) : { tag: "text", text };
+}
+
+/** This function tells if a list or a record is data that JSON writes. A computed value, for example a date, is not. */
+function isData(value: unknown): value is Json {
+  if (Array.isArray(value)) return value.every(isData);
+  return isRecord(value) ? Object.values(value).every(isData) : isScalar(value);
+}
+
+/** This function writes a literal of data (D291). Without texts for each part, it gives `undefined`. */
+function textOfData(syn: Compiled, value: Json): string | undefined {
+  const all = (texts: readonly (string | undefined)[]): string | undefined => (texts.includes(undefined) ? undefined : texts.join(`${syn.separator} `));
+  if (Array.isArray(value)) {
+    const items = all(value.map((item: Json) => textOfData(syn, item)));
+    return items === undefined ? undefined : `[${items}]`;
+  }
+  if (isRecord(value)) {
+    const entries = all(
+      Object.entries(value as Readonly<Record<string, Json>>).map(([key, item]) => {
+        const text = textOfData(syn, item);
+        return text === undefined ? undefined : `${textOfString(syn, key) as string}: ${text}`;
+      }),
+    );
+    return entries === undefined ? undefined : `{${entries}}`;
+  }
+  const literal = literalShape(syn, value);
+  return literal.tag === "text" ? literal.text : undefined;
+}
+
+function dataShape(syn: Compiled, value: unknown): Shape {
+  const text = syn.data && isData(value) ? textOfData(syn, value) : undefined;
+  return text === undefined ? none("This syntax has no text for a list or a record literal.") : { tag: "text", text };
 }
 
 function plainSegment(syn: Compiled, name: string): boolean {
@@ -1569,8 +1776,18 @@ function refShape(syn: Compiled, value: unknown): Shape {
   return segments.every((segment) => typeof segment === "string") ? { tag: "text", text: segments.join("") } : { tag: "path", segments };
 }
 
+/** This function gives the one name of a call (D291). A name that is not plain, and the name of a form, goes in backticks. */
+function quotedCallName(syn: Compiled, keys: readonly Key[]): string | undefined {
+  if (keys.length === 0 || !keys.every((key) => typeof key === "string" && !key.includes("."))) return undefined;
+  const name = keys.join(".");
+  if (syn.ops !== true && !syn.ops.has(name)) return undefined;
+  const plain = syn.callName.test(name) && !syn.forms.has(name) && !syn.opWords.has(name);
+  return plain ? name : quoteName(name);
+}
+
 function callName(syn: Compiled, keys: readonly Key[]): string | undefined {
-  if (keys.length === 0 || !keys.every((key) => typeof key === "string" && NAME.test(key))) return undefined;
+  if (syn.quoted) return quotedCallName(syn, keys);
+  if (keys.length === 0 || !keys.every((key) => typeof key === "string" && syn.callName.test(key))) return undefined;
   // `parse` reads the dots of a call name as field steps, thus a profile without them has no such text (D142).
   if (keys.length > 1 && !syn.fields) return undefined;
   const name = keys.join(".");
@@ -1611,11 +1828,11 @@ function formShape(syn: Compiled, form: Form, value: unknown): Shape | undefined
     const literal = literalShape(syn, data);
     return literal.tag === "text" ? { tag: "text", text: `${form.name}(${literal.text})` } : undefined;
   }
-  if (form.args === "named") {
+  if (form.args === "named" || form.args === "pairs") {
     if (!isRecord(value)) return undefined;
     const keys = Object.keys(value);
     if (form.fields !== undefined && !keys.every((key) => form.fields?.includes(key) === true)) return undefined;
-    return { tag: "call", name: form.name, args: keys.map((key) => [key, value[key], wraps(form, key), form.data.has(key)] as const), named: true };
+    return { tag: "call", name: form.name, args: keys.map((key) => [key, value[key], wraps(form, key), form.data.has(key)] as const), keys: form.args === "named" ? "names" : "texts" };
   }
   if (form.fields === undefined) {
     if (!Array.isArray(value) || value.length < form.min) return undefined;
@@ -1657,7 +1874,7 @@ function opShape(syn: Compiled, key: string, terms: readonly unknown[]): Shape |
 
 /** This function gives the shape of a document: a literal or a reference, an operator, a call, or no text. */
 function shapeOf(syn: Compiled, doc: unknown): Shape {
-  if (!isEnvelope(doc)) return Array.isArray(doc) || isRecord(doc) ? none("This syntax has no text for a list or a record literal.") : literalShape(syn, doc);
+  if (!isEnvelope(doc)) return Array.isArray(doc) || isRecord(doc) ? dataShape(syn, doc) : literalShape(syn, doc);
   if (doc.own !== undefined) return none("This syntax has no text for the own entries of a document.");
   if (doc.name !== undefined) {
     if (syn.bind === undefined) return none("This syntax has no text for the name of a document.");
@@ -1668,13 +1885,14 @@ function shapeOf(syn: Compiled, doc: unknown): Shape {
   if (path === undefined) return none("This syntax has no text for a computed type.");
   const value: unknown = doc.value;
   const key = JSON.stringify(path);
-  if (key === LIT_KEY) return isContainer(value) ? none("This syntax has no text for a list or a record literal.") : literalShape(syn, value);
+  if (key === LIT_KEY) return isContainer(value) ? dataShape(syn, value) : literalShape(syn, value);
   if (key === UNDEFINED_KEY) return literalShape(syn, undefined);
   if (key === NUMBER_KEY) {
     const special = specialNumber(value);
     return special === undefined ? none("The value of ext.number is not valid.") : literalShape(syn, special);
   }
   if (key === REF_KEY) return refShape(syn, value);
+  if (key === syn.decimal?.key) return decimalShape(syn, value);
   const step = Array.isArray(value) ? stepShape(syn, key, value) : undefined;
   if (step !== undefined) return step;
   const op = Array.isArray(value) ? opShape(syn, key, value) : undefined;
@@ -1845,7 +2063,13 @@ function printNode(syn: Compiled, doc: unknown, sub: SubText): Result<string> {
   for (const [key, arg, wrapped, data] of shape.args) {
     const result = data === true ? dataText(syn, arg, [key], sub) : sub(arg, [key], wrapped);
     if (!result.ok) return result;
-    texts.push(shape.named === true ? `${keyText(String(key))}: ${result.value}` : result.value);
+    if (shape.keys === undefined) texts.push(result.value);
+    else if (shape.keys === "names") texts.push(`${keyText(String(key))}: ${result.value}`);
+    else {
+      const text = textOfString(syn, String(key));
+      if (text === undefined) return fail("#VALUE!", "This syntax has no texts for the keys of the form.");
+      texts.push(text, result.value);
+    }
   }
   return ok(`${shape.name}(${texts.join(`${syn.separator} `)})`);
 }
@@ -1901,6 +2125,8 @@ function normalCopy(syn: Compiled, from: unknown, reading: Reading, waiting: Wai
   const named = reading !== "doc" && isRecord(from);
   const plain = named ? from : plainLiteral(from);
   if (plain !== from) return plain;
+  // A profile with literals of data reads a list and a record bare. A record with the shape of a document keeps its `lit`.
+  if (syn.data && !named && isEnvelope(from) && from.name === undefined && from.own === undefined && typeKey(from.type) === LIT_KEY && isContainer(from.value) && !isEnvelope(from.value)) return from.value;
   if (Array.isArray(from)) {
     const into: unknown[] = Array.from({ length: from.length }, () => null);
     for (let index = 0; index < from.length; index += 1) waiting.push({ from: from[index], into, key: String(index), reading: "doc" });
@@ -1946,7 +2172,8 @@ function normalCopy(syn: Compiled, from: unknown, reading: Reading, waiting: Wai
  * Thus `parse(profile, print(profile, doc))` gives `normalForm(profile, doc)` for each document that the profile
  * writes. The function does not know the contracts of a machine, thus it reads each list and each record in a value. The
  * keys of a record that is the value of a document are names. The same is true for the `bind` of the `let` of the profile.
- * The value of a `lit` with a list or a record stays as it is. Use the form to compare documents.
+ * The value of a `lit` with a list or a record stays as it is. With the literals of data of the profile, such a `lit` is the
+ * bare list or record. Use the form to compare documents.
  *
  * The function does not use the stack for the depth. A list or a record in two places has one copy.
  *
@@ -2128,8 +2355,8 @@ function checkLiterals({ profile, syn, report }: ProfileCheck): void {
     const back = parse(profile, word);
     if (!back.ok || !docEquals(back.doc, envelop(syn, literalDoc(value)))) report("word", ["literals", "words", word], word, `The word ${word} does not read as its value.`);
   }
-  for (const value of [0, -1, "a"]) {
-    const shape = literalShape(syn, value);
+  const numbers = syn.decimal === undefined ? [0, -1].map((value) => literalShape(syn, value)) : ["0", "-1"].map((value) => decimalShape(syn, value));
+  for (const shape of [...numbers, literalShape(syn, "a")]) {
     if (shape.tag === "text" && patternAt(syn, shape.text) >= 0) report("pattern", [], shape.text, `The literal ${shape.text} reads as a reference.`);
   }
 }
@@ -2149,7 +2376,7 @@ function formValue(given: SyntaxForm, leaf: Json, field?: string): Json {
   if (args === "literal") return 1;
   if (args === "list") return Array.from({ length: least }, () => leaf);
   const fields = given.fields ?? ["x"];
-  const keys = args === "named" ? [field ?? (fields[0] as string)] : fields.slice(0, Math.max(least, field === undefined ? 0 : fields.indexOf(field) + 1));
+  const keys = args === "named" || args === "pairs" ? [field ?? (fields[0] as string)] : fields.slice(0, Math.max(least, field === undefined ? 0 : fields.indexOf(field) + 1));
   return Object.fromEntries(keys.map((key) => [key, leaf]));
 }
 
