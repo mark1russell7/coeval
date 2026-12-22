@@ -38,6 +38,7 @@ A plan evaluates many times without a trace. `evaluate(machine, doc)` gives the 
 | The static kit | `walk`, `refsOf`, `mapRefs`, `mapDocs`, `check`, `CheckOptions`, `checkWorld`, `WorldIssue`, `WorldOptions` | The documents of a document in linear time, its free references, and its problems before a run, each with its place and its JSON path. A check narrows the capabilities as a run does, and it asks the hook `permits` of the machine. The hook `known` of a machine names the unknown operations. The option `verb` of `check` checks the evaluators and the declared effects of another verb. The option `types` also checks the value types. The option `run` finds a runner that can wait under a parent that cannot wait. `checkWorld` finds each kind without an evaluator for a verb of the language, before a document exists. Its option `types` also finds each bad value type of the machine |
 | The steps of a language | `stepLadder`, `stepOf`, `checkStep`, `isStep`, `stepRank`, `StepLadder`, `StepWalk`, `StepNeed`, `StepReason`, `StepRefusal`, `StepKey` | A ladder of steps as data: each construct of a language needs a step. `stepOf` gives the lowest step of a document with the first node that needs it. `checkStep` refuses a document above the highest step of the host, and the refusal names the needed step (D116) |
 | The effects | `effectsOf`, `checkLatent`, `checkProcedure`, `EffectsOptions`, `ProcedureOptions` | The effects of a document that can reach the host: the declared effects, without the effects that a mask or a rule `only` removes. A host can grant exactly these capabilities. `checkLatent` compares the latent effects that a procedure declares with its body (D27). `checkProcedure` also compares the types of its input and of its result (D340) |
+| The order of steps | `stepsOf`, `dataEdges`, `effectEdges`, `isAllowedOrder`, `layers`, `stepsCommute`, `effectsCommute`, `effectConflicts`, `CommuteRule`, `EffectUse`, `EffectConflict` | The steps of a document as a graph. The field `commutes` of a contract declares which effects commute, thus such steps can change places. `effectConflicts` finds the parts that run at the same time and whose effects do not commute (D298) |
 | The static facts | `factsOf`, `DocFacts`, `StaticRead`, `FactsOptions`, `KindFacts`, `LazyRule` | The reads of a document with a mark for each read under a lazy part, its side, its effects and the marks `pure` and `volatile`. The contracts and the hook `facts` of a machine declare them (D24). The option `verb` names the verb |
 | Trees | `STD_WORLD` (`panel`, `box`), `nearestWalker`, `treeNodeEvaluator` | The decorated tree: each field of a node is an attribute that evaluates on demand, one time in an evaluation. A sibling is a path through the parent, and a cycle gives `#CYCLE!` with its chain. A cycle of `circular` attributes evaluates to a fixed point. A host can keep the memo cells of the attributes between evaluations, by the key of each node in its scope |
 | The formula kit | `formulaMachine`, `FormulaProfile`, `formulaKnown`, `formulaFacts`, `STD_OPS` | The shared constructs `lit`, `ref`, `record`, `list`, `let`, `fn`, `call`, `if`, `and`, `or`, and the namespaces `ops` and `ext`. A profile gives the rules of a language, for example how the errors of two parts combine. A language extends the kit through the merge. An address gives a thing, not its value |
@@ -237,6 +238,61 @@ await kit.emit({ kind: "order.saved", id: "order 7" }); // it sends nothing, and
 | `Reaction`, `ReactionEvent`, `ReactionRun`, `EmitOptions`, `ReactionCounts` | A reaction and an event as data, and the answer of a reaction |
 | `agreeReactions`, `ReactionEngine`, `AgreeReactionsOptions`, `ReactionAgreement` | A harness that compares the reactions of an engine with fresh runs |
 | `REACTION_SPAN`, `REACTION_DURATION`, `REACTION_REPEATS`, `REACTION_FAILURE_EVENT`, `REACTION_ATTRIBUTES` | The names of the telemetry of a run |
+
+## Reactive schedules
+
+The entry `@mark1russell7/coeval/reactive` has schedules on signals. They have the functions and the meaning of `schedule` (D295).
+
+- `pushPullSchedule` marks the readers of a change, and a read then visits only marked nodes. Use it for a view that reads many clean nodes.
+- `pushSchedule` adds `observe` and `flush` (D296). A flush evaluates the changed nodes from the lowest height up, and it gives each listener its new result.
+- The option `signals` takes a library of signals. The default is `versionedSignals()`, the small library of the kernel.
+- A signal of that library inside a value of the host is a read of the node. Call `changeSignals` after a change of such a signal.
+- Each operation with work gives a span and a point through `@opentelemetry/api`.
+
+```ts
+import { STD_MACHINE } from "@mark1russell7/coeval";
+import { pushPullSchedule, pushSchedule } from "@mark1russell7/coeval/reactive";
+
+const cells = pushPullSchedule(STD_MACHINE);
+cells.set("price", { type: "number", value: 20 });
+cells.set("total", { type: "add", value: [{ type: "ref", value: ["world", "price"] }, 5] });
+cells.read("total"); // => { ok: true, value: 25 }
+cells.set("price", { type: "number", value: 30 });
+cells.read("total"); // => { ok: true, value: 35 }
+
+const shown = pushSchedule(STD_MACHINE);
+shown.observe("price", (result) => console.log(result));
+shown.set("price", { type: "number", value: 20 });
+shown.flush(); // The listener gets { ok: true, value: 20 }.
+```
+
+An adapter to a library of signals is a few lines. The tests examine this adapter to `@preact/signals-core` with `agreeSchedule` (D297):
+
+```ts
+import { computed, signal, untracked } from "@preact/signals-core";
+import type { SignalLibrary } from "@mark1russell7/coeval/reactive";
+
+const preact: SignalLibrary = {
+  signal(first) {
+    const held = signal(first);
+    return { get: () => held.value, set: (next) => void (held.value = next) };
+  },
+  computed(code) {
+    const held = computed(code);
+    return { get: () => held.value };
+  },
+  untracked,
+};
+const cells = pushPullSchedule(STD_MACHINE, { signals: preact });
+```
+
+| Name | What it is |
+| --- | --- |
+| `pushPullSchedule`, `ReactiveOptions`, `ReactiveSchedule` | The schedule with dirty marks and a demand |
+| `pushSchedule`, `PushSchedule`, `NodeListener` | The schedule with observers and a flush |
+| `SignalLibrary`, `ReadableSignal`, `WritableSignal` | The port to a library of signals |
+| `versionedSignals` | The library of the kernel |
+| `SCHEDULE_ATTRIBUTES`, `SCHEDULE_DURATION`, `SCHEDULE_FAILURE_EVENT`, `SCHEDULE_OVERFLOW_EVENT` | The names of the telemetry |
 
 ## Versions and proposals
 

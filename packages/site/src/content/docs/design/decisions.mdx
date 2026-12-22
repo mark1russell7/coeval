@@ -268,6 +268,10 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D314 | The property gates of trees use generated tree contracts with circular, collected, generated and forwarded attributes. A test counts the evaluations of each round, and a larger limit changes no value |
 | D315 | Each walk of a host value keeps its own stack: `encodeValue`, the JSON of a tree, the stepper, a language and a merge. A value of 100,000 levels gets its result. |
 | D316 | `prepare` takes the option `regions`. `jsRegions` joins formula documents into one function of generated JavaScript, and a speed gate in CI holds the gain. |
+| D295 | The push-pull schedule of the entry `/reactive` marks the readers of a change, and it runs on a small port to a library of signals (S3d). |
+| D296 | The push schedule evaluates the dirty nodes that the observed nodes need, by height, at a flush (S3e). |
+| D297 | The first outside engine behind the port of `/reactive` is `@preact/signals-core`, as an adapter in the tests (S3). |
+| D298 | The contract of an effect kind declares which effects commute, and `stepsCommute` gives the relation to the functions of the order. An unknown pair keeps its order (S4). |
 
 ## Open
 

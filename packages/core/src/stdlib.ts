@@ -186,6 +186,8 @@ export const STD_WORLD: World = {
       parts: { shape: "record", fields: ["value"] },
       side: "run",
       effects: ["write"],
+      // Two writes to different keys leave the same store in both orders. A write and a line of the log keep their order.
+      commutes: [{ with: "write", apart: ["key"] }],
       summary: "It writes the result of its part to the store, at its key. This is an effect.",
     },
   },

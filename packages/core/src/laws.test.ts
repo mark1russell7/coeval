@@ -55,7 +55,7 @@ import { TREE_SEEDS, generatedTrees, treeDocument } from "./trees.test-support.t
 /*
  * The law tests of the semantics (K93, R7 P4, D37). Each law follows from rules of docs/SEMANTICS.md, and each test
  * examines generated documents and machines. Each law states its conditions, and a test counts the cases that a
- * condition skips. The equations of effects come with S4.
+ * condition skips. The equations of effects are in `commute.test.ts` (S4, D298).
  */
 
 /** The number of documents for each law and configuration. */

@@ -2,8 +2,8 @@ import type { Key } from "./doc.ts";
 import { type Context, type HostThing, type Thing, THING, context as contextOf } from "./deref.ts";
 import { type Failed, type Result, Failure, fail, overflowCount } from "./errors.ts";
 import { type Machine, type Perform, type StopSignal, rootContext } from "./evaluate.ts";
-import { dataEdges } from "./data-edges.ts";
-import { type DurableCounts, type DurableOptions, type Epochs, durable } from "./durable.ts";
+import { type DataNode, dataEdges } from "./data-edges.ts";
+import { type Durable, type DurableCounts, type DurableOptions, type Epochs, durable } from "./durable.ts";
 import type { DocFacts, StaticRead } from "./facts.ts";
 import { type NodeGraph, cycles, deepestFirst } from "./graph.ts";
 import type { Issue } from "./static.ts";
@@ -206,8 +206,55 @@ export function runSide(id: string): Failed {
 }
 
 /** This function gives the error of a node that the schedule does not have. */
-function missing(id: string): Failed {
+export function missing(id: string): Failed {
   return fail("#N/A", `The schedule has no node ${id}.`);
+}
+
+/** The graph of the nodes of a schedule, from the facts of their documents. */
+interface FactsGraph {
+  /** This function gives the edges of the facts of a document. They stay for each facts object, as the facts stay for each document. */
+  readonly edges: (facts: DocFacts) => readonly NodeEdge[];
+  /** This function gives each node with its facts, its side and its edges (SCHED.GRAPH). The map stays the same object in one structure epoch, or in one data epoch with edges through data. */
+  readonly graph: () => ReadonlyMap<string, NodeInfo>;
+}
+
+/**
+ * This function makes the graph of the documents of a schedule. Each schedule of the kernel uses it, thus each one has the
+ * same edges. The function `through` gives the edges of each node through data (SCHED.DATA-EDGES). The map with these
+ * edges stays for one data epoch.
+ */
+export function factsGraph(
+  cache: Durable,
+  docs: ReadonlyMap<string, unknown>,
+  through?: (nodes: ReadonlyMap<string, DataNode>) => ReadonlyMap<string, readonly NodeEdge[]>,
+): FactsGraph {
+  const kept = new WeakMap<DocFacts, readonly NodeEdge[]>();
+  let nodes: { readonly structure: number; readonly data: number; readonly map: ReadonlyMap<string, NodeInfo> } | undefined;
+  const edges = (facts: DocFacts): readonly NodeEdge[] => {
+    let found = kept.get(facts);
+    if (found === undefined) {
+      found = edgesOf(facts);
+      kept.set(facts, found);
+    }
+    return found;
+  };
+  return {
+    edges,
+    graph() {
+      const { structure, data } = cache.epochs;
+      if (nodes?.structure === structure && (through === undefined || nodes.data === data)) return nodes.map;
+      const map = new Map<string, NodeInfo>();
+      for (const [id, doc] of docs) {
+        const facts = cache.facts(doc);
+        map.set(id, { id, doc, facts, side: facts.side, edges: edges(facts) });
+      }
+      if (through !== undefined) {
+        for (const [id, found] of through(map)) map.set(id, { ...(map.get(id) as NodeInfo), edges: found });
+      }
+      nodes = { structure, data, map };
+      return map;
+    },
+  };
 }
 
 /** The walk of a data epoch (D139): the result of each node that the walk finished, and the root `world` of the walk. */
@@ -291,12 +338,20 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
   const { context: given, selfOf, dataEdges: throughData = false, ...cacheOptions } = options;
   const cache = durable(machine, cacheOptions);
   const docs = new Map<string, unknown>();
-  const edges = new WeakMap<DocFacts, readonly NodeEdge[]>();
   let base: Context = given ?? contextOf();
   let now: Epoch | undefined;
-  let nodes: { readonly structure: number; readonly data: number; readonly map: ReadonlyMap<string, NodeInfo> } | undefined;
   // The search of the edges through data keeps what it knows of the documents for one machine.
   let search = throughData ? dataEdges(machine, options.declaredType) : undefined;
+  const { edges: edgesFrom, graph } = factsGraph(
+    cache,
+    docs,
+    search === undefined
+      ? undefined
+      : (nodes) => {
+          const shared = current().context;
+          return (search as NonNullable<typeof search>)(nodes, (id) => contextFor(id, shared));
+        },
+  );
 
   // The nodes in evaluation, in the order of their demands. The top of the stack is the node whose read demands.
   const stack: string[] = [];
@@ -336,16 +391,6 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
       size += 1;
     }
     return size;
-  };
-
-  /** This function gives the edges of the facts of a document. They stay for each facts object, as the facts stay for each document. */
-  const edgesFrom = (facts: DocFacts): readonly NodeEdge[] => {
-    let found = edges.get(facts);
-    if (found === undefined) {
-      found = edgesOf(facts);
-      edges.set(facts, found);
-    }
-    return found;
   };
 
   /** This function gives the edges of a node, for the walk of a demand. A known node, a missing node and a node on the run side need no walk. */
@@ -681,23 +726,6 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     const values = new Map<string, Result>();
     now = { context: rooted(worldOf(values, demand)), values };
     return now;
-  };
-
-  /** This function gives the graph of the epoch, for the host and for a demand with the edges through data. */
-  const graph = (): ReadonlyMap<string, NodeInfo> => {
-    const { structure, data } = cache.epochs;
-    if (nodes?.structure === structure && (search === undefined || nodes.data === data)) return nodes.map;
-    const map = new Map<string, NodeInfo>();
-    for (const [id, doc] of docs) {
-      const facts = cache.facts(doc);
-      map.set(id, { id, doc, facts, side: facts.side, edges: edgesFrom(facts) });
-    }
-    if (search !== undefined) {
-      const shared = current().context;
-      for (const [id, found] of search(map, (node) => contextFor(node, shared))) map.set(id, { ...(map.get(id) as NodeInfo), edges: found });
-    }
-    nodes = { structure, data, map };
-    return map;
   };
 
   const changed = (structure: boolean): void => {
