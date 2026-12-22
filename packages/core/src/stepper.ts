@@ -1,12 +1,13 @@
-import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, isEnvelope, isRecord, typeName } from "./doc.ts";
+import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, firstRepeat, isEnvelope, isKey, isRecord, typeName } from "./doc.ts";
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
 import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
-import { type Effect, type EvalInput, type Machine, type Part, type Perform, WORK_LIMIT, intersectCaps, makeContext, permits, placeText, workFailure } from "./evaluate.ts";
+import { type Effect, type EvalInput, type Machine, type Part, type Perform, RUNNING, counting, intersectCaps, makeContext, narrow, overWork, permits, placeText } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
 import type { World } from "./ladder.ts";
 import { pathMatches } from "./parts.ts";
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
 import { STD_EVALUATORS } from "./stdlib.ts";
+import { isThenable, unread } from "./waits.ts";
 import { type CapsRule, type Kind, type Shape, type WorldEntry, isAlias, isKind, isNamespace } from "./world.ts";
 
 /**
@@ -176,9 +177,7 @@ interface Program {
   before: number;
   /** The count of the applications at the last call of host code. */
   applying: number;
-  /** The most work of one evaluation (WORK.LIMIT). */
-  readonly maxWork: number;
-  /** The work of the evaluation: one point for each application of a closure (WORK.LIMIT). */
+  /** The work of the evaluation between two entries: one point for each application of a closure (WORK.LIMIT). */
   work: number;
   /** `true` after the end of the evaluation. Then each application from the host starts a new count (WORK.AFTER). */
   ended: boolean;
@@ -238,11 +237,6 @@ function keysOf(type: TypeRef): readonly Key[] | undefined {
   if (Array.isArray(type)) return type as readonly Key[];
   const steps = (type as { readonly value: readonly unknown[] }).value.slice(1);
   return steps.every(isKey) ? (steps as readonly Key[]) : undefined;
-}
-
-/** A key is a text, or a whole number from 0. */
-function isKey(step: unknown): step is Key {
-  return typeof step === "string" || (typeof step === "number" && Number.isInteger(step) && step >= 0);
 }
 
 /** The judgment 2: the lookup of a kind, with the rules K-FALLBACK to K-NOT-A-KIND. */
@@ -333,20 +327,48 @@ function split(shape: Shape | undefined, value: Json): { readonly slots: readonl
   };
   const term = (of: string | undefined): Shape => (of === undefined ? { shape: "term" } : { shape: "term", of });
   const listData = (items: readonly (Json | typeof PART)[]): Json => (items.every((item) => item === PART) ? null : items.map((item) => (item === PART ? null : item)));
-  const deep = (item: Json, path: readonly Key[], of: string | undefined): Json | typeof PART => {
-    if (isEnvelope(item)) return slot(item, path, of, false);
-    const before = slots.length;
-    if (Array.isArray(item)) {
-      const items = (item as readonly Json[]).map((child, index) => deep(child, [...path, index], of));
-      return slots.length === before ? item : listData(items);
+  // SHAPE.DEEP-STACK: the frames of this function are a list, thus the depth of the value has no limit.
+  const deep = (root: Json, path: readonly Key[], of: string | undefined): Json | typeof PART => {
+    if (isEnvelope(root)) return slot(root, path, of, false);
+    if (!Array.isArray(root) && !isRecord(root)) return root;
+    const frameOf = (item: Json, at: readonly Key[] | undefined) => {
+      const keys: readonly Key[] = Array.isArray(item) ? item.map((_, index) => index) : Object.keys(item as object);
+      return { item, key: at?.[0], keys, before: slots.length, kept: [] as (Json | typeof PART)[] };
+    };
+    const frames = [frameOf(root, undefined)];
+    const inside = new Set<Json>([root]);
+    for (;;) {
+      const top = frames[frames.length - 1] as (typeof frames)[number];
+      const { item, keys, kept } = top;
+      const key = keys[kept.length];
+      if (key !== undefined) {
+        const child = (item as Readonly<Record<Key, Json>>)[key] as Json;
+        const place = (): Key[] => [...path, ...frames.slice(1).map((frame) => frame.key as Key), key];
+        if (isEnvelope(child)) kept.push(slot(child, place(), of, false));
+        else if (Array.isArray(child) || isRecord(child)) {
+          if (inside.has(child)) throw new Bad("The value holds itself.", place());
+          inside.add(child);
+          frames.push(frameOf(child, [key]));
+        } else kept.push(child);
+        continue;
+      }
+      frames.pop();
+      inside.delete(item);
+      let done: Json = item;
+      if (slots.length > top.before) {
+        if (Array.isArray(item)) done = listData(kept);
+        else {
+          const out: Record<string, unknown> = {};
+          keys.forEach((name, index) => {
+            if (kept[index] !== PART) setField(out, name as string, kept[index]);
+          });
+          done = out as Json;
+        }
+      }
+      const parent = frames[frames.length - 1];
+      if (parent === undefined) return done;
+      parent.kept.push(done);
     }
-    if (!isRecord(item)) return item;
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(item)) {
-      const kept = deep(item[key] as Json, [...path, key], of);
-      if (kept !== PART) setField(out, key, kept);
-    }
-    return slots.length === before ? item : (out as Json);
   };
   const walk = (spec: Shape | undefined, item: Json, path: readonly Key[]): Json | typeof PART => {
     if (spec === undefined || spec.shape === "none") return item;
@@ -363,12 +385,11 @@ function split(shape: Shape | undefined, value: Json): { readonly slots: readonl
     if (spec.shape === "list") {
       if (!Array.isArray(item)) throw new Bad("The value must be a list.", path);
       const list = item as readonly Json[];
-      if (spec.distinct === true) {
-        const twice = list.findIndex((child, index) => list.slice(0, index).some((before) => docEquals(before, child)));
-        if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
-      }
       const each = spec.item ?? term(spec.of);
       const items = list.map((child, index) => walk(each, child, [...path, index]));
+      // The shape of each item comes first: an item of a wrong shape is the first fault (SHAPE.DISTINCT).
+      const twice = spec.distinct === true ? firstRepeat(list) : -1;
+      if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
       return isDataShape(each) ? item : listData(items);
     }
     if (!isRecord(item)) throw new Bad("The value must be a record.", path);
@@ -445,8 +466,7 @@ function capsOf(rules: readonly CapsRule[] | undefined, path: readonly Key[], ca
 /** H-CONTEXT: the context of a part. */
 function contextOf(site: Site, slot: Slot, given: Context | undefined): Context {
   const parent = site.ctx;
-  const narrow = (context: Context): Context => (context.caps.every((cap) => permits(parent.caps, cap)) ? context : { ...context, caps: intersectCaps(parent.caps, context.caps) });
-  const base = given === undefined || given === parent ? parent : narrow(given);
+  const base = given === undefined ? parent : narrow(parent, given);
   const caps = capsOf(site.rules, slot.path, base.caps);
   return caps === base.caps ? base : { ...base, caps };
 }
@@ -587,8 +607,8 @@ function apply(p: Program, c: Configuration, target: unknown, args: readonly unk
   const limit = Math.ceil(p.maxDepth / 4);
   if (c.applying >= limit) return back(c, callTooDeep(limit));
   // WORK.LIMIT: each application counts one point, after the clock of its depth.
-  p.work += 1;
-  if (p.work > p.maxWork) return back(c, { ok: false, error: workFailure(p.maxWork) });
+  const over = overWork(1);
+  if (over !== undefined) return back(c, { ok: false, error: over });
   const frame: Frame = { f: "return", place: closure.place.concat(closure.body.path) };
   pushed(c, frame);
   const start = enter(c, { at: NO_KEYS }, closure.site, closure.body, scopeOf(closure, args));
@@ -603,16 +623,24 @@ function scopeOf(closure: Closure, args: readonly unknown[]): Context {
   return { ...ctx, names: scope };
 }
 
+/** WORK.AFTER: this function starts an entry from the host. After the end of the evaluation, the count starts again. */
+function entered<T>(p: Program, step: () => T): T {
+  if (p.ended) p.work = 0;
+  return counting(p, p.machine, step);
+}
+
 /** This function makes the host function of a closure. A host calls it, thus it runs a nested stepper. */
 function hostClosure(p: Program, value: object, closure: Closure): unknown {
   const known = p.hosts.get(value);
   if (known !== undefined) return known;
   const fn = (...args: readonly unknown[]): unknown => {
+    // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
+    if (RUNNING.machine === undefined) return entered(p, () => fn(...args));
     const limit = Math.ceil(p.maxDepth / 4);
     if (p.applying >= limit) throw new Failure(callTooDeep(limit).error);
-    // WORK.AFTER: after the end of the evaluation, each application from the host starts a new count.
-    p.work = (p.ended && p.applying === 0 ? 0 : p.work) + 1;
-    if (p.work > p.maxWork) throw new Failure(workFailure(p.maxWork));
+    // WORK.CALLER: the point goes to the evaluation that runs, also when another evaluation made the closure.
+    const over = overWork(1);
+    if (over !== undefined) throw new Failure(over);
     // Host code in the nested stepper writes the count of the applications, thus the call puts back the count of its start.
     const before = p.applying;
     p.applying += 1;
@@ -911,7 +939,8 @@ function construct(p: Program, c: Evaluating, name: string, doc: Envelope, keys:
 function nested(p: Program, c: Configuration, site: Site, slot: Slot, given?: Context): Result {
   const stack: Frame[] = [{ f: "base", place: placeOf(c.stack).concat(slot.path) }];
   const start: Configuration = { mode: "resume", result: ok(null), stack, applying: p.applying, marked: c.marked };
-  const end = drive(p, enter(start, { at: NO_KEYS }, site, slot, given));
+  const steps = (): ReturnType<typeof drive> => drive(p, enter(start, { at: NO_KEYS }, site, slot, given));
+  const end = RUNNING.machine === undefined ? entered(p, steps) : steps();
   return end.result.ok ? ok(forHost(p, end, end.result.value)) : end.result;
 }
 
@@ -946,12 +975,12 @@ function answer(perform: Perform | undefined, effect: Effect, place: readonly Ke
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return ok(given);
   } catch (error) {
     if (error instanceof Failure) return placed({ ok: false, error: error.error }, place);
     return fail("#CALC!", `The host failed the effect ${effect.kind}: ${describe(error)}`, { place, cause: error });
   }
-  if (!(given instanceof Promise)) return ok(given);
-  void given.catch(() => undefined);
+  unread(given);
   return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
 }
 
@@ -1160,7 +1189,6 @@ function programOf(machine: Machine, options: StepperOptions): Program {
     counts: new Map(),
     before: 0,
     applying: 0,
-    maxWork: machine.maxWork ?? WORK_LIMIT,
     work: 0,
     ended: false,
   };
@@ -1205,7 +1233,7 @@ export function stepperNext(machine: Machine, configuration: Configuration, opti
   for (const [at, count] of Object.entries(configuration.counts ?? {})) p.counts.set(at, count);
   // A list of effects from the host holds the earlier effects. Without it, the configuration holds their number.
   p.before = options.effects === undefined ? (configuration.effected ?? 0) : 0;
-  const next = advance(p, { ...configuration, stack });
+  const next = counting(p, machine, () => advance(p, { ...configuration, stack }));
   const effected = p.before + p.effects.length;
   return {
     ...next,
@@ -1303,7 +1331,10 @@ export function decodeConfiguration(data: Json): Configuration {
  * This function evaluates a document with an explicit stack (K95, D158). It gives the result of `reference` for each
  * document of the kernel and the formula kit (AGREE.STEPPER). The nesting of a document does not use the stack of the
  * host (STEPPER.DEEP). A host evaluator is opaque: one step starts it, and each of its handles starts a nested
- * stepper. The stepper does no effects and no runs.
+ * stepper.
+ *
+ * An effect of a host evaluator gets the answer of the mock `perform` of the options, or its payload, as in `reference`. The
+ * effect goes in the list `effects` (STEPPER.EFFECT). The stepper has no runners and no runs: a runner gives `#NOEVAL`.
  *
  * @param machine - The world, the evaluators and the other code.
  * @param doc - The document.
@@ -1314,7 +1345,7 @@ export function decodeConfiguration(data: Json): Configuration {
 export function stepper(machine: Machine, doc: unknown, context: Context = makeContext(), options: StepperOptions = {}): Result {
   const p = programOf(machine, options);
   try {
-    const end = drive(p, stepperStart(machine, doc, context, options));
+    const end = counting(p, machine, () => drive(p, stepperStart(machine, doc, context, options)));
     p.ended = true;
     return end.result.ok ? ok(forHost(p, end, end.result.value)) : end.result;
   } catch (error) {

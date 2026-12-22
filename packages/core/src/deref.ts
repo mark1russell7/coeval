@@ -731,6 +731,14 @@ export function followCount(): number {
   return follows;
 }
 
+/** The value of a navigator without `adopt`: the thing itself. A function of the module, thus a resolution makes no closure for it. */
+const asThing = (value: unknown): Thing => value;
+
+/** This function gives the failure of a resolution, with the hops before it. */
+function failedAfter(hops: readonly Hop[], code: ResolveCode | ErrorCode, reason: string): Resolution {
+  return { ok: false, code, reason, hops };
+}
+
 /**
  * This function resolves a path with the full algorithm of `resolve`.
  *
@@ -743,19 +751,18 @@ export function followCount(): number {
  */
 function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], hops: Hop[] | undefined, known: KnownWalkers | undefined): Resolution {
   const done = hops ?? NO_HOPS;
-  const failed = (code: ResolveCode | ErrorCode, reason: string): Resolution => ({ ok: false, code, reason, hops: done });
   let collapses = 0;
   // The references whose paths are in evaluation. A reference that is in this list again closes a cycle.
   let open: object[] | undefined;
-  const adopt = nav.adopt ?? ((value: unknown): Thing => value);
+  const adopt = nav.adopt ?? asThing;
 
   const collapse = (thing: Thing): Resolution => {
     let here = thing;
     if (nav.plain === true) return { ok: true, thing: here, hops: done };
     while (isRef(here)) {
-      if (open?.includes(here) === true) return failed("#CYCLE!", "The references form a cycle.");
+      if (open?.includes(here) === true) return failedAfter(done, "#CYCLE!", "The references form a cycle.");
       collapses += 1;
-      if (collapses > MAX_COLLAPSE) return failed("#CYCLE!", CHAIN_REASON);
+      if (collapses > MAX_COLLAPSE) return failedAfter(done, "#CYCLE!", CHAIN_REASON);
       open ??= opened();
       open.push(here);
       const inner = walk(here.value, undefined);
@@ -770,10 +777,10 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
   const walk = (steps: readonly unknown[], walkers: KnownWalkers | undefined): Resolution => {
     const root = steps[0];
     if (typeof root !== "string" || !(ROOTS as readonly string[]).includes(root)) {
-      return failed("#REF!", `A path starts with a root: ${ROOTS.join(", ")}.`);
+      return failedAfter(done, "#REF!", `A path starts with a root: ${ROOTS.join(", ")}.`);
     }
     if (nav.roots !== undefined && !(nav.roots as readonly string[]).includes(root)) {
-      return failed("#REF!", `The root ${root} is not open here. The open roots are ${nav.roots.join(", ")}.`);
+      return failedAfter(done, "#REF!", `The root ${root} is not open here. The open roots are ${nav.roots.join(", ")}.`);
     }
     let here: Thing = adopt(ctx[root as Root]);
     hops?.push({ step: root, thing: here, by: "root" });
@@ -785,7 +792,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
       if (isHostThing(here) && here.resolve !== undefined && keysFrom(steps, index)) {
         const keys = steps.slice(index) as readonly Key[];
         const reached = here.resolve(keys);
-        if (reached === undefined) return failed("#N/A", `The path ${keys.join(".")} reaches nothing.`);
+        if (reached === undefined) return failedAfter(done, "#N/A", `The path ${keys.join(".")} reaches nothing.`);
         const thing = adopt(reached.thing);
         hops?.push({ step: keys as readonly Json[], thing, by: "own" });
         return collapse(thing);
@@ -793,15 +800,15 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
       if (isKey(step)) {
         const reached = derefStep(nav, here, step);
         if (reached === undefined) {
-          if (root === "names" && index === 1) return failed("#NAME?", `The context has no name ${String(step)}.`);
-          return failed("#N/A", `The step ${String(step)} reaches nothing.`);
+          if (root === "names" && index === 1) return failedAfter(done, "#NAME?", `The context has no name ${String(step)}.`);
+          return failedAfter(done, "#N/A", `The step ${String(step)} reaches nothing.`);
         }
         here = adopt(reached.thing);
         hops?.push({ step, thing: here, by: reached.by });
       } else {
         const given = walkers?.[index];
         const walker = given === undefined ? walkerOf(nav, step) : (given ?? undefined);
-        if (walker === undefined) return failed("#STEP?", "A step is a key, or a document of a kind with the verb step.");
+        if (walker === undefined) return failedAfter(done, "#STEP?", "A step is a key, or a document of a kind with the verb step.");
         const envelope = step as Envelope;
         const { deref, has } = walkSteps(nav);
         // A resolution without a record of hops gives no `visit`, thus a walker records nothing (HOP.EACH-STEP).
@@ -810,7 +817,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
             ? { data: envelope.value, here, context: ctx, deref, has }
             : { data: envelope.value, here, context: ctx, deref, has, visit: (key, thing) => hops.push({ step: key, thing, by: "step" }) },
         );
-        if (!result.ok) return failed(result.code ?? "#N/A", result.reason);
+        if (!result.ok) return failedAfter(done, result.code ?? "#N/A", result.reason);
         here = adopt(result.thing);
         hops?.push({ step: envelope as Json, thing: here, by: "step" });
       }
@@ -821,7 +828,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
     return { ok: true, thing: here, hops: done };
   };
 
-  if (path.length === 0) return failed("#REF!", "A path has at least one step: its root.");
+  if (path.length === 0) return failedAfter(done, "#REF!", "A path has at least one step: its root.");
   return walk(path, known);
 }
 

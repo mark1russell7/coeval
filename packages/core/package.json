@@ -12,6 +12,7 @@
     "./reactions": "./src/reactions.ts",
     "./reactive": "./src/reactive.ts",
     "./versions": "./src/versions.ts",
+    "./tune": "./src/tune.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -92,11 +93,15 @@
         "types": "./build/versions.d.ts",
         "default": "./build/versions.js"
       },
+      "./tune": {
+        "types": "./build/tune.d.ts",
+        "default": "./build/tune.js"
+      },
       "./package.json": "./package.json"
     }
   },
   "dependencies": {
-    "@mark1russell7/collections": "^0.12.0",
+    "@mark1russell7/collections": "^0.12.8",
     "@mark1russell7/optional": "^1.7.0",
     "@mark1russell7/rigor-generators": "^0.2.0",
     "@mark1russell7/rigor-statistics": "^0.2.0",

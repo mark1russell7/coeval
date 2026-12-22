@@ -18,6 +18,7 @@ import {
   formulaMachine,
   mergeMachines,
   ok,
+  prepare,
   reference,
   stepper,
   stepperNext,
@@ -162,6 +163,8 @@ describe("the judgments that the stepper reads itself", () => {
     ["a list with a bad item", { shape: "list", item: { shape: "text" } }, ["a", 1]],
     ["not a list", { shape: "list", of: "lit" }, 1],
     ["a list twice", { shape: "list", of: "lit", distinct: true }, [1, 1]],
+    ["a list twice with a bad item after it", { shape: "list", item: { shape: "text" }, distinct: true }, ["a", "a", 1]],
+    ["a list of data twice", { shape: "list", item: { shape: "none" }, distinct: true }, [{ a: [1] }, { a: [2] }, { a: [1] }]],
     ["a list of terms", { shape: "list", of: "lit" }, [1, 2]],
     ["a map", { shape: "map", of: "lit" }, { a: 1, b: 2 }],
     ["not a record", { shape: "map", of: "lit" }, 1],
@@ -171,6 +174,7 @@ describe("the judgments that the stepper reads itself", () => {
     ["a rest", { shape: "record", fields: { a: { shape: "text" } }, rest: { shape: "term", of: "lit" } }, { a: "x", b: 1 }],
     ["deep values", { shape: "deep", of: "lit" }, { a: [{ type: "lit", value: 1 }, 2], b: 3 }],
     ["deep data", { shape: "deep", of: "lit" }, { a: [1] }],
+    ["deep lists with and without a part", { shape: "deep" }, [[[{ type: "lit", value: 1 }], [{ type: "lit", value: 2 }, 3]], [], { a: { b: { type: "lit", value: 4 }, c: 5 }, d: {} }]],
     ["permitted kinds", { shape: "term", kinds: [["lit"]] }, { type: "lit", value: 1 }],
     ["other kinds", { shape: "term", kinds: [["k"]] }, { type: "lit", value: 1 }],
     ["a bare part of a kind", { shape: "term", kinds: [["k"]] }, 1],
@@ -178,6 +182,24 @@ describe("the judgments that the stepper reads itself", () => {
     it("[STEPPER.SPLIT] the document gives the parts and the errors of the reference", () => {
       same(shaped(parts), { type: "k", value: data });
     });
+  });
+
+  it("[STEPPER.SPLIT] a deep value of 100,000 levels and a deep value in itself split as in the reference (SHAPE.DEEP-STACK)", () => {
+    const count = (input: EvalInput): Result => ok(input.parts.map((part) => part.path.length));
+    const machine = { ...shaped({ shape: "deep" }), evaluators: { show: count } } as Machine;
+    let tower: Json = { type: "lit", value: 1 };
+    for (let index = 0; index < 100000; index += 1) tower = [tower];
+    const ring: Json[] = [1];
+    ring.push({ a: ring });
+    for (const [data, expected] of [
+      [tower, ok([100000])],
+      [ring, { ok: false, error: { code: "#VALUE!", reason: "The value holds itself. (at 1.a) The kind is k." } }],
+    ] as const) {
+      const doc = { type: "k", value: data };
+      expect(reference(machine, doc, context())).toMatchObject(expected);
+      expect(stepper(machine, doc, context())).toMatchObject(expected);
+      expect(prepare(machine, doc).evaluate(context())).toMatchObject(expected);
+    }
   });
 
   const looked = {

@@ -239,6 +239,13 @@ describe("the obligations of host code", () => {
     expect(conforms(machineWith({ ping: { verbs: { eval: "ping" }, effects: "type" } }, { ping }), "ping")).toEqual([]);
     const pong: EvalFn = ({ effect }) => effect("pong", 1);
     expect(obligations(conforms(machineWith({ ping: { verbs: { eval: "pong" }, effects: "type" } }, { pong }), "pong"))).toEqual(["C2"]);
+    // A key with a dot is one key (CAP.KEYS): the declaration fs.read does not cover the keys fs and read.json.
+    const reads: EvalFn = ({ effect }) => effect(["fs", "read.json"], 1);
+    const wider = conforms(machineWith({ reads: { verbs: { eval: "reads" }, effects: ["fs.read"] } }, { reads }), "reads");
+    expect(obligations(wider)).toEqual(["C2"]);
+    expect(wider[0]?.reason).toBe('The code causes the effect ["fs","read.json"], and the contract of reads declares the capabilities fs.read.');
+    expect(obligations(conforms(machineWith({ reads: { verbs: { eval: "reads" }, effects: ["fs.read.json"] } }, { reads }), "reads"))).toEqual(["C2"]);
+    expect(conforms(machineWith({ reads: { verbs: { eval: "reads" }, effects: [["fs", "read.json"]] } }, { reads }), "reads")).toEqual([]);
     // For another verb, the entry of the verb in verbEffects is the declaration (VERB.EFFECTS).
     const saying = (says: readonly string[]): Kind => ({ verbs: { say: "noisy" }, parts: { shape: "list" }, verbEffects: { say: says } });
     expect(obligations(conforms(machineWith({ noisy: saying([]) }, { noisy }), "noisy", { verb: "say" }))).toEqual(["C2"]);

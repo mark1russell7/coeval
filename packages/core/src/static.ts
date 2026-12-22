@@ -4,7 +4,7 @@ import { answerOf, ask } from "./ladder.ts";
 import { type NameCount, type PartSlot, ScopeLayer, partsOf, rulesCover } from "./parts.ts";
 import { type Cap, type Context, type Root, ROOTS, context, isRef, walkerOf, worldThing } from "./deref.ts";
 import type { ErrorCode } from "./errors.ts";
-import { type Machine, partCaps, partGrants, permits, waitedReason } from "./evaluate.ts";
+import { type Machine, capKeys, capText, partCaps, partGrants, permits, waitedReason } from "./evaluate.ts";
 import type { ValueType } from "./types.ts";
 import { type RootTypes, type TypeNode, type Typed, machineTypeIssues, typePass } from "./typing.ts";
 import { cycleIssues } from "./instances.ts";
@@ -829,9 +829,9 @@ function hookEffects(v: DocVisit, verb: string, machine: Machine | undefined, na
  * This function gives the keys of a declaration of effects at a visit (D27). The text `"type"` gives the type of the
  * document after each alias.
  */
-export function effectKeys(v: DocVisit, effects: "type" | readonly string[]): readonly (readonly Key[])[] {
+export function effectKeys(v: DocVisit, effects: "type" | readonly Cap[]): readonly (readonly Key[])[] {
   if (effects.length === 0) return NO_EFFECTS;
-  return effects === "type" ? [v.typePath ?? []] : effects.map((kind) => kind.split("."));
+  return effects === "type" ? [v.typePath ?? []] : effects.map(capKeys);
 }
 
 /**
@@ -867,7 +867,7 @@ export function permitsOf(machine: Machine): (caps: readonly Cap[], kind: readon
  * reason names the nearest such kind.
  */
 function capReason(v: DocVisit, kind: readonly Key[], allowed: (caps: readonly Cap[], kind: readonly Key[]) => boolean): string {
-  const text = kind.join(".");
+  const text = capText(kind);
   for (let up = v.parent; up !== undefined; up = up.parent) {
     if (up.caps !== undefined && allowed(up.caps, kind)) {
       return `The capabilities do not permit the effect ${text} here. The kind ${typeName(up.doc.type)} around it narrows them for its parts.`;
@@ -1439,11 +1439,21 @@ export function atStepOf(kind: Kind, kindText: string, data: unknown): AtStep {
   return { kind: "exact", attr, key: given.key, equation: rule.equation, params: rule.params, names: given.names };
 }
 
-/** This function tells if a value holds a document. A document in the data of a step can be a part, thus only the run knows its value. */
+/**
+ * This function tells if a value holds a document. A document in the data of a step can be a part, thus only the run
+ * knows its value. The function keeps its own stack, and it visits each list and each record one time.
+ */
 function holdsDocument(value: unknown): boolean {
-  if (isEnvelope(value)) return true;
-  if (Array.isArray(value)) return value.some(holdsDocument);
-  return isRecord(value) && Object.values(value).some(holdsDocument);
+  const todo = [value];
+  const seen = new Set<unknown>();
+  while (todo.length > 0) {
+    const item = todo.pop();
+    if (isEnvelope(item)) return true;
+    if ((!Array.isArray(item) && !isRecord(item)) || seen.has(item)) continue;
+    seen.add(item);
+    for (const child of Object.values(item)) todo.push(child);
+  }
+  return false;
 }
 
 /** The self of the root of a walk for the checks of attributes: the node of an equation, and the function for its reads. */
@@ -1581,7 +1591,7 @@ function checkAll(
         // In a run, the host does each effect, thus an evaluator cannot cause one.
         const first = declared[0];
         if (!runner && first !== undefined) {
-          push({ code: "#CALC!", place: v.place, reason: `The effect ${first.join(".")} needs a runner: in a run, the host does each effect.`, at: v.at });
+          push({ code: "#CALC!", place: v.place, reason: `The effect ${capText(first)} needs a runner: in a run, the host does each effect.`, at: v.at });
         }
       }
       const isPath = isRef(v.doc);

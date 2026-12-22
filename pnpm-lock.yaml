@@ -222,7 +222,7 @@ importers:
   packages/core:
     dependencies:
       '@mark1russell7/collections':
-        specifier: ^0.12.0
+        specifier: ^0.12.8
         version: 0.12.8(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
       '@mark1russell7/optional':
         specifier: ^1.7.0
@@ -239,7 +239,7 @@ importers:
     devDependencies:
       '@mark1russell7/algebra':
         specifier: ^0.9.18
-        version: 0.9.18(zod@4.6.7)
+        version: 0.9.19(zod@4.6.7)
       '@mark1russell7/board':
         specifier: ^0.2.0
         version: 0.2.2(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
@@ -527,7 +527,7 @@ importers:
     dependencies:
       '@mark1russell7/algebra':
         specifier: ^0.9.18
-        version: 0.9.18(zod@4.6.7)
+        version: 0.9.19(zod@4.6.7)
       '@mark1russell7/coeval':
         specifier: workspace:*
         version: link:../core
@@ -1661,8 +1661,8 @@ packages:
       zod:
         optional: true
 
-  '@mark1russell7/algebra@0.9.18':
-    resolution: {integrity: sha512-YqBJPZwqIPW7kHdpH91ABZj1Sn6rPv2DjJ6CkHdkLTOLfUERcIcb994n1lAib/AQ5kYZoDAfTYooUQ9WwFEF+A==}
+  '@mark1russell7/algebra@0.9.19':
+    resolution: {integrity: sha512-970K0pDmIZP09L4Ej7izMq45SyK3DnlkcPvRR9nGYvlkRaiFU1/dgl+ZQoZGLHCN8+1CH+j65q3G859+kZa1lg==}
     engines: {node: '>=22.19'}
     peerDependencies:
       zod: ^4.1.0
@@ -1829,6 +1829,15 @@ packages:
 
   '@mark1russell7/quantity@0.5.4':
     resolution: {integrity: sha512-EPjGAKNre1SWiXnvK+V41FIK30r4wi9jogJUZVRLcwpG2chMHKmw3B2UvIYf8yjIqagr3xOHfcopdwsOZ06rKA==}
+    engines: {node: '>=22.19'}
+    peerDependencies:
+      zod: ^4.1.0
+    peerDependenciesMeta:
+      zod:
+        optional: true
+
+  '@mark1russell7/quantity@0.6.0':
+    resolution: {integrity: sha512-odFbo7DYOdXNb2P10a7rPs4Q68+1Ojq8dEi8gR8VFcw5MVGI2C5gDZFzEjTmyO9bWwA0tzpW9IFuMVI5ikz9Og==}
     engines: {node: '>=22.19'}
     peerDependencies:
       zod: ^4.1.0
@@ -2804,8 +2813,8 @@ packages:
   character-reference-invalid@2.0.1:
     resolution: {integrity: sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw==}
 
-  chardet@2.2.0:
-    resolution: {integrity: sha512-rddelWYNPRrXq6PtNEN2S3f6t9ILzvqaN5pVgi4kqt9jHQaXIial9PznB5iSPVlQSLNaaH22ItWz3EJtQ10+OA==}
+  chardet@2.2.1:
+    resolution: {integrity: sha512-ItKNBi/dUYcWB6Ys3btYdzcHppP95pi73S10dz3IZeDiGb4Y/Lld1ZcUX0zDCRuSSvbCKc93hnll0KVv331zGA==}
 
   chokidar@5.0.0:
     resolution: {integrity: sha512-TQMmc3w+5AxjpL8iIiwebF73dRDF4fBIieAqGn9RGCWaEVwQ6Fb2cGe31Yns0RRIzii5goJ1Y7xbMwo1TxMplw==}
@@ -5256,7 +5265,7 @@ snapshots:
 
   '@inquirer/external-editor@3.1.2(@types/node@26.6.12)':
     dependencies:
-      chardet: 2.2.0
+      chardet: 2.2.1
       iconv-lite: 0.7.3
     optionalDependencies:
       '@types/node': 26.6.12
@@ -5363,9 +5372,9 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
-  '@mark1russell7/algebra@0.9.18(zod@4.6.7)':
+  '@mark1russell7/algebra@0.9.19(zod@4.6.7)':
     dependencies:
-      '@mark1russell7/quantity': 0.5.4(zod@4.6.7)
+      '@mark1russell7/quantity': 0.6.0(zod@4.6.7)
       '@mark1russell7/rigor-statistics': 0.2.45
     optionalDependencies:
       zod: 4.6.7
@@ -5451,7 +5460,7 @@ snapshots:
 
   '@mark1russell7/collections@0.12.8(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)':
     dependencies:
-      '@mark1russell7/algebra': 0.9.18(zod@4.6.7)
+      '@mark1russell7/algebra': 0.9.19(zod@4.6.7)
       '@mark1russell7/optional': 1.9.0
       '@mark1russell7/otel-ts': 0.16.9(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)
       '@mark1russell7/rigor-statistics': 0.2.45
@@ -5592,6 +5601,12 @@ snapshots:
     optionalDependencies:
       zod: 4.6.7
 
+  '@mark1russell7/quantity@0.6.0(zod@4.6.7)':
+    dependencies:
+      '@mark1russell7/rational': 0.1.5
+    optionalDependencies:
+      zod: 4.6.7
+
   '@mark1russell7/rational@0.1.5':
     dependencies:
       '@mark1russell7/integer': 0.1.2
@@ -5635,7 +5650,7 @@ snapshots:
 
   '@mark1russell7/service@0.13.9(@mark1russell7/otel-ts@0.16.9(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0))(@opentelemetry/api@1.10.0)(ws@8.23.4)(zod@4.6.7)':
     dependencies:
-      '@mark1russell7/algebra': 0.9.18(zod@4.6.7)
+      '@mark1russell7/algebra': 0.9.19(zod@4.6.7)
       '@mark1russell7/collections': 0.11.6(zod@4.6.7)
       '@mark1russell7/files': 0.0.3
       '@mark1russell7/quantity': 0.5.4(zod@4.6.7)
@@ -6421,7 +6436,7 @@ snapshots:
 
   character-reference-invalid@2.0.1: {}
 
-  chardet@2.2.0: {}
+  chardet@2.2.1: {}
 
   chokidar@5.0.0:
     dependencies:

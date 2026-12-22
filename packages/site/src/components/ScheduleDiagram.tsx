@@ -1,135 +1,77 @@
 import { useState } from "react";
-import { evaluate, makeContext, refsOf, type Json } from "@mark1russell7/coeval";
+import type { Json, Result } from "@mark1russell7/coeval";
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { View, SITE_WORLD, WorldContext } from "../glyphs/View.tsx";
 import ValueGlyph from "../glyphs/Value.tsx";
+import { fourSchedules, type FourSchedules, type ScheduleId, type ScheduleView } from "../lib/schedules.ts";
 import { island } from "../glyphs/Island.tsx";
 
-type Cell = "c" | "d" | "e";
-type Schedule = "push" | "pull" | "demand" | "once";
+const input = (key: string): Json => ({ type: "ref", value: ["names", key] });
+const cell = (key: string): Json => ({ type: "ref", value: ["world", key] });
 
-const CELLS: readonly Cell[] = ["c", "d", "e"];
-
-const nameRef = (key: string): Json => ({ type: "ref", value: ["names", key] });
-
-const FORMULAS: Readonly<Record<Cell, Json>> = {
-  c: { type: "add", value: [nameRef("a"), nameRef("b")] },
-  d: { type: "multiply", value: [nameRef("c"), 2] },
-  e: { type: "multiply", value: [nameRef("a"), 10] },
+/** The document of each cell. A cell reads an input at the root `names`, and another cell at the root `world`. */
+const FORMULAS: Readonly<Record<string, Json>> = {
+  c: { type: "add", value: [input("a"), input("b")] },
+  d: { type: "multiply", value: [cell("c"), 2] },
+  e: { type: "multiply", value: [input("a"), 10] },
 };
 
-/** This function gives the names that a formula reads. The static kit of the kernel finds them with `refsOf`. */
-function depsOf(formula: Json): readonly string[] {
-  return refsOf(SITE_WORLD, formula)
-    .filter((use) => use.free && use.root === "names" && typeof use.path[1] === "string")
-    .map((use) => String(use.path[1]));
-}
+const START = { a: 2, b: 3 };
 
-/** The graph of the data: the names that each cell reads. It comes from the formulas, not from a second list. */
-const DEPS: Readonly<Record<Cell, readonly string[]>> = { c: depsOf(FORMULAS.c), d: depsOf(FORMULAS.d), e: depsOf(FORMULAS.e) };
-
-const SCHEDULES: readonly { readonly id: Schedule; readonly title: string; readonly rule: string }[] = [
+const SCHEDULES: readonly { readonly id: ScheduleId; readonly title: string; readonly rule: string }[] = [
   { id: "push", title: "Push", rule: "A change computes each reader at once, in the order of the graph." },
   { id: "pull", title: "Pull", rule: "A change marks the readers as old. A read computes what is old." },
-  { id: "demand", title: "Demand", rule: "Each read computes what it needs, one time for each cell." },
+  { id: "demand", title: "Demand", rule: "A read compares the reads of each old cell. It computes a cell only when one of them changed." },
   { id: "once", title: "Once", rule: "Each read computes each cell again, as a page that a server renders." },
 ];
 
-interface Column {
-  readonly values: Readonly<Record<Cell, number | undefined>>;
-  readonly old: ReadonlySet<Cell>;
-  readonly counts: Readonly<Record<Cell, number>>;
-  readonly last: ReadonlySet<Cell>;
-  readonly read?: { readonly cell: Cell; readonly value: number | undefined };
+/** This function gives the text of a result: its value, or the code of its error. */
+function answerText(result: Result | undefined): string {
+  if (result === undefined) return "";
+  return result.ok ? String(result.value) : result.error.code;
 }
 
 interface State {
-  readonly a: number;
-  readonly b: number;
-  readonly columns: Readonly<Record<Schedule, Column>>;
+  readonly schedules: FourSchedules;
+  readonly view: ScheduleView;
   readonly action: string;
 }
 
-function compute(cell: Cell, names: Readonly<Record<string, Json>>): number | undefined {
-  const run = evaluate(SITE_MACHINE, FORMULAS[cell], makeContext(names, []));
-  return run.result.ok && typeof run.result.value === "number" ? run.result.value : undefined;
-}
-
-function readersOf(name: string): readonly Cell[] {
-  const direct = CELLS.filter((cell) => DEPS[cell].includes(name));
-  return [...new Set([...direct, ...direct.flatMap((cell) => readersOf(cell))])];
-}
-
-/** This function computes cells in the order of the graph, and records each computation. */
-function computeAll(cells: readonly Cell[], a: number, b: number, column: Column): Column {
-  const values = { ...column.values };
-  const counts = { ...column.counts };
-  for (const cell of CELLS.filter((item) => cells.includes(item))) {
-    values[cell] = compute(cell, { a, b, c: values.c ?? null });
-    counts[cell] += 1;
-  }
-  const old = new Set([...column.old].filter((cell) => !cells.includes(cell)));
-  return { ...column, values, counts, old, last: new Set(cells) };
-}
-
-function needs(cell: Cell): readonly Cell[] {
-  const inner = DEPS[cell].filter((name): name is Cell => (CELLS as readonly string[]).includes(name));
-  return [...inner.flatMap((item) => needs(item)), cell];
-}
-
-function start(a: number, b: number): State {
-  const empty: Column = { values: { c: undefined, d: undefined, e: undefined }, old: new Set(), counts: { c: 0, d: 0, e: 0 }, last: new Set() };
-  const ready = computeAll(CELLS, a, b, empty);
-  const reset: Column = { ...ready, counts: { c: 0, d: 0, e: 0 }, last: new Set() };
-  return { a, b, columns: { push: reset, pull: reset, demand: reset, once: reset }, action: "The cells start with their values." };
+function start(): State {
+  const schedules = fourSchedules(SITE_MACHINE, FORMULAS, START);
+  return { schedules, view: schedules.view(), action: "The cells start with their values." };
 }
 
 /**
  * The schedule diagram. Three formulas read two inputs. A reader changes an input and reads a cell. Four
  * schedules compute different cells at different times, and each read gives the same value under each schedule.
+ * The column Demand shows the function `schedule` of the kernel, with its own counts.
  */
 function ScheduleDiagram() {
-  const [state, setState] = useState<State>(() => start(2, 3));
+  const [state, setState] = useState<State>(start);
+  const { schedules, view } = state;
+  const { a = 0, b = 0 } = view.inputs;
 
-  const change = (): void => {
-    setState((current) => {
-      const a = current.a + 1;
-      const readers = readersOf("a");
-      const columns = {
-        push: computeAll(readers, a, current.b, current.columns.push),
-        pull: { ...current.columns.pull, old: new Set([...current.columns.pull.old, ...readers]), last: new Set<Cell>() },
-        demand: { ...current.columns.demand, old: new Set([...current.columns.demand.old, ...readers]), last: new Set<Cell>() },
-        once: { ...current.columns.once, old: new Set([...current.columns.once.old, ...readers]), last: new Set<Cell>() },
-      };
-      return { ...current, a, columns, action: `The input a changes to ${a}.` };
-    });
+  const change = (next: { readonly a: number; readonly b: number }): void => {
+    setState({ schedules, view: schedules.change(next), action: `The inputs change to a = ${next.a} and b = ${next.b}.` });
+  };
+  const read = (id: string): void => {
+    setState({ schedules, view: schedules.read(id), action: `A reader reads the cell ${id}.` });
   };
 
-  const read = (cell: Cell): void => {
-    setState((current) => {
-      const { a, b } = current;
-      const push = { ...current.columns.push, last: new Set<Cell>(), read: { cell, value: current.columns.push.values[cell] } };
-      const pullNeeded = needs(cell).filter((item) => current.columns.pull.old.has(item));
-      const pullColumn = computeAll(pullNeeded, a, b, current.columns.pull);
-      const pull = { ...pullColumn, read: { cell, value: pullColumn.values[cell] } };
-      const demandColumn = computeAll(needs(cell), a, b, current.columns.demand);
-      const demand = { ...demandColumn, read: { cell, value: demandColumn.values[cell] } };
-      const onceColumn = computeAll(CELLS, a, b, current.columns.once);
-      const once = { ...onceColumn, read: { cell, value: onceColumn.values[cell] } };
-      return { ...current, columns: { push, pull, demand, once }, action: `A reader reads the cell ${cell}.` };
-    });
-  };
-
-  const reads = SCHEDULES.map((schedule) => state.columns[schedule.id].read?.value);
-  const lastRead = state.columns.push.read;
+  const reads = SCHEDULES.map((schedule) => answerText(view.columns[schedule.id].read?.result));
+  const lastRead = view.columns.push.read;
   const agree = lastRead !== undefined && reads.every((value) => value === reads[0]);
 
   return (
     <figure className="ce-figure not-content" aria-label="Four schedules for the same formulas">
       <div className="ce-bar">
         <div className="ce-bar-group">
-          <button type="button" className="ce-btn" data-variant="primary" onClick={change}>
+          <button type="button" className="ce-btn" data-variant="primary" onClick={() => change({ a: a + 1, b })}>
             Change a
+          </button>
+          <button type="button" className="ce-btn" onClick={() => change({ a: a + 1, b: b - 1 })}>
+            Move 1 from b to a
           </button>
           <button type="button" className="ce-btn" onClick={() => read("d")}>
             Read d
@@ -137,49 +79,48 @@ function ScheduleDiagram() {
           <button type="button" className="ce-btn" onClick={() => read("e")}>
             Read e
           </button>
-          <button type="button" className="ce-btn" onClick={() => setState(start(2, 3))}>
+          <button type="button" className="ce-btn" onClick={() => setState(start())}>
             Start again
           </button>
         </div>
         <span className="ce-bar-label">
-          a = {state.a}, b = {state.b}. {state.action}
+          a = {a}, b = {b}. {state.action}
         </span>
       </div>
       <div className="ce-stage">
         <WorldContext.Provider value={SITE_WORLD}>
           <div className="cv-schedules">
             {SCHEDULES.map((schedule) => {
-              const column = state.columns[schedule.id];
-              const total = CELLS.reduce((sum, cell) => sum + column.counts[cell], 0);
+              const column = view.columns[schedule.id];
               return (
                 <section key={schedule.id} className="cv-schedule" aria-label={schedule.title}>
                   <h4 className="cv-schedule-title">{schedule.title}</h4>
                   <p className="cv-small cv-muted">{schedule.rule}</p>
-                  {CELLS.map((cell) => (
-                    <div
-                      key={cell}
-                      className="cv-cell"
-                      data-old={column.old.has(cell)}
-                      data-lit={column.last.has(cell)}
-                    >
-                      <span className="cv-cell-name">{cell}</span>
-                      <View doc={FORMULAS[cell]} />
+                  {[...column.cells].map(([id, state]) => (
+                    <div key={id} className="cv-cell" data-old={state.old} data-lit={state.lit}>
+                      <span className="cv-cell-name">{id}</span>
+                      <View doc={FORMULAS[id] ?? null} />
                       <span className="cv-cell-value">
-                        {column.old.has(cell) ? <span className="cv-muted">old</span> : <ValueGlyph value={column.values[cell] ?? null} />}
+                        {state.old ? <span className="cv-muted">old</span> : state.result.ok ? <ValueGlyph value={state.result.value as Json} /> : state.result.error.code}
                       </span>
                       <span className="cv-cell-count" title="The number of computations of this cell">
-                        ×{column.counts[cell]}
+                        ×{state.count}
                       </span>
                     </div>
                   ))}
                   <p className="cv-small">
-                    Computations: <strong>{total}</strong>
+                    Computations: <strong>{column.total}</strong>
                     {column.read !== undefined && (
                       <>
-                        . The read of {column.read.cell} gives <strong>{String(column.read.value)}</strong>
+                        . The read of {column.read.cell} gives <strong>{answerText(column.read.result)}</strong>
                       </>
                     )}
                   </p>
+                  {schedule.id === "demand" && (
+                    <p className="cv-small cv-muted">
+                      The counts of the kernel: {view.demand.evaluations} evaluations, {view.demand.verifications} checks of old reads, {view.demand.reuses} results kept.
+                    </p>
+                  )}
                 </section>
               );
             })}
@@ -188,9 +129,9 @@ function ScheduleDiagram() {
       </div>
       <figcaption className="ce-caption" aria-live="polite">
         {lastRead === undefined
-          ? "Select Change a, then Read d. Each schedule computes other cells at other times. A lit cell computed in the last step."
+          ? "Select Change a, then Read d. Then move 1 from b to a, and read d again: c keeps its value, thus Demand does not compute d."
           : agree
-            ? `Each schedule reads ${lastRead.cell} = ${String(reads[0])}. The work differs, and the value is the same, because the formulas are pure.`
+            ? `Each schedule reads ${lastRead.cell} = ${reads[0] ?? ""}. The work differs, and the value is the same, because the formulas are pure.`
             : "The schedules disagree. This happens only for a formula with an effect."}
       </figcaption>
     </figure>
