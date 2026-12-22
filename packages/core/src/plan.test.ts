@@ -228,9 +228,9 @@ describe("plans", () => {
   };
   const adder = formulaMachine({ ops: { add: (...terms: number[]) => terms.length } });
 
-  it.each(Object.entries(wide))("[PLAN.WIDE] prepare and check read a wide document in linear steps: %s", (_name, make) => {
+  it("[PLAN.WIDE] prepare and check read a wide document in linear steps", () => {
     // The count of the reads of the wide list or record: a scan of the earlier items for each item reads its square.
-    const reads = (width: number, use: (doc: Json) => unknown): number => {
+    const reads = (make: (typeof wide)[string], width: number, use: (doc: Json) => unknown): number => {
       let count = 0;
       const seen = <T extends object>(value: T): T =>
         new Proxy(value, {
@@ -242,10 +242,12 @@ describe("plans", () => {
       use(make(width, seen));
       return count;
     };
-    for (const use of [(doc: Json) => prepare(adder, doc), (doc: Json) => check(adder, doc)]) {
-      const small = reads(200, use);
-      expect(small).toBeGreaterThan(199);
-      expect(reads(800, use) / small).toBeLessThan(4.5);
+    for (const [name, make] of Object.entries(wide)) {
+      for (const use of [(doc: Json) => prepare(adder, doc), (doc: Json) => check(adder, doc)]) {
+        const small = reads(make, 200, use);
+        expect(small, name).toBeGreaterThan(199);
+        expect(reads(make, 800, use) / small, name).toBeLessThan(4.5);
+      }
     }
   });
 

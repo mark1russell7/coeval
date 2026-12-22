@@ -136,6 +136,17 @@ describe("the check of a syntax profile", () => {
     const twice: SyntaxProfile = { calls: { forms: [{ name: "f", kind: "one" }, { name: "f", kind: "two" }] } };
     planted(twice, { type: "one", value: [a] }, "f(a)", "form", ["calls", "forms", 0]);
     expect(parse(twice, "f(a)")).toEqual({ ok: true, doc: { type: "two", value: [a] } });
+    // The later form of the name reads the field of data as a document.
+    const hidden: SyntaxProfile = { calls: { forms: [{ name: "f", kind: "k", fields: ["p"], data: ["p"] }, { name: "f", kind: "k", fields: ["p"] }] } };
+    planted(hidden, { type: "k", value: { p: [a] } }, "f([a])", "form", ["calls", "forms", 0]);
+    // A pattern that reads the parenthesis takes the group of a record construct in a field of data.
+    const paren = { ...pattern(/\(/), write: () => undefined };
+    const made: Json = { type: "record", value: { x: a } };
+    for (const form of [{ name: "f", kind: "k", fields: ["p", "q"], min: 1, data: ["q"] }, { name: "f", kind: "k", args: "named", fields: ["p", "q"], data: ["q"] }] satisfies SyntaxForm[]) {
+      const data: SyntaxProfile = { constructs: { record: "record" }, refs: { patterns: [paren] }, calls: { forms: [form] } };
+      const named = form.args === "named";
+      planted(data, { type: "k", value: { p: a, q: [made] } }, named ? "f(p: a, q: [({x: a})])" : "f(a, [({x: a})])", "form", ["calls", "forms", 0]);
+    }
     planted({ calls: { forms: [{ name: "f", kind: "k", fields: ["p"], min: 2 }] } }, { type: "k", value: { p: a } }, undefined, "form", ["calls", "forms", 0]);
   });
 
@@ -199,8 +210,10 @@ const LIST_OF_WORDS = [{ true: true, false: false, null: null }, { yes: true, no
 function formOf(rng: Random): SyntaxForm {
   const name = pick(rng, FORM_NAMES);
   const kind = pick(rng, ["fa", "fb", "x.y", "record"]);
-  const shape = rng.int(4);
+  const shape = rng.int(6);
   if (shape === 0) return { name, kind };
+  if (shape === 4) return { name, kind, args: "named", fields: ["p", "q"], data: ["q"] };
+  if (shape === 5) return { name, kind, fields: ["p", "q"], min: 1, data: ["p"] };
   if (shape === 1) return { name, kind, fields: ["p", "q"], min: 1 + rng.int(2) };
   return shape === 2 ? { name, kind, args: "named", fields: ["p", "q"] } : { name, kind, args: "literal" };
 }
@@ -244,6 +257,10 @@ function leafOf(rng: Random, profile: SyntaxProfile): Json {
 /** This function gives the value of a random call form. */
 function formValueOf(rng: Random, form: SyntaxForm, part: () => Json): Json {
   const args = form.args ?? (form.fields === undefined ? "list" : "fields");
+  if (form.data !== undefined) {
+    const data = (): Json => pick<() => Json>(rng, [part, () => [part(), part()], () => ({ k: part(), "l m": [part()] })])();
+    return form.data.includes("p") ? { p: data(), q: part() } : { p: part(), q: data() };
+  }
   if (args === "literal") return pick(rng, [1, "a", true]);
   if (args === "list") return Array.from({ length: rng.int(3) }, part);
   return args === "named" || rng.int(2) === 0 ? { p: part(), q: part() } : { p: part() };

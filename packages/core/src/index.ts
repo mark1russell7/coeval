@@ -290,6 +290,7 @@ export {
   MAX_SYNTAX_ISSUES,
   STD_SYNTAX,
   checkSyntax,
+  normalForm,
   parse,
   print,
   syntaxFormat,

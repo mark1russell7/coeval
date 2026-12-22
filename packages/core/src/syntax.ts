@@ -1,4 +1,4 @@
-import { type Json, type JsonRecord, type Key, docEquals, isEnvelope, isRecord, typePath } from "./doc.ts";
+import { type Envelope, type Json, type JsonRecord, type Key, type TypeRef, docEquals, isEnvelope, isRecord, typePath } from "./doc.ts";
 import { type Result, describe, fail, isStackOverflow, ok } from "./errors.ts";
 import type { EvalFn, Part } from "./evaluate.ts";
 import type { MachinePart } from "./merge.ts";
@@ -588,6 +588,46 @@ class Stop {
 
 function literalDoc(value: unknown): Json {
   return encodeValue({}, value);
+}
+
+/** This function gives one text for each reference to the same type: the JSON of the path. */
+function typeKey(type: TypeRef): string | undefined {
+  return JSON.stringify(typePath(type));
+}
+
+/** The keys of the types that the syntax kit reads itself: a literal, the two extensions of a literal and a reference. */
+const LIT_KEY = '["lit"]';
+const UNDEFINED_KEY = '["ext","undefined"]';
+const NUMBER_KEY = '["ext","number"]';
+const REF_KEY = '["ref"]';
+
+/** The numbers that JSON does not write, by the value of their document `ext.number` (D40). */
+const NUMBERS: ReadonlyMap<unknown, number> = new Map([["NaN", Number.NaN], ["Infinity", Number.POSITIVE_INFINITY], ["-Infinity", Number.NEGATIVE_INFINITY], ["-0", -0]]);
+
+/** This function tells if a value is a list, a record or an envelope. Such a value of `lit` has no text. */
+function isContainer(value: unknown): boolean {
+  return Array.isArray(value) || isRecord(value);
+}
+
+/** This function tells if a text can hold a value as a literal: a scalar of JSON, each other number, or `undefined`. */
+function isLiteral(value: unknown): value is string | number | boolean | null | undefined {
+  return value === undefined || typeof value === "number" || isScalar(value);
+}
+
+/** This function gives the literal that a document `lit`, `ext.number` or `ext.undefined` holds. It does not read the header. */
+function literalOf(doc: Envelope): { readonly value: unknown } | undefined {
+  const key = typeKey(doc.type);
+  if (key === UNDEFINED_KEY) return { value: undefined };
+  if (key === NUMBER_KEY) return NUMBERS.has(doc.value) ? { value: NUMBERS.get(doc.value) } : undefined;
+  return key === LIT_KEY && isLiteral(doc.value) ? { value: doc.value } : undefined;
+}
+
+/** This function gives a literal as `parse` gives it (SYNTAX.NORMAL-FORM). Each other document stays the same value. */
+function plainLiteral(doc: unknown): unknown {
+  if (!isEnvelope(doc)) return isLiteral(doc) && !isScalar(doc) ? literalDoc(doc) : doc;
+  if (doc.name !== undefined || doc.own !== undefined) return doc;
+  const literal = literalOf(doc);
+  return literal === undefined ? doc : literalDoc(literal.value);
 }
 
 function opDoc(op: Op | Form, value: Json): Json {
@@ -1575,15 +1615,11 @@ function shapeOf(syn: Compiled, doc: unknown): Shape {
   const path = typePath(doc.type);
   if (path === undefined) return none("This syntax has no text for a computed type.");
   const value: unknown = doc.value;
-  const name = path.join(".");
-  if (name === "lit") return isEnvelope(value) || Array.isArray(value) || isRecord(value) ? none("This syntax has no text for a list or a record literal.") : literalShape(syn, value);
-  if (name === "ext.undefined") return literalShape(syn, undefined);
-  if (name === "ext.number") {
-    const numbers: Readonly<Record<string, number>> = { NaN: Number.NaN, Infinity: Number.POSITIVE_INFINITY, "-Infinity": Number.NEGATIVE_INFINITY, "-0": -0 };
-    return typeof value === "string" && Object.hasOwn(numbers, value) ? literalShape(syn, numbers[value]) : none("The value of ext.number is not valid.");
-  }
-  if (name === "ref") return refShape(syn, value);
   const key = JSON.stringify(path);
+  if (key === LIT_KEY) return isContainer(value) ? none("This syntax has no text for a list or a record literal.") : literalShape(syn, value);
+  if (key === UNDEFINED_KEY) return literalShape(syn, undefined);
+  if (key === NUMBER_KEY) return NUMBERS.has(value) ? literalShape(syn, NUMBERS.get(value)) : none("The value of ext.number is not valid.");
+  if (key === REF_KEY) return refShape(syn, value);
   const step = Array.isArray(value) ? stepShape(syn, key, value) : undefined;
   if (step !== undefined) return step;
   const op = Array.isArray(value) ? opShape(syn, key, value) : undefined;
@@ -1597,7 +1633,7 @@ function shapeOf(syn: Compiled, doc: unknown): Shape {
   if (written !== undefined) return written;
   const called = path[0] === "ops" && Array.isArray(value) ? callName(syn, path.slice(1)) : undefined;
   if (called !== undefined) return { tag: "call", name: called, args: (value as readonly unknown[]).map((item, index) => [index, item] as const) };
-  return none(`This syntax has no text for the kind ${name}.`);
+  return none(`This syntax has no text for the kind ${path.join(".")}.`);
 }
 
 /**
@@ -1605,17 +1641,19 @@ function shapeOf(syn: Compiled, doc: unknown): Shape {
  * `parse` reads it as a step of the reference. A name key after a filter step goes between brackets.
  */
 function stepShape(syn: Compiled, key: string, value: readonly unknown[]): Shape | undefined {
-  const [term, ...keys] = value;
+  // A literal in `lit` is the bare literal here, because `parse` reads its text as the bare literal.
+  const [term, ...keys] = value.map(plainLiteral);
   if (key === syn.filter?.key && value.length >= 1) {
     return keys.every((each) => typeof each === "string" && syn.name.test(each)) ? { tag: "filter", term, keys: keys as string[] } : none("Each key of a filter step is a name.");
   }
   if (key !== syn.index?.key || value.length !== 2) return undefined;
   const [index] = keys;
   const literal = typeof index === "string" || typeof index === "number";
-  if (literal && isEnvelope(term) && term.type === "ref") return none("This syntax reads a literal key of a reference as a step of the reference.");
+  const type = isEnvelope(term) ? typeKey(term.type) : undefined;
+  if (literal && type === REF_KEY) return none("This syntax reads a literal key of a reference as a step of the reference.");
   // A name step after a word literal reads as a reference, for example `true.a`. Thus only a document takes a name step.
-  const named = typeof index === "string" && syn.name.test(index) && isEnvelope(term) && term.type !== "lit";
-  return { tag: "index", term, key: index, dot: named && JSON.stringify(typePath(term.type)) !== syn.filter?.key };
+  const word = !isEnvelope(term) || literalOf(term) !== undefined;
+  return { tag: "index", term, key: index, dot: !word && typeof index === "string" && syn.name.test(index) && type !== syn.filter?.key };
 }
 
 /** This function writes an index step or a filter step after its term. */
@@ -1687,7 +1725,8 @@ function bracesText(syn: Compiled, record: JsonRecord, path: readonly Key[], sub
 
 /**
  * This function writes the argument of a field of data (D177): a list between brackets, or a record between braces.
- * The function `sub` writes a literal and a document. A record that is an envelope is a document.
+ * The function `sub` writes a literal and a document. A record that is an envelope is a document. The parser reads a
+ * bracket or a brace at the start of the argument as data. Thus a document with such a text gets parentheses.
  */
 function dataText(syn: Compiled, value: unknown, path: readonly Key[], sub: SubText): Result<string> {
   const each: SubText = (child, at) => dataText(syn, child, at, sub);
@@ -1696,7 +1735,9 @@ function dataText(syn: Compiled, value: unknown, path: readonly Key[], sub: SubT
     return texts.ok ? ok(`[${texts.value.join(`${syn.separator} `)}]`) : texts;
   }
   // A record with the key type that is not an envelope goes to sub, which gives no text for it. The parser refuses its text.
-  return isRecord(value) && !isEnvelope(value) && !Object.hasOwn(value, "type") ? bracesText(syn, value, path, each) : sub(value, path);
+  if (isRecord(value) && !isEnvelope(value) && !Object.hasOwn(value, "type")) return bracesText(syn, value, path, each);
+  const text = sub(value, path);
+  return text.ok && /^[[{]/.test(text.value) ? ok(`(${text.value})`) : text;
 }
 
 /** This function writes a construct form (K145). */
@@ -1768,7 +1809,8 @@ function printPlace(syn: Compiled, doc: unknown, place: readonly Key[]): Result<
 
 /**
  * This function writes a document as text with the rules of a profile (SYNTAX.PRINT). It writes the fewest
- * parentheses that keep the tree. `parse` reads the text back to the same document (SYNTAX.ROUNDTRIP).
+ * parentheses that keep the tree. `parse` reads the text back to the normal form of the document (SYNTAX.ROUNDTRIP),
+ * which `normalForm` gives.
  *
  * @param profile - The syntax profile.
  * @param doc - The document.
@@ -1783,6 +1825,95 @@ export function print(profile: SyntaxProfile, doc: unknown): Result<string> {
     if (isStackOverflow(error)) return fail("#DEPTH!", "The document is too deep for the stack of the host.", { cause: error });
     throw error;
   }
+}
+
+/**
+ * How `normalForm` reads a value. `doc`: an envelope is a document. `fields`: a record has names as its keys, thus the
+ * names `type` and `value` do not make a document. `let`: the value of a `let`, which has such a record in `bind`.
+ */
+type Reading = "doc" | "fields" | "let";
+
+/** One value of `normalForm` that waits for its copy, with the place of the copy. */
+interface Waiting {
+  readonly reading: Reading;
+  readonly from: unknown;
+  readonly into: object;
+  readonly key: string;
+}
+
+/** This function gives the copy of one value in the normal form. It puts each value in it on the list of the waiting values. */
+function normalCopy(syn: Compiled, from: unknown, reading: Reading, waiting: Waiting[]): unknown {
+  const named = reading !== "doc" && isRecord(from);
+  const plain = named ? from : plainLiteral(from);
+  if (plain !== from) return plain;
+  if (Array.isArray(from)) {
+    const into: unknown[] = Array.from({ length: from.length }, () => null);
+    for (let index = 0; index < from.length; index += 1) waiting.push({ from: from[index], into, key: String(index), reading: "doc" });
+    return into;
+  }
+  const into: Record<string, Json> = {};
+  if (named || !isEnvelope(from)) {
+    if (!isRecord(from)) return from;
+    for (const key of Object.keys(from)) {
+      setOwn(into, key, null);
+      waiting.push({ from: from[key], into, key, reading: reading === "let" && key === "bind" ? "fields" : "doc" });
+    }
+    return into;
+  }
+  const { type, value, name, own } = from;
+  const path = typePath(type);
+  const [only] = path ?? [];
+  into["type"] = path === undefined ? (type as Json) : path.length === 1 && typeof only === "string" ? only : [...path];
+  // A literal with a header keeps its envelope, because a bare literal has no place for the header.
+  const literal = literalOf(from);
+  const bare = literal === undefined ? undefined : literalDoc(literal.value);
+  if (isEnvelope(bare)) Object.assign(into, bare);
+  else if (literal !== undefined || typeKey(type) === LIT_KEY) into["value"] = value;
+  else {
+    into["value"] = null;
+    const bind = syn.constructKinds.get(typeKey(type) ?? "") === "let";
+    waiting.push({ from: value, into, key: "value", reading: bind ? "let" : "fields" });
+  }
+  if (name !== undefined) into["name"] = name;
+  if (own !== undefined) into["own"] = own as Json;
+  return into;
+}
+
+/**
+ * This function gives the normal form of a document for its text (SYNTAX.NORMAL-FORM, D279). Some documents have the same
+ * meaning and the same text, and `parse` gives only one of them. The normal form is that one:
+ *
+ * - A type of one key is a text, and a longer type is a list of its keys.
+ * - A `lit` with a text, a number, a truth value or `null` is the bare literal. With a header name, it stays `lit`.
+ * - `NaN`, an infinity, `-0` and `undefined` have their documents `ext.number` and `ext.undefined`.
+ * - A header with the value `undefined` is absent.
+ *
+ * Thus `parse(profile, print(profile, doc))` gives `normalForm(profile, doc)` for each document that the profile
+ * writes. The function does not know the contracts of a machine, thus it reads each list and each record in a value. The
+ * keys of a record that is the value of a document are names. The same is true for the `bind` of the `let` of the profile.
+ * The value of a `lit` with a list or a record stays as it is. Use the form to compare documents.
+ *
+ * The function does not use the stack for the depth. A list or a record in two places has one copy.
+ *
+ * @param profile - The syntax profile.
+ * @param doc - The document.
+ * @returns The normal form. A value that is not JSON stays as it is.
+ */
+export function normalForm(profile: SyntaxProfile, doc: unknown): unknown {
+  const syn = compileProfile(profile);
+  const root: { doc?: unknown } = {};
+  const copies: Readonly<Record<Reading, Map<unknown, unknown>>> = { doc: new Map(), fields: new Map(), let: new Map() };
+  const waiting: Waiting[] = [{ from: doc, into: root, key: "doc", reading: "doc" }];
+  for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
+    const made = copies[next.reading];
+    let copy = made.get(next.from);
+    if (copy === undefined) {
+      copy = normalCopy(syn, next.from, next.reading, waiting);
+      if (isContainer(next.from)) made.set(next.from, copy);
+    }
+    setOwn(next.into as Record<string, Json>, next.key, copy as Json);
+  }
+  return root.doc;
 }
 
 /**
@@ -1827,7 +1958,8 @@ export function syntaxFormat(profile: SyntaxProfile): MachinePart {
  * - `root`: a root does not come back. A word operator reads first, and a literal word reads a root without steps.
  * - `pattern`: a pattern of references reads a text that has another meaning, because the parser tries patterns first.
  * - `form`: the document of a call form does not come back. A word operator reads first, the last form of a name
- *   hides the others, and a `min` above the fields permits no text.
+ *   hides the others, and a `min` above the fields permits no text. A list, a record and a record construct in a field
+ *   of data also come back.
  * - `call`: a name of `calls.ops` does not come back. A form of the name wins, a word operator reads first, and a name
  *   with dots needs the field steps.
  * - `separator`: the separator does not end an argument, and a neutral separator keeps the same document. An operator
@@ -1857,13 +1989,13 @@ interface ProfileCheck {
   readonly keeps: (code: SyntaxFindingCode, place: readonly Key[], rule: string, doc: Json, start?: string) => boolean;
 }
 
-/** This function tells how a document breaks `parse(print(doc))`. It gives `undefined` when the document comes back. */
+/** This function tells how a document breaks SYNTAX.ROUNDTRIP. It gives `undefined` when its normal form comes back. */
 function lawBreak(profile: SyntaxProfile, doc: Json): { readonly text: string | undefined; readonly why: string } | undefined {
   const printed = print(profile, doc);
   if (!printed.ok) return { text: undefined, why: printed.error.reason };
   const text = printed.value;
   const back = parse(profile, text);
-  if (back.ok) return docEquals(back.doc, doc) ? undefined : { text, why: `The text ${text} reads as ${JSON.stringify(back.doc)}.` };
+  if (back.ok) return docEquals(back.doc, normalForm(profile, doc)) ? undefined : { text, why: `The text ${text} reads as ${JSON.stringify(back.doc)}.` };
   return { text, why: `The text ${text} gives the issue: ${back.issues[0]?.message ?? ""}` };
 }
 
@@ -1924,20 +2056,34 @@ function checkRoots({ profile, syn, keeps }: ProfileCheck): void {
   });
 }
 
-/** This function gives a value that a call form writes: the fewest arguments, and at least one. */
-function formValue(given: SyntaxForm, leaf: Json): Json {
+/** This function gives a value that a call form writes: the fewest arguments, and at least one. `field` is one of them. */
+function formValue(given: SyntaxForm, leaf: Json, field?: string): Json {
   const args = given.args ?? (given.fields === undefined ? "list" : "fields");
   const least = Math.max(given.min ?? given.fields?.length ?? 0, 1);
   if (args === "literal") return 1;
   if (args === "list") return Array.from({ length: least }, () => leaf);
-  const keys = (given.fields ?? ["x"]).slice(0, args === "named" ? 1 : least);
+  const fields = given.fields ?? ["x"];
+  const keys = args === "named" ? [field ?? (fields[0] as string)] : fields.slice(0, Math.max(least, field === undefined ? 0 : fields.indexOf(field) + 1));
   return Object.fromEntries(keys.map((key) => [key, leaf]));
 }
 
 function checkCalls({ profile, syn, leaf, keeps }: ProfileCheck): void {
   const calls = profile.calls ?? {};
   (calls.forms ?? []).forEach((form, index) => {
-    keeps("form", ["calls", "forms", index], `The form ${form.name} does not come back.`, { type: typeOfKind(form.kind).type, value: formValue(form, leaf) });
+    const place = ["calls", "forms", index];
+    const type = typeOfKind(form.kind).type;
+    keeps("form", place, `The form ${form.name} does not come back.`, { type, value: formValue(form, leaf) });
+    // A field of data gets a list and a record, because a later form of the same name can read the field as a document.
+    // It also gets a record construct, which has the text of a record of data without parentheses.
+    const { record } = syn.constructs;
+    const made: Json | undefined = record === undefined ? undefined : { type: record, value: { x: leaf } };
+    const items: readonly Json[] = made === undefined ? [[leaf], { k: leaf }] : [[leaf], { k: leaf }, made, [made], { k: made }];
+    for (const field of form.data ?? []) {
+      for (const item of items) {
+        const value = { ...(formValue(form, leaf, field) as Readonly<Record<string, Json>>), [field]: item };
+        keeps("form", place, `The field ${field} of the form ${form.name} loses a document in its data.`, { type, value });
+      }
+    }
   });
   // The dotted text of a call name needs the field steps. A profile with `ops: true` and no field steps has no dotted call.
   if (syn.ops === true && syn.fields) keeps("call", ["calls", "ops"], "A call name with a dot does not come back.", { type: ["ops", "m", "p"], value: [leaf] });

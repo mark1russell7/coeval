@@ -383,6 +383,7 @@ narrow: build/index.d.ts#narrow
 nearestWalker: build/index.d.ts#nearestWalker
 necessary: build/index.d.ts#necessary
 nodeAt: build/index.d.ts#nodeAt
+normalForm: build/index.d.ts#normalForm
 nodeLayers: build/index.d.ts#nodeLayers
 ok: build/index.d.ts#ok
 parse: build/index.d.ts#parse
@@ -3045,6 +3046,9 @@ export declare function necessary<Id>(graph: NodeGraph<Id>, observed: Iterable<I
 
 ### build/index.d.ts#nodeAt
 export declare function nodeAt(trace: TraceNode, path: readonly Key[]): TraceNode | undefined;
+
+### build/index.d.ts#normalForm
+export declare function normalForm(profile: SyntaxProfile, doc: unknown): unknown;
 
 ### build/index.d.ts#nodeLayers
 export declare function nodeLayers<Id>(graph: NodeGraph<Id>, options?: GraphOptions): readonly (readonly Id[])[];

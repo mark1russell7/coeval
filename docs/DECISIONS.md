@@ -7840,3 +7840,32 @@ Two walks also used the stack of the host with no limit. One is the split of a d
 - The rungs of the ladder have at most 2000 parts. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
 
 **SemVer.** PATCH: the time is shorter. A list with an equal item and an item of a wrong shape gives the reason of the shape.
+
+## D279 (2026-12-22): `print` and `parse` agree on a normal form
+
+**Context.** SYNTAX.ROUNDTRIP told that `parse(print(doc))` gives `doc` again. A review found documents that break it.
+
+- A record construct in a field of data printed as `f({a: 1})`. The parser reads those braces as a record of data (D177).
+- The kind with the one key `ext.number` printed as `NaN`, because the printer compared the keys with dots between them.
+- An index step with a literal key in `lit` printed as a step of the reference.
+- `{ type: "lit", value: 1 }` and `{ type: ["list"], value: [] }` have a text, but the parser gives the bare literal and the type as a text.
+
+The first three are faults of the printer. The last one is a fault of the law: two documents have one text, and the parser can give only one of them.
+
+**The decision.**
+
+- A document in a field of data gets parentheses when its text starts with a bracket or a brace (SYNTAX.DATA-FIELD).
+- The printer compares the path of a type, and it reads a `lit` in a step as its literal.
+- The kit exports `normalForm` (SYNTAX.NORMAL-FORM). It gives the document that the parser gives for the text. SYNTAX.ROUNDTRIP holds on that form.
+- `checkSyntax` writes a list, a record and a record construct in each field of data. A fault has the name `form`. The generated profiles found a case of it: a later form of the same name and kind that has no `data`.
+
+**Why.** A host that saves the text of an edit compares the document of the text with its own document. It needs the form for that. The profile tells which kind is the `let`, because the names of a `let` can be `type` and `value`.
+
+**Alternatives.**
+
+- No text for a document that is not in its normal form. Rejected. A document with `lit` around a number has a correct text, and hosts write such documents.
+- A parser that keeps the difference, for example with a text for `lit`. Rejected. The two documents have the same meaning.
+
+**Limits.** The function does not know the contracts of a machine. It reads data that looks like a `lit` as a `lit`, also in a kind whose value is data. Thus the form is for a comparison and not for an evaluation.
+
+**SemVer.** PATCH before 1.0: a new export, and texts that did not come back are correct.
