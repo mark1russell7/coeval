@@ -35,7 +35,7 @@ The kernel is on npm as `@mark1russell7/coeval`. Its API is not stable before ve
 - A record in `packages/core/bench/accepted` accepts the cost of a case on one head. `Speed OK` is then green, and it names the record.
 - On equal arms, the reading is noise of the method. `Speed OK` is green, and it says "slower, report only" (D166).
 
-A green `Speed OK` does not say that no case is slower. Many cases read `cannot decide`, and `Speed OK` then says "no decision" with their number. When no case has a read, it gives a warning. The line `Speed gate (D163)` answers the stricter question "not slower by more than the margin". This line is report only, and the variable `GATE_MODE` of `bench.yml` changes that (D278).
+A green `Speed OK` does not say that no case is slower. Many cases read `cannot decide`, and `Speed OK` then says "no decision" with their number. When no case has a read, it gives a warning. The line `Speed gate (D163)` answers the stricter question "not slower by more than the margin". This line is report only, and the variable `GATE_MODE` of `bench.yml` changes that (D327).
 
 The margins and the noise caps come from 6 jobs of 3 runs (`packages/core/bench/limits.json`). The noise cap of a family is 3 to 18 times its margin. Thus a noisy job still gives a verdict.
 

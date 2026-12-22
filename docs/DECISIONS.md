@@ -7756,7 +7756,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
 
-## D276 (2026-12-22): the shared bench core decides the hold of Speed and reads its records
+## D325 (2026-12-22): the shared bench core decides the hold of Speed and reads its records
 
 **Context.** K240. D173 put the records of an accepted slower case in this repository: `bench/accepted.ts` read the folder and decided the hold. The bench core `@mark1russell7/rigor-bench` has the same gate since 0.3.8: `readHoldAcceptances`, `holdGate` and `holdPasses`. Two copies of one rule can change at different times.
 
@@ -7774,7 +7774,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** No export of the package changes. The dependency is a development dependency.
 
-## D277 (2026-12-22): the Speed and Lean gates state their limits and their triggers
+## D326 (2026-12-22): the Speed and Lean gates state their limits and their triggers
 
 **Context.** K290. The README said that no code line fails `Speed OK` on a slower case, against D173. The limits of the Speed verdict count 6 jobs against a minimum of 5, and a reader can expect 5 workflow runs. The workflow `lean.yml` started only for a change of the model, so the night run found a drift of the formula kit after the merge.
 
@@ -7791,7 +7791,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** No export of the package changes.
 
-## D278 (2026-12-22): the series of the Speed gate, a state for unread cases, and a mode that blocks
+## D327 (2026-12-22): the series of the Speed gate, a state for unread cases, and a mode that blocks
 
 **Context.** K225. The owner of the gate set three bars for a rule that turns `Speed OK` red. The first bar is 73 A/A units or more. The upper end of the Wilson interval of their false blocks is then 5 % or less. The second bar is a seeded slowdown that the rule finds in 90 % of the units. The third bar is the fewest rounds that meet the two. No count existed. `Speed OK` also said "same" when no case had a read, against D203.
 
@@ -7828,7 +7828,7 @@ Thus the hold, which is the rule that turns `Speed OK` red today, meets the bars
 
 **SemVer.** No export of the package changes.
 
-## D279 (2026-12-22): a reference knows the place of its binding
+## D328 (2026-12-22): a reference knows the place of its binding
 
 **Context.** K295. The site found the binding of a reference with its own walk, which knew only `seq`. A reference to `payload` in a clause of `handle` had no arrow, or it had an arrow to an earlier step with the name `payload`. A kind of a host with its own scope rule had no arrow.
 

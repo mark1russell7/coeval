@@ -16,7 +16,7 @@ function runOf(run: string, offset: number, rounds = 24): BenchRun {
 
 const PAIR = [runOf("1", 0), runOf("2", 24)] as const;
 
-describe("the series of the Speed gate (K225, D278)", () => {
+describe("the series of the Speed gate (K225, D327)", () => {
   it("cuts the rounds and slows only the head arm", () => {
     const slow = seeded(PAIR[0], 12, 2).cases[0];
     const plain = PAIR[0].cases[0];

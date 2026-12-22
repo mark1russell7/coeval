@@ -1,5 +1,5 @@
 # The Lean model of the formula kit (K96, D159): each night, by hand, and on a pull request that changes the model or the
-# formula kit (K290, D277). The test `lean-filter.test.ts` compares the list of paths with the imports of the comparison.
+# formula kit (K290, D326). The test `lean-filter.test.ts` compares the list of paths with the imports of the comparison.
 # The job builds the model and runs AGREE.LEAN. A failure names the document, the result of the model and the plan.
 name: Lean model
 

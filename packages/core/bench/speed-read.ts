@@ -3,10 +3,10 @@
  * An empty state or an unknown state is red, so a crash cannot pass by writing nothing.
  * A slower case under a hold (D117) is red, unless a record of `bench/accepted` accepts it (K239, D173). A slower case on
  * equal arms stays report only (D166), so a green result does not say "not slower". A run with unread cases says "no decision",
- * and a run that reads no case gives a warning. Each of them stays green (D203, D278).
+ * and a run that reads no case gives a warning. Each of them stays green (D203, D327).
  * The script also shows the line of the report-only gate (K225, D181). The job `verdict` makes the line and its warning
  * with `gateLine` and `writeGateLine` of `rigor-bench` (K242). Thus it does not show a "no read" as a pass.
- * The variable `GATE_MODE` tells if the gate can turn the check red (D278). In the mode "report" it cannot.
+ * The variable `GATE_MODE` tells if the gate can turn the check red (D327). In the mode "report" it cannot.
  * The script imports no package, because this job installs no packages.
  */
 
@@ -50,7 +50,7 @@ export function gateAnswer(outcome: string, line: string, annotation: string): s
 }
 
 /**
- * This function gives the error of the gate, or undefined when the gate does not turn the check red (K225, D278).
+ * This function gives the error of the gate, or undefined when the gate does not turn the check red (K225, D327).
  *
  * @param mode - "report" never gives an error. "block" gives an error on a slower case. "strict" gives it on a case with no read too.
  * @param outcome - The outcome that the job `verdict` wrote. In the modes "block" and "strict", an unknown outcome is an error.

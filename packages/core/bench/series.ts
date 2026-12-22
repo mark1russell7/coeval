@@ -1,5 +1,5 @@
 /*
- * The series of the Speed gate: the false blocks and the power of each rule, from the records of CI (K225, D278).
+ * The series of the Speed gate: the false blocks and the power of each rule, from the records of CI (K225, D327).
  *
  *   node packages/core/bench/series.ts <folder> [units.json]
  *

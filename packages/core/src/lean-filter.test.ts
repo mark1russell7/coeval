@@ -38,7 +38,7 @@ function filteredFiles(workflow: string): string[] {
   return [...workflow.matchAll(/^ +packages\/core\/src\/([\w.-]+\.ts)$/gm)].map(([, file]) => file ?? "").sort();
 }
 
-describe("the filter of lean.yml (K290, D277)", () => {
+describe("the filter of lean.yml (K290, D326)", () => {
   const names = comparedNames(read("lean.test.ts"));
   const closure = closureOf(names.map((name) => homeOf(name, read("index.ts"))));
 

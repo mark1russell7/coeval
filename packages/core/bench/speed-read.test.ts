@@ -84,7 +84,7 @@ describe("the check shows the line of the report-only gate (K225, D181, K242)", 
   });
 });
 
-describe("the mode of the gate tells if it turns the check red (K225, D278)", () => {
+describe("the mode of the gate tells if it turns the check red (K225, D327)", () => {
   it.each([
     ["report", "block", undefined],
     ["report", "no read", undefined],
@@ -161,7 +161,7 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
     expect(check("same", "r", split.gate, split.gateOutcome, split.gateAnnotation).lines.slice(1)).toEqual([line, split.gateAnnotation]);
   });
 
-  it("writes no case read when no case has its times, and the check gives a warning (D203, D278)", () => {
+  it("writes no case read when no case has its times, and the check gives a warning (D203, D327)", () => {
     const old = (offset: number): BenchCase => ({ ...benchCase("x", 1, offset), head: [], aa: [] });
     const read = verdict("blind", runFile("blind-1", [old(0)]), runFile("blind-2", [old(12)]));
     expect(read).toMatchObject({ status: 0, state: "no case read", reason: "0 slower, 1 of 1 cases with no decision." });
@@ -207,7 +207,7 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
     expect(read.state).toBe("held");
   });
 
-  it("reads each committed record of bench/accepted with no fault (K240, D276)", () => {
+  it("reads each committed record of bench/accepted with no fault (K240, D325)", () => {
     const read = readHoldAcceptances(ACCEPTED_DIR);
     expect(read.faults).toEqual([]);
     expect(read.records.length).toBeGreaterThan(0);

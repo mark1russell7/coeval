@@ -19,7 +19,7 @@
  * The script fails when a run is absent or when a run found different results. A "slower" case does not fail it.
  * The script writes the state of the runs and its reason as outputs of the job, and `Speed OK` reads them (K235, D167).
  * A slower case under a hold gives the state "held", unless a record of `bench/accepted` accepts it (K239, D173). The
- * bench core reads the records and decides the hold (`readHoldAcceptances`, `holdGate`, K240, D276).
+ * bench core reads the records and decides the hold (`readHoldAcceptances`, `holdGate`, K240, D325).
  * The variable `BENCH_ACCEPTED` names another folder of records, for a test.
  *
  * The script also prints the gate of the claim "not slower by more than the margin" (K225, D163). This gate is report only.
@@ -152,7 +152,7 @@ export function heldCases(slower: readonly string[], runs: readonly (BenchRun | 
  * The states of a Speed run that `Speed OK` reads (K235, D167). The state "no read" comes from a fault, and it says nothing about noise.
  * The state "different results" is a finding: the copies gave different results. On equal arms this is a fault of determinism.
  * On different arms, a changed result can explain it, as K236 read.
- * The state "no decision" has no slower case and one unread case or more. In the state "no case read", no case has a read (D203, D278).
+ * The state "no decision" has no slower case and one unread case or more. In the state "no case read", no case has a read (D203, D327).
  */
 export type SpeedState = "same" | "no decision" | "no case read" | "slower" | "held" | "accepted" | "no read" | "different results";
 
