@@ -7758,18 +7758,18 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 ## D285 (2026-12-22): the semantics page names each row without a rule, and the laws of the merge state three limits
 
-**Context.** `SEMANTICS.md` had no rule for a circular attribute, a collection, an attribute with parameters, a higher-order attribute, a forward, a handler and a fixed name. Some of its sentences were false with these features. The test SEM.RULES read the page in one direction: it found a bad ID in a rule, and it did not find a row without a rule. The row WORLD.LAWS gave associativity with no limit, but D156 knew one. The generators of its test made no part with `verbs` or `extends`.
+**Context.** `SEMANTICS.md` had no rule for five features of the tree: `circular`, `collect`, `tree.at`, `higher` and `forwards`. Handlers and fixed names had no rule too. Some of its sentences were false with these features. The test SEM.RULES read the page in one direction. It found a bad ID in a rule, but not a row without a rule. The row WORLD.LAWS gave associativity with no limit, but D156 knew one. The generators of its test made no part with `verbs` or `extends`.
 
 **The decision.**
 
 - The page has rules for each of these features: T-COLLECT, T-NAMED, T-AT, T-HIGHER, T-FORWARD, T-CIRCULAR, T-APPROXIMATION, T-ROUND, X-FRAME, X-NO-CLAUSE, X-ENDED, X-CLAUSE, ST-HANDLE and P-FIXED.
 - A new table of the page holds each row of `SPEC.md` that no rule names, with the reason. The row SEM.ROWS has a test. It fails for a row in neither place, and for an entry of the table that is not true.
-- A star in the table stands for a prefix with no rule at all. When a first rule names a row of that prefix, the star is not true, and the table then needs each other row by its ID.
+- A star in the table stands for a prefix with no rule at all. A rule for one row of that prefix makes the star false. The table then needs each other row by its ID.
 - WORLD.LAWS states three limits of a merge of merges. New generators make parts with `verbs` and `extends`. The test computes the limits from the parts and permits a difference only there.
 
 **The third limit.** The work found a limit that D156 did not have. After an inner merge, an entry of `extends` is a part of the kind. A later part that gives the same base kind again is then a conflict, although one flat merge accepts it.
 
-**What it means for a language.** Give each part to one merge. A host that merges the results of merges puts an extension in the group of its base, and it checks the owners of the verbs itself.
+**What it means for a language.** Give each part to one merge. A host that merges the results of merges puts an extension in the group of its base. It also checks the owners of the verbs itself.
 
 **Alternatives.**
 
