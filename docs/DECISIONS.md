@@ -7889,7 +7889,9 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 - A test counts the reads of the IDs, thus the gate does not measure time.
 - The general functions of graphs go to `@mark1russell7/collections`: the heights and the cycles of components, the reach and the postorder.
 
-**Limits.** The core keeps its copies of the graph functions until the release of `collections` that has them. The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
+**The graph functions.** `collections` 0.12.8 has them, and `graph.ts` calls them: `componentHeights`, `cyclicComponents`, `reachableCompact` and `postorder`. The core has no copy of a walk of a graph. The test GRAPH.SCC-SAME pins the answers on 600 seeded graphs.
+
+**Limits.** The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
 
 **Alternatives.**
 
