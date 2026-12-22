@@ -1406,11 +1406,29 @@ class Session implements Runtime {
     return this.read(ctx, compiled.path, compiled, undefined);
   }
 
+  /**
+   * This function is `read` for the usual read of a formula: a name of the root context, without hops. Such a read is
+   * free, thus it needs no test of its context (READS.RECORD).
+   */
+  private readName({ list }: Reading, ctx: Context, compiled: CompiledPath): Resolution {
+    const { path } = compiled;
+    let found: Resolution;
+    try {
+      found = compiled.resolve(ctx);
+    } catch (error) {
+      list.push({ path, reached: thrown(error, READ_FAILED), free: true });
+      throw error;
+    }
+    list.push({ path, reached: reachedOf(found), free: true });
+    return found;
+  }
+
   /** This function resolves a path, and records its read when the evaluation has a list of reads (READS.RECORD). */
   private read(ctx: Context, path: readonly unknown[], compiled: CompiledPath | undefined, options: ResolveOptions | undefined): Resolution {
     const hops = options?.hops ?? this.traced;
     const reading = this.reading;
     if (reading === undefined) return this.find(ctx, path, compiled, hops);
+    if (ctx === reading.root && path[0] === "names" && !hops && compiled?.nav === this.machine) return this.readName(reading, ctx, compiled);
     const free = isFree(reading.root, ctx, path);
     // A kind that sets another self can give the old self on, as the parent of a node of a tree does (READS.KEPT).
     if (!free && path[0] === "self" && !reading.self) this.keep(reading, ["self"]);
@@ -1977,6 +1995,8 @@ interface Compiler {
   readonly seen: Map<object, SharedPart | null>;
   /** The count of the objects with parts that compiled again (PLAN.SHARED-WORK). */
   again: number;
+  /** The most objects with parts that can compile again (PLAN.SHARED-WORK). */
+  readonly maxAgain: number;
   /** The count of the open second compilations. Inside one, the compiler watches each place and each region (PLAN.SHARED-PART). */
   watching: number;
   /** The deepest document of the subtree that compiles at this time. */
@@ -2076,9 +2096,7 @@ function compileAgain(c: Compiler, value: object, shared: SharedPart | null, pla
     return shared.compiled;
   }
   c.again += 1;
-  // A small maxWork limits the closures of an evaluation. It must not stop the compilation of a usual document.
-  const limit = Math.max(c.machine.maxWork ?? WORK_LIMIT, WORK_LIMIT);
-  if (c.again > limit) throw new Failure(workFailure(limit));
+  if (c.again > c.maxAgain) throw new Failure(workFailure(c.maxAgain));
   // A trace, a guard and an address have the place of the document in them.
   if (!c.fold || c.guards !== undefined || address) return compileNode(c, value, place, declared, depth, address);
   const { deepest, placed: before } = c;
@@ -2677,14 +2695,20 @@ function placedCode(inner: Code, place: readonly Key[], name: string): Code {
   return (ctx, rt) => {
     try {
       const result = inner(granted(ctx), rt);
-      if (result.ok) return result;
-      if (rt instanceof Probe) rt.failed = true;
-      return placed(result, place);
+      return result.ok ? result : failedAt(result, rt, place);
     } catch (error) {
-      if (rt instanceof Probe) rt.failed = true;
-      return placed(thrown(error, `the evaluator ${name}`), place);
+      return failedAt(thrown(error, `the evaluator ${name}`), rt, place);
     }
   };
+}
+
+/**
+ * This function is the rare path of `placedCode`: it gives the error its place. It also tells the probe of a fold about
+ * the error (PLAN.SHARED-PART). It is a function of its own, because each document of a plan has the code of `placedCode`.
+ */
+function failedAt(result: Result, rt: Runtime, place: readonly Key[]): Result {
+  if (rt instanceof Probe) rt.failed = true;
+  return placed(result, place);
 }
 
 /** This function narrows a context with clause kinds by capability rules. The rules narrow the clause kinds as they narrow the capabilities (HANDLE.NARROW). */
@@ -3042,14 +3066,40 @@ export function evaluateOnce(machine: Machine, doc: unknown, declaredType: strin
   return planOf(machine, doc, { declaredType }, true).evaluate(makeContext());
 }
 
-function planOf(machine: Machine, doc: unknown, options: PrepareOptions, once: boolean): Plan {
+/**
+ * This function gives the most objects with parts that a compilation of a machine can compile again (PLAN.SHARED-WORK).
+ * A small `maxWork` limits the closures of an evaluation. It must not stop the compilation of a usual document. The
+ * package does not export the function.
+ *
+ * @param machine - The machine.
+ * @returns The field `maxWork` of the machine, or `WORK_LIMIT` when it is larger.
+ */
+export function compileLimit(machine: Machine): number {
+  return Math.max(machine.maxWork ?? WORK_LIMIT, WORK_LIMIT);
+}
+
+/**
+ * This function is `prepare` with a limit of its own for the compilations again (PLAN.SHARED-WORK). The tests use it:
+ * a compilation up to the usual limit takes seconds. The package does not export it.
+ *
+ * @param machine - The world and the code of the evaluators.
+ * @param doc - The document, as JSON.
+ * @param options - The options of `prepare`.
+ * @param maxAgain - The most objects with parts that can compile again.
+ * @returns The plan.
+ */
+export function prepareWithin(machine: Machine, doc: unknown, options: PrepareOptions, maxAgain: number): Plan {
+  return planOf(machine, doc, options, false, maxAgain);
+}
+
+function planOf(machine: Machine, doc: unknown, options: PrepareOptions, once: boolean, maxAgain = compileLimit(machine)): Plan {
   const verb = options.verb ?? "eval";
   const noAnswer: Answer = verb === "eval" ? NO_ANSWER : { verb, error: "no-answer", steps: [] };
   const traced = options.trace === true;
   const fold = !traced && options.fold !== false;
   const fixed = fold ? fixedNamesOf(options.fixed?.names) : undefined;
   const guards = options.guards === undefined || options.guards.length === 0 ? undefined : new Map(options.guards.map((each) => [guardKey(each.place), each.type]));
-  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, regions: traced ? undefined : options.regions, seen: new Map(), again: 0, watching: 0, deepest: 0, placed: false, once };
+  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, regions: traced ? undefined : options.regions, seen: new Map(), again: 0, maxAgain, watching: 0, deepest: 0, placed: false, once };
   let root: Compiled;
   try {
     root = regioned(c, compileNode(c, doc, [], options.declaredType, 0));

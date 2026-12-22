@@ -460,14 +460,14 @@ const CHAIN_REASON = "The path follows more than 64 references. One resolution f
 const NO_HOPS: readonly Hop[] = /* @__PURE__ */ Object.freeze([]);
 
 /**
- * The answer of a short walk that ends at a value that can be a reference document (DEREF.QUICK). The walk puts that
- * value in `quickThing`, and the caller gives it to the collapse of the full algorithm. The caller finds this answer
- * by its identity. Thus the walk makes no object, and each other answer keeps the type `Resolution`.
+ * The value at the end of the last short walk, when it can be a reference document (DEREF.QUICK). The walk then gives
+ * `undefined`, as for each other path that needs the full algorithm, and the caller takes the value at once. Thus the
+ * walk makes no object, and a path without a reference makes no test for it.
  */
-const QUICK_END: Resolution = /* @__PURE__ */ Object.freeze({ ok: false, code: "#REF!", reason: "The short path ends at a reference.", hops: NO_HOPS });
-
-/** The value at the end of the last short walk that gave `QUICK_END`. The caller reads it at once and clears it. */
 let quickThing: Thing | undefined;
+
+/** The path that tells the full algorithm to follow `quickThing` only. Its identity counts, not its steps. */
+const QUICK_END: readonly unknown[] = /* @__PURE__ */ Object.freeze([]);
 
 /** This function gives the value of the end of the short walk to the caller, and clears it. */
 function takeQuickThing(): Thing {
@@ -510,15 +510,15 @@ function resolveQuick(nav: Navigator, ctx: Context, path: readonly unknown[]): R
   if (nav.roots !== undefined && !(nav.roots as readonly string[]).includes(root)) return undefined;
   if (nav.adopt !== undefined) return undefined;
   const quick = walkQuick(ctx[root], path, nav.plain === true, false);
-  return quick === QUICK_END ? resolveFully(nav, ctx, path, undefined, undefined, takeQuickThing()) : quick;
+  return quick === undefined && quickThing !== undefined ? resolveFully(nav, ctx, QUICK_END, undefined, undefined) : quick;
 }
 
 /**
  * This function walks the steps of the short path from the value of the root (DEREF.QUICK). `resolveQuick` and each
  * compiled path use it, thus the two cannot disagree. It gives `undefined` when the path needs the full algorithm.
- * At a reference at the end of the path, it gives `QUICK_END`, and `quickThing` holds the thing that the walk reached.
- * The caller gives that thing to the collapse of the full algorithm. Thus a host thing answers the keys of the path one
- * time.
+ * At a reference at the end of the path, it also gives `undefined`, and `quickThing` holds the thing that the walk
+ * reached. The caller starts the full algorithm with `QUICK_END`, which only follows that thing. Thus a host thing
+ * answers the keys of the path one time.
  *
  * @param start - The value of the root.
  * @param path - The steps. The walk starts at the index 1.
@@ -541,7 +541,7 @@ function walkQuick(start: unknown, path: readonly unknown[], plain: boolean, key
       // The collapse starts from this answer, thus the thing does not answer the same keys again.
       if (!plain && mayBeRef(reached.thing)) {
         quickThing = reached.thing;
-        return QUICK_END;
+        return undefined;
       }
       return { ok: true, thing: reached.thing, hops: NO_HOPS };
     }
@@ -557,7 +557,7 @@ function walkQuick(start: unknown, path: readonly unknown[], plain: boolean, key
   }
   if (!plain && mayBeRef(here)) {
     quickThing = here as Thing;
-    return QUICK_END;
+    return undefined;
   }
   return { ok: true, thing: here, hops: NO_HOPS };
 }
@@ -621,9 +621,10 @@ class StaticPath implements CompiledPath {
     if (from !== FULL) {
       const start = from === FROM_NAMES ? ctx.names : from === FROM_WORLD ? ctx.world : from === FROM_SELF ? ctx.self : ctx.event;
       const quick = walkQuick(start, this.path, this.plain, true);
-      if (quick !== undefined) return quick === QUICK_END ? resolveFully(this.nav, ctx, this.path, undefined, undefined, takeQuickThing()) : quick;
+      if (quick !== undefined) return quick;
+      if (quickThing !== undefined) return resolveFully(this.nav, ctx, QUICK_END, undefined, undefined);
     }
-    return resolveFully(this.nav, ctx, this.path, undefined, this.known, undefined);
+    return resolveFully(this.nav, ctx, this.path, undefined, this.known);
   }
 }
 
@@ -707,7 +708,7 @@ export function resolve(nav: Navigator, ctx: Context, path: readonly unknown[], 
     const quick = resolveQuick(nav, ctx, path);
     if (quick !== undefined) return quick;
   }
-  return resolveFully(nav, ctx, path, options.hops === false ? undefined : [], undefined, undefined);
+  return resolveFully(nav, ctx, path, options.hops === false ? undefined : [], undefined);
 }
 
 /** The functions `deref` and `has` of the input of a walker, for one navigator. */
@@ -765,32 +766,38 @@ export function followCount(): number {
   return follows;
 }
 
+/** The value of a navigator without `adopt`: the thing itself. A function of the module, thus a resolution makes no closure for it. */
+const asThing = (value: unknown): Thing => value;
+
+/** This function gives the failure of a resolution, with the hops before it. */
+function failedAfter(hops: readonly Hop[], code: ResolveCode | ErrorCode, reason: string): Resolution {
+  return { ok: false, code, reason, hops };
+}
+
 /**
  * This function resolves a path with the full algorithm of `resolve`.
  *
  * @param nav - The world and the code of the evaluators.
  * @param ctx - The context.
- * @param path - The steps.
+ * @param path - The steps, or `QUICK_END` to follow only the thing that the short path reached.
  * @param hops - The list that gets each hop, or `undefined` for no record.
  * @param known - The walker of each step document of the path, from `compilePath`. A reference that a step reaches has its own steps, and the ladder answers them.
- * @param end - The thing at the end of the path, when the short path reached it without hops. The algorithm then only follows it (collapse).
  * @returns What the path reached and each hop, or an error.
  */
-function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], hops: Hop[] | undefined, known: KnownWalkers | undefined, end: Thing): Resolution {
+function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], hops: Hop[] | undefined, known: KnownWalkers | undefined): Resolution {
   const done = hops ?? NO_HOPS;
-  const failed = (code: ResolveCode | ErrorCode, reason: string): Resolution => ({ ok: false, code, reason, hops: done });
   let collapses = 0;
   // The references whose paths are in evaluation. A reference that is in this list again closes a cycle.
   let open: object[] | undefined;
-  const adopt = nav.adopt ?? ((value: unknown): Thing => value);
+  const adopt = nav.adopt ?? asThing;
 
   const collapse = (thing: Thing): Resolution => {
     let here = thing;
     if (nav.plain === true) return { ok: true, thing: here, hops: done };
     while (isRef(here)) {
-      if (open?.includes(here) === true) return failed("#CYCLE!", "The references form a cycle.");
+      if (open?.includes(here) === true) return failedAfter(done, "#CYCLE!", "The references form a cycle.");
       collapses += 1;
-      if (collapses > MAX_COLLAPSE) return failed("#CYCLE!", CHAIN_REASON);
+      if (collapses > MAX_COLLAPSE) return failedAfter(done, "#CYCLE!", CHAIN_REASON);
       open ??= opened();
       open.push(here);
       const inner = walk(here.value, undefined);
@@ -805,10 +812,10 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
   const walk = (steps: readonly unknown[], walkers: KnownWalkers | undefined): Resolution => {
     const root = steps[0];
     if (typeof root !== "string" || !(ROOTS as readonly string[]).includes(root)) {
-      return failed("#REF!", `A path starts with a root: ${ROOTS.join(", ")}.`);
+      return failedAfter(done, "#REF!", `A path starts with a root: ${ROOTS.join(", ")}.`);
     }
     if (nav.roots !== undefined && !(nav.roots as readonly string[]).includes(root)) {
-      return failed("#REF!", `The root ${root} is not open here. The open roots are ${nav.roots.join(", ")}.`);
+      return failedAfter(done, "#REF!", `The root ${root} is not open here. The open roots are ${nav.roots.join(", ")}.`);
     }
     let here: Thing = adopt(ctx[root as Root]);
     hops?.push({ step: root, thing: here, by: "root" });
@@ -820,7 +827,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
       if (isHostThing(here) && here.resolve !== undefined && keysFrom(steps, index)) {
         const keys = steps.slice(index) as readonly Key[];
         const reached = here.resolve(keys);
-        if (reached === undefined) return failed("#N/A", `The path ${keys.join(".")} reaches nothing.`);
+        if (reached === undefined) return failedAfter(done, "#N/A", `The path ${keys.join(".")} reaches nothing.`);
         const thing = adopt(reached.thing);
         hops?.push({ step: keys as readonly Json[], thing, by: "own" });
         return collapse(thing);
@@ -828,15 +835,15 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
       if (isKey(step)) {
         const reached = derefStep(nav, here, step);
         if (reached === undefined) {
-          if (root === "names" && index === 1) return failed("#NAME?", `The context has no name ${String(step)}.`);
-          return failed("#N/A", `The step ${String(step)} reaches nothing.`);
+          if (root === "names" && index === 1) return failedAfter(done, "#NAME?", `The context has no name ${String(step)}.`);
+          return failedAfter(done, "#N/A", `The step ${String(step)} reaches nothing.`);
         }
         here = adopt(reached.thing);
         hops?.push({ step, thing: here, by: reached.by });
       } else {
         const given = walkers?.[index];
         const walker = given === undefined ? walkerOf(nav, step) : (given ?? undefined);
-        if (walker === undefined) return failed("#STEP?", "A step is a key, or a document of a kind with the verb step.");
+        if (walker === undefined) return failedAfter(done, "#STEP?", "A step is a key, or a document of a kind with the verb step.");
         const envelope = step as Envelope;
         const { deref, has } = walkSteps(nav);
         // A resolution without a record of hops gives no `visit`, thus a walker records nothing (HOP.EACH-STEP).
@@ -845,7 +852,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
             ? { data: envelope.value, here, context: ctx, deref, has }
             : { data: envelope.value, here, context: ctx, deref, has, visit: (key, thing) => hops.push({ step: key, thing, by: "step" }) },
         );
-        if (!result.ok) return failed(result.code ?? "#N/A", result.reason);
+        if (!result.ok) return failedAfter(done, result.code ?? "#N/A", result.reason);
         here = adopt(result.thing);
         hops?.push({ step: envelope as Json, thing: here, by: "step" });
       }
@@ -857,8 +864,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
   };
 
   // DEREF.QUICK: the walk of the path gives this state at its end: no hops, no collapse and no open reference.
-  if (end !== undefined) return collapse(end);
-  if (path.length === 0) return failed("#REF!", "A path has at least one step: its root.");
+  if (path.length === 0) return path === QUICK_END ? collapse(takeQuickThing()) : failedAfter(done, "#REF!", "A path has at least one step: its root.");
   return walk(path, known);
 }
 

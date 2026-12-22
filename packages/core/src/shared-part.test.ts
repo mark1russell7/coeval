@@ -6,6 +6,7 @@ import {
   type EvalInput,
   type FormulaProfile,
   type Machine,
+  WORK_LIMIT,
   agree,
   decodeValue,
   formulaDefinitions,
@@ -15,6 +16,7 @@ import {
   ok,
   prepare,
 } from "./index.ts";
+import { compileLimit, prepareWithin } from "./evaluate.ts";
 
 /*
  * A document that holds one object at more than one place (D345). Each level of a chain holds the level under it two
@@ -177,11 +179,26 @@ describe("a document that holds one object at more than one place", () => {
     // A reference reads the context, thus no part of the chain is closed. It is the leaf that compiles fastest.
     const open = (levels: number): unknown => chain(levels, ref("names", "x"));
     expect(prepare(limited, open(10)).evaluate(ctx).ok).toBe(true);
-    expect(errorOf(prepare(limited, open(60)).evaluate(ctx))).toBe("#WORK!");
+    // In a chain of five levels, the four objects under the root give 1, 3, 7 and 15 compilations again.
+    const few = (maxAgain: number): unknown => errorOf(prepareWithin(limited, open(5), {}, maxAgain).evaluate(ctx));
+    expect(few(26)).toBeUndefined();
+    expect(few(25)).toBe("#WORK!");
+    // Without the limit, 60 levels never end.
+    expect(errorOf(prepareWithin(limited, open(60), {}, 1000).evaluate(ctx))).toBe("#WORK!");
+  });
+
+  it("[PLAN.SHARED-WORK] the limit of the compilation is maxWork, and the usual limit when maxWork is smaller or absent", () => {
+    expect(compileLimit(limited)).toBe(WORK_LIMIT);
+    expect(compileLimit(machine)).toBe(WORK_LIMIT);
+    expect(compileLimit({ ...machine, maxWork: WORK_LIMIT + 1 })).toBe(WORK_LIMIT + 1);
   });
 
   it("[PLAN.SHARED-WORK] a trace has a node for each place, thus it shares no code, and past the limit it gives #WORK!", () => {
-    expect(errorOf(prepare(limited, chain(60, 1), { trace: true }).evaluate(ctx))).toBe("#WORK!");
+    const traced = (levels: number, maxAgain: number): unknown => errorOf(prepareWithin(limited, chain(levels, 1), { trace: true }, maxAgain).evaluate(ctx));
+    expect(traced(5, 26)).toBeUndefined();
+    expect(traced(5, 25)).toBe("#WORK!");
+    // Without the limit, 60 levels never end.
+    expect(traced(60, 1000)).toBe("#WORK!");
   });
 
   it("[EXT.SHARED] decodeValue decodes a shared part one time, also when its value is not plain data", () => {
