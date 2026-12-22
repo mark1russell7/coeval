@@ -261,7 +261,7 @@ function readLeaf(doc: unknown, domains: Domains): Result {
   if (Object.keys(doc).length === 2) {
     if (type === "lit" && holdsJson(value)) return ok(value);
     if (docEquals(type, ["ext", "undefined"]) && value === null) return ok(undefined);
-    if (docEquals(type, ["ext", "number"])) return numberOf(value);
+    if (docEquals(type, ["ext", "number"])) return decodeNumber(value);
     if (docEquals(type, ["ext", "domain"]) && holdsJson(value)) return decodeDomain(value as Json, domains);
   }
   return fail("#VALUE!", "The document is not a form of encodeValue: JSON, lit, list, record, ext.undefined, ext.number or ext.domain.");
@@ -273,7 +273,7 @@ function readLeaf(doc: unknown, domains: Domains): Result {
  * @param data - The value of the extension document.
  * @returns The number, or `#VALUE!` for each other value.
  */
-export function numberOf(data: unknown): Result {
+export function decodeNumber(data: unknown): Result {
   if (data === "NaN") return ok(Number.NaN);
   if (data === "Infinity") return ok(Number.POSITIVE_INFINITY);
   if (data === "-Infinity") return ok(Number.NEGATIVE_INFINITY);

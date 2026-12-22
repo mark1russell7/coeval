@@ -7,7 +7,7 @@ import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart
 import { type MachinePart, mergeMachines } from "./merge.ts";
 import { type Domain, type Proof, type ValueType, HEADER_KEYS, STD_DOMAINS, callable, fieldOf, fits, fnOf, holdsEnvelope, isPrecise, isUnknown, itemOf, join, member, stepType, typeIssues, typeText } from "./types.ts";
 import type { Declared, PartType, Proven, TypeInput, TypeRule } from "./typing.ts";
-import { decodeDomain, domainTypeOf, numberOf } from "./codec.ts";
+import { decodeDomain, domainTypeOf, decodeNumber } from "./codec.ts";
 import { type StaticRead, factsOf } from "./facts.ts";
 
 /** An operation of a formula language: a function of the values of its arguments. */
@@ -147,7 +147,7 @@ type Clocked = Runtime & { applying?: number; active?: number; top?: Clocked | u
  */
 export const STD_EXT: Readonly<Record<string, ExtFn>> = {
   undefined: () => ok(undefined),
-  number: numberOf,
+  number: decodeNumber,
   domain: (data, _context, domains) => decodeDomain(data, domains),
 };
 
