@@ -22,10 +22,11 @@
  * the chain, thus the panel has n / 4 children and the `let` has n / 4 bindings (D209). With n of them, these two walks took
  * a third of the ladder, and the job of the plain gate passed its limit of 15 minutes on a slow runner.
  *
- * All rungs run in one process, in turns. Each round has some passes, and each pass measures each arm one time. The
- * order of the arms turns by one place in each pass, and it goes back to front in each second round. Thus no rung
- * gets the start or the end of a round more often than another rung. The time of a rung in a round is the median of
- * its passes. Each sample walks 8N levels: 8 calls at N, 4 at 2N, 2 at 4N and 1 at 8N.
+ * All rungs run in one process, in turns. Each round has some passes, and each pass measures each arm one time, in an
+ * order that a seed draws for that pass (D383). Before, the order turned by one place in each pass and went back to
+ * front in each second round. Each arm then had the same two neighbors in each pass, and the time of an arm
+ * depends on the arms around it. Thus the two documents of the A/A arm did not read the same time, on a quiet machine too.
+ * The time of a rung in a round is the median of its passes. Each sample walks 8N levels: 8 calls at N, 4 at 2N, 2 at 4N and 1 at 8N.
  *
  * The A/A arm is a second document of 4N levels, made in the same way, and measured in the same passes. Its ratio to
  * the first document of 4N levels is the noise of one rung. It must be near 1. One full collection by `gc()` follows
@@ -44,7 +45,7 @@
  * the conditions of D97. The only flags of V8 at the start set the size of the young generation (D215). Each measured
  * call starts after a full collection by `gc()`. The bytes are the change of `heapUsed` across the call, plus the bytes
  * that each collection in the call frees. A `GCProfiler` gives those collections. Thus a scavenge in the call loses no
- * bytes. The script subtracts the bytes of an empty measure. The memory phase uses the same rungs, the same turns, the same A/A arm and the same rounds.
+ * bytes. The script subtracts the bytes of an empty measure. The memory phase uses the same rungs, the same orders, the same A/A arm and the same rounds.
  * Each round fits the slope of log bytes against log n. The memory verdict is only an upper bound. A slope well under 1
  * shows a large fixed part of the bytes of a call, and that slope also passes.
  *
@@ -68,17 +69,19 @@
  * With `LADDER_TRACE=1`, the script records each collection of V8 that starts in a timed pass (K302). The observer of
  * Node gives the collections after the rounds, and the start of each collection puts it in one pass. The run file then
  * has the time, the collections and their milliseconds of each pass, and the summary has one more table. It shows the
- * A/A ratio of the forward rounds, of the reverse rounds, and of the time without the collections.
+ * A/A ratio of the time, and of the time without the collections.
  *
  * The statistics come from `@mark1russell7/rigor-statistics`: the median and its interval, the quantiles, the least
  * squares fit, the mean, the standard deviation and the t quantile (D114, D215). The verdicts stay here, because the
  * shared packages do not have them. A comment names the issue of each gap.
  */
+import { random } from "@mark1russell7/rigor-generators";
 import { leastSquares, mean, meanInterval, median, medianInterval, quantile } from "@mark1russell7/rigor-statistics";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { constants as perfConstants, PerformanceObserver, type PerformanceEntry } from "node:perf_hooks";
+import { fileURLToPath } from "node:url";
 import { getHeapSpaceStatistics } from "node:v8";
 import { allocated, exposedGc } from "./memory.ts";
 
@@ -257,12 +260,18 @@ function memorySummary(walk: { readonly byteSlopes: readonly number[]; readonly 
   return summarize({ slopes: walk.byteSlopes, aa: walk.byteAa }, memoryVerdict);
 }
 
-/** This function gives the order of the arms in one pass: it turns by one place in each pass, and back to front in each second round. */
-function orderOf(round: number, pass: number, length: number): number[] {
-  const turn = (round * PASSES + pass) % length;
-  const order = Array.from({ length }, (_, index) => (index + turn) % length);
-  if (round % 2 === 1) order.reverse();
-  return order;
+/**
+ * This function gives the order of the arms in one pass: a permutation from a seed (D383). The seed holds the name of
+ * the run, thus a run that replaces another run has other orders, and the same run always has the same orders.
+ *
+ * @param run - The name of the run, from `LADDER_RUN`.
+ * @param round - The index of the round, with the warm rounds.
+ * @param pass - The index of the pass in its round.
+ * @param length - The count of the arms.
+ * @returns The index of each arm, one time each.
+ */
+export function orderOf(run: string, round: number, pass: number, length: number): number[] {
+  return random(`ladder ${run} ${round} ${pass}`).shuffle(Array.from({ length }, (_, index) => index));
 }
 
 function writeSummary(lines: readonly string[]): void {
@@ -483,31 +492,28 @@ function traceOf(
 
 /**
  * This function gives the table of the trace (K302): for each walk, the collections in the passes of the two documents
- * of the A/A rung, and the A/A ratio in three forms. A forward round has an even index from the first warm round.
+ * of the A/A rung, and the A/A ratio with and without the time of the collections.
  */
 function traceLines(trace: Trace, arity: number, aaIndex: number): string[] {
   const perCall = (arm: TraceArm): number => sum(arm.gcMs.flat()) / (arm.gcMs.flat().length * arm.calls);
   const clean = (arm: TraceArm, round: number): number =>
     median((arm.ns[round] as number[]).map((ns, pass) => ns - ((arm.gcMs[round] as number[])[pass] as number) * 1e6 / arm.calls));
-  const ratios = (first: TraceArm, second: TraceArm, keep: (round: number) => boolean, of: (arm: TraceArm, round: number) => number): number[] =>
-    first.ns.flatMap((_, round) => (keep(round) ? [of(second, round) / of(first, round)] : []));
+  const ratio = (first: TraceArm, second: TraceArm, of: (arm: TraceArm, round: number) => number): string =>
+    median(first.ns.map((_, round) => of(second, round) / of(first, round))).toFixed(3);
   const plain = (arm: TraceArm, round: number): number => median(arm.ns[round] as number[]);
-  const forward = (round: number): boolean => (round + WARM_ROUNDS) % 2 === 0;
-  const text = (values: readonly number[]): string => (values.length === 0 ? "none" : median(values).toFixed(3));
   const lines = [
     "",
     "Collections of V8 in the timed passes (K302). A collection counts in the pass where it starts.",
     `The collections between two passes: ${trace.between.count}, ${trace.between.ms.toFixed(1)} ms.`,
     "",
-    "| Walk | First 4N document: scavenges, others | Collection time per call (ms) | Second 4N document: scavenges, others | Collection time per call (ms) | A/A, forward rounds | A/A, reverse rounds | A/A without the collections |",
-    "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    "| Walk | First 4N document: scavenges, others | Collection time per call (ms) | Second 4N document: scavenges, others | Collection time per call (ms) | A/A | A/A without the collections |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
   ];
   for (let w = 0; w * arity < trace.arms.length; w += 1) {
     const first = trace.arms[w * arity + aaIndex] as TraceArm;
     const second = trace.arms[w * arity + arity - 1] as TraceArm;
-    const all = (): boolean => true;
     lines.push(
-      `| \`${first.walk}\` | ${sum(first.minor.flat())}, ${sum(first.other.flat())} | ${perCall(first).toFixed(3)} | ${sum(second.minor.flat())}, ${sum(second.other.flat())} | ${perCall(second).toFixed(3)} | ${text(ratios(first, second, forward, plain))} | ${text(ratios(first, second, (round) => !forward(round), plain))} | ${text(ratios(first, second, all, clean))} |`,
+      `| \`${first.walk}\` | ${sum(first.minor.flat())}, ${sum(first.other.flat())} | ${perCall(first).toFixed(3)} | ${sum(second.minor.flat())}, ${sum(second.other.flat())} | ${perCall(second).toFixed(3)} | ${ratio(first, second, plain)} | ${ratio(first, second, clean)} |`,
     );
   }
   return lines;
@@ -523,6 +529,7 @@ async function measure(): Promise<void> {
   const rounds = Number(process.argv[3] ?? 30);
   if (!Number.isInteger(base) || base < 1 || !Number.isInteger(rounds) || rounds < 1) throw new Error("Give whole numbers of levels and rounds.");
   const started = performance.now();
+  const name = process.env["LADDER_RUN"] ?? "1";
   const world = { kinds: kernel.formulaKinds(), defaults: {} };
   // The machine of the deep trees: the standard machine with a depth limit above the deepest rung. Thus `check` reads
   // the whole tree at each rung (K255).
@@ -607,7 +614,7 @@ async function measure(): Promise<void> {
   for (let round = 0; round < WARM_ROUNDS + rounds; round += 1) {
     const passes: number[][] = arms.map(() => []);
     for (let pass = 0; pass < PASSES; pass += 1) {
-      for (const index of orderOf(round, pass, arms.length)) {
+      for (const index of orderOf(name, round, pass, arms.length)) {
         const arm = arms[index] as (typeof arms)[number];
         const count = calls[arm.d] as number;
         // Each pass starts with the same heap (K302). The trace counts this collection between two passes.
@@ -635,7 +642,7 @@ async function measure(): Promise<void> {
     const base: number[] = [];
     for (let pass = 0; pass < PASSES; pass += 1) {
       base.push(allocated(gc, empty));
-      for (const index of orderOf(round, pass, arms.length)) {
+      for (const index of orderOf(name, round, pass, arms.length)) {
         const arm = arms[index] as (typeof arms)[number];
         (passes[index] as number[]).push(allocated(gc, () => arm.call(arm.doc)));
       }
@@ -664,7 +671,7 @@ async function measure(): Promise<void> {
     results.push({ name: walk.name, ns, slopes, aa, counts, bytes: STEPS.map((_, d) => median(ofBytes(d))), byteSlopes, byteAa });
   });
   const run: LadderRun = {
-    run: process.env["LADDER_RUN"] ?? "1",
+    run: name,
     ci: process.env["GITHUB_RUN_ID"] === undefined ? undefined : `${process.env["GITHUB_RUN_ID"]}/${process.env["GITHUB_RUN_ATTEMPT"] ?? "1"}`,
     cpu: cpus()[0]?.model.trim() ?? "an unknown CPU",
     node: process.version,
@@ -823,11 +830,14 @@ function youngMb(): number {
   return space === undefined ? Number.NaN : fixed(space.space_size / 2 ** 20, 1);
 }
 
-if (process.argv[2] === "merge") merge(process.argv.slice(3));
-else if (YOUNG_FLAGS.every((flag) => process.execArgv.includes(flag))) await measure();
-else {
-  // The size of the young generation is a flag of the start of V8, thus the script starts itself again with it (D215).
-  const child = spawnSync(process.execPath, [...process.execArgv, ...YOUNG_FLAGS, ...process.argv.slice(1)], { stdio: "inherit" });
-  if (child.error !== undefined) throw child.error;
-  process.exitCode = child.status ?? 1;
+// A test imports the order of the arms, thus only the start of this file as a script measures or merges.
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
+  if (process.argv[2] === "merge") merge(process.argv.slice(3));
+  else if (YOUNG_FLAGS.every((flag) => process.execArgv.includes(flag))) await measure();
+  else {
+    // The size of the young generation is a flag of the start of V8, thus the script starts itself again with it (D215).
+    const child = spawnSync(process.execPath, [...process.execArgv, ...YOUNG_FLAGS, ...process.argv.slice(1)], { stdio: "inherit" });
+    if (child.error !== undefined) throw child.error;
+    process.exitCode = child.status ?? 1;
+  }
 }
