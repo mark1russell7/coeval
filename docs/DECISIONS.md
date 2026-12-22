@@ -7771,3 +7771,22 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - The changes from the parts to the root. Rejected. The function `change` then runs for a reference that the new document of its parent removes.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: it corrects faults and adds no export.
+
+## D286 (2026-12-22): a host reads types with the readers of the kit, and samples and schemas read exactly
+
+**Context.** A type rule of a host had no function to read a type, and the rules of the kit used four internal functions. `typeFromSamples` looked at each record one time for each key, and a sample with a shared object doubled its work at each level. The type of a schema with `const: 0` refused `-0`, but the schema accepts it.
+
+**The decision.**
+
+- The package exports `isUnknown`, `itemOf`, `fieldOf` and `fnOf`. The domains are an optional parameter.
+- `typeFromSamples` groups the values by their key in one pass. A list or a record that a group holds two times has one reading.
+- A memo keeps the type of each group that the reading reaches again. After 100000 repeated readings, a part reads as `unknown`. JSON samples repeat nothing, thus the limit does not stop them.
+- A 0 in `const` or `enum` gives 0 and `-0`, at each depth. A value with more than 6 zeros reads as the type of its parts, with an issue.
+
+**Alternatives.**
+
+- The readers on `TypeInput`. Rejected. A walker rule and a test of a language also read types, and they have no such input.
+- A limit on all values of the samples. Rejected. It refuses a large list of plain events, which takes linear time.
+- Only a sentence in TYPE.SCHEMA for the zeros. Rejected. The type then refuses a value that the schema accepts.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: four new exports, and before 1.0.0 a feature is a PATCH.

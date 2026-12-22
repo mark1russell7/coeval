@@ -339,8 +339,10 @@ factsOf: build/index.d.ts#factsOf
 fail: build/index.d.ts#fail
 failures: build/index.d.ts#failures
 field: build/index.d.ts#field
+fieldOf: build/index.d.ts#fieldOf
 fits: build/index.d.ts#fits
 flatten: build/index.d.ts#flatten
+fnOf: build/index.d.ts#fnOf
 formulaDefinitions: build/index.d.ts#formulaDefinitions
 formulaEvaluators: build/index.d.ts#formulaEvaluators
 formulaFacts: build/index.d.ts#formulaFacts
@@ -365,6 +367,8 @@ isRef: build/index.d.ts#isRef
 isStackOverflow: build/index.d.ts#isStackOverflow
 isStep: build/index.d.ts#isStep
 isTypeRef: build/index.d.ts#isTypeRef
+isUnknown: build/index.d.ts#isUnknown
+itemOf: build/index.d.ts#itemOf
 join: build/index.d.ts#join
 jsTruthy: build/index.d.ts#jsTruthy
 kindDocument: build/index.d.ts#kindDocument
@@ -2910,11 +2914,20 @@ export declare function failures(trace: TraceNode): readonly EvalError[];
 ### build/index.d.ts#field
 export declare function field(record: JsonRecord, key: string): Json | undefined;
 
+### build/index.d.ts#fieldOf
+export declare function fieldOf(type: unknown, key: string, domains?: Readonly<Record<string, Domain>>): ValueType | undefined;
+
 ### build/index.d.ts#fits
 export declare function fits(found: ValueType, expected: ValueType, domains?: Readonly<Record<string, Domain>>): boolean;
 
 ### build/index.d.ts#flatten
 export declare function flatten(trace: TraceNode): readonly TraceNode[];
+
+### build/index.d.ts#fnOf
+export declare function fnOf(type: unknown, domains?: Readonly<Record<string, Domain>>): {
+  readonly params: readonly ValueType[];
+  readonly to: ValueType;
+} | undefined;
 
 ### build/index.d.ts#formulaDefinitions
 export declare function formulaDefinitions(profile?: FormulaProfile): Definitions;
@@ -2989,6 +3002,12 @@ export declare function isStep<S extends string>(ladder: StepLadder<S>, value: u
 
 ### build/index.d.ts#isTypeRef
 export declare function isTypeRef(value: unknown): value is TypeRef;
+
+### build/index.d.ts#isUnknown
+export declare function isUnknown(type: unknown, domains?: Readonly<Record<string, Domain>>): boolean;
+
+### build/index.d.ts#itemOf
+export declare function itemOf(type: unknown, domains?: Readonly<Record<string, Domain>>): ValueType | undefined;
 
 ### build/index.d.ts#join
 export declare function join(a: ValueType, b: ValueType, domains?: Readonly<Record<string, Domain>>): ValueType;
