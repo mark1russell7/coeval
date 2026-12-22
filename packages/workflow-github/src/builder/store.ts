@@ -1,6 +1,7 @@
 import { getIn } from "@mark1russell7/workflow";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
 import type { Operation } from "@mark1russell7/workflow";
+import type { NextFiresPort } from "./NextStarts.tsx";
 
 /** The mode of a saved workflow: a general workflow calls procedures, a GitHub workflow uses actions and scripts. */
 export type SavedMode = "general" | "github";
@@ -117,6 +118,11 @@ export interface WorkflowBuilderProps {
    * Without it, the check does not compare hosts.
    */
   readonly hosts?: readonly string[];
+  /**
+   * The port of the next fire times of a cron line, for example `nextFires` of `@mark1russell7/workflow` with
+   * `@mark1russell7/algebra/cron`. With it, a schedule shows its next starts, or the reason that it has none.
+   */
+  readonly nextFires?: NextFiresPort;
   /** The first view. The default is `full`. A person changes the view in the bar. */
   readonly view?: BuilderView;
   /** The first document. Without it, the builder starts with a new workflow. A new value after the first render has no effect: a host mounts the builder again to load another document. */

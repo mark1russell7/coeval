@@ -371,6 +371,9 @@ importers:
 
   packages/workflow-github:
     dependencies:
+      '@mark1russell7/algebra':
+        specifier: ^0.9.18
+        version: 0.9.18(zod@4.6.7)
       '@mark1russell7/coeval':
         specifier: workspace:*
         version: link:../core

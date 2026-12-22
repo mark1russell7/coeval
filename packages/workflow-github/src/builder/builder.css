@@ -590,6 +590,11 @@
   font-size: var(--text-sm, 0.875rem);
 }
 
+/* The next starts of a schedule take a line of their own below the fields. */
+.wfb-next {
+  flex-basis: 100%;
+}
+
 .wfb-tag {
   padding: 0 var(--space-2);
   border: 1px solid var(--color-rule);

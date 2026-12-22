@@ -7755,3 +7755,32 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D360 (2026-12-22): the scheduler of the runner takes the cron functions as a port, and the run id makes each start exactly one run
+
+**Context.** A workflow can have a schedule trigger, but no part of the runner reads the clock. Each host found the due times and started the runs itself. The parser of a cron line has its home in `@mark1russell7/algebra/cron`. That entry is not on npm yet.
+
+**The decision.**
+
+- `@mark1russell7/workflow` has the type `CronHome` with `parseCron` and `nextFire`. The module `@mark1russell7/algebra/cron` fits it as it is. The package parses no cron line.
+- `schedulesOf` gives the schedules of a document and the reason of each bad one. `nextFires` gives the next times of one line.
+- The entry `/service` of the runner has `scheduler`. Its `tick` offers one run for each due time, and its `round` goes to `loop` of `@mark1russell7/service/loop`.
+- Each schedule has a mark: the last due time that the port took. The mark moves only after the port took the run, so a full queue loses no due time.
+- The id of the event is the id of the trigger with the due time. It makes the run id, so a second offer gives the same run.
+- The marks are in memory. The host gives the field `since` of a workflow, and the scheduler then takes the due times of the time when no process ran.
+- For missed due times, the rule `newest` starts one run with the count of the others in its event. The rule `all` starts each one. The lookback is 7 days.
+- Each due time has a span, and a point of a histogram of its lateness. A schedule that starts no run gives one log record.
+- The builder has the prop `nextFires`. A schedule then shows its next three starts in its own zone, or the reason that it has none.
+
+**Limits.**
+
+- The run id holds the hash of the document. A person can change a document between the offer of a due time and a stop of the host. The host then writes `since` before the next start, or the due time starts a second run.
+- The builder and the scheduler need the port. Until the entry `/cron` is on npm, a host gives its own functions.
+
+**Alternatives.**
+
+- A dependency on the entry `/cron` before its release. Rejected: the package manager cannot install it.
+- A copy of the parser. Rejected. The rules of a clock change then live in two places.
+- A timer for each schedule. Rejected. A period loop needs no plan after a change of a document, and a late tick loses nothing.
+
+**SemVer.** `@mark1russell7/workflow`, `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: new exports and one optional prop. Before 1.0.0, a feature is a PATCH.

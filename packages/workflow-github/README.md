@@ -38,6 +38,7 @@ unmount(); // removes the builder
 - The menu Open, a starter and pasted YAML ask before they replace unsaved edits. Each request and each answer is a span `workflow.builder.replace` of the `tracer`.
 - Undo and Redo go back and forward through the edits of the document. The keys of one field in one second are one step.
 - The host gives its catalog of procedures: a manifest of the format `procedures.manifest/1` in `manifest`, or its address in `manifestUrl`. Without the two, the builder shows a sample catalog.
+- The prop `nextFires` gives the next times of a cron line. A schedule then shows its next starts, or the reason that it has none.
 - The prop `hosts` gives the hosts of the workspace. A step of a procedure of another host (the field `host` of its entry) gets a warning.
 - The picker groups the procedures by package (the field `package` of an entry, or the first part of its path). Its search reads all the entries.
 - `mountBuilder` adds the style sheet to the head of the page, or to the shadow root of the element. The host sheets come after it, so they win.

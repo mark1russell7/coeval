@@ -67,6 +67,7 @@ import {
 } from "./model.ts";
 import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
+import { NextStarts, type NextFiresPort } from "./NextStarts.tsx";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type WorkflowStarter } from "./starters.ts";
 import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type SimpleBlock, blockOutputs, hiddenParts, jobIds, newBlockStep, outputText, simpleBlocks } from "./simple.ts";
@@ -120,6 +121,8 @@ interface Builder {
   readonly hosts: readonly string[] | undefined;
   /** The keys of the procedures that change data in workspaces that the catalog does not name. The check cannot check their grants. */
   readonly unchecked: ReadonlySet<string>;
+  /** The port of the next fire times of a cron line, from the props. */
+  readonly nextFires: NextFiresPort | undefined;
 }
 
 const BuilderContext = createContext<Builder | undefined>(undefined);
@@ -1542,9 +1545,9 @@ function Verdict({ issues, calm, live = false }: { readonly issues: readonly Wor
   );
 }
 
-/** The cron line of a schedule, and its time zone in the general mode. The runner reads the line. The builder does not check it. */
+/** The cron line of a schedule, and its time zone in the general mode. With the port `nextFires`, the next starts show below the line. */
 function ScheduleFields({ at, zones }: { readonly at: Path; readonly zones: string }) {
-  const { doc, put, mode } = useBuilder();
+  const { doc, put, mode, nextFires } = useBuilder();
   const cron = getIn(doc, [...at, "value", "cron"]);
   const zone = getIn(doc, [...at, "value", "zone"]);
   return (
@@ -1574,6 +1577,7 @@ function ScheduleFields({ at, zones }: { readonly at: Path; readonly zones: stri
         </label>
       ) : null}
       <span className="wfb-note">Five fields: minute, hour, day of the month, month, day of the week.</span>
+      {nextFires === undefined || typeof cron !== "string" ? null : <NextStarts cron={cron} zone={typeof zone === "string" ? zone : undefined} port={nextFires} />}
     </div>
   );
 }
@@ -2209,7 +2213,7 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, nextFires, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
   // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
   const [view, setView] = useState<BuilderView>(firstView);
@@ -2506,6 +2510,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     catalog,
     hosts,
     unchecked,
+    nextFires,
   };
   /** Ctrl+Z gives undo, and Ctrl+Shift+Z or Ctrl+Y gives redo. Escape keeps the edits of an open question, or closes the blocks. The pasted YAML and the search keep the undo of the browser. */
   const onKey = (event: KeyboardEvent<HTMLElement>): void => {
