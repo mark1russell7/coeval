@@ -220,6 +220,49 @@ export class RunHeld extends Error {
   }
 }
 
+/**
+ * The answer of a run that moved: another runner took it, for example during a long wait. The run goes on there, thus it did not fail.
+ * A `resume` of the run gives its end, or `RunHeld` while the other runner holds it.
+ */
+export class RunMoved extends RecordConflict {
+  /** The run id. */
+  readonly run: string;
+  /** The holder of the last lease in the record. */
+  readonly holder: string;
+  /** The wall time at the end of that lease, in milliseconds. */
+  readonly until: number;
+
+  /**
+   * This constructor makes the error.
+   *
+   * @param run - The run id.
+   * @param seq - The count of the entries that this runner knows.
+   * @param length - The count of the entries that the store holds.
+   * @param holder - The holder of the last lease in the record.
+   * @param until - The wall time at the end of that lease.
+   */
+  constructor(run: string, seq: number, length: number, holder: string, until: number) {
+    super(run, seq, length);
+    this.message = `The run ${run} moved to the runner ${holder}. It goes on there.`;
+    this.name = "RunMoved";
+    this.run = run;
+    this.holder = holder;
+    this.until = until;
+  }
+}
+
+/**
+ * The answer of a runner after its `close`. The runner starts no more work. A run also gives this answer after the release of its lease.
+ * Its record is open then, and another runner can take it at once.
+ */
+export class RunnerClosed extends Error {
+  /** This constructor makes the error. */
+  constructor() {
+    super("The runner closed. The record of each open run stays, and a runner that is open can resume it.");
+    this.name = "RunnerClosed";
+  }
+}
+
 /** The entry that ends a run. */
 export type EndEntry = RunEntry & { readonly type: "end" };
 

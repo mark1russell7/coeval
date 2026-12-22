@@ -7870,3 +7870,45 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A store with its own list of open runs must change its function `open`. Else a run that stops just after the answer waits for the next `settle`.
 
 **SemVer.** MINOR for `@mark1russell7/workflow-runner`. The function `open` of a store has a new rule, and a run can leave the status `in-doubt`. A throw of the port is not final. `WorkflowRunner` has the new function `settle`.
+
+## D324 (2026-12-22): a runner closes before a planned restart, and a run that moved has its own error
+
+**Context.** D236 left four gaps in its list of limits. A planned restart waits for the end of each old lease. A recovery has one try. A runner that lost a run in a long wait gets `RecordConflict` hours later. An append that the store wrote, with a failed reply, stops the run. Row W39 holds them.
+
+**The decision.**
+
+- `close` ends the work of a runner. It starts no run and no call, and it waits for the live calls for the time `within` (default 20 seconds).
+- Then the runner writes a plain release for each run: a lease with `until` equal to `time`, with no `due` and no `children`. The next recovery thus takes the run at once.
+- The release can come between any two entries, because a resume from each prefix of a record is correct (D225). A test closes a run after each of its appends.
+- The release and the stop of the run are one step of the writer. No later entry of the old runner can follow the release.
+- At the end of the time, an idempotent call gets the abort signal and its run goes. A call that is not idempotent keeps the lease of its run, and the report gives its address.
+- A step whose call did not start before the close does not time out. Its try goes on at the next runner.
+- `recover` has the option `within`. It tries a held run again at the end of its lease, and a waiting run at its time `after`. Such a run uses no place of the limit `concurrency` during its wait.
+- `RunMoved` extends `RecordConflict`. It has the run, the holder and the end of the lease. Each write and each look can give it.
+- In a released wait with an end time, the runner looks at the record after 1 lease time, then after 2, 4 and 8. Each later look comes after 10. A wait of a day has approximately 150 reads at the most.
+- After each failed append, the runner reads the record. Its own entry at that place is a success. An entry that the store writes after its error is also taken, before the next entry.
+- The counter `coeval.workflow.lease.events` counts the events of the leases. `close` has the span `workflow.close`. A run that a close released ends its span with no error.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The host can stop its loop and wait for the end of each run. | Rejected. A run can wait for a day or for another run. |
+| A close can release at once and let the next runner ask the `reconcile` port. | Rejected as the rule. Many hosts have no such port, and a doubt needs a person. The wait for the live call is cheaper. |
+| A close can release the run of a call that is not idempotent too. | Rejected. The next runner then ends the run as `in-doubt` while the call still runs. The lease keeps it for one more lease time. |
+| The next runner calls an idempotent call again while the old process can still do it. | Accepted. The loss of a lease has the same effect since D227, and the key makes it safe. |
+| A plain release drops `due`, so each runner can take a run that only waits. | Accepted. The old runner stops, thus somebody must hold the timer. The next runner writes its own release with `due`. |
+| Two runners can write equal entries, and one then takes the entry of the other as its own. | A runner writes its lease first, and the lease has the random nonce. A `start` entry has no nonce. Two equal starts are one run, and the lease then selects the runner. |
+| The looks at the record cost reads of the store. | Accepted. The time between the looks grows. A wait for a called run has no end time and keeps no timer, as before. |
+| `RunMoved` breaks a host that looks for `RecordConflict`. | It extends that class, and `instanceof` still works. A check of the field `name` breaks, thus the change is MINOR. |
+| A recovery with `within` waits for ever for a live runner. | The time has a limit. At its end the run is in `held`, with its last lease. |
+
+**Limits.**
+
+- A run in a wait for a called run learns only at the end of that run that it moved.
+- A `settle` in work during a close is not in the report. Its record is correct after each entry, and a second `settle` goes on.
+- A store that does not answer keeps the run until the process stops. The close waits one third of the lease time more for the release. Then the run is in `kept`.
+- A failed read after a failed append gives the error of the append, as before.
+- The outcome of a call whose append failed, with no entry in the record, gives a doubt. A later look can find the entry. Then `settle` opens the run again with no question.
+
+**SemVer.** MINOR for `@mark1russell7/workflow-runner`. `WorkflowRunner` has the new function `close`, so an implementation of the type must give it. The `name` of the error of a moved run changes from `RecordConflict` to `RunMoved`.

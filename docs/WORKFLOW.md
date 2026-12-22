@@ -309,3 +309,4 @@ One critic read the facts before the design was final. These are the points agai
 | W31 | A waiting run releases its lease, and a nonce finds two processes with one runner id. |
 | W32 | A run budget for each workspace stops a loop through a feed. |
 | W38 | A later answer ends the doubt of a run, and the reconcile port also answers at a time limit. |
+| W39 | A close releases the leases before a planned restart, and a recovery tries again at the end of a lease. A run that moved gives its own error. |

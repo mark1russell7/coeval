@@ -9,8 +9,9 @@ import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts";
 import { type RunDoubt, doubtsOf, reopening } from "./doubt.ts";
 import { type ReconcileMoment, observeReconcile } from "./doubt-telemetry.ts";
-import { type EndEntry, type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, endOf, isReopen } from "./record.ts";
-import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, inSpan, isError, jobSpan, runSpan, settleSpan, stepSpan } from "./telemetry.ts";
+import { observeLease } from "./lease-telemetry.ts";
+import { type EndEntry, type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, RunMoved, RunnerClosed, endOf, isReopen } from "./record.ts";
+import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, closeSpan, inSpan, isError, jobSpan, runSpan, settleSpan, stepSpan } from "./telemetry.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
 export interface RunnerProcedure extends ProcedureInfo {
@@ -345,12 +346,43 @@ export interface WorkflowRunner {
    * The first answer about a call wins. The host checks that the caller can settle the run.
    */
   readonly settle: (request: SettleRequest) => Promise<RunResult>;
+  /**
+   * This function closes the runner before a planned stop of its process (D324). From this call, the runner starts no run and no call of a
+   * step, and each function that starts work rejects with `RunnerClosed`. The runner waits for the live calls, then it releases the lease of
+   * each run. Thus the next runner takes the runs at once. A second call gives the promise of the first one.
+   */
+  readonly close: (options?: CloseOptions) => Promise<CloseReport>;
+}
+
+/** The options of a close. */
+export interface CloseOptions {
+  /**
+   * The most time that the close waits for the live calls, in milliseconds. The default is 20000. A call of an idempotent procedure that still
+   * runs then gets the abort signal, and the lease goes. The next runner makes that call again.
+   */
+  readonly within?: number;
+}
+
+/** The report of a close. A run that ended during the close, or that another runner took, is in no list. */
+export interface CloseReport {
+  /** The runs whose lease the runner released. */
+  readonly released: readonly string[];
+  /**
+   * The runs whose lease the runner keeps until `until`. `calls` gives the addresses of the calls that still run and that a second call can repeat.
+   * When these calls end and the process still runs, the runner releases the lease. With no such call, the store refused the release.
+   */
+  readonly kept: readonly { readonly run: string; readonly until: number; readonly calls: readonly string[] }[];
 }
 
 /** The options of a recovery. */
 export interface RecoverOptions {
   /** The most runs that resume at the same time. The default is 4. */
   readonly concurrency?: number;
+  /**
+   * The time in which the recovery tries again, in milliseconds. The recovery then tries a run in `held` again at the end of its lease, and
+   * a run in `waiting` at its time `after`. A run whose time comes later is in the report at once. The default is 0: one try for each run.
+   */
+  readonly within?: number;
 }
 
 /**
@@ -717,6 +749,8 @@ interface OpenEffects {
   mark?: RunWait | undefined;
   /** `true` after the end of the try. */
   done: boolean;
+  /** `true` when a close of the runner kept a call of the try from its start. */
+  parked?: boolean;
 }
 
 /** One wait of a job: the time of the clock at its end, and the called runs that can end it before. */
@@ -752,6 +786,17 @@ function resultOf(run: string, end: EndEntry, entries: readonly RunEntry[]): Run
   return { run, status: end.status, why: end.why, entries, ...(end.outputs === undefined ? {} : { outputs: end.outputs }) };
 }
 
+/** The default time that a close waits for the live calls, in milliseconds. It is below the usual 30 seconds before a forced stop. */
+const CLOSE_WITHIN = 20_000;
+
+/** The most time between two looks at the record of a run with a released lease, in lease times. */
+const LOOK_LEASES = 10;
+
+/** This function tells if two entries are the same as JSON. The nonce of each lease keeps the entries of two runners apart. */
+function sameEntry(a: RunEntry | undefined, b: RunEntry): boolean {
+  return a !== undefined && canonicalHash(JSON.parse(JSON.stringify(a))) === canonicalHash(JSON.parse(JSON.stringify(b)));
+}
+
 /** The most times that `settle` reads the record of a run again after a conflict. */
 const SETTLE_TRIES = 3;
 
@@ -785,6 +830,17 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
   const nonce = globalThis.crypto.randomUUID();
   /** The runs that this runner instance runs at this time. A second resume of one of them gives the same promise. */
   const active = new Map<string, Promise<RunResult>>();
+  /** The runs of `active` that do their work, for a close. */
+  const working = new Set<Run>();
+  /** The recoveries that wait for the end of a lease. A close ends each of these waits. */
+  const recoveries = new Set<() => void>();
+  /** The report of the close, after its call. */
+  let closing: Promise<CloseReport> | undefined;
+
+  /** This function refuses new work after the call of `close`. */
+  function refuseClosed(): void {
+    if (closing !== undefined) throw new RunnerClosed();
+  }
 
   /** This function gives a warning to the port. A throw of the port changes nothing. */
   function warn(run: string, until: number): void {
@@ -796,15 +852,34 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
   }
 
-  /** This function warns when the last lease of a record has the holder id of this runner and another nonce. */
-  async function twin(run: string): Promise<void> {
+  /** This function reads the record of a run after a failed append. A failure of the read gives `undefined`. */
+  async function reread(run: string): Promise<readonly RunEntry[] | undefined> {
     try {
-      const lease = (await options.store.read(run)).findLast((entry) => entry.type === "lease");
-      if (lease?.holder === holder && lease.nonce !== undefined && lease.nonce !== nonce) warn(run, lease.until);
+      return await options.store.read(run);
     } catch {
-      // A failure of the store at this check changes nothing.
+      return undefined;
     }
   }
+
+  /** This function gives the error of a run that moved: the entries from `seq` have a lease of another runner instance. */
+  function movedFrom(run: string, seq: number, entries: readonly RunEntry[]): RunMoved | undefined {
+    const lease = entries.slice(seq).findLast((entry): entry is LeaseEntry => entry.type === "lease" && entry.nonce !== nonce);
+    return lease === undefined ? undefined : new RunMoved(run, seq, entries.length, lease.holder, lease.until);
+  }
+
+  /**
+   * This function appends one entry of a run that this runner does not hold. The store can write the entry and then fail to answer.
+   * Thus the function reads the record after an error, and an entry at its place is a success.
+   */
+  async function appendSure(run: string, seq: number, entry: RunEntry): Promise<void> {
+    try {
+      await options.store.append(run, seq, entry);
+    } catch (error) {
+      if (!sameEntry((await reread(run))?.[seq], entry)) throw error;
+      observeLease("landed");
+    }
+  }
+
   /** This function gives the run budget of a workspace: the answer of the budget port. Each field that it does not give comes from the limits. */
   async function budgetOf(owner: string): Promise<Required<RunBudget>> {
     let given: RunBudget | undefined;
@@ -836,6 +911,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     canonicalHash({ doc: canonicalHash(request.doc), owner: request.owner, trigger: sourceOf(request.trigger) });
 
   async function start(request: StartRequest): Promise<RunResult> {
+    refuseClosed();
     const { run: id, span } = await record(request);
     return resume(id, false, span);
   }
@@ -864,7 +940,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     const span = runSpan(facts, valueOf(request.doc)["name"], caller, false, options.redact);
     const start: RunEntry & { readonly type: "start" } = { ...facts, ...(span.traceparent === undefined ? {} : { traceparent: span.traceparent }) };
     try {
-      await options.store.append(id, 0, start);
+      await appendSure(id, 0, start);
     } catch (error) {
       span.fail(error);
       throw error;
@@ -927,6 +1003,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
   }
 
   async function settle(request: SettleRequest): Promise<RunResult> {
+    refuseClosed();
     const from = activeContext();
     // A run of this process can be at its end in doubt.
     await active.get(request.run)?.catch(() => undefined);
@@ -967,7 +1044,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       let seq = entries.length;
       try {
         for (const entry of [...writes, ...reopening(entries, wall())]) {
-          await options.store.append(id, seq, entry);
+          await appendSure(id, seq, entry);
           seq += 1;
         }
       } catch (error) {
@@ -1024,6 +1101,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     const running = active.get(id);
     // A recovery can take a new run before its start does. Then the span of the start ends with the same result.
     if (running !== undefined) return begun === undefined ? running : inSpan(begun, () => running, (end) => end);
+    if (closing !== undefined) return begun === undefined ? Promise.reject(new RunnerClosed()) : inSpan(begun, () => Promise.reject<RunResult>(new RunnerClosed()), (end) => end);
     const promise = resumeOnce(id, recovery, begun).finally(() => active.delete(id));
     active.set(id, promise);
     promise.then(wake).catch(() => undefined);
@@ -1105,6 +1183,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     if (first?.type !== "start") throw new Error(`The run ${id} has no record.`);
     const prior = priorOf(entries);
     if (prior.end !== undefined) return { end: resultOf(id, prior.end, entries) };
+    // The close came during the read. This runner takes no more runs.
+    refuseClosed();
     const lease = leaseOf(entries);
     const released = lease !== undefined && isRelease(lease);
     if (released && recovery) {
@@ -1123,36 +1203,112 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
   }
 
   async function recover(recoverOptions: RecoverOptions = {}): Promise<RecoverReport> {
+    refuseClosed();
     if (options.store.open === undefined) throw new Error("The store gives no list of open runs: it has no function open.");
     const live = new Set(active.keys());
+    const last = options.clock.now() + Math.max(0, recoverOptions.within ?? 0);
     const waiting = (await options.store.open()).filter((id) => !live.has(id));
     const resumed: { run: string; status: RunStatus; why: string }[] = [];
     const held: { run: string; holder: string; until: number }[] = [];
     const parked: { run: string; holder: string; after: number; children?: readonly string[] }[] = [];
     const failed: { run: string; why: string }[] = [];
-    const worker = async (): Promise<void> => {
-      for (let id = waiting.shift(); id !== undefined; id = waiting.shift()) {
-        try {
-          const result = await resume(id, true);
-          resumed.push({ run: id, status: result.status, why: result.why });
-          // The end of a called run can end the wait of its caller. The recovery then takes the caller too.
-          const caller = callerOf(result);
-          if (caller === undefined || live.has(caller)) continue;
-          await active.get(caller)?.catch(() => undefined);
-          const place = parked.findIndex((one) => one.run === caller);
-          if (place >= 0) waiting.push(...parked.splice(place, 1).map((one) => one.run));
-        } catch (error) {
-          if (error instanceof RunHeld) held.push({ run: id, holder: error.holder, until: error.until });
-          else if (error instanceof Parked) parked.push({ run: id, holder: error.holder, after: error.after, ...(error.children === undefined ? {} : { children: error.children }) });
-          // Another runner wrote the record first: it holds the run now.
-          else if (error instanceof RecordConflict) held.push({ run: id, holder: "another runner", until: wall() });
-          else failed.push({ run: id, why: error instanceof Error ? error.message : String(error) });
-        }
+    /** The runs that wait for a second try. `report` puts the run into its list with no more tries. */
+    const later = new Map<string, { readonly cancel: () => void; readonly report: () => void }>();
+    const width = Math.max(1, Math.floor(recoverOptions.concurrency ?? 4));
+    let busy = 0;
+    let finish: () => void = () => undefined;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+
+    /** This function tries a run again at the wall time `at`. A time after the limit `within` puts the run into the report. */
+    const again = (id: string, at: number, report: () => void): void => {
+      // A past time tells that the end of the wait is not known. Then the next look comes after a third of the lease time.
+      const delay = at > wall() ? at - wall() : Math.max(1, Math.floor(limits.lease / 3));
+      if (closing !== undefined || options.clock.now() + delay > last) return report();
+      const cancel = options.clock.after(delay, () => {
+        later.delete(id);
+        observeLease("again");
+        waiting.push(id);
+        pump();
+      });
+      later.set(id, { cancel, report });
+    };
+
+    const one = async (id: string): Promise<void> => {
+      try {
+        const result = await resume(id, true);
+        resumed.push({ run: id, status: result.status, why: result.why });
+        // The end of a called run can end the wait of its caller. The recovery then takes the caller too.
+        const caller = callerOf(result);
+        if (caller === undefined || live.has(caller)) return;
+        await active.get(caller)?.catch(() => undefined);
+        const place = parked.findIndex((parkedRun) => parkedRun.run === caller);
+        const soon = later.get(caller);
+        soon?.cancel();
+        if (later.delete(caller)) waiting.push(caller);
+        else if (place >= 0) waiting.push(...parked.splice(place, 1).map((parkedRun) => parkedRun.run));
+      } catch (error) {
+        // A run that moved during its resume has the lease of the runner that took it.
+        if (error instanceof RunHeld || error instanceof RunMoved) again(id, error.until, () => void held.push({ run: id, holder: error.holder, until: error.until }));
+        else if (error instanceof Parked) again(id, error.after, () => void parked.push({ run: id, holder: error.holder, after: error.after, ...(error.children === undefined ? {} : { children: error.children }) }));
+        // Another runner wrote the record first: it holds the run now.
+        else if (error instanceof RecordConflict) again(id, wall(), () => void held.push({ run: id, holder: "another runner", until: wall() }));
+        else failed.push({ run: id, why: error instanceof Error ? error.message : String(error) });
       }
     };
-    const width = Math.max(1, Math.floor(recoverOptions.concurrency ?? 4));
-    await Promise.all(Array.from({ length: width }, worker));
+
+    /** This function starts the next resumes, or it ends the recovery when no run is left. */
+    const pump = (): void => {
+      while (busy < width) {
+        const id = waiting.shift();
+        if (id === undefined) break;
+        busy += 1;
+        void one(id).finally(() => {
+          busy -= 1;
+          pump();
+        });
+      }
+      if (busy === 0 && later.size === 0) finish();
+    };
+    const stop = (): void => {
+      for (const { cancel, report } of later.values()) {
+        cancel();
+        report();
+      }
+      later.clear();
+      pump();
+    };
+    recoveries.add(stop);
+    pump();
+    await finished;
+    recoveries.delete(stop);
     return { resumed, held, waiting: parked, failed };
+  }
+
+  function close(closeOptions: CloseOptions = {}): Promise<CloseReport> {
+    closing ??= closeAll(Math.max(0, closeOptions.within ?? CLOSE_WITHIN));
+    return closing;
+  }
+
+  async function closeAll(within: number): Promise<CloseReport> {
+    const span = closeSpan();
+    // The callers of this function set `closing` after its first wait, and each check below needs it.
+    await Promise.resolve();
+    for (const stop of recoveries) stop();
+    let cancel: (() => void) | undefined;
+    const late = new Promise<void>((resolve) => {
+      cancel = options.clock.after(within, resolve);
+    });
+    const runs = await Promise.all([...working].map((one) => one.close(late)));
+    cancel?.();
+    const released = runs.flatMap((one) => (one.end === "released" ? [one.run] : []));
+    const kept = runs.flatMap(({ run: id, end, until, calls }) => (end === "kept" ? [{ run: id, until, calls }] : []));
+    for (const _ of released) observeLease("released", span);
+    for (const _ of kept) observeLease("kept", span);
+    span.set({ [WORKFLOW_ATTRIBUTES.released]: released.length, [WORKFLOW_ATTRIBUTES.kept]: kept.length });
+    span.end("succeeded");
+    return { released, kept };
   }
 
   /** One run: its writer, its state and its jobs. */
@@ -1175,6 +1331,24 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private readonly waits = new Set<RunWait>();
     /** This signal aborts when the runner loses the lease: each call in flight then stops. */
     private readonly lost = new AbortController();
+    /** The entries with a failed append that are not in the record. The store can still write one of them late. */
+    private unsure: RunEntry[] = [];
+    /** The cancel of the next look at the record during a released wait. */
+    private looking: (() => void) | undefined;
+    /** The live calls of the host, by address. `true` tells that a second call is safe. */
+    private readonly live = new Map<string, boolean>();
+    /** `true` after the call of `close`: no new call of the host starts. */
+    private closing = false;
+    /** `true` after the time of the close: the runner does not wait for a call that a second call can repeat. */
+    private overdue = false;
+    /** The end of the run for a close, after the release or after the end of the work. */
+    private left: "released" | "kept" | "gone" | undefined;
+    /** The release of the close. */
+    private leaving = false;
+    private departed: () => void = () => undefined;
+    private readonly departure = new Promise<void>((resolve) => {
+      this.departed = resolve;
+    });
     private readonly event: unknown;
     private readonly doc: unknown;
     /** The count of the passes of the repeated steps of the run that started, for the limit `repeatPasses`. */
@@ -1220,15 +1394,56 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       this.passCount = [...prior.states.keys()].filter((instance) => instance.includes("#")).length;
     }
 
-    /** This function appends one entry. The appends of one run go in one order, and a conflict stops the run. */
-    private write(entry: RunEntry): Promise<void> {
+    /**
+     * This function looks at the record after a failed append of `entry`. The store can write an entry and then fail to answer (D324). The function
+     * returns when the entry is in the record. A lease of another runner gives `RunMoved`, and each other case gives the error of the store.
+     */
+    private async landed(entry: RunEntry, failure: unknown): Promise<void> {
+      for (let error = failure; ; ) {
+        const seq = this.entries.length;
+        const record = await reread(this.id);
+        const moved = record === undefined ? undefined : movedFrom(this.id, seq, record);
+        if (moved !== undefined) {
+          this.lose(moved);
+          throw moved;
+        }
+        const there = record?.[seq];
+        const own = sameEntry(there, entry);
+        const earlier = own ? undefined : this.unsure.find((one) => sameEntry(there, one));
+        if (!own && earlier === undefined) {
+          if (error instanceof RecordConflict) this.lose(error);
+          else this.unsure.push(entry);
+          throw error;
+        }
+        observeLease("landed", this.span);
+        if (earlier === undefined) return;
+        // The store wrote an earlier entry after its error. This entry goes after it.
+        this.entries.push(earlier);
+        this.unsure = [];
+        try {
+          await options.store.append(this.id, this.entries.length, entry);
+          return;
+        } catch (next) {
+          error = next;
+        }
+      }
+    }
+
+    /** This function writes one entry. The appends of one run go in one order, and a conflict stops the run. `then` runs before the next write. */
+    private write(entry: RunEntry, then?: () => void): Promise<void> {
       const next = this.tail.then(async () => {
         if (this.ended) throw new Error(`The record of the run ${this.id} has its end.`);
         // A runner that lost the lease writes nothing more.
         if (this.lost.signal.aborted) throw this.lostReason();
-        await options.store.append(this.id, this.entries.length, entry);
+        try {
+          await options.store.append(this.id, this.entries.length, entry);
+        } catch (error) {
+          await this.landed(entry, error);
+        }
         this.entries.push(entry);
+        this.unsure = [];
         if (entry.type === "end") this.ended = true;
+        then?.();
       });
       this.tail = next.catch(() => undefined);
       return next;
@@ -1274,16 +1489,90 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
 
     /**
-     * This function aborts the calls in flight and the waits of a runner that lost the lease. The reason of a conflict is
-     * the `RecordConflict` of the store, so a wait that ends early gives it.
+     * This function aborts the calls in flight and the waits of a runner that lost the lease. A wait that ends early gives the reason:
+     * `RunMoved`, the `RecordConflict` of the store, or `RunnerClosed`.
      */
     private lose(reason: unknown): void {
       this.renewal?.();
       this.renewal = undefined;
+      this.looking?.();
+      this.looking = undefined;
       if (this.lost.signal.aborted) return;
+      if (reason instanceof RunMoved) {
+        observeLease("moved", this.span);
+        // A second process with the same holder id took the run.
+        if (reason.holder === holder) warn(this.id, reason.until);
+      }
       this.lost.abort(reason);
-      // A second process with the same holder id can be the other writer: the check warns about it.
-      if (reason instanceof RecordConflict) void twin(this.id);
+    }
+
+    /** This function gives the state of the run to a close. It gives an answer after the release, after the end of the work, or at `late`. */
+    async close(late: Promise<void>): Promise<{ readonly run: string; readonly end: "released" | "kept" | "gone"; readonly until: number; readonly calls: readonly string[] }> {
+      this.closing = true;
+      this.leave();
+      await Promise.race([this.departure, late]);
+      if (this.left === undefined) {
+        this.overdue = true;
+        this.leave();
+        // A release needs one write only. The store can hang, thus the wait has the limit of one third of the lease time.
+        let cancel: (() => void) | undefined;
+        if (this.leaving) await Promise.race([this.departure, new Promise<void>((resolve) => void (cancel = options.clock.after(Math.max(1, Math.floor(limits.lease / 3)), resolve)))]);
+        cancel?.();
+      }
+      return { run: this.id, end: this.left ?? "kept", until: this.leaseUntil, calls: [...this.live].flatMap(([at, safe]) => (safe ? [] : [at])) };
+    }
+
+    /**
+     * This function releases the lease of a run that closes, when no call of the host is live. Each prefix of a record can resume, so the release can
+     * come between any two entries. After the release the runner writes nothing more. After the time of the close, it does not wait for a
+     * call that a second call can repeat: that call gets the abort signal.
+     */
+    private leave(): void {
+      if (!this.closing || this.leaving || this.left !== undefined) return;
+      if (this.live.size > 0 && !(this.overdue && [...this.live.values()].every(Boolean))) return;
+      this.leaving = true;
+      const time = wall();
+      // A plain release has no `due` and no `children`, so the next recovery takes the run at once.
+      this.write({ type: "lease", holder, until: time, time, nonce }, () => {
+        this.leaseUntil = time;
+        this.depart("released");
+        this.lose(new RunnerClosed());
+      }).catch(() => {
+        // The run ended or moved before the release, or the store refused it. After a refusal the old lease ends in its time.
+        this.depart(this.ended || this.lost.signal.aborted ? "gone" : "kept");
+        this.lose(new RunnerClosed());
+      });
+    }
+
+    /** This function ends the live call at an address. A close then looks if it can release the lease. */
+    private rest(at: string): void {
+      this.live.delete(at);
+      this.leave();
+    }
+
+    private depart(end: "released" | "kept" | "gone"): void {
+      this.left ??= end;
+      this.departed();
+    }
+
+    /** This function waits for the release of a run that closes. It always throws the reason of the loss of the lease. */
+    private park(): Promise<never> {
+      return untilAbort(this.lost.signal, new Promise<never>(() => undefined));
+    }
+
+    /**
+     * This function looks at the record during a released wait. A resume of another runner can take the run then, and this runner learns it before the end
+     * of the wait. The time to the next look doubles from one lease time to `LOOK_LEASES` lease times, so a long wait has few reads.
+     */
+    private look(leases = 1): void {
+      this.looking = options.clock.after(leases * limits.lease, () => {
+        void reread(this.id).then((record) => {
+          if (!this.released || this.ended || this.lost.signal.aborted) return;
+          const moved = record === undefined ? undefined : movedFrom(this.id, this.entries.length, record);
+          if (moved === undefined) this.look(Math.min(leases * 2, LOOK_LEASES));
+          else this.lose(moved);
+        });
+      });
     }
 
     /** This function renews the lease after each third of its time, until the end or a release. */
@@ -1294,15 +1583,14 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       const tick = (): void => {
         if (this.ended || this.lost.signal.aborted || this.released) return;
         this.renewal = options.clock.after(period, tick);
-        this.take(wall() + limits.lease).catch((error: unknown) => {
+        this.take(wall() + limits.lease).catch(() => {
           if (this.ended) return;
-          // A conflict tells that another runner wrote the record: it holds the run. Do not read the record again and retry.
-          if (error instanceof RecordConflict) this.lose(error);
+          // A conflict tells that another runner wrote the record, and the append gave its reason to `lose`.
           // A failure of the store keeps the run until its last lease ends.
-          else if (wall() >= this.leaseUntil) this.lose(new Error(`The lease of the run ${this.id} ended, because the store refused each renewal.`));
+          if (wall() >= this.leaseUntil) this.lose(new Error(`The lease of the run ${this.id} ended, because the store refused each renewal.`));
         });
       };
-      this.renewal = options.clock.after(period, tick);
+      if (!this.lost.signal.aborted) this.renewal = options.clock.after(period, tick);
     }
 
     /** This function takes the lease of the run at its resume, and starts the renewals. */
@@ -1317,7 +1605,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
      * The wait for a called run has no end time, so it releases the lease at once. The entry names the called runs.
      */
     private idle(): void {
-      if (this.released || this.ended || this.lost.signal.aborted || this.tasks === 0 || this.waits.size < this.tasks) return;
+      if (this.released || this.closing || this.ended || this.lost.signal.aborted || this.tasks === 0 || this.waits.size < this.tasks) return;
       const now = options.clock.now();
       let first = Infinity;
       const children = new Set<string>();
@@ -1333,17 +1621,17 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       this.write({ type: "lease", holder, until: time, time, nonce, ...(first === Infinity ? {} : { due: time + first }), ...(children.size === 0 ? {} : { children: [...children] }) }).then(
         () => {
           this.leaseUntil = time;
+          // A wait with no end time has no timer: the end of the called run ends it.
+          if (first !== Infinity && this.released && !this.lost.signal.aborted) this.look();
         },
-        (error: unknown) => {
-          // A conflict tells that another runner holds the run. Another failure of the store changes nothing: the old lease ends in its time.
-          if (error instanceof RecordConflict) this.lose(error);
-        },
+        // The append gave a conflict to `lose`. Another failure of the store changes nothing: the old lease ends in its time.
+        () => undefined,
       );
     }
 
     /**
      * This function takes the lease again at the end of a wait, through the fenced append. Another runner that took the
-     * run during the wait wrote the record, thus this runner gets `RecordConflict` and stops. Each job that wakes waits
+     * run during the wait wrote the record, thus this runner gets `RunMoved` and stops. Each job that wakes waits
      * for the same take. A failure of the store gets two more tries after a third of the lease time.
      */
     private retake(): Promise<void> {
@@ -1364,6 +1652,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           }
         }
         this.released = false;
+        this.looking?.();
+        this.looking = undefined;
         this.renew();
       };
       this.retaking = take().finally(() => {
@@ -1379,11 +1669,16 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
 
     async go(): Promise<RunResult> {
-      await this.lease();
+      working.add(this);
       try {
+        await this.lease();
         return await this.body();
       } finally {
         this.renewal?.();
+        this.looking?.();
+        working.delete(this);
+        // A release in flight gives its own answer.
+        if (!this.leaving) this.depart("gone");
       }
     }
 
@@ -1885,6 +2180,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         const ran = await run(machine, s["do"], context({ names: scope, event: this.event, caps: callCaps }), { perform, signal: controller.signal });
         // The evaluation can end before its effects, for example at the time limit. The next entry needs the lease.
         effects.done = true;
+        // The close kept a call of this try from its start. The try did not fail: the next runner goes on with it.
+        if (effects.parked === true) await this.park();
         await this.settle(effects);
         if (halt !== undefined) return { kind: "halt", code: halt.status, status: halt.status, why: halt.message };
         if (expired) {
@@ -1899,6 +2196,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       } finally {
         cancel?.();
         this.lost.signal.removeEventListener("abort", stop);
+        // The try has its end, thus a late answer of a call changes nothing, and a close does not wait for it.
+        for (const at of open) this.rest(at);
       }
     }
 
@@ -2184,9 +2483,20 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         if (outcome.ok) return outcome.value;
         throw new Failure({ code: outcome.code as `#${string}`, reason: outcome.why });
       }
+      if (this.closing) {
+        effects.parked = true;
+        return this.park();
+      }
+      // A called run has its own lease, thus a close does not wait for it. The call is live before its start goes into the record.
+      if (!calls) this.live.set(at, repeats(info));
       const started = question.started;
       if (before === undefined) {
-        await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: started, ...(number === 1 ? {} : { call: number }) });
+        try {
+          await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: started, ...(number === 1 ? {} : { call: number }) });
+        } catch (error) {
+          this.rest(at);
+          throw error;
+        }
       }
       if (!repeats(info)) this.questions.set(at, { request: question, name });
       open.add(at);
@@ -2212,13 +2522,19 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         outcome = bytes > limits.outcomeBytes ? { ok: false, code: "#SIZE!", why: `The outcome has ${String(bytes)} bytes. The limit is ${String(limits.outcomeBytes)}.` } : { ok: true, value: value ?? null };
         if (!outcome.ok) facts = { ...facts, outcome: "error" };
       } catch (error) {
-        if (signal.aborted) throw error;
+        if (signal.aborted) {
+          this.rest(at);
+          throw error;
+        }
         const code = error instanceof Failure ? error.error.code : "#CALL!";
         const why = error instanceof Failure ? error.error.reason : error instanceof Error ? error.message : String(error);
         outcome = { ok: false, code, why: String(options.redact(why)) };
       }
       const time = wall();
-      await this.outcome({ type: "effect-end", at, outcome, time });
+      // The outcome goes into the record before a release of the close: each write goes in order.
+      const writing = this.outcome({ type: "effect-end", at, outcome, time });
+      this.rest(at);
+      await writing;
       // An answer of the reconcile port can come first, after the time limit of the step.
       outcome = this.ends.get(at) ?? outcome;
       if (calls) observeWorkflowCall({ mode, ...facts, started, ended: time });
@@ -2228,5 +2544,5 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     }
   }
 
-  return { runIdOf, start, resume: (run: string) => resume(run), recover, settle };
+  return { runIdOf, start, resume: (run: string) => resume(run), recover, settle, close };
 }
