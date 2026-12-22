@@ -7818,3 +7818,25 @@ Two walks also used the stack of the host with no limit. One is the split of a d
 **Limits.** An overflow has no fixed place: it depends on the stack that the host has left. The document fails at the first part that has no space.
 
 **SemVer.** PATCH: a document that failed with the wrong place, or that threw, gives its correct result. A deep value that holds itself gives `#VALUE!` and not `#DEPTH!`.
+
+## D278 (2026-12-22): `prepare` takes linear time for a wide function
+
+**Context.** STATIC.LINEAR holds for the walks. `prepare` of a function broke it: the test of the distinct parameters compared each parameter with each earlier one. A function with 8000 parameters took 0.5 seconds. The test also went before the test of the item shape, thus it compared values that are not names. The operators, the `let` and the lists were already linear, but no test held it.
+
+**The decision.**
+
+- The shape of each item comes first, then the test of the equal items (SHAPE.DISTINCT). The plan, the reference and the stepper have the same order.
+- A set holds each item that `Object.is` compares, for example a text. A list or a record in such a list goes through the earlier lists and records with `docEquals`.
+- PLAN.WIDE states the rule for a function, an operator, a `let` and a list. A test counts the reads of the wide part at two widths. A second test prepares and checks 40,000 parts.
+- The ladder of the bench gets four walks (D204). Three walks prepare a wide document. One walk checks a panel with many children.
+
+**Why.** Each kind with `distinct` in this repository has names in the list. A set makes their test linear, and the equality does not change.
+
+**Alternatives.** A set of the canonical JSON of each item. Rejected. It makes a text for each item, and a host value has no JSON.
+
+**Limits.**
+
+- A list with `distinct` that holds many lists or records takes the square of their count.
+- The rungs of the ladder have at most 2000 parts. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
+
+**SemVer.** PATCH: the time is shorter. A list with an equal item and an item of a wrong shape gives the reason of the shape.

@@ -15,6 +15,9 @@
  * each part a copy of its names, thus a time and a memory of the square of the size. A step of the type check costs
  * more than a level of the chain, thus these walks take a quarter of the levels, as the walks of `check` do (D209).
  *
+ * Four walks read a wide document of n parts at one level (K267, D278): `prepare` of a function with n parameters, of an
+ * operator with n terms and of a `let` with n bindings, and `check` of a panel with n children.
+ *
  * All rungs run in one process, in turns. Each round has some passes, and each pass measures each arm one time. The
  * order of the arms turns by one place in each pass, and it goes back to front in each second round. Thus no rung
  * gets the start or the end of a round more often than another rung. The time of a rung in a round is the median of
@@ -295,6 +298,28 @@ function binders(levels: number): unknown {
   return body;
 }
 
+/** This function gives the names `p0`, `p1` and so on, for a wide document (K267). */
+function wideNames(width: number): string[] {
+  return Array.from({ length: width }, (_, index) => `p${index}`);
+}
+
+/**
+ * This function gives a document with `width` parts at one level (K267, PLAN.WIDE): a function with that count of
+ * parameters, an operator with that count of terms, or a `let` with that count of bindings.
+ */
+function wide(form: "fn" | "operator" | "let", width: number): unknown {
+  const refs = wideNames(width).map((name) => ({ type: "ref", value: ["names", name] }));
+  if (form === "fn") return { type: "fn", value: { params: wideNames(width), body: refs[0] } };
+  if (form === "operator") return { type: "fn", value: { params: ["x"], body: { type: ["ops", "add"], value: refs } } };
+  return { type: "let", value: { bind: Object.fromEntries(wideNames(width).map((name) => [name, 1])), body: { type: "list", value: refs } } };
+}
+
+/** This function gives a panel with `width` boxes in one list of children (K267, D204). */
+function siblings(width: number): unknown {
+  const boxes = Array.from({ length: width }, () => ({ type: "box", value: { width: 1 } }));
+  return { type: "panel", value: { children: { type: "list", value: boxes } } };
+}
+
 /**
  * This function gives a deep tree of the standard machine: `levels` panels, each in the list `children` of the panel
  * above it (K255, TREE.GRAPH-DEPTH). With `ref`, the root reads the JSON of its first child, thus each panel under it.
@@ -500,6 +525,8 @@ async function measure(): Promise<void> {
   const deep = { ...kernel.STD_MACHINE, maxDepth: Number.MAX_SAFE_INTEGER };
   // The nest of binders is deeper than the default limit of the depth, thus its machine has no such limit (K257).
   const formulas = { ...kernel.formulaMachine(), maxDepth: Number.MAX_SAFE_INTEGER };
+  // The wide operator applies an operation of the host, thus its machine has that operation (K267).
+  const wideFormulas = kernel.formulaMachine({ ops: { add: (...terms: number[]) => terms.length } });
   const levels = STEPS.map((step) => step * base);
   // The arms of each walk: the four rungs, then the second document of the rung AA_STEP.
   const calls = [...STEPS.map((step) => 8 / step), 8 / AA_STEP];
@@ -536,6 +563,17 @@ async function measure(): Promise<void> {
     { name: "check tree ref", make: (n) => panels(quarter(n), true), call: (doc) => kernel.check(deep, doc).length, work: (doc) => kernel.attributeGraph(deep, doc).edges.length },
     // A wide tree: n / 4 references to one node of n / 4 boxes. Each reference reads one JSON vertex (K256, TREE.GRAPH-JSON).
     { name: "check shared", make: (n) => shared(quarter(n)), call: (doc) => kernel.check(deep, doc).length, work: (doc) => kernel.attributeGraph(deep, doc).edges.length },
+    // A list of n children, thus the previous sibling of each child comes from its index (K267, D204).
+    { name: "check siblings", make: siblings, call: (doc) => kernel.check(deep, doc).length, work: (doc) => kernel.attributeGraph(deep, doc).edges.length },
+    // The compilation of a document with n parts at one level (K267, PLAN.WIDE).
+    ...(["fn", "operator", "let"] as const).map((form): Walk => ({
+      name: `prepare wide ${form}`,
+      make: (n) => wide(form, n),
+      call: (doc) => {
+        kernel.prepare(wideFormulas, doc);
+        return 1;
+      },
+    })),
     // The names of the scope rules, through the check and the type check (K257, D201). A step of the type check costs
     // more than a level of the chain, thus a rung of n levels has n / 4 steps or binders (D209).
     { name: "typeCheck of steps", make: (n) => sequence(quarter(n)), call: (doc) => kernel.typeCheck(kernel.STD_MACHINE, doc).places.length },

@@ -163,6 +163,8 @@ describe("the judgments that the stepper reads itself", () => {
     ["a list with a bad item", { shape: "list", item: { shape: "text" } }, ["a", 1]],
     ["not a list", { shape: "list", of: "lit" }, 1],
     ["a list twice", { shape: "list", of: "lit", distinct: true }, [1, 1]],
+    ["a list twice with a bad item after it", { shape: "list", item: { shape: "text" }, distinct: true }, ["a", "a", 1]],
+    ["a list of data twice", { shape: "list", item: { shape: "none" }, distinct: true }, [{ a: [1] }, { a: [2] }, { a: [1] }]],
     ["a list of terms", { shape: "list", of: "lit" }, [1, 2]],
     ["a map", { shape: "map", of: "lit" }, { a: 1, b: 2 }],
     ["not a record", { shape: "map", of: "lit" }, 1],

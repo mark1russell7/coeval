@@ -1,4 +1,4 @@
-import { type Envelope, type Json, type Key, docEquals, isEnvelope, isRecord, typeName, typePath } from "./doc.ts";
+import { type Envelope, type Json, type Key, docEquals, firstRepeat, isEnvelope, isRecord, typeName, typePath } from "./doc.ts";
 import { type Kind, type LazyRule, type NamesSource, type ScopeRule, type Shape, type World, lookupKind } from "./world.ts";
 import type { ValueType } from "./types.ts";
 
@@ -234,12 +234,11 @@ export function splitParts(shape: Shape | undefined, value: Json): Split {
     if (spec.shape === "list") {
       if (!Array.isArray(item)) throw new Bad("The value must be a list.", path);
       const list = item as readonly Json[];
-      if (spec.distinct === true) {
-        const twice = list.findIndex((child, index) => list.slice(0, index).some((before) => docEquals(before, child)));
-        if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
-      }
       const each: Shape = spec.item ?? termOf(spec.of, spec.expect);
       const items = list.map((child, index) => walk(each, child, [...path, index]));
+      // The shape of each item comes first: an item of a wrong shape is the first fault (SHAPE.DISTINCT).
+      const twice = spec.distinct === true ? firstRepeat(list) : -1;
+      if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
       // A list of data is data, also when it is empty. Only a list that can hold parts gives null in the data.
       return isData(each) ? { t: "data", value: item } : { t: "list", items };
     }

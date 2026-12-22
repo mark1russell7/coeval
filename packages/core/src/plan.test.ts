@@ -16,6 +16,7 @@ import {
   STD_CAPS,
   STD_MACHINE,
   THING,
+  check,
   evaluate,
   fail,
   failures,
@@ -215,6 +216,45 @@ describe("plans", () => {
     for (let index = 0; index < levels; index += 1) doc = { type: "list", value: [doc] };
     return doc;
   };
+
+  const refTo = (name: string): Json => ({ type: "ref", value: ["names", name] });
+  const namesOf = (width: number): string[] => Array.from({ length: width }, (_, index) => `p${String(index)}`);
+  /** The documents of PLAN.WIDE: a wide function, operator, `let` and list. `seen` counts the reads of the wide part. */
+  const wide: Readonly<Record<string, (width: number, seen: <T extends object>(value: T) => T) => Json>> = {
+    fn: (width, seen) => ({ type: "fn", value: { params: seen(namesOf(width)), body: refTo("p0") } }),
+    operator: (width, seen) => ({ type: "fn", value: { params: ["x"], body: { type: ["ops", "add"], value: seen(namesOf(width).map(() => refTo("x"))) } } }),
+    let: (width, seen) => ({ type: "let", value: { bind: seen(Object.fromEntries(namesOf(width).map((name) => [name, 1]))), body: { type: "list", value: namesOf(width).map(refTo) } } }),
+    children: (width, seen) => ({ type: "list", value: seen(namesOf(width).map((name) => ({ type: "list", value: [name] }))) }),
+  };
+  const adder = formulaMachine({ ops: { add: (...terms: number[]) => terms.length } });
+
+  it.each(Object.entries(wide))("[PLAN.WIDE] prepare and check read a wide document in linear steps: %s", (_name, make) => {
+    // The count of the reads of the wide list or record: a scan of the earlier items for each item reads its square.
+    const reads = (width: number, use: (doc: Json) => unknown): number => {
+      let count = 0;
+      const seen = <T extends object>(value: T): T =>
+        new Proxy(value, {
+          get: (target, key, receiver) => {
+            count += 1;
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        });
+      use(make(width, seen));
+      return count;
+    };
+    for (const use of [(doc: Json) => prepare(adder, doc), (doc: Json) => check(adder, doc)]) {
+      const small = reads(200, use);
+      expect(small).toBeGreaterThan(199);
+      expect(reads(800, use) / small).toBeLessThan(4.5);
+    }
+  });
+
+  it.each(Object.entries(wide))("[PLAN.WIDE] prepare and check read a document with 40,000 parts: %s", (_name, make) => {
+    // The old test of the parameters took more than the time limit of a test for this width.
+    const doc = make(40_000, (value) => value);
+    expect(check(adder, doc)).toEqual([]);
+    expect(prepare(adder, doc).evaluate()).toMatchObject({ ok: true });
+  });
 
   it("[PLAN.FAIL-PART] a document too deep for the stack of the host fails under plan, evaluate and run, and an untaken part of that depth does not", async () => {
     const machine: Machine = { ...formulaMachine(), maxDepth: Number.POSITIVE_INFINITY };

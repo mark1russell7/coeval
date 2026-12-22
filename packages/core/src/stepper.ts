@@ -1,4 +1,4 @@
-import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, isEnvelope, isRecord, typeName } from "./doc.ts";
+import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, firstRepeat, isEnvelope, isRecord, typeName } from "./doc.ts";
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
 import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
 import { type Effect, type EvalInput, type Machine, type Part, type Perform, RUNNING, counting, intersectCaps, makeContext, overWork, permits, placeText } from "./evaluate.ts";
@@ -389,12 +389,11 @@ function split(shape: Shape | undefined, value: Json): { readonly slots: readonl
     if (spec.shape === "list") {
       if (!Array.isArray(item)) throw new Bad("The value must be a list.", path);
       const list = item as readonly Json[];
-      if (spec.distinct === true) {
-        const twice = list.findIndex((child, index) => list.slice(0, index).some((before) => docEquals(before, child)));
-        if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
-      }
       const each = spec.item ?? term(spec.of);
       const items = list.map((child, index) => walk(each, child, [...path, index]));
+      // The shape of each item comes first: an item of a wrong shape is the first fault (SHAPE.DISTINCT).
+      const twice = spec.distinct === true ? firstRepeat(list) : -1;
+      if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
       return isDataShape(each) ? item : listData(items);
     }
     if (!isRecord(item)) throw new Bad("The value must be a record.", path);
