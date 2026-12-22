@@ -7854,3 +7854,25 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 - A random seed for each run of a pull request. Rejected. A pull request then fails for a fault that it did not make.
 - One variable for each suite. Rejected. A new suite then needs a change of the workflow, and nobody sees when it is absent.
+
+## D290 (2026-12-22): The generator draws the dimensions of the documents and the limits
+
+**Context.** The generated documents of the agreement had one depth, one size, five names and no limit of work. Thus a fault at a limit, or a fault of a strange name, had no test with generated documents. The tests of the depth used a limit far from the depth of the document.
+
+**The decision.**
+
+- `generate` has the options `maxWidth` and `alphabet`. The defaults give the same documents as before.
+- An input family of `@mark1russell7/rigor-generators` has six dimensions: the depth, the size, the width, the steps, the alphabet and the place of the limit. A Latin hypercube gives the points.
+- The test measures the depth and the work of each document. Then it sets each limit one point below, at and above the measure.
+- A reach assertion holds the ends of each dimension, and the number of documents that each limit stops.
+- Two tests examine the depth at its boundary: 10 and 11 levels, and 1000 and 1001 levels.
+- The harness of `durable` changes values in place, and it forgets keys.
+
+**Limits.** At 1000 levels, the reference and the trace fill the stack of the test process, thus only the plan and the stepper compare there.
+
+The harness of `durable` found one fault that stays open. A reference in the data resolves in the context of its reader (DEREF.READER). `verifyReads` resolves it at the root. When a new value is a reference to a name that a `let` binds around the read, `verifyReads` can keep an old result. The harness counts such a case, and a small limit holds the count.
+
+**Alternatives.**
+
+- Random limits without a measure. Rejected. Most limits are then far from the need of the document, and a fault by one point stays hidden.
+- More configurations with fixed sizes. Rejected, because each one examines only one point.

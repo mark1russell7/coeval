@@ -1,3 +1,4 @@
+import { type InputFamily, type Point, familyPoints, latinHypercube, random as randomDraws } from "@mark1russell7/rigor-generators";
 import { describe, expect, it } from "vitest";
 import {
   type AgreeOptions,
@@ -13,6 +14,7 @@ import {
   type EvalFn,
   type Evaluator,
   type FormulaProfile,
+  type GenerateAlphabet,
   type GenerateOptions,
   type HostThing,
   type Json,
@@ -75,7 +77,7 @@ import {
   verifyReads,
   walk,
 } from "./index.ts";
-import { corpus, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
+import { corpus, floorOf, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 import { CALL_DEPTH_REASON } from "./formula.ts";
 
 /** The number of documents for each configuration. */
@@ -823,6 +825,146 @@ function outcomeOf(config: Config): Outcome {
 function report(findings: readonly Finding[]): readonly string[] {
   return findings.slice(0, 3).map((item) => `${item.tier}, seed ${item.seed}: ${item.reason}\n  doc ${show(item.doc)}\n  plan ${show(item.plan)}\n  other ${show(item.other)}`);
 }
+
+/* The dimensions of the documents and of the limits (AGREE.DIMENSIONS). */
+
+/** The alphabets of the generated documents: the default, one name, names that are hard for an object, and many names. */
+const ALPHABETS: readonly GenerateAlphabet[] = [
+  {},
+  { names: ["a"], fields: ["a"], texts: [""], numbers: [0] },
+  { names: ["constructor", "toString", "é", "a b", "0"], fields: ["constructor", "é", "a.b", ""], texts: ["\u0000", "é", "😀", "\n"], numbers: [2 ** 53, 1e308, -1e308, 5e-324] },
+  { names: Array.from({ length: 40 }, (_, index) => `n${index}`), fields: Array.from({ length: 40 }, (_, index) => `f${index}`) },
+];
+
+/** The dimensions that the generator draws for each document. `limit` is the place of a limit: below, at or above the document. */
+const DIMENSIONS: InputFamily = {
+  name: "documents",
+  dimensions: [
+    { name: "maxDepth", min: 1, max: 9, integer: true },
+    { name: "maxSize", min: 4, max: 80, integer: true, scale: "log" },
+    { name: "maxWidth", min: 0, max: 6, integer: true },
+    { name: "steps", min: 0, max: 4, integer: true },
+    { name: "alphabet", min: 0, max: ALPHABETS.length - 1, integer: true },
+    { name: "limit", min: -1, max: 1, integer: true },
+  ],
+};
+
+/** This function gives the options of `generate` at a point of the family. */
+function optionsAt(options: Omit<GenerateOptions, "seed">, point: Point): Omit<GenerateOptions, "seed"> {
+  const { maxDepth = 4, maxSize = 24, maxWidth = 3, steps = 2, alphabet = 0 } = point;
+  return { ...options, maxDepth, maxSize, maxWidth, steps, alphabet: ALPHABETS[alphabet] ?? {} };
+}
+
+/** A configuration of the limits. `wrap` puts each generated document in another one. */
+interface LimitConfig extends Config {
+  readonly wrap?: (doc: unknown) => unknown;
+}
+
+/** Formulas in the body of a closure that `map` applies to three items, thus each one does counted work (WORK.LIMIT). */
+const APPLYING: LimitConfig = (() => {
+  const config = formulaConfig("formula, applied closures", STRICT);
+  return {
+    ...config,
+    wrap: (doc) => ({ type: ["ops", "map"], value: [{ type: "fn", value: { params: ["a"], body: doc } }, { type: "lit", value: [1, 2, 3] }] }),
+    options: {
+      ...config.options,
+      malformed: 0.01,
+      types: [["call"], ["call"], ["ops", "map"], ["ops", "apply"], ["ops", "apply"], ["fn"], ["list"], ["ref"], ["if"]],
+      hints: (type, path) => (type[0] === "call" ? (path[0] === "fn" ? [["fn"]] : [["call"], ["ops", "apply"]]) : type[0] === "ops" && path[0] === 0 ? [["fn"]] : type[0] === "fn" ? [["call"], ["ops", "apply"]] : undefined),
+    },
+  };
+})();
+
+const LIMIT_CONFIGS: readonly LimitConfig[] = [...CONFIGS, APPLYING];
+
+/** This function gives the least `maxWork` that lets an evaluation end without `#WORK!`: the work of the evaluation. */
+function workOf(machine: Machine, doc: unknown, ctx: Context, declared: { readonly declaredType?: string }): number {
+  const stops = (maxWork: number): boolean => {
+    const result = prepare({ ...machine, maxWork }, doc, declared).evaluate(ctx);
+    calls.length = 0;
+    return !result.ok && result.error.code === "#WORK!";
+  };
+  let [low, high] = [-1, 0];
+  while (stops(high)) [low, high] = [high, high === 0 ? 1 : high * 2];
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (stops(middle)) low = middle;
+    else high = middle;
+  }
+  return high;
+}
+
+describe("one meaning at each limit", () => {
+  const totals = { depth: 0, size: 0, width: 0, steps: 0, alphabets: new Set<string>(), depthErrors: 0, workErrors: 0, atDepth: 0, atWork: 0, configs: 0 };
+
+  for (const config of LIMIT_CONFIGS) {
+    it("[AGREE.DIMENSIONS] the tiers agree at a limit of the depth and of the work below, at and above the need of the document: " + config.name, () => {
+      const count = Math.ceil(COUNT / 3);
+      const draws = randomDraws(`${config.name} ${seedAt(1)}`);
+      const points = familyPoints(DIMENSIONS, latinHypercube(count, DIMENSIONS.dimensions.length, draws), draws);
+      const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
+      const faults: string[] = [];
+      points.forEach((point, index) => {
+        const seed = seedAt(3_000_017, index);
+        const inner = generate(config.machine.world, { ...optionsAt(config.options, point), seed });
+        const doc = config.wrap?.(inner) ?? inner;
+        const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
+        let [depth, size, width] = [0, 0, 0];
+        walk(config.machine.world, doc, (visit) => {
+          depth = Math.max(depth, visit.depth);
+          size += 1;
+          if (typeof visit.doc.value === "object" && visit.doc.value !== null) width = Math.max(width, Object.keys(visit.doc.value).length);
+          if (isRef(visit.doc) && Array.isArray(visit.doc.value)) totals.steps = Math.max(totals.steps, visit.doc.value.length - 2);
+          return undefined;
+        }, declared);
+        const work = workOf(config.machine, doc, ctx, declared);
+        totals.depth = Math.max(totals.depth, depth);
+        totals.size = Math.max(totals.size, size);
+        totals.width = Math.max(totals.width, width);
+        const text = JSON.stringify(doc);
+        ALPHABETS.forEach(({ names = [] }, at) => {
+          if (point["alphabet"] === at && (names.length === 0 || names.some((name) => text.includes(JSON.stringify(name))))) totals.alphabets.add(String(at));
+        });
+        const limit = point["limit"] ?? 0;
+        const where = `${config.name}, seed ${seed}, ${JSON.stringify(point)}: ${show(doc)}`;
+        const deep: Machine = { ...config.machine, maxDepth: Math.max(0, depth + limit) };
+        const costly: Machine = { ...config.machine, maxWork: Math.max(0, work + limit) };
+        for (const [machine, code] of [[deep, "#DEPTH!"], [costly, "#WORK!"]] as const) {
+          const outcome = agree(machine, doc, ctx, { ...config.agree, complete: true });
+          if (!outcome.ok) {
+            faults.push(`${where}\n  ${code}: ${outcome.reason}`);
+            continue;
+          }
+          const reached = !outcome.result.ok && outcome.result.error.code === code;
+          if (code === "#DEPTH!") {
+            if (reached) totals.depthErrors += 1;
+            else if (limit === 0) totals.atDepth += 1;
+            // check knows the depth of the text, thus it gives an issue exactly when the text is deeper than the limit.
+            const found = check(machine, doc, { ...declared, names: Object.keys(ctx.names), caps: ctx.caps }).some((issue) => issue.code === "#DEPTH!");
+            if (found !== depth > (machine.maxDepth ?? 0)) faults.push(`${where}\n  check: the depth is ${depth}, and the limit is ${machine.maxDepth}`);
+          } else {
+            if (reached) totals.workErrors += 1;
+            else if (work > 0 && limit === 0) totals.atWork += 1;
+            // The work is the least limit without the error, thus one point less gives the error.
+            if (reached !== work > (machine.maxWork ?? 0)) faults.push(`${where}\n  the work is ${work}, and the limit is ${machine.maxWork}`);
+          }
+        }
+      });
+      expect(faults.slice(0, 3), `${faults.length} faults`).toEqual([]);
+      totals.configs += 1;
+    }, 300_000 * RUN_SCALE);
+  }
+
+  it("[GEN.DIMENSIONS] the documents reach the ends of each dimension, and each limit stops some of them", () => {
+    expect(totals.configs, "configurations that finished").toBe(LIMIT_CONFIGS.length);
+    const text = show({ ...totals, alphabets: [...totals.alphabets] });
+    expect(totals.alphabets.size, text).toBe(ALPHABETS.length);
+    const { depth, size, width, steps } = totals;
+    expect({ depth: depth >= 8, size: size >= 50, width: width >= 6, steps: steps >= 4 }, text).toEqual({ depth: true, size: true, width: true, steps: true });
+    // Each limit has documents that it stops, and documents with exactly the depth or the work of the limit.
+    for (const [name, floor] of [["depthErrors", COUNT / 6], ["atDepth", COUNT / 2], ["workErrors", COUNT / 12], ["atWork", COUNT / 12]] as const) expect(totals[name], `${name}: ${text}`).toBeGreaterThan(floorOf(floor));
+  });
+});
 
 describe("one meaning", () => {
   for (const config of CONFIGS) {

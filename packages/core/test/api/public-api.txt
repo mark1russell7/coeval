@@ -94,6 +94,7 @@ type Finding: build/index.d.ts#Finding
 type FormulaProfile: build/index.d.ts#FormulaProfile
 type Frame: build/index.d.ts#Frame
 GENERATION_LIMIT: build/index.d.ts#GENERATION_LIMIT
+type GenerateAlphabet: build/index.d.ts#GenerateAlphabet
 type GenerateOptions: build/index.d.ts#GenerateOptions
 type Give: build/index.d.ts#Give
 type GraphCycle: build/index.d.ts#GraphCycle
@@ -1354,6 +1355,14 @@ type Frame = ValuesFrame | LetFrame | CallFrame | IfFrame | LogicFrame | {
 ### build/index.d.ts#GENERATION_LIMIT
 export declare const GENERATION_LIMIT = 64;
 
+### build/index.d.ts#GenerateAlphabet
+interface GenerateAlphabet {
+  readonly names?: readonly string[];
+  readonly fields?: readonly string[];
+  readonly texts?: readonly string[];
+  readonly numbers?: readonly number[];
+}
+
 ### build/index.d.ts#GenerateOptions
 interface GenerateOptions {
   readonly seed: number;
@@ -1362,6 +1371,8 @@ interface GenerateOptions {
   readonly names?: readonly string[];
   readonly maxDepth?: number;
   readonly maxSize?: number;
+  readonly maxWidth?: number;
+  readonly alphabet?: GenerateAlphabet;
   readonly malformed?: number;
   readonly data?: (type: readonly Key[], random: Random) => Json | undefined;
   readonly hints?: (type: readonly Key[], path: readonly Key[]) => readonly (readonly Key[])[] | undefined;

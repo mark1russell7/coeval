@@ -205,6 +205,47 @@ function change(ctx: Context, rng: Random): Context {
   return { ...next, names };
 }
 
+/** This function copies the plain lists and records of a value. Each host thing, function and class instance stays. */
+function copyOf(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(copyOf);
+  if (typeof value !== "object" || value === null || Object.getPrototypeOf(value) !== Object.prototype || Object.hasOwn(value, THING)) return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copyOf(item)]));
+}
+
+/** This function changes one plain list or record of the names in place. It tells if it found one. */
+function changeInPlace(ctx: Context, rng: Random): boolean {
+  const open = Object.keys(ctx.names).filter((name) => {
+    const value = ctx.names[name];
+    return typeof value === "object" && value !== null && !Object.hasOwn(value, THING) && (Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype);
+  });
+  if (open.length === 0) return false;
+  const value = ctx.names[rng.pick(open)] as Record<string, unknown> | unknown[];
+  if (Array.isArray(value)) value[rng.int(value.length + 1)] = rng.int(5);
+  else value[rng.pick(["a", "b", ...Object.keys(value)])] = rng.int(5);
+  return true;
+}
+
+/**
+ * This function tells if a reference in the names reads a name that a `let` or an `fn` of the document binds. The
+ * reference resolves in the context of its reader (DEREF.READER), and `verifyReads` resolves it at the root. Thus a new
+ * reference can keep an old result (D290, Limits).
+ */
+function capturesData(doc: unknown, ctx: Context): boolean {
+  const bound = new Set<string>();
+  const visit = (value: unknown): void => {
+    if (typeof value !== "object" || value === null) return;
+    const { type, value: data } = value as { readonly type?: unknown; readonly value?: { readonly bind?: object; readonly params?: unknown } };
+    if (type === "let" && typeof data?.bind === "object" && data.bind !== null) for (const name of Object.keys(data.bind)) bound.add(name);
+    if (type === "fn" && Array.isArray(data?.params)) for (const name of data.params) bound.add(String(name));
+    Object.values(value).forEach(visit);
+  };
+  visit(doc);
+  return Object.values(ctx.names).some((value) => {
+    const { type, value: path } = (value ?? {}) as { readonly type?: unknown; readonly value?: unknown };
+    return type === "ref" && Array.isArray(path) && path[0] === "names" && bound.has(String(path[1]));
+  });
+}
+
 /* The configurations: each one has two machines that read the same documents. */
 
 const MORE_REFS: readonly (readonly Key[])[] = Array.from({ length: 8 }, () => ["ref"]);
@@ -225,6 +266,18 @@ const FORMULA_OPTIONS: Omit<GenerateOptions, "seed"> = {
     if (name === "lit" && rng.chance(0.1)) return ref("names", "a");
     return undefined;
   },
+};
+
+/** Documents that read the content of a whole value, for example its keys. A path with a step reads only one field. */
+const WHOLE_OPTIONS: Omit<GenerateOptions, "seed"> = {
+  ...FORMULA_OPTIONS,
+  names: ["b", "x", "env"],
+  types: [["ops", "keys"], ["ops", "keys"], ["ops", "pair"], ["list"], ["ref"], ["ref"], ["let"]],
+  hints: (type) => (type[1] === "keys" ? [["ref"]] : [["ops", "keys"]]),
+  data: (_type, rng) => ref("names", rng.pick(["b", "x", "env"])),
+  roots: ["names"],
+  steps: 0,
+  malformed: 0.01,
 };
 
 const STD_OPTIONS: Omit<GenerateOptions, "seed"> = {
@@ -254,6 +307,8 @@ interface Config {
   readonly name: string;
   readonly machines: readonly Machine[];
   readonly options: Omit<GenerateOptions, "seed">;
+  /** The option of the cache: it compares the prints of the reads (DURABLE.IN-PLACE). */
+  readonly inPlace?: boolean;
 }
 
 /** A copy of the standard machine: the same code, but another machine object, thus each plan compiles again. */
@@ -263,6 +318,8 @@ const CONFIGS: readonly Config[] = [
   { name: "formula", machines: [strictMachine, looseMachine], options: FORMULA_OPTIONS },
   { name: "standard", machines: [STD_MACHINE, stdCopy], options: STD_OPTIONS },
   { name: "trees", machines: [STD_MACHINE, stdCopy], options: TREE_OPTIONS },
+  { name: "formula, values that change in place", machines: [strictMachine, looseMachine], options: WHOLE_OPTIONS, inPlace: true },
+  { name: "standard, values that change in place", machines: [STD_MACHINE, stdCopy], options: STD_OPTIONS, inPlace: true },
 ];
 
 /* The harness: a host with three nodes, and random commands. */
@@ -281,7 +338,7 @@ interface Outcome {
  * This function runs random commands against a durable cache, and it compares each result with a new evaluation.
  * A mutant host forgets to tell the cache each change of data, thus the harness can find stale results.
  */
-function harness(config: Config, mutant = false, total: number = COUNT): Outcome {
+function harness(config: Config, mutant = false, total: number = COUNT, inPlace = config.inPlace): Outcome {
   const stale: string[] = [];
   const recompiled: string[] = [];
   const counts: Record<string, number> = {};
@@ -294,15 +351,19 @@ function harness(config: Config, mutant = false, total: number = COUNT): Outcome
     const rng = random(seed);
     let at = 0;
     let machine = config.machines[0] as Machine;
-    const store = durable(machine, declared);
+    const store = durable(machine, { ...declared, ...(inPlace === true ? { inPlace } : {}) });
     let made = 0;
     const make = (): unknown => generate(machine.world, { ...config.options, seed: seed * 31 + made++ });
     const docs = new Map<string, unknown>(KEYS.map((key) => [key, make()]));
     let ctx = CONTEXTS[index % CONTEXTS.length] as Context;
+    const ownValues = (): void => {
+      if (config.inPlace !== undefined) ctx = { ...ctx, names: copyOf(ctx.names) as Context["names"] };
+    };
+    ownValues();
     // The document objects that compiled with the machine now. A read of one of them compiles nothing.
     let compiled = new Set<unknown>();
     for (let step = 0; step < STEPS; step += 1) {
-      const what = rng.int(12);
+      const what = rng.int(14);
       if (what < 5) {
         const key = rng.pick(KEYS);
         const doc = docs.get(key);
@@ -320,9 +381,13 @@ function harness(config: Config, mutant = false, total: number = COUNT): Outcome
           continue;
         }
         add("compared");
-        if (!sameResult(result, fresh, equal)) stale.push(`${config.name} seed ${seed} step ${step}: ${show(result)} and then ${show(fresh)}\n  doc ${show(doc)}`);
+        if (sameResult(result, fresh, equal)) continue;
+        if (capturesData(doc, ctx)) add("captures");
+        else stale.push(`${config.name} seed ${seed} step ${step}: ${show(result)} and then ${show(fresh)}\n  doc ${show(doc)}`);
       } else if (what < 8) {
         ctx = change(ctx, rng);
+        // The values of a change are shared constants, thus a change in place gets its own copies.
+        ownValues();
         if (!mutant) store.changeData();
         add("data");
       } else if (what === 8) {
@@ -337,6 +402,20 @@ function harness(config: Config, mutant = false, total: number = COUNT): Outcome
         docs.set(rng.pick(KEYS), make());
         store.changeStructure();
         add("edits");
+      } else if (what === 12) {
+        // The key has no result after it, thus its next read evaluates its document.
+        const key = rng.pick(KEYS);
+        const before = store.counts.evaluations;
+        store.forget(key);
+        const again = store.evaluate(key, docs.get(key), ctx);
+        if (store.counts.evaluations !== before + 1) stale.push(`${config.name} seed ${seed} step ${step}: forget kept the result ${show(again)}`);
+        if (typeof docs.get(key) === "object") compiled.add(docs.get(key));
+        add("forgets");
+      } else if (what === 13) {
+        // Only a cache with the option finds a change in place, thus only such a configuration makes one.
+        if (config.inPlace === undefined || !changeInPlace(ctx, rng)) continue;
+        if (!mutant) store.changeData();
+        add("in place");
       } else {
         at = (at + 1) % config.machines.length;
         machine = config.machines[at] as Machine;
@@ -547,11 +626,14 @@ describe("two levels of durability with generated documents", () => {
       expect(outcome.stale.slice(0, 3), `${config.name}: ${show(outcome.counts)}`).toEqual([]);
       expect(outcome.recompiled.slice(0, 3), config.name).toEqual([]);
       // The harness reaches each command and each answer of the cache.
-      for (const name of ["compared", "data", "copies", "empty", "edits", "machines", "verifications", "reuses"]) {
+      for (const name of ["compared", "data", "copies", "empty", "edits", "machines", "verifications", "reuses", "forgets", ...(config.inPlace === undefined ? [] : ["in place"])]) {
         expect(outcome.counts[name] ?? 0, `${config.name}: ${name}`).toBeGreaterThan(COUNT);
       }
       expect(outcome.counts["compared"] ?? 0, config.name).toBeGreaterThan(COUNT * 10);
+      expect(outcome.counts["captures"] ?? 0, config.name).toBeLessThanOrEqual(COUNT / 50);
     }
+    // Without the option, a cache keeps the old result after a change in place, and the harness finds it.
+    expect(harness(CONFIGS[3] as Config, false, COUNT * 4, false).stale.length).toBeGreaterThan(0);
     // A host that does not tell the cache a change of data gets stale results, and the harness finds them.
     expect(harness(CONFIGS[0] as Config, true, COUNT / 2).stale.length).toBeGreaterThan(0);
   }, 120_000 * RUN_SCALE);
