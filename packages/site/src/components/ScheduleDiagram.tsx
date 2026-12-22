@@ -3,6 +3,7 @@ import { evaluate, makeContext, refsOf, type Json } from "@mark1russell7/coeval"
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { View, SITE_WORLD, WorldContext } from "../glyphs/View.tsx";
 import ValueGlyph from "../glyphs/Value.tsx";
+import { island } from "../glyphs/Island.tsx";
 
 type Cell = "c" | "d" | "e";
 type Schedule = "push" | "pull" | "demand" | "once";
@@ -87,7 +88,7 @@ function start(a: number, b: number): State {
  * The schedule diagram. Three formulas read two inputs. A reader changes an input and reads a cell. Four
  * schedules compute different cells at different times, and each read gives the same value under each schedule.
  */
-export default function ScheduleDiagram() {
+function ScheduleDiagram() {
   const [state, setState] = useState<State>(() => start(2, 3));
 
   const change = (): void => {
@@ -195,3 +196,5 @@ export default function ScheduleDiagram() {
     </figure>
   );
 }
+
+export default island(ScheduleDiagram);

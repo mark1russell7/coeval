@@ -2,7 +2,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { mountBuilder } from "./index.tsx";
-import { STARTER_TASKS, WORKFLOW_STARTERS } from "./starters.ts";
+import { STARTER_TASKS, STARTERS } from "../starters.ts";
 
 // The gallery of starters in the builder: the use of a starter, the list of its blanks, and a fill of a blank.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -44,9 +44,9 @@ describe("the starters in the builder", () => {
   it("the gallery shows a group for each task and a card for each starter", async () => {
     const host = await mount({});
     expect(host.querySelector(".wfb-gallery")).toBeNull();
-    await click(host, `Starters (${String(WORKFLOW_STARTERS.length)})`);
+    await click(host, `Starters (${String(STARTERS.length)})`);
     expect(texts(host, ".wfb-gallery-group > .wfb-panel-title")).toEqual([...STARTER_TASKS]);
-    expect(host.querySelectorAll(".wfb-starter")).toHaveLength(WORKFLOW_STARTERS.length);
+    expect(host.querySelectorAll(".wfb-starter")).toHaveLength(STARTERS.length);
   });
 
   it("a general starter opens in the workspace, lists its blanks, and a fill marks a blank as filled", async () => {

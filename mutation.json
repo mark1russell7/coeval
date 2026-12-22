@@ -1,0 +1,57 @@
+{
+  "packages": {
+    "core": {
+      "dir": "packages/core",
+      "mutate": [
+        "src/evaluate.ts",
+        "src/reference.ts",
+        "src/stdlib.ts"
+      ],
+      "vitestConfig": "vitest.mutation.config.ts",
+      "notRead": {
+        "bench/checkpoints.test.ts": "it does not load a mutated file",
+        "bench/esbuild.test.ts": "it does not load a mutated file",
+        "bench/limits.test.ts": "it does not load a mutated file",
+        "bench/memory.test.ts": "it does not load a mutated file",
+        "bench/merge.test.ts": "it does not load a mutated file",
+        "bench/slow.test.ts": "it does not load a mutated file",
+        "bench/speed-read.test.ts": "it does not load a mutated file",
+        "src/bench.test.ts": "it does not load a mutated file",
+        "src/invariants.test.ts": "it reads the source as text, and Stryker adds code to each mutated file",
+        "src/layers.test.ts": "it does not load a mutated file",
+        "src/package.test.ts": "it does not load a mutated file",
+        "src/query-cypher.test.ts": "it does not load a mutated file",
+        "src/query-document.test.ts": "it does not load a mutated file",
+        "src/query-evaluate.test.ts": "it does not load a mutated file",
+        "src/query-names-telemetry.test.ts": "it does not load a mutated file",
+        "src/query-names.test.ts": "it does not load a mutated file",
+        "src/query-pipeline.test.ts": "it does not load a mutated file",
+        "src/query-properties.test.ts": "it does not load a mutated file",
+        "src/query-ref-join.test.ts": "it does not load a mutated file",
+        "src/query-sets.test.ts": "it does not load a mutated file",
+        "src/query-sql.test.ts": "it does not load a mutated file",
+        "src/query-sqlite.test.ts": "it does not load a mutated file",
+        "src/query-telemetry.test.ts": "it does not load a mutated file",
+        "src/query-text-properties.test.ts": "it does not load a mutated file",
+        "src/semantics.test.ts": "it reads docs/SPEC.md and docs/SEMANTICS.md, which are not in the copy of Stryker",
+        "src/share.test.ts": "it does not load a mutated file",
+        "src/spec.test.ts": "it does not load a mutated file",
+        "src/versions-checkpoints.test.ts": "it does not load a mutated file",
+        "src/versions-history.test.ts": "it does not load a mutated file",
+        "src/versions-stale.test.ts": "it does not load a mutated file",
+        "src/versions.test.ts": "it does not load a mutated file"
+      },
+      "parts": {
+        "evaluate": [
+          "src/evaluate.ts"
+        ],
+        "reference": [
+          "src/reference.ts"
+        ],
+        "stdlib": [
+          "src/stdlib.ts"
+        ]
+      }
+    }
+  }
+}

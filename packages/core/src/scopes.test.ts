@@ -11,8 +11,11 @@ import {
   type PartSlot,
   type ScopeRule,
   type World,
+  STD_CAPS,
   STD_MACHINE,
   check,
+  evaluate,
+  flatten,
   formulaMachine,
   generate,
   isEnvelope,
@@ -25,6 +28,7 @@ import {
   typeCheck,
   walk,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
  * The scale of the scope rules (K257, D201). A wide sequence of named steps and a deep nest of binders take time and
@@ -265,8 +269,8 @@ describe("the names of each visit", () => {
       let visits = 0;
       let scoped = 0;
       let shadowed = 0;
-      for (let seed = 1; seed <= COUNT; seed += 1) {
-        const doc = generate(corpus.machine.world, { ...corpus.options, seed });
+      for (let index = 1; index <= scaled(COUNT); index += 1) {
+        const doc = generate(corpus.machine.world, { ...corpus.options, seed: seedAt(index) });
         const seen = new Map<DocVisit, Expected>();
         const declared = corpus.options.declaredType === undefined ? {} : { declaredType: corpus.options.declaredType };
         walk(
@@ -305,7 +309,7 @@ describe("the names of each visit", () => {
       expect(visits).toBeGreaterThan(COUNT * 3);
       expect(scoped).toBeGreaterThan(COUNT / 3);
       expect(shadowed).toBeGreaterThan(0);
-    }, 120_000);
+    }, 120_000 * RUN_SCALE);
   }
 });
 
@@ -331,6 +335,22 @@ function textOf(value: unknown): string {
   });
 }
 
+/** This function gives a machine without the type rules of its code. The code stays the same. */
+function untyped(machine: Machine): Machine {
+  const strip = <T extends object>(table: Readonly<Record<string, T>> | undefined): Record<string, T> =>
+    Object.fromEntries(
+      Object.entries(table ?? {}).map(([name, code]) => {
+        if (typeof code === "function") return [name, (code as unknown as (...args: unknown[]) => unknown).bind(undefined) as unknown as T];
+        const { type: _type, ...rest } = code as T & { readonly type?: unknown };
+        return [name, rest as unknown as T];
+      }),
+    );
+  return { ...machine, evaluators: strip(machine.evaluators), runners: strip(machine.runners) };
+}
+
+/** The corpora of the golden file. The standard code had no type rule before D340, thus its answers come without them. */
+const GOLDEN_CORPORA: readonly Corpus[] = [{ ...SEQUENCES, machine: untyped(STD_MACHINE) }, BINDERS];
+
 /** The answers of the check, the references, the type check and three plans for one document, as one text. */
 function answersOf(corpus: Corpus, doc: unknown): string {
   const declared = corpus.options.declaredType === undefined ? {} : { declaredType: corpus.options.declaredType };
@@ -349,10 +369,56 @@ function answersOf(corpus: Corpus, doc: unknown): string {
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
+/** The count of the documents for the bindings. A generated reference reads a name of a step only at times. */
+const SEEDS = 3000;
+
+describe("the binding of each reference", () => {
+  it("[STATIC.LINEAR] [STATIC.BINDING] each reference of a sequence of 20000 steps has the binding of the step that it reads", () => {
+    const { doc } = wideSeq(20_000);
+    const wrong = refsOf(STD_MACHINE.world, doc).filter((use) => {
+      const step = use.binding?.[0];
+      const name = String(use.path[1]);
+      const reader = Number(use.place[0]);
+      const want = name === "last" ? reader - 1 : Number(name.slice(1));
+      return Number(step) !== want;
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it("[STATIC.BINDING] a reference has a binding only when it is not free, on generated documents", () => {
+    let bound = 0;
+    for (const corpus of [SEQUENCES, BINDERS]) {
+      const declared = corpus.options.declaredType === undefined ? {} : { declaredType: corpus.options.declaredType };
+      for (let seed = 1; seed <= SEEDS; seed += 1) {
+        for (const use of refsOf(corpus.machine.world, generate(corpus.machine.world, { ...corpus.options, seed }), declared)) {
+          expect(use.binding === undefined).toBe(use.free);
+          if (!use.free) bound += 1;
+        }
+      }
+    }
+    expect(bound).toBeGreaterThan(400);
+  });
+
+  it("[STATIC.BINDING] in a run of a sequence, a reference gives the result of the step that binds its name", () => {
+    let read = 0;
+    for (let seed = 1; seed <= SEEDS; seed += 1) {
+      const doc = generate(STD_MACHINE.world, { ...SEQUENCES.options, seed });
+      const results = new Map(flatten(evaluate(STD_MACHINE, doc, makeContext(HOST_VALUES, STD_CAPS)).trace).map((node) => [node.path.join("/"), node.result]));
+      for (const use of refsOf(STD_MACHINE.world, doc)) {
+        const got = results.get(use.place.join("/"));
+        if (use.binding === undefined || use.path.length !== 2 || got === undefined) continue;
+        expect(got).toEqual(results.get(use.binding.join("/")));
+        read += 1;
+      }
+    }
+    expect(read).toBeGreaterThan(40);
+  });
+});
+
 describe("the answers on generated documents", () => {
   it("[STATIC.LINEAR] [STATIC.REFS] the issues, the references, the types and the values equal those of main before K257", () => {
     const digests: Record<string, string[]> = {};
-    for (const corpus of [SEQUENCES, BINDERS]) {
+    for (const corpus of GOLDEN_CORPORA) {
       const list: string[] = [];
       for (let seed = 1; seed <= COUNT; seed += 1) list.push(digestOf(answersOf(corpus, generate(corpus.machine.world, { ...corpus.options, seed }))));
       digests[corpus.name] = list;
@@ -360,7 +426,7 @@ describe("the answers on generated documents", () => {
     if (process.env["COEVAL_GOLDEN"] === "write") writeFileSync(GOLDEN, `${JSON.stringify({ version: 1, count: COUNT, digests }, null, 2)}\n`);
     const golden = JSON.parse(readFileSync(GOLDEN, "utf8")) as { readonly count: number; readonly digests: Readonly<Record<string, readonly string[]>> };
     expect(golden.count).toBe(COUNT);
-    for (const corpus of [SEQUENCES, BINDERS]) {
+    for (const corpus of GOLDEN_CORPORA) {
       const differ = (digests[corpus.name] ?? []).flatMap((digest, index) => (digest === golden.digests[corpus.name]?.[index] ? [] : [index + 1]));
       // The first seed that differs, with its answers, for a reader of a failure.
       const first = differ[0];

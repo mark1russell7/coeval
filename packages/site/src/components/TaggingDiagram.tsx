@@ -2,6 +2,8 @@ import { useState } from "react";
 import { typed, type Json } from "@mark1russell7/coeval";
 import { View, WorldContext } from "../glyphs/View.tsx";
 import type { World } from "@mark1russell7/coeval";
+import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const THINGS = [
   { id: "rule", label: "A rule (a record)", type: "rule", value: { use: "stack", gap: 8 } as Json },
@@ -93,7 +95,7 @@ function Mark({ verdict }: { readonly verdict: Verdict }) {
  * The tagging diagram. It writes one thing with a type in four ways. A reader picks the thing. The table shows
  * which way can tag it and keep its value. It also shows the room for a header, and the type without a guess.
  */
-export default function TaggingDiagram() {
+function TaggingDiagram() {
   const [id, setId] = useState<string>("alert");
   const thing = THINGS.find((item) => item.id === id) ?? THINGS[0];
   const rows = ways(thing.type, thing.value);
@@ -110,7 +112,7 @@ export default function TaggingDiagram() {
           ))}
         </div>
       </div>
-      <div className="ce-stage ce-scroll scroll-cue">
+      <ScrollBox label="The ways to write a type" className="ce-stage">
         <table className="ce-table cv-ways">
           <thead>
             <tr>
@@ -152,7 +154,7 @@ export default function TaggingDiagram() {
             entry.
           </p>
         </div>
-      </div>
+      </ScrollBox>
       <figcaption className="ce-caption">
         Only the envelope gets four times yes. It costs one level of nesting. A position that declares its type can hold
         a bare value, thus the nesting is necessary only where the type is open.
@@ -160,3 +162,5 @@ export default function TaggingDiagram() {
     </figure>
   );
 }
+
+export default island(TaggingDiagram);

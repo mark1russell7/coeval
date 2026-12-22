@@ -97,7 +97,7 @@ export interface RungRead {
 }
 
 /** This function gives the outcome of each rung. Each rung has its own limit, and its A/A rounds give its noise. */
-export function rungReads(candidate: readonly PairedTime[], aa: readonly PairedTime[], rungs: readonly Rung[] = RUNGS): RungRead[] {
+export function rungReads(candidate: readonly PairedTime[], aa: readonly PairedTime[], rungs: readonly Pick<Rung, "name" | "limit">[] = RUNGS): RungRead[] {
   return rungs.map((rung) => {
     const own = (records: readonly PairedTime[]): PairedTime[] => records.filter((record) => record.case === rung.name);
     const verdict = limitVerdict(own(candidate), own(aa), { limit: rung.limit, aaFrom: "rounds" });

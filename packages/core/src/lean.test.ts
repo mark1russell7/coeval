@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { docEquals, formulaMachine, generate, Held, isClosure, isEnvelope, type Json, makeContext, prepare, typePath, typesOf } from "./index.ts";
+import { DEFAULT_RUN, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The path of the executable of the model. Only the workflow `lean.yml` sets it, thus a local run compares nothing. */
+/** The path of the executable of the model. Only the workflow `lean.yml` sets it. Without it, the comparison shows as skipped. */
 const MODEL = process.env["COEVAL_LEAN_MODEL"];
-const COUNT = Number(process.env["COEVAL_LEAN_COUNT"] ?? 2000);
-const SEED = Number(process.env["COEVAL_LEAN_SEED"] ?? 1);
+const COUNT = scaled(2000);
 
 const NAMES: Record<string, Json> = { a: 1, b: [1, 2], c: { d: true } };
 const CLOSURE = Symbol.for("coeval.closure");
@@ -100,26 +100,37 @@ function documents(count: number, seed: number): Json[] {
 }
 
 describe("the Lean model", () => {
-  it("[AGREE.LEAN] the model gives the result of the plan for each generated document", () => {
-    const generated = documents(COUNT, SEED);
-    expect(generated.length).toBeGreaterThan(COUNT * 0.9);
+  let built: { readonly generated: readonly Json[]; readonly docs: readonly Json[]; readonly expected: readonly Json[] } | undefined;
+  /** This function gives the documents of the run and the results of the plan. The two tests use one corpus. */
+  const run = (): NonNullable<typeof built> => {
+    if (built !== undefined) return built;
+    const generated = documents(COUNT, seedAt(1));
     const docs = [...FIXED, ...generated];
-    const expected = docs.map((doc) => planned(doc));
-    const reached = new Set(expected.map((result) => (result as { readonly error?: string }).error ?? "value"));
-    expect(REACHED.filter((result) => !reached.has(result))).toEqual([]);
-    const kept = expected.flatMap((result) => JSON.stringify(result).match(/"(closure|held|undefined)":/g) ?? []);
-    expect([...new Set(kept)].sort()).toEqual(['"closure":', '"held":', '"undefined":']);
-    if (MODEL === undefined) return;
+    return (built = { generated, docs, expected: docs.map((doc) => planned(doc)) });
+  };
 
+  it("[GEN.REACH] the documents for the model reach each result that the model covers", () => {
+    const { generated, expected } = run();
+    expect(generated.length).toBeGreaterThan(COUNT * 0.9);
+    const reached = new Set(expected.map((result) => (result as { readonly error?: string }).error ?? "value"));
+    // A few codes are rare, thus 2000 documents of other seeds can miss one.
+    const many = DEFAULT_RUN || COUNT >= 20_000;
+    if (many) expect(REACHED.filter((result) => !reached.has(result))).toEqual([]);
+    const kept = expected.flatMap((result) => JSON.stringify(result).match(/"(closure|held|undefined)":/g) ?? []);
+    if (many) expect([...new Set(kept)].sort()).toEqual(['"closure":', '"held":', '"undefined":']);
+  });
+
+  it.skipIf(MODEL === undefined)("[AGREE.LEAN] the model gives the result of the plan for each generated document", () => {
+    const { docs, expected } = run();
     const input = docs.map((doc) => JSON.stringify([encode(NAMES), encode(doc)])).join("\n");
-    const run = spawnSync(MODEL, [], { input: `${input}\n`, encoding: "utf8", maxBuffer: 2 ** 30 });
-    expect(run.status).toBe(0);
-    const lines = run.stdout.trimEnd().split("\n");
+    const model = spawnSync(MODEL as string, [], { input: `${input}\n`, encoding: "utf8", maxBuffer: 2 ** 30 });
+    expect(model.status).toBe(0);
+    const lines = model.stdout.trimEnd().split("\n");
     expect(lines.length).toBe(docs.length);
 
     const differences = docs.flatMap((doc, index) => {
-      const model = JSON.parse(lines[index] as string) as Json;
-      return docEquals(model, expected[index]) ? [] : [{ doc, model, plan: expected[index] }];
+      const given = JSON.parse(lines[index] as string) as Json;
+      return docEquals(given, expected[index]) ? [] : [{ doc, model: given, plan: expected[index] }];
     });
     expect(differences.slice(0, 5)).toEqual([]);
     expect(docs.filter((doc, index) => !docEquals(JSON.parse(lines[index] as string) as Json, planned(doc, mutant))).length).toBeGreaterThan(0);

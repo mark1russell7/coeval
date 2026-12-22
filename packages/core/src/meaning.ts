@@ -277,8 +277,16 @@ function shuffle<T>(items: readonly T[], rng: Random): T[] {
 /**
  * This function evaluates each node of a graph from scratch, with the meaning of D31. Each node gets a new plan and
  * one value. The algorithm of Tarjan over the demands finds the cycles. The function keeps nothing between calls.
+ *
+ * It gives the value of each node, and the context whose root `world` has these values.
  */
-function fromScratch(machine: Machine, docs: ReadonlyMap<string, unknown>, base: Context, declaredType: string | undefined, own: ReadonlyMap<string, unknown> | undefined): ReadonlyMap<string, Result> {
+export function fromScratch(
+  machine: Machine,
+  docs: ReadonlyMap<string, unknown>,
+  base: Context,
+  declaredType: string | undefined,
+  own: ReadonlyMap<string, unknown> | undefined,
+): { readonly values: ReadonlyMap<string, Result>; readonly context: Context } {
   const declared = declaredType === undefined ? {} : { declaredType };
   const values = new Map<string, Result>();
   const index = new Map<string, number>();
@@ -342,7 +350,7 @@ function fromScratch(machine: Machine, docs: ReadonlyMap<string, unknown>, base:
   };
   const ctx: Context = { ...base, world };
   for (const id of [...docs.keys()].sort()) visit(id);
-  return values;
+  return { values, context: ctx };
 }
 
 /** This function names a result for the reason of a disagreement: its error code, or "a value". */
@@ -369,6 +377,48 @@ function named(result: Result): string {
  * @returns What the harness reached, or the first read whose answer differs from the answer from scratch.
  */
 export function agreeSchedule(engine: ScheduleEngineFactory, options: AgreeScheduleOptions = {}): ScheduleAgreement {
+  const session = scheduleSession(engine, options, 0);
+  for (;;) {
+    const next = session.next();
+    if (next.done === true) return next.value;
+  }
+}
+
+/** This function gives the rule for host values of a harness: the rule of the host first, and then the rule for closures of `fn`. */
+export function closuresToo(given: AgreeScheduleOptions["equal"]): (a: unknown, b: unknown) => boolean | undefined {
+  return (a, b) => {
+    const answer = given?.(a, b);
+    if (answer !== undefined) return answer;
+    if (isClosure(a) || isClosure(b)) return isClosure(a) && isClosure(b) && docEquals(closureParams(a), closureParams(b));
+    return undefined;
+  };
+}
+
+/** One moment of a session: the state of the graph after one command. A second harness acts at it (REACT.AGREES). */
+export interface SessionMoment {
+  readonly seed: number;
+  readonly step: number;
+  /** `true` when the command is a moment of the second harness, and not a command of the engine. */
+  readonly mine: boolean;
+  readonly rng: Random;
+  readonly machine: Machine;
+  readonly docs: Map<string, unknown>;
+  readonly context: Context;
+  readonly own: ReadonlyMap<string, unknown> | undefined;
+  readonly counts: ScheduleAgreementCounts;
+}
+
+/**
+ * This function gives the commands of `agreeSchedule` one by one, and it compares the answer of each read. It gives a
+ * moment after each command. Each harness uses this one generator. Thus an engine with more functions gets the same
+ * edits and the same changes of data.
+ *
+ * @param engine - This function makes a new engine for each run.
+ * @param options - The options of `agreeSchedule`.
+ * @param extra - The share of the commands that are moments of a second harness: `extra` of `12 + extra`.
+ * @returns The outcome of `agreeSchedule`.
+ */
+export function* scheduleSession(engine: ScheduleEngineFactory, options: AgreeScheduleOptions, extra: number): Generator<SessionMoment, ScheduleAgreement, undefined> {
   const machines = options.machines ?? [STD_MACHINE, { ...STD_MACHINE }];
   const declaredType = options.declaredType;
   const generateOptions = options.generate ?? standardGenerate();
@@ -384,13 +434,7 @@ export function agreeSchedule(engine: ScheduleEngineFactory, options: AgreeSched
   const total = options.count ?? 100;
   const steps = options.steps ?? 30;
   const first = options.seed ?? 9_000_011;
-  const given = options.equal;
-  const equal = (a: unknown, b: unknown): boolean | undefined => {
-    const answer = given?.(a, b);
-    if (answer !== undefined) return answer;
-    if (isClosure(a) || isClosure(b)) return isClosure(a) && isClosure(b) && docEquals(closureParams(a), closureParams(b));
-    return undefined;
-  };
+  const equal = closuresToo(options.equal);
   const counts = { reads: 0, compared: 0, unrepeatable: 0, values: 0, cycles: 0, runs: 0, data: 0, empty: 0, edits: 0, additions: 0, removes: 0, same: 0, machines: 0, selves: 0, shared: 0 };
   const declared = declaredType === undefined ? {} : { declaredType };
   for (let run = 0; run < total; run += 1) {
@@ -427,10 +471,14 @@ export function agreeSchedule(engine: ScheduleEngineFactory, options: AgreeSched
     const host = engine(machine, { ...declared, context: base, ...(own === undefined ? {} : { selfOf: (id: string) => own.get(id) }) });
     for (const [id, doc] of docs) host.set(id, doc);
     for (let step = 0; step < steps; step += 1) {
-      const what = rng.int(12);
+      const what = rng.int(12 + extra);
+      if (what >= 12) {
+        yield { seed, step, mine: true, rng, machine, docs, context: base, own, counts };
+        continue;
+      }
       if (what < 4) {
-        const fresh = fromScratch(machine, docs, base, declaredType, own);
-        const again = fromScratch(machine, docs, base, declaredType, own);
+        const fresh = fromScratch(machine, docs, base, declaredType, own).values;
+        const again = fromScratch(machine, docs, base, declaredType, own).values;
         const ids = shuffle([...docs.keys()], rng);
         // Half of the reads demand each node in a random order, and the other half demand one node.
         for (const id of rng.chance(0.5) ? ids : ids.slice(0, 1)) {
@@ -499,6 +547,7 @@ export function agreeSchedule(engine: ScheduleEngineFactory, options: AgreeSched
         host.changeMachine(machine);
         counts.machines += 1;
       }
+      yield { seed, step, mine: false, rng, machine, docs, context: base, own, counts };
     }
   }
   return { ok: true, counts };

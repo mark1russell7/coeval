@@ -64,6 +64,7 @@ import type { Measured } from "./cases.ts";
 import { checkpointGate, GATE_ROUNDS } from "./checkpoints.ts";
 import { incrementalGate } from "./incremental.ts";
 import { limitsOf } from "./limits.ts";
+import { REGION_ROUNDS, regionGate } from "./regions.ts";
 import { ACCEPTED, armHash, caseVerdict, fallbackMark, resultHash, verdictRule, type BenchCase, type BenchMode, type BenchRun } from "./merge.ts";
 import { SAMPLES, TARGET_MS, WARMUP } from "./settings.ts";
 
@@ -310,6 +311,8 @@ async function main(): Promise<void> {
   if (!(await checkpointGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
   // The gate of a kept query compares the change of one row with the full evaluation (K323, D343).
   if (!(await incrementalGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
+  // The gate of the regions compares two plans of the head only (D316).
+  if (!(await regionGate(REGION_ROUNDS, run, FLAGS))) process.exitCode = 1;
 }
 
 // The mode run `mode.ts` imports the functions of this file, and only a start of this file runs the bench.

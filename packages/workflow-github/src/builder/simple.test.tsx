@@ -10,7 +10,8 @@ import { BUILDER_SPANS, type BuilderRunRequest, type BuilderRunResult, type Buil
 import { actionStep, runStep } from "./model.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blockKindOf, blockOutputs, hiddenParts, lostFields, newBlockStep, outputText, promptEntry, simpleBlocks } from "./simple.ts";
-import { starterDoc, WORKFLOW_STARTERS } from "./starters.ts";
+import { STARTERS } from "../starters.ts";
+import { starterDoc } from "./starters.ts";
 
 // The simple view (D258): one job as a column of blocks, a + between two blocks, and Run with the output of each block.
 // The gate: a document goes through the two views and keeps each field. A test shows that the gate finds a lost field.
@@ -169,7 +170,7 @@ function corpus(): readonly SavedWorkflow[] {
     const read = fromGitHub(sample.text, { file: `${sample.id}.yml` });
     if (read.ok) out.push({ id: `gh-${sample.id}`, name: sample.label, mode: "github", workspace: "technical", updated: "2026-12-11T00:00:00Z", doc: read.doc });
   }
-  for (const starter of WORKFLOW_STARTERS) out.push({ id: `st-${starter.id}`, name: starter.title, mode: "github", workspace: "technical", updated: "2026-12-11T00:00:00Z", doc: starterDoc(starter).doc });
+  for (const starter of STARTERS) out.push({ id: `st-${starter.id}`, name: starter.title, mode: "github", workspace: "technical", updated: "2026-12-11T00:00:00Z", doc: starterDoc(starter).doc });
   return out;
 }
 

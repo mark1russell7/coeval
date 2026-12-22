@@ -3,6 +3,7 @@ import { RUNGS, ask, fromJson, kindNamed, typeName, typed, type Answer, type Env
 import { LADDER_EXAMPLES, LADDER_WORLD, VERBS, ladderExample } from "../lib/examples.ts";
 import { prettyJson, useStepper } from "../lib/motion.ts";
 import { View, WorldContext } from "../glyphs/View.tsx";
+import { island } from "../glyphs/Island.tsx";
 
 const TITLES: Readonly<Record<Rung, string>> = { own: "Own entry", kind: "Kind", default: "Default" };
 
@@ -16,7 +17,7 @@ function holds(rung: Rung, header: Envelope | undefined, declared: string | unde
   if (rung === "own") return header?.own === undefined ? "No own entries." : verbsText(header.own);
   const name = header === undefined ? declared : typeName(header.type);
   if (name === undefined) return "No type is known.";
-  const kind = kindNamed(LADDER_WORLD, name);
+  const kind = kindNamed(LADDER_WORLD, header?.type ?? name);
   return kind === undefined ? `${name}: not a kind of this world.` : `${name}: ${verbsText(kind.verbs)}`;
 }
 
@@ -55,7 +56,7 @@ export interface LadderDiagramProps {
  * The ladder diagram. A reader picks a document and a verb. The question goes up the ladder one rung at a time,
  * and the first rung with an entry answers.
  */
-export default function LadderDiagram({ initial = "rule" }: LadderDiagramProps) {
+function LadderDiagram({ initial = "rule" }: LadderDiagramProps) {
   const [exampleId, setExampleId] = useState(initial);
   const [verb, setVerb] = useState<string>("view");
   const [ownOn, setOwnOn] = useState(false);
@@ -188,3 +189,5 @@ export default function LadderDiagram({ initial = "rule" }: LadderDiagramProps) 
     </figure>
   );
 }
+
+export default island(LadderDiagram);

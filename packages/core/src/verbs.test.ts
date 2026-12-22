@@ -39,6 +39,7 @@ import {
   run,
   typesOf,
 } from "./index.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
  * The verb format: the text form of a document (VERB.FORMAT). A language adds it as it adds kinds, with a merge. The
@@ -385,8 +386,8 @@ describe("verbs", () => {
     const options = { declaredType: "lit", types: [...typesOf(machine.world), ["ops", "add"], ["ops", "mul"], ["ops", "nope"], ["ext", "date"]], names: ["a", "b"] };
     const ctx = context({ names: { a: 1, b: [1, 2] } });
     let values = 0;
-    for (let seed = 0; seed < 200; seed += 1) {
-      const doc = generate(machine.world, { ...options, seed });
+    for (let seed = 0; seed < scaled(200); seed += 1) {
+      const doc = generate(machine.world, { ...options, seed: seedAt(seed) });
       const outcome = agree(machine, doc, ctx, { strict: true, declaredType: "lit", verb: "format" });
       expect(outcome, JSON.stringify(doc)).toMatchObject({ ok: true });
       if (outcome.ok && outcome.result.ok) values += 1;

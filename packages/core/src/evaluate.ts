@@ -19,10 +19,12 @@ import {
   ROOTS,
   context as makeRootContext,
   derefStep,
+  followCount,
   isHostThing,
   isRef,
   resolve,
   worldThing,
+  THING,
 } from "./deref.ts";
 
 export type { Context } from "./deref.ts";
@@ -292,7 +294,7 @@ function grantedCaps(ctx: Context): readonly Cap[] {
  * is its own list of capabilities stays the same object. Each other context keeps the meet of its list and its grant,
  * and a context without a grant keeps none. The result has the grant of its capabilities.
  */
-function granted(ctx: Context): Context {
+export function granted(ctx: Context): Context {
   return (ctx as Granted)[GRANT] === ctx.caps ? ctx : regranted(ctx);
 }
 
@@ -887,7 +889,11 @@ export interface RunInput {
 }
 
 /** An evaluator that is a function of its input. The kernel calls it for each evaluation. */
-export type EvalFn = (input: EvalInput) => Result;
+export interface EvalFn {
+  (input: EvalInput): Result;
+  /** The type rule of the evaluator (TYPE.RULE). Only a check reads it. */
+  readonly type?: TypeRule;
+}
 
 /** An evaluator that compiles a document one time into code. The code then evaluates it many times. */
 export interface CompiledEvaluator {
@@ -914,7 +920,11 @@ export interface CompiledEvaluator {
 export type Evaluator = EvalFn | CompiledEvaluator;
 
 /** A runner that is a generator function of its input. */
-export type RunFn = (input: RunInput) => Steps;
+export interface RunFn {
+  (input: RunInput): Steps;
+  /** The type rule of the runner (TYPE.RUNNER). Only a check reads it. A runner without a rule gives `unknown`. */
+  readonly type?: TypeRule;
+}
 
 /** A runner that compiles a document one time into code that can wait. */
 export interface CompiledRunner {
@@ -925,6 +935,8 @@ export interface CompiledRunner {
    * @returns The code that runs the document.
    */
   readonly compileRun: (input: CompileInput) => RunCode;
+  /** The type rule of the runner (TYPE.RUNNER). Only a check reads it. A runner without a rule gives `unknown`. */
+  readonly type?: TypeRule;
 }
 
 /**
@@ -1382,13 +1394,18 @@ class Session implements Runtime {
     if (!free && path[0] === "self" && !reading.self) this.keep(reading, ["self"]);
     // A free read of the whole root self already holds what a kept read of self holds, as the root of a tree reads it.
     else if (free && path.length === 1 && path[0] === "self") reading.self = true;
+    const follows = free ? 0 : followCount();
     let found: Resolution;
     try {
       found = this.find(ctx, path, compiled, hops);
     } catch (error) {
+      if (!free && followCount() !== follows) this.keepsContext();
       reading.list.push({ path, reached: thrown(error, READ_FAILED), free });
       throw error;
     }
+    // The verification skips this read. A reference in the bound value can lead it to a root of the host, thus the
+    // evaluation keeps each whole root (READS.BOUND-DATA).
+    if (!free && followCount() !== follows) this.keepsContext();
     const asked = options?.hops === true;
     reading.list.push(asked ? { path, reached: reachedOf(found), free, hops: found.hops } : { path, reached: reachedOf(found), free });
     return found;
@@ -1843,6 +1860,42 @@ export interface PrepareOptions {
    * its boundary gives `#VALUE!` at that place. The default is none, and a plan then has no test.
    */
   readonly guards?: readonly Boundary[];
+  /**
+   * The compiler of regions, for example `jsRegions` (PLAN.REGION, D316). Formula documents that are next to each other
+   * then go into one function of generated JavaScript. The default is none, and each document then keeps its closure.
+   *
+   * Give it only to a plan that evaluates many times, because each region costs a compilation of the host. A plan with a
+   * trace has no regions. A host that refuses generated code gets the closures (PLAN.REGION-REFUSED).
+   */
+  readonly regions?: RegionCompiler;
+}
+
+/** A document that a region can hold. Only the compiler of regions reads it. */
+export interface RegionNode {
+  /** The count of the documents in the region of this node. */
+  readonly size: number;
+  /** The closure of the document. */
+  readonly code: Code;
+}
+
+/**
+ * A compiler of regions (PLAN.REGION). The kernel gives one, `jsRegions`, and a host does not write its own. The
+ * plan calls it while it compiles.
+ */
+export interface RegionCompiler {
+  /**
+   * This function tells if a document can go in a region. It gives the function that makes the node of the document from
+   * its closure, or `undefined` when the document keeps its closure.
+   *
+   * @param evaluator - The evaluator of the document.
+   * @param input - The document with the closures of its parts.
+   * @param parts - The node of each part, or `undefined` for a part that keeps its closure.
+   */
+  readonly join: (evaluator: Evaluator, input: CompileInput, parts: readonly (RegionNode | undefined)[]) => ((code: Code) => RegionNode) | undefined;
+  /** This function gives the node of a part that folded to a value. */
+  readonly constant: (value: unknown, code: Code) => RegionNode;
+  /** This function gives the code of the region that starts at a node, or the closure of the node. */
+  readonly code: (node: RegionNode, machine: Machine) => Code;
 }
 
 /** A compiled document. It evaluates many times, and it does the work of the ladder one time. */
@@ -1885,6 +1938,8 @@ interface Compiler {
   readonly fixed: Readonly<Record<string, unknown>> | undefined;
   /** The types of the boundaries by their place, or `undefined` when the plan has no guard (PLAN.GUARD). */
   readonly guards: ReadonlyMap<string, ValueType> | undefined;
+  /** The compiler of regions, or `undefined` for closures only (PLAN.REGION). */
+  readonly regions: RegionCompiler | undefined;
   /** The runtime of the folds of this compilation. The first fold makes it. */
   probe?: Probe;
   /** `true` when a document of this compilation can use its runtime after the end of the evaluation (WORK.KEEPS). */
@@ -1997,13 +2052,17 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   if (!split.ok) return failing(c, meta, place, "#VALUE!", split.reason);
   // The free names of each part, for the fold of this document (PLAN.FOLD). A plan without folds does not collect them.
   const frees: (readonly string[] | undefined)[] | undefined = c.fold ? [] : undefined;
-  const parts: CompiledPart[] = split.parts.map((slot) => {
+  // The compiled parts, for the regions of this document (PLAN.REGION). A plan without regions does not collect them.
+  const owns: Compiled[] | undefined = c.regions === undefined ? undefined : [];
+  let parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
     const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
-    const compiled = rules.length === 0 ? own : gated(rules, own);
+    // The gate of a part is code of its own, thus a region starts under it.
+    const compiled = rules.length === 0 ? own : gated(rules, regioned(c, own));
+    owns?.push(compiled);
     // The binding name is in the header of an envelope. Most parts have no name, thus the cheap test comes first.
     const header = typeof (item as { readonly name?: unknown } | null)?.name === "string" && isEnvelope(item) ? (item as { readonly name: string }).name : undefined;
     const run = compiled.run ?? runOf(compiled.code);
@@ -2012,7 +2071,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
       : { key: slot.key, path: slot.path, name: header, code: compiled.code, run };
   });
   const typePath = read.typePath ?? [];
-  const input: CompileInput = {
+  const inputOf = (parts: readonly CompiledPart[]): CompileInput => ({
     kind: kindText,
     typePath,
     doc,
@@ -2023,7 +2082,19 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
     machine: c.machine,
     fill: fillOf(split, doc),
     ...(address ? { address: true } : {}),
-  };
+  });
+  let input = inputOf(parts);
+  const guard = guardOf(c, place);
+  const joined = owns === undefined || runner !== undefined || guard !== undefined ? undefined : c.regions?.join(evaluator as Evaluator, input, owns.map((own) => own.node));
+  // A document outside a region calls the region of each part (PLAN.REGION).
+  if (joined === undefined && owns?.some((own) => own.node !== undefined) === true) {
+    parts = parts.map((part, index) => {
+      const own = owns[index] as Compiled;
+      const compiled = regioned(c, own);
+      return compiled === own ? part : { ...part, code: compiled.code, run: runOf(compiled.code) };
+    });
+    input = inputOf(parts);
+  }
   // A compiler that throws fails its own document when that document evaluates, with its place (PLAN.FAIL-LATE).
   if (runner !== undefined) {
     c.keeps = true;
@@ -2033,7 +2104,6 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
     } catch (error) {
       return failingWith(c, meta, placed(thrown(error, `the runner ${name}`), place));
     }
-    const guard = guardOf(c, place);
     const run = placedRun(guard === undefined ? inner : guardRun(inner, guard, c.machine.domains), place, name);
     return finish(c, meta, runnerCode(run, place, kindText), run);
   }
@@ -2045,17 +2115,18 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   } catch (error) {
     return failingWith(c, meta, placed(thrown(error, `the evaluator ${name}`), place));
   }
-  const guard = guardOf(c, place);
   // Code that cannot fail needs no place and no catch, and it does not read the context of its grant (PLAN.TOTAL).
   const done = finish(c, meta, guard !== undefined ? placedCode(guardCode(inner, guard, c.machine.domains), place, name) : TOTAL.has(inner) ? inner : placedCode(inner, place, name), undefined);
-  if (frees === undefined || kind === undefined || !pureCode(c, envelope, kind, typePath, name, quick)) return done;
+  // A document that folds becomes a constant of the region around it, thus only the other returns have the node.
+  const node = joined?.(done.code);
+  if (frees === undefined || kind === undefined || !pureCode(c, envelope, kind, typePath, name, quick)) return withNode(done, node);
   const free = freeOf(doc, kind, split.parts, frees);
-  if (free === undefined) return done;
+  if (free === undefined) return withNode(done, node);
   if (free.length === 0) return folded(c, done, undefined);
   // A part that reads only fixed names folds, and its code compares the values of these names (PLAN.FIXED).
   const fixed = c.fixed;
   if (fixed !== undefined && free.every((each) => Object.hasOwn(fixed, each))) return folded(c, done, free);
-  return { code: done.code, run: done.run, free };
+  return withNode({ code: done.code, run: done.run, free }, node);
 }
 
 /*
@@ -2267,11 +2338,15 @@ function folded(c: Compiler, done: Compiled, fixed: readonly string[] | undefine
   } catch {
     constant = undefined;
   }
+  // A cancelled fold keeps the closure, thus the document stays outside each region.
   if (constant === undefined) return { code: done.code, run: done.run };
   const value = constant;
   const original = done.code;
   if (fixed !== undefined) return { code: fixedCode(fixed, c.fixed as Readonly<Record<string, unknown>>, value, original), run: undefined, free: fixed };
-  if (probe.reads === 0) return { code: () => value, run: undefined, free: CLOSED };
+  if (probe.reads === 0) {
+    const code: Code = () => value;
+    return withNode({ code, run: undefined, free: CLOSED }, value.ok ? c.regions?.constant(value.value, code) : undefined);
+  }
   // The part reads its own names. A list of reads gets each read, thus the code evaluates again (READS.RECORD).
   return { code: (ctx, rt) => (rt instanceof Session && !rt.traced && !rt.recording ? value : original(ctx, rt)), run: undefined, free: CLOSED };
 }
@@ -2614,6 +2689,31 @@ interface Compiled {
    * `undefined` marks a document that cannot fold, or a plan without folds (PLAN.FOLD).
    */
   readonly free?: readonly string[];
+  /** The node of the document in a region, when the plan has regions and the document can join one (PLAN.REGION). */
+  readonly node?: RegionNode | undefined;
+}
+
+/** This function gives a compiled document with its node. A plan without regions makes no new object. */
+function withNode(own: Compiled, node: RegionNode | undefined): Compiled {
+  return node === undefined ? own : { ...own, node };
+}
+
+/** This function gives a compiled document whose code is its region, for a parent that calls its closure (PLAN.REGION). */
+function regioned(c: Compiler, own: Compiled): Compiled {
+  if (c.regions === undefined || own.node === undefined) return own;
+  const code = c.regions.code(own.node, c.machine);
+  return code === own.code ? own : { ...own, code, node: undefined };
+}
+
+/**
+ * This function gives the names of a context for the quick reads of a region, or `undefined` when each reference goes to
+ * its closure (PLAN.REGION-READ). A list of reads, a trace, another runtime, another machine and names that are not a
+ * plain record go there. The package does not export the function.
+ */
+export function plainNames(ctx: Context, rt: Runtime, machine: Machine): Readonly<Record<string, unknown>> | undefined {
+  if (!(rt instanceof Session) || rt.recording || rt.traced || rt.machine !== machine) return undefined;
+  const names = ctx.names as Readonly<Record<string, unknown>> & { readonly [THING]?: unknown };
+  return typeof names === "object" && names !== null && names["type"] === undefined && names[THING] !== true && !Array.isArray(names) ? names : undefined;
 }
 
 /** This function gives the steps of a run of an evaluator. The code runs at the first step, and it does not wait. */
@@ -2786,10 +2886,10 @@ export function prepare(machine: Machine, doc: unknown, options: PrepareOptions 
   const fold = !traced && options.fold !== false;
   const fixed = fold ? fixedNamesOf(options.fixed?.names) : undefined;
   const guards = options.guards === undefined || options.guards.length === 0 ? undefined : new Map(options.guards.map((each) => [guardKey(each.place), each.type]));
-  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards };
+  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, regions: traced ? undefined : options.regions };
   let root: Compiled;
   try {
-    root = compileNode(c, doc, [], options.declaredType, 0);
+    root = regioned(c, compileNode(c, doc, [], options.declaredType, 0));
   } catch (error) {
     const result = placed(thrown(error, "the compilation"), []);
     root = { code: () => result, run: undefined };

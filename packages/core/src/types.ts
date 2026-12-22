@@ -694,7 +694,8 @@ function fitsRules(
   const b = formOf(expected, domains);
   const next = depth + 1;
   if (b.t === "top" || a.t === "bottom") return true;
-  if (a.t === "top") return gradual;
+  // A union with `unknown` holds each value, thus `unknown` fits it in the strict form too (D337).
+  if (a.t === "top") return gradual || (b.t === "union" && b.members.some((item) => fitsAt(found, item, domains, next, gradual, false, budget, w)));
   if (a.t === "union") return a.members.every((item) => fitsAt(item, expected, domains, next, gradual, true, budget, w));
   if (a.t === "one") return a.values.every((item) => memberAt(item, expected, domains, next, w));
   if (b.t === "union" ? b.members.some((item) => fitsAt(found, item, domains, next, gradual, false, budget, w)) : b.t !== "bottom" && shapeFits(a, b, domains, next, gradual, budget, w)) return true;
@@ -1287,7 +1288,8 @@ function textAt(type: unknown, depth: number, wrap: boolean, room: Room): string
   if (term === "one") {
     if (!Array.isArray(type["one"])) return take(room, "unknown");
     const values = type["one"] as readonly unknown[];
-    const shown = values.slice(0, MAX_TEXT_VALUES).map(valueText);
+    // JSON writes 0 and -0 with the same text, thus the text shows such a value one time.
+    const shown = [...new Set(values.slice(0, MAX_TEXT_VALUES).map(valueText))];
     return take(room, group(values.length > MAX_TEXT_VALUES ? [...shown, `… ${values.length - MAX_TEXT_VALUES} more`] : shown));
   }
   if (term === "fn") {
@@ -1299,12 +1301,12 @@ function textAt(type: unknown, depth: number, wrap: boolean, room: Room): string
   }
   const fields = type["record"];
   if (!isRecord(fields)) return take(room, "unknown");
-  const optional = Array.isArray(type["optional"]) ? (type["optional"] as readonly unknown[]) : [];
+  const optional = new Set(Array.isArray(type["optional"]) ? (type["optional"] as readonly unknown[]) : []);
   const keys = Object.keys(fields);
   const names = keys.map((key) => (/^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key)));
   // The brackets, and each name with its ": ".
   room.left -= names.reduce((sum, name) => sum + name.length + ": ".length, "{}".length);
-  const items = keys.map((key, index) => `${names[index] as string}${optional.includes(key) ? "?" : ""}: ${textAt(fields[key], next, false, room)}`);
+  const items = keys.map((key, index) => `${names[index] as string}${optional.has(key) ? "?" : ""}: ${textAt(fields[key], next, false, room)}`);
   if (type["closed"] !== true) items.push("...");
   return `{${items.join(", ")}}`;
 }
@@ -1330,28 +1332,55 @@ export function typeText(type: ValueType): string {
 }
 
 /*
- * The functions below read one level of a type for the type rules of the kit. The package does not export them.
+ * The functions below read one level of a type for the type rules (TYPE.READERS). The rules of the kit and the rules
+ * of a host use the same functions.
  */
 
-/** This function tells if a type reads as `unknown`. Such a type is the top, a term that is not a value type, or a base type without a domain. */
-export function isUnknown(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): boolean {
+/**
+ * This function tells if a type reads as `unknown` (TYPE.READERS). Such a type is the top, a term that is not a value
+ * type, or a base type without a domain.
+ *
+ * @param type - The value type.
+ * @param domains - The domains of the machine: `input.machine.domains` in a type rule.
+ * @returns `true` when the type tests nothing.
+ */
+export function isUnknown(type: unknown, domains?: Readonly<Record<string, Domain>>): boolean {
   return formOf(type, domains).t === "top";
 }
 
-/** This function gives the type of the items of a list type, or `undefined` for each other type. */
-export function itemOf(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): ValueType | undefined {
+/**
+ * This function gives the type of the items of a list type (TYPE.READERS).
+ *
+ * @param type - The value type.
+ * @param domains - The domains of the machine: `input.machine.domains` in a type rule.
+ * @returns The type of the items, or `undefined` for a type that is not a list.
+ */
+export function itemOf(type: unknown, domains?: Readonly<Record<string, Domain>>): ValueType | undefined {
   const form = formOf(type, domains);
   return form.t === "list" ? form.item : undefined;
 }
 
-/** This function gives the type of a field of a record type, or `undefined` when the type is not a record with the field. */
-export function fieldOf(type: unknown, key: string, domains: Readonly<Record<string, Domain>> | undefined): ValueType | undefined {
+/**
+ * This function gives the type of a field of a record type (TYPE.READERS).
+ *
+ * @param type - The value type.
+ * @param key - The name of the field.
+ * @param domains - The domains of the machine: `input.machine.domains` in a type rule.
+ * @returns The type of the field, or `undefined` when the type is not a record with the field.
+ */
+export function fieldTypeOf(type: unknown, key: string, domains?: Readonly<Record<string, Domain>>): ValueType | undefined {
   const form = formOf(type, domains);
   return form.t === "record" && Object.hasOwn(form.fields, key) ? form.fields[key] : undefined;
 }
 
-/** This function gives the parameters and the result of a function type, or `undefined` for each other type. */
-export function fnOf(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): { readonly params: readonly ValueType[]; readonly to: ValueType } | undefined {
+/**
+ * This function gives the parameters and the result of a function type (TYPE.READERS).
+ *
+ * @param type - The value type.
+ * @param domains - The domains of the machine: `input.machine.domains` in a type rule.
+ * @returns The types of the parameters and of the result, or `undefined` for a type that is not a function.
+ */
+export function fnOf(type: unknown, domains?: Readonly<Record<string, Domain>>): { readonly params: readonly ValueType[]; readonly to: ValueType } | undefined {
   const form = formOf(type, domains);
   return form.t === "fn" ? { params: form.params, to: form.to } : undefined;
 }
@@ -1398,6 +1427,41 @@ export function isPrecise(type: unknown, domains: Readonly<Record<string, Domain
   }
   keepAt(memo, type, depth, answer);
   return answer;
+}
+
+/**
+ * This function gives the type of the JSON of a value (TREE.TYPE-RESULT). The JSON of a value replaces each node of a
+ * tree in it. Only a member of a type of plain data stays the same, thus each other type gives `unknown`. A domain of a
+ * language and an open record can hold a node.
+ *
+ * @param type - The type of the value.
+ * @param domains - The domains of the machine.
+ * @returns The type of the JSON.
+ */
+export function plainType(type: ValueType, domains: Readonly<Record<string, Domain>> | undefined, depth = 0): ValueType {
+  if (depth > MAX_TYPE_DEPTH) return "unknown";
+  const form = formOf(type, domains);
+  const inner = (item: ValueType): ValueType => plainType(item, domains, depth + 1);
+  switch (form.t) {
+    case "base":
+      return Object.hasOwn(STD_DOMAINS, form.name) && domainOf(form.name, domains) === STD_DOMAINS[form.name] ? type : "unknown";
+    case "list":
+      return { list: inner(form.item) };
+    case "union": {
+      const members = form.members.map(inner);
+      return members.includes("unknown") ? "unknown" : { union: members };
+    }
+    case "record": {
+      if (!form.closed) return "unknown";
+      const fields: Record<string, ValueType> = {};
+      for (const key of Object.keys(form.fields)) setOwn(fields, key, inner(form.fields[key] as ValueType));
+      return { record: fields, ...(form.optional.size === 0 ? {} : { optional: [...form.optional] }), closed: true };
+    }
+    case "top":
+      return "unknown";
+    default:
+      return type;
+  }
 }
 
 /** The keys of the header of an envelope. A record with only these keys can have the form of an envelope. */

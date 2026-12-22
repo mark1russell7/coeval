@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { corpus } from "./corpus.test-support.ts";
+import { fnv1a32 } from "@mark1russell7/rigor-generators";
+import { corpus, DEFAULT_RUN, scaled, seedAt } from "./corpus.test-support.ts";
 import {
   type Json,
   type Random,
@@ -13,6 +14,7 @@ import {
   WORLD_SYNTAX,
   type WorldEntry,
   MAX_SYNTAX_ISSUES,
+  check,
   checkSyntax,
   docEquals,
   context,
@@ -149,9 +151,9 @@ describe("the syntax kit", () => {
   it("[SYNTAX.CALL-DOTTED] without field steps, print gives no dotted call, and a plain call still comes back", () => {
     const profile: SyntaxProfile = { refs: { fields: false } };
     const doc = (...keys: readonly string[]): Json => ({ type: ["ops", ...keys], value: [1] });
-    expect(print(profile, doc("m", "p")).ok).toBe(false);
-    expect(print({ refs: { fields: false }, calls: { ops: ["m.p"] } }, doc("m", "p")).ok).toBe(false);
-    expect(parse(profile, "m.p(1)").ok).toBe(false);
+    expect(print(profile, doc("m", "p"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ops.m.p." } });
+    expect(print({ refs: { fields: false }, calls: { ops: ["m.p"] } }, doc("m", "p"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ops.m.p." } });
+    expect(parse(profile, "m.p(1)")).toMatchObject({ ok: false, issues: [{ offset: 1, length: 1, message: "The text continues after the expression." }] });
     expect(print(profile, doc("m"))).toEqual({ ok: true, value: "m(1)" });
     expect(parse(profile, "m(1)")).toEqual({ ok: true, doc: doc("m") });
     expect(print({}, doc("m", "p"))).toEqual({ ok: true, value: "m.p(1)" });
@@ -196,6 +198,81 @@ describe("the syntax kit", () => {
     expect(issue({ ...STD_SYNTAX, maxDepth: 3 }, "((((1))))")).toMatchObject({ message: "The text is deeper than 3 levels." });
   });
 
+  it("[SYNTAX.SPAN] a span without its own length is the token at its offset, and it ends inside the text", () => {
+    // Each of these spans went past the end of the text, had the length of another token, or cut a character in two.
+    expect(issue(STD_SYNTAX, '"abc\\')).toEqual({ offset: 4, length: 1, message: "The escape \\ is not valid." });
+    expect(issue(STD_SYNTAX, "{ab cde: 1}")).toMatchObject({ offset: 1, length: 2 });
+    expect(issue(STD_SYNTAX, "{12: 1}")).toMatchObject({ offset: 1, length: 2 });
+    expect(issue(STD_SYNTAX, "{a")).toMatchObject({ offset: 1, length: 1 });
+    expect(issue(STD_SYNTAX, "{")).toMatchObject({ offset: 1, length: 0 });
+    expect(issue(STD_SYNTAX, "let {a: 1}")).toMatchObject({ offset: 10, length: 0 });
+    expect(issue(STD_SYNTAX, "1 + \u{1F600}")).toEqual({ offset: 4, length: 2, message: 'The text "\u{1F600}" cannot start a term.' });
+    expect(issue(STD_SYNTAX, '"\\\u{1F600}"')).toMatchObject({ offset: 1, length: 3 });
+    expect(issue({ ...STD_SYNTAX, literals: { numbers: false } }, "x + -12.5e3")).toMatchObject({ offset: 4, length: 7 });
+  });
+
+  it("[SYNTAX.SPAN] each span of a damaged or a cut text is inside the text", () => {
+    const outside: string[] = [];
+    let bad = 0;
+    for (let index = 0; index < 400; index += 1) {
+      for (const [name, gen] of [...Object.entries(GENERATORS), ["steps", { ...(GENERATORS["standard"] as Generator), profile: { ...STD_SYNTAX, refs: { index: "ops.at", filter: "ops.pluck" } } }] as const]) {
+        const printed = print(gen.profile, generateDoc(gen, random(seedAt(1, index)), 0));
+        if (!printed.ok) continue;
+        const rng = random(seedAt(3, index * 11));
+        for (const made of [printed.value.slice(0, rng.int(printed.value.length + 1)), `${printed.value.slice(0, rng.int(printed.value.length + 1))}\\`, damaged(rng, printed.value, 2), damaged(rng, `${printed.value}\u{1F600}`, 3)]) {
+          const result = parse(gen.profile, made);
+          if (result.ok) continue;
+          bad += 1;
+          if (result.issues.some((each) => each.offset < 0 || each.length < 0 || each.offset + each.length > made.length)) outside.push(`${name}: ${made} ${JSON.stringify(result.issues)}`);
+        }
+      }
+    }
+    expect(outside.slice(0, 3)).toEqual([]);
+    expect(bad).toBeGreaterThan(1000);
+  });
+
+  it("[SYNTAX.DEPTH] maxDepth limits the depth of the document, also for a chain that nests to the left", () => {
+    const steps: SyntaxProfile = { ...STD_SYNTAX, refs: { index: "ops.at", filter: "ops.pluck" }, operators: [...(STD_SYNTAX.operators ?? []), { symbol: "!", fixity: "postfix", prec: 9, kind: "ops.done" }] };
+    const depth = (value: unknown): number => (Array.isArray(value) ? Math.max(0, ...value.map(depth)) : typeof value === "object" && value !== null ? ("type" in value ? 1 : 0) + Math.max(0, ...Object.entries(value).map(([key, part]) => (key === "type" ? 0 : depth(part)))) : 0);
+    // Each text has a chain of n steps after x, thus the document has n + 1 levels.
+    const chains: Readonly<Record<string, (n: number) => string>> = {
+      infix: (n) => `x${" - x".repeat(n)}`,
+      postfix: (n) => `x${"!".repeat(n)}`,
+      index: (n) => `x${"[y]".repeat(n)}`,
+      name: (n) => `x[y]${".a".repeat(n - 1)}`,
+      right: (n) => `x${" ^ x".repeat(n)}`,
+      prefix: (n) => `${"- ".repeat(n)}x`,
+      nested: (n) => `x - y[${"- ".repeat(n - 2)}x]`,
+      left: (n) => `${"- ".repeat(n - 1)}x - x`,
+    };
+    for (const [name, chain] of Object.entries(chains)) {
+      const profile = { ...steps, maxDepth: 9 };
+      const fits = doc(profile, chain(8));
+      expect(depth(fits), name).toBe(9);
+      expect(issue(profile, chain(9)), name).toMatchObject({ message: "The text is deeper than 9 levels." });
+    }
+    // The group of the first call is one level more, because each pair of parentheses counts.
+    expect(depth(doc({ ...steps, maxDepth: 9 }, `(x)${"(y)".repeat(7)}`))).toBe(8);
+    expect(issue({ ...steps, maxDepth: 9 }, `(x)${"(y)".repeat(8)}`)).toEqual({ offset: 24, length: 1, message: "The text is deeper than 9 levels." });
+    // A sibling does not add its levels, and a flat chain is one level.
+    expect(depth(doc({ ...steps, maxDepth: 5 }, "(x - x) + (x - x) + (x - x)"))).toBe(4);
+    expect(depth(doc({ ...steps, maxDepth: 2 }, `x${" and x".repeat(500)}`))).toBe(2);
+    expect(issue({ ...STD_SYNTAX, maxDepth: 3 }, "x - x - x - x")).toEqual({ offset: 10, length: 1, message: "The text is deeper than 3 levels." });
+    // The default limit stays under the limit of the kernel, thus a text that parses does not give #DEPTH! at check.
+    const text = (n: number): string => `1${" - 1".repeat(n)}`;
+    expect(check(formulaMachine({ ops: { sub: (a: number, b: number) => a - b } }), doc(STD_SYNTAX, text(255)), {})).toEqual([]);
+    expect(issue(STD_SYNTAX, text(256))).toMatchObject({ message: "The text is deeper than 256 levels." });
+  });
+
+  it("[SYNTAX.SPELLINGS] two symbols of one flat kind with two precedences do not make one chain", () => {
+    const profile: SyntaxProfile = { operators: [{ symbol: "&&", fixity: "infix", prec: 5, assoc: "flat", kind: "and" }, { symbol: "and", fixity: "infix", prec: 1, assoc: "flat", kind: "and" }, { symbol: "+", fixity: "infix", prec: 3, kind: "ops.add" }] };
+    const and = (...value: Json[]): Json => ({ type: "and", value });
+    expect(doc(profile, "x && y and z + x")).toEqual(and(and(x, y), op("add", z, x)));
+    expect(doc(profile, "x and y && z and x")).toEqual(and(x, and(y, z), x));
+    const same: SyntaxProfile = { operators: (profile.operators ?? []).map((each) => (each.kind === "and" ? { ...each, prec: 1 } : each)) };
+    expect(doc(same, "x && y and z")).toEqual(and(x, y, z));
+  });
+
   it("[SYNTAX.PRINT] print writes the fewest parentheses that keep the tree, and the verb format uses it by default", () => {
     expect(text(STD_SYNTAX, op("mul", op("add", x, 1), op("add", y, 2)))).toBe("(x + 1) * (y + 2)");
     expect(text(STD_SYNTAX, op("sub", x, op("sub", y, z)))).toBe("x - (y - z)");
@@ -231,7 +308,7 @@ describe("the syntax kit", () => {
       op("sub", op("max", ref("world", "gap"), op("floor", op("div", ref("world", "width"), 3))), op("neg", ref("world", "pad"))),
     );
     expect(text(ALGEBRA, op("mul", op("add", ref("world", "a"), 1), op("min", 2, ref("world", "min"))))).toBe("(a + 1) * min(2, min)");
-    expect(print(ALGEBRA, ref("world", "a", "b"))).toMatchObject({ ok: false });
+    expect(print(ALGEBRA, ref("world", "a", "b"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no field steps." } });
     // A profile that two readings can confuse throws when a function first uses it.
     expect(() => parse({ operators: [{ symbol: "!", fixity: "infix", prec: 1, kind: "a" }, { symbol: "!", fixity: "postfix", prec: 2, kind: "b" }] }, "1")).toThrow(TypeError);
     expect(() => parse({ operators: [{ symbol: "+", fixity: "infix", prec: 1, kind: "a" }, { symbol: "-", fixity: "infix", prec: 1, assoc: "right", kind: "b" }] }, "1")).toThrow(TypeError);
@@ -317,7 +394,7 @@ describe("the syntax kit", () => {
       expect(print(RECORDS, { type: "number", value }), String(value)).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "This syntax has no text for the kind number." } });
     }
     const noStrings: SyntaxProfile = { ...ALGEBRA, calls: { forms: [{ name: "text", kind: "text", args: "literal" }] } };
-    expect(print(noStrings, { type: "text", value: "a" })).toMatchObject({ ok: false });
+    expect(print(noStrings, { type: "text", value: "a" })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind text." } });
     expect(text(noStrings, { type: "text", value: 4 })).toBe("text(4)");
     // A literal form takes no fields and no min.
     expect(() => parse({ calls: { forms: [{ name: "t", kind: "t", args: "literal", fields: ["a"] }] } }, "1")).toThrow(TypeError);
@@ -355,7 +432,7 @@ describe("the syntax kit", () => {
     // A value that is not a record, or a record with another key, has no text.
     expect(print(RECORDS, { type: "panel", value: [1] })).toMatchObject({ ok: false, error: { reason: "This syntax has no text for the kind panel." } });
     expect(print(RECORDS, { type: "panel", value: { depth: 1 } })).toMatchObject({ ok: false, error: { reason: "This syntax has no text for the kind panel." } });
-    expect(print(RECORDS, { type: "panel" })).toMatchObject({ ok: false });
+    expect(print(RECORDS, { type: "panel" })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for a list or a record literal." } });
     expect(print(RECORDS, { type: "panel", value: { width: [1] } })).toMatchObject({ ok: false, error: { place: ["width"] } });
     // A named form takes no min. A profile with the operator ":" reads a named form, because each argument has a key.
     expect(() => parse({ calls: { forms: [{ name: "p", kind: "p", args: "named", min: 1 }] } }, "1")).toThrow(TypeError);
@@ -424,7 +501,7 @@ describe("the syntax kit", () => {
     };
     expect(doc(host, 'card(title: text("a"))')).toEqual({ type: "card", value: { title: { type: "text", value: "a" } } });
     expect(doc(host, "2 + 3")).toEqual({ type: "add", value: [2, 3] });
-    expect(parse(WORLD_SYNTAX, 'card(title: text("a"))').ok).toBe(false);
+    expect(parse(WORLD_SYNTAX, 'card(title: text("a"))')).toMatchObject({ ok: false, issues: [{ offset: 10, length: 1, message: "A \",\" or a closing parenthesis is missing." }] });
     expect(issue(host, "max(1, 2)")).toMatchObject({ offset: 0 });
   });
 
@@ -667,8 +744,19 @@ describe("the syntax kit", () => {
   it("[SYNTAX.CONSTRUCTS] the field constructs turns each form on, and each text of before reads as before", () => {
     const { constructs: _constructs, ...before } = STD_SYNTAX;
     // Without the field, each form stays an issue.
-    for (const source of ["{a: 1}", "{}", "let {} in 1", "(x) => x", "() => 1", "(f)(1)", "(f) (1)"]) {
-      expect(parse(before, source).ok, source).toBe(false);
+    const start = 'The text "{" cannot start a term.';
+    const after = "The text continues after the expression.";
+    const forms: readonly (readonly [string, number, number, string])[] = [
+      ["{a: 1}", 0, 1, start],
+      ["{}", 0, 1, start],
+      ["let {} in 1", 4, 1, after],
+      ["(x) => x", 4, 1, after],
+      ["() => 1", 1, 0, "A term is missing."],
+      ["(f)(1)", 3, 1, after],
+      ["(f) (1)", 4, 1, after],
+    ];
+    for (const [source, offset, length, message] of forms) {
+      expect(parse(before, source), source).toMatchObject({ ok: false, issues: [{ offset, length, message }] });
       expect(parse(STD_SYNTAX, source).ok, source).toBe(true);
     }
     expect(print(before, { type: "record", value: {} })).toMatchObject({ ok: false, error: { reason: "This syntax has no text for the kind record." } });
@@ -682,8 +770,8 @@ describe("the syntax kit", () => {
     expect(doc(STD_SYNTAX, "let(1, 2)")).toEqual(op("let", 1, 2));
     // Each generated document of the profile of before has one text, and two profiles read it to one document.
     const gen: Generator = { ...(GENERATORS["standard"] as Generator), profile: before };
-    for (let seed = 1; seed <= 300; seed += 1) {
-      const made = generateDoc(gen, random(seed), 0);
+    for (let seed = 1; seed <= scaled(300); seed += 1) {
+      const made = generateDoc(gen, random(seedAt(seed)), 0);
       const source = text(before, made);
       expect(text(STD_SYNTAX, made), source).toBe(source);
       expect(doc(STD_SYNTAX, source), source).toEqual(doc(before, source));
@@ -692,12 +780,12 @@ describe("the syntax kit", () => {
     const records: SyntaxProfile = { constructs: { record: "my.record" } };
     expect(doc(records, "{a: 1}")).toEqual({ type: ["my", "record"], value: { a: 1 } });
     expect(text(records, { type: ["my", "record"], value: { a: 1 } })).toBe("{a: 1}");
-    expect(print(records, { type: "record", value: { a: 1 } })).toMatchObject({ ok: false });
-    for (const source of ["let {} in 1", "(x) => x", "(f)(1)"]) expect(parse(records, source).ok, source).toBe(false);
+    expect(print(records, { type: "record", value: { a: 1 } })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind record." } });
+    for (const [source, offset] of [["let {} in 1", 4], ["(x) => x", 4], ["(f)(1)", 3]] as const) expect(parse(records, source), source).toMatchObject({ ok: false, issues: [{ offset, length: 1, message: after }] });
     expect(doc({ constructs: { fn: "fn" } }, "(x)")).toEqual(x);
-    expect(parse({ constructs: { fn: "fn" } }, "(f)(1)").ok).toBe(false);
+    expect(parse({ constructs: { fn: "fn" } }, "(f)(1)")).toMatchObject({ ok: false, issues: [{ offset: 3, length: 1, message: "The text continues after the expression." }] });
     expect(doc({ constructs: { call: "call" } }, "(f)(1)")).toEqual({ type: "call", value: { fn: ref("names", "f"), args: [1] } });
-    expect(parse({ constructs: { call: "call" } }, "(x) => x").ok).toBe(false);
+    expect(parse({ constructs: { call: "call" } }, "(x) => x")).toMatchObject({ ok: false, issues: [{ offset: 4, length: 1, message: "The text continues after the expression." }] });
     // An operator that reads the text of a form throws, and an operator beside the forms stays.
     const withOp = (symbol: string, fixity: "prefix" | "infix", constructs: SyntaxProfile["constructs"] = STD_SYNTAX.constructs): (() => unknown) => () =>
       parse({ operators: [{ symbol, fixity, prec: 1, kind: "k" }], ...(constructs === undefined ? {} : { constructs }) }, "1");
@@ -714,8 +802,8 @@ describe("the syntax kit", () => {
   it("[SYNTAX.ROUNDTRIP] parse(print(doc)) gives each generated document of a profile again", () => {
     const bad: string[] = [];
     for (const [name, gen] of Object.entries(GENERATORS)) {
-      for (let seed = 1; seed <= 300; seed += 1) {
-        const made = generateDoc(gen, random(seed), 0);
+      for (let seed = 1; seed <= scaled(300); seed += 1) {
+        const made = generateDoc(gen, random(seedAt(seed)), 0);
         const original = gen.envelopes === true ? withEnvelopes(gen.profile, made, true) : made;
         const printed = print(gen.profile, original);
         if (!printed.ok) {
@@ -833,15 +921,15 @@ describe("the syntax kit", () => {
   // One test for each part of each generator, because one generator took 3.0 s on a slow runner (K230, D96). The parts
   // give the same seeds in the same order as one loop, thus the last test reads the same pins.
   describe.each(Object.entries(GENERATORS))("with the generator %s", (name, gen) => {
-    const seeds = corpus(2000, 500);
+    const seeds = corpus(scaled(2000), 500);
     const summary = { texts: 0, most: 0, single: 0 };
     const cascades: string[] = [];
     const quoteCascades: string[] = [];
-    let digest = 2166136261;
+    const digested: string[] = [];
     for (const part of seeds.parts) {
       it("[SYNTAX.ISSUES-GENERATED] a damaged text gives a first issue as before, rising offsets and no cascade, " + part.name, () => {
         for (const index of part) {
-          const seed = index + 1;
+          const seed = seedAt(1, index);
           const made = generateDoc(gen, random(seed), 0);
           const printed = print(gen.profile, gen.envelopes === true ? withEnvelopes(gen.profile, made, true) : made);
           if (!printed.ok) continue;
@@ -850,7 +938,7 @@ describe("the syntax kit", () => {
             const result = parse(gen.profile, bad);
             if (result.ok) continue;
             const first = result.issues[0] as SyntaxIssue;
-            digest = hashText(digest, `${String(first.offset)} ${String(first.length)} ${first.message}`);
+            digested.push(`${String(first.offset)} ${String(first.length)} ${first.message}`);
             const offsets = result.issues.map((each) => each.offset);
             expect(offsets).toEqual([...new Set(offsets)].sort((x, y) => x - y));
             summary.texts += 1;
@@ -860,14 +948,17 @@ describe("the syntax kit", () => {
             if (result.issues.length > 1) (quoteMarks(bad) === quoteMarks(printed.value) ? cascades : quoteCascades).push(`${name} ${String(seed)}: ${bad}`);
           }
         }
-        expect(cascades.slice(0, 3)).toEqual([]);
+        // One fault can make a separator out of a letter, and two parts of the text are then bad. No default seed does this.
+        if (cascades.length > (DEFAULT_RUN ? 0 : summary.single / 100)) expect(cascades.slice(0, 3)).toEqual([]);
       });
     }
     it("[SYNTAX.ISSUES-GENERATED] the parts of a generator give the pinned summary and digest", () => {
       expect(seeds.unfinished(), "parts that did not finish").toEqual([]);
-      // A fault in a quote mark can pair with a mark inside a text that holds each mark (D138, Limits). A digest comes
-      // from the parser before D138. A change to a generator or to `print` changes it.
-      expect({ ...summary, quoteCascades: quoteCascades.length, digest }).toEqual(GENERATED_PINS[name]);
+      // A fault in a quote mark can pair with a mark inside a text that holds each mark (D138, Limits). The offsets and the
+      // messages of a digest are those of the parser before D138, and the lengths are those of D335. A change to a
+      // generator or to `print` changes a digest.
+      if (DEFAULT_RUN) expect({ ...summary, quoteCascades: quoteCascades.length, digest: fnv1a32(digested.join(""), { input: "utf16" }) }).toEqual(GENERATED_PINS[name]);
+      else expect(summary.single).toBeGreaterThan(seeds.count / 2);
     });
   });
 });
@@ -973,15 +1064,15 @@ const HANDLERS: SyntaxProfile = {
 
 /** The expected summary of [SYNTAX.ISSUES-GENERATED] for each generator. */
 const GENERATED_PINS: Readonly<Record<string, unknown>> = {
-  standard: { texts: 4586, most: 3, single: 1197, quoteCascades: 0, digest: 3920759258 },
-  constructs: { texts: 4896, most: 5, single: 1309, quoteCascades: 9, digest: 359370749 },
+  standard: { texts: 4586, most: 3, single: 1197, quoteCascades: 0, digest: 119426773 },
+  constructs: { texts: 4896, most: 5, single: 1309, quoteCascades: 9, digest: 188649651 },
   sheet: { texts: 4716, most: 3, single: 1271, quoteCascades: 0, digest: 1508490836 },
-  paths: { texts: 4728, most: 3, single: 1241, quoteCascades: 0, digest: 2906695574 },
+  paths: { texts: 4728, most: 3, single: 1241, quoteCascades: 0, digest: 3380777420 },
   algebra: { texts: 5114, most: 3, single: 1473, quoteCascades: 0, digest: 4265921408 },
-  records: { texts: 4823, most: 3, single: 1291, quoteCascades: 0, digest: 21554679 },
-  world: { texts: 5018, most: 3, single: 1388, quoteCascades: 0, digest: 215319946 },
-  envelopes: { texts: 5008, most: 3, single: 1372, quoteCascades: 0, digest: 1774173964 },
-  handlers: { texts: 5047, most: 3, single: 1433, quoteCascades: 1, digest: 3993650308 },
+  records: { texts: 4823, most: 3, single: 1291, quoteCascades: 0, digest: 1270675447 },
+  world: { texts: 5018, most: 3, single: 1388, quoteCascades: 0, digest: 2618492429 },
+  envelopes: { texts: 5008, most: 3, single: 1372, quoteCascades: 0, digest: 4004010169 },
+  handlers: { texts: 5047, most: 3, single: 1433, quoteCascades: 1, digest: 2607179670 },
 };
 
 const GENERATORS: Readonly<Record<string, Generator>> = {
@@ -1078,13 +1169,6 @@ function damaged(rng: Random, source: string, faults: number): string {
  */
 function quoteMarks(source: string): string {
   return source.replace(/\\[\s\S]/g, "").replace(/[^"`]/g, "");
-}
-
-/** This function adds a text to an FNV-1a hash. */
-function hashText(hash: number, source: string): number {
-  let out = hash;
-  for (let at = 0; at < source.length; at += 1) out = Math.imul(out ^ source.charCodeAt(at), 16777619) >>> 0;
-  return out;
 }
 
 /** This function builds a random document that the profile writes. Some documents get a header name. */
@@ -1248,7 +1332,7 @@ describe("the index and filter steps of a profile", () => {
     expect(issue(STEPS, "a[*]")).toMatchObject({ offset: 2 });
     expect(issue(STEPS, "a[0")).toMatchObject({ offset: 1, message: "A closing bracket is missing." });
     expect(issue(STEPS, "a.")).toMatchObject({ offset: 2, message: "A name or * is missing after the dot." });
-    expect(parse(STD_SYNTAX, "a[0]").ok).toBe(false);
+    expect(parse(STD_SYNTAX, "a[0]")).toMatchObject({ ok: false, issues: [{ offset: 1, length: 1, message: "The text continues after the expression." }] });
   });
 
   it("[SYNTAX.FILTER] reads a filter step with its later name steps, and an index step ends the filter", () => {
@@ -1257,7 +1341,7 @@ describe("the index and filter steps of a profile", () => {
     expect(doc(STEPS, "a.*.b[0]")).toEqual(at(pluck(a, "b"), 0));
     expect(doc(STEPS, "a.*.b.*")).toEqual(pluck(pluck(a, "b")));
     expect(doc(STEPS, "a.* == 1")).toEqual(op("eq", pluck(a), 1));
-    expect(parse(STD_SYNTAX, "a.*").ok).toBe(false);
+    expect(parse(STD_SYNTAX, "a.*")).toMatchObject({ ok: false, issues: [{ offset: 2, length: 0, message: "A name is missing after the dot." }] });
   });
 
   it("[SYNTAX.DASH] puts a dash into a name after its first character", () => {
@@ -1273,13 +1357,13 @@ describe("the index and filter steps of a profile", () => {
     expect(doc(STEPS, "STARTSWITH(a, 'b')")).toEqual(op("startsWith", a, "b"));
     expect(text(STEPS, doc(STEPS, "FromJson(x).items"))).toBe("fromJSON(x).items");
     expect(issue(STEPS, "nope(1)")).toMatchObject({ offset: 0, message: "This syntax has no function nope." });
-    expect(parse({ calls: { ops: ["fromJSON"] } }, "fromjson(x)").ok).toBe(false);
+    expect(parse({ calls: { ops: ["fromJSON"] } }, "fromjson(x)")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 8, message: "This syntax has no function fromjson." }] });
   });
 
   it("[SYNTAX.HEX] reads a hexadecimal number only when the profile has them", () => {
     expect(doc(STEPS, "a == 0xff")).toEqual(op("eq", a, 255));
     expect(doc(STEPS, "a == 0X1F")).toEqual(op("eq", a, 31));
-    expect(parse(STD_SYNTAX, "0xff").ok).toBe(false);
+    expect(parse(STD_SYNTAX, "0xff")).toMatchObject({ ok: false, issues: [{ offset: 1, length: 3, message: "The text continues after the expression." }] });
   });
 
   it("[SYNTAX.STEP-PRINT] writes each step so that parse reads the same document", () => {
@@ -1289,8 +1373,8 @@ describe("the index and filter steps of a profile", () => {
     expect(text(STEPS, at(pluck(a, "b"), "c"))).toBe("a.*.b['c']");
     expect(text(STEPS, at({ type: "and", value: [a, x] }, 0))).toBe("(a && x)[0]");
     expect(text(STEPS, op("not", at(x, y)))).toBe("!x[y]");
-    expect(print(STEPS, at(a, "b")).ok).toBe(false);
-    expect(print(STEPS, pluck(a, "b c")).ok).toBe(false);
+    expect(print(STEPS, at(a, "b"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax reads a literal key of a reference as a step of the reference." } });
+    expect(print(STEPS, pluck(a, "b c"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "Each key of a filter step is a name." } });
     for (const source of ["a && (b || c)", "x[inputs.key].y", "format-x.*.message", "fromJSON(a.b)[0].c", "a.*[0].*.b", "'it''s'[0]", "!(a == b)"]) {
       const first = doc(STEPS, source);
       expect(doc(STEPS, text(STEPS, first)), source).toEqual(first);
@@ -1313,8 +1397,8 @@ describe("the index and filter steps of a profile", () => {
       return pluck(sub(), ...["k", "full-name"].slice(0, rng.int(3)));
     };
     let printed = 0;
-    for (let seed = 1; seed <= 2000; seed += 1) {
-      const made = build(random(seed), 0);
+    for (let seed = 1; seed <= scaled(2000); seed += 1) {
+      const made = build(random(seedAt(seed)), 0);
       if (typeof made !== "object" || made === null || Array.isArray(made)) continue;
       const result = print(STEPS, made);
       if (!result.ok) continue;
@@ -1332,5 +1416,158 @@ describe("the index and filter steps of a profile", () => {
     expect(reason({ refs: { index: "ops.at", filter: "ops.at" } })).toMatchObject({ code: "invalid" });
     expect(reason({ calls: { caseless: true } })).toMatchObject({ code: "invalid" });
     expect(reason({ calls: { ops: ["fromJSON", "fromJson"], caseless: true } })).toMatchObject({ code: "invalid" });
+  });
+
+  /** A profile like the formula language of a renderer (D291): each literal of JSON, `$` in names, one name for each call and pairs. */
+  const CELLS: SyntaxProfile = {
+    operators: [
+      { symbol: "<", fixity: "infix", prec: 1, kind: "ops.<" },
+      { symbol: "+", fixity: "infix", prec: 2, kind: "ops.+" },
+      { symbol: "-", fixity: "infix", prec: 2, kind: "ops.-" },
+      { symbol: "*", fixity: "infix", prec: 3, kind: "ops.*" },
+    ],
+    literals: { data: true, signed: "words", words: { true: true, false: false, null: null, undefined: undefined, NaN: Number.NaN, Infinity: Number.POSITIVE_INFINITY } },
+    refs: { bare: "world", roots: [], dollar: true },
+    calls: {
+      quoted: true,
+      forms: [
+        { name: "if", kind: "if", fields: ["test", "then", "else"], min: 2 },
+        { name: "fn", kind: "fn", fields: ["params", "body"] },
+        { name: "record", kind: "record", args: "pairs" },
+      ],
+    },
+  };
+  const w = (...path: Json[]): Json => ref("world", ...path);
+
+  it("[SYNTAX.DATA-LITERAL] reads and writes a list and a record of data as one literal", () => {
+    expect(doc(CELLS, '{"k": [1, null, -2], "a b": {"t": "x"}}')).toEqual({ k: [1, null, -2], "a b": { t: "x" } });
+    for (const source of ["[]", "{}", '[1, "a", [true]]', '{"k": {"j": null}}', 'get([1], {"a": 1})', '[1] + {"a": 2}']) expect(text(CELLS, doc(CELLS, source)), source).toBe(source);
+    // A record with the shape of a document stays data, because its literal has the envelope lit.
+    expect(doc(CELLS, '{"type": "lit", "value": 1}')).toEqual({ type: "lit", value: { type: "lit", value: 1 } });
+    expect(text(CELLS, { type: "lit", value: { type: "lit", value: 1 } })).toBe('{"type": "lit", "value": 1}');
+    const own = doc(CELLS, '{"__proto__": 1}') as object;
+    expect([Object.keys(own), Object.getPrototypeOf(own)]).toEqual([["__proto__"], Object.prototype]);
+    // An item is data, thus a reference, a word that JSON cannot write and a sum are issues at their place.
+    const item = "Each item of a literal of data is a literal that JSON writes, not a document.";
+    expect(issue(CELLS, "[1, x]")).toEqual({ offset: 4, length: 1, message: item });
+    expect(issue(CELLS, "[NaN]")).toEqual({ offset: 1, length: 3, message: item });
+    expect(issue(CELLS, "[1 + 2]")).toMatchObject({ offset: 3, message: 'A "," or a closing bracket is missing.' });
+    expect(issue(CELLS, "{a: 1}")).toEqual({ offset: 1, length: 1, message: 'Each entry of a record of data is a text, a ":" and a literal.' });
+    expect(issue(CELLS, '{"a": 1, "a": 2}')).toEqual({ offset: 9, length: 3, message: "The record of data has the key a two times." });
+    expect(issue(CELLS, "[1, 2")).toEqual({ offset: 0, length: 1, message: "A closing bracket is missing." });
+    expect(issues(CELLS, "f([1, x, 2], [y])").map(([offset]) => offset)).toEqual([6, 14]);
+    expect(issue({ ...CELLS, maxDepth: 8 }, `${"[".repeat(9)}${"]".repeat(9)}`)).toMatchObject({ message: "The text is deeper than 8 levels." });
+    expect(print(CELLS, [Number.NaN])).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "This syntax has no text for a list or a record literal." } });
+    // Without the field, a list has no text. The field needs the texts, and it takes the braces.
+    expect(print(STD_SYNTAX, [1])).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "This syntax has no text for a list or a record literal." } });
+    expect(parse(STD_SYNTAX, "[1]")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 1, message: 'The text "[" cannot start a term.' }] });
+    expect(() => parse({ literals: { data: true, strings: false } }, "1")).toThrow("need the texts");
+    expect(() => parse({ literals: { data: true }, constructs: { record: "record" } }, "1")).toThrow("construct form record");
+  });
+
+  it("[SYNTAX.QUOTED-CALL] reads the name of a call as one name, and a name in backticks is always an operation", () => {
+    expect(doc(CELLS, "`+`(1, 2, 3)")).toEqual(op("+", 1, 2, 3));
+    expect(doc(CELLS, "`a.b`(1)")).toEqual(op("a.b", 1));
+    expect(doc(CELLS, "`if`(x)")).toEqual(op("if", w("x")));
+    expect(doc(CELLS, "$f(1)")).toEqual(op("$f", 1));
+    expect(text(CELLS, op("+", 1, 2))).toBe("1 + 2");
+    for (const source of ["`+`(1, 2, 3)", "`-`(x)", "`a.b`(1)", "`if`(x)", "``()", "true(1)", "$f()", "if(x, 1)"]) expect(text(CELLS, doc(CELLS, source)), source).toBe(source);
+    expect(issue(CELLS, "a.b(1)")).toEqual({ offset: 0, length: 3, message: "The name of a call has no dots. Write the name in backticks." });
+    expect(issue({ calls: { quoted: true, ops: ["max"] } }, "`min`(1)")).toEqual({ offset: 0, length: 5, message: "This syntax has no function min." });
+    expect(print({ calls: { quoted: true, ops: ["max"] } }, op("min", 1))).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "This syntax has no text for the kind ops.min." } });
+    // Without the field, a name in backticks names no call.
+    expect(parse(STD_SYNTAX, "`f`(1)")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 3, message: "Each key of the name of a call is a plain name." }] });
+    expect(() => parse({ calls: { quoted: true, forms: [{ name: "a.b", kind: "k" }] } }, "1")).toThrow("one name in this syntax");
+  });
+
+  it("[SYNTAX.PAIRS] a form with pairs reads a text and a document in turn into a record", () => {
+    const source = 'record("a", 1, "b c", x + 1)';
+    expect(doc(CELLS, source)).toEqual({ type: "record", value: { a: 1, "b c": op("+", w("x"), 1) } });
+    expect(text(CELLS, doc(CELLS, source))).toBe(source);
+    expect(doc(CELLS, "record()")).toEqual({ type: "record", value: {} });
+    const turn = "The arguments of the form record are a text and a document in turn.";
+    expect(issue(CELLS, 'record("a")')).toEqual({ offset: 7, length: 3, message: turn });
+    expect(issue(CELLS, "record(a, 1)")).toEqual({ offset: 7, length: 1, message: turn });
+    expect(issue(CELLS, 'record("a", 1, "a", 2)')).toEqual({ offset: 15, length: 3, message: "The form record has the field a two times." });
+    const box: SyntaxProfile = { literals: { envelopes: { number: "number" } }, calls: { forms: [{ name: "box", kind: "box", args: "pairs", fields: ["w", "h"], wrap: ["w"] }] } };
+    expect(doc(box, 'box("w", 1, "h", 2)')).toEqual({ type: "box", value: { w: { type: "number", value: 1 }, h: 2 } });
+    expect(text(box, doc(box, 'box("w", 1, "h", 2)'))).toBe('box("w", 1, "h", 2)');
+    expect(issue(box, 'box("x", 1)')).toEqual({ offset: 4, length: 3, message: "The form box has no field x." });
+    expect(print({ ...box, literals: { strings: false } }, { type: "box", value: { w: x } })).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "This syntax has no texts for the keys of the form." } });
+    expect(() => parse({ calls: { forms: [{ name: "f", kind: "f", args: "pairs", min: 1 }] } }, "1")).toThrow("takes no min");
+    expect(() => parse({ calls: { forms: [{ name: "f", kind: "f", args: "pairs", fields: ["a"], data: ["a"] }] } }, "1")).toThrow("takes no data");
+  });
+
+  it("[SYNTAX.DOLLAR] puts a dollar sign into a name", () => {
+    expect(doc(CELLS, "$a.b$ + _$1")).toEqual(op("+", w("$a", "b$"), w("_$1")));
+    expect(text(CELLS, w("$a", "b$"))).toBe("$a.b$");
+    expect(text(STD_SYNTAX, ref("names", "$a"))).toBe("`$a`");
+    expect(parse(STD_SYNTAX, "$a")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 1, message: 'The text "$" cannot start a term.' }] });
+    expect(doc({ refs: { dollar: true, dash: true } }, "$a-b")).toEqual(ref("names", "$a-b"));
+    // A word operator does not read the start of a name with a dollar sign.
+    expect(parse({ ...STD_SYNTAX, refs: { dollar: true } }, "a and$ b")).toMatchObject({ ok: false, issues: [{ offset: 2, length: 4, message: "The text continues after the expression." }] });
+  });
+
+  it("[SYNTAX.SIGNED-WORD] a minus sign can stand before a space and before the word of a number", () => {
+    const minus = { type: ["ext", "number"], value: "-Infinity" };
+    expect([doc(CELLS, "-Infinity"), doc(CELLS, "- Infinity"), doc(CELLS, "- 3"), doc(CELLS, "a - -3")]).toEqual([minus, minus, -3, op("-", w("a"), -3)]);
+    expect(text(CELLS, minus)).toBe("-Infinity");
+    expect(issue(CELLS, "-x")).toEqual({ offset: 0, length: 1, message: "A minus sign is valid only before a number. For another value, write 0 - x." });
+    expect(issue({ literals: { signed: "words" } }, "-")).toEqual({ offset: 0, length: 1, message: "A minus sign is valid only before a number." });
+    expect(() => parse({ ...STD_SYNTAX, literals: { signed: "words" } }, "1")).toThrow("takes the text of the minus sign");
+    // Without the field, the documents stay the same.
+    expect(doc(STD_SYNTAX, "-Infinity")).toEqual(op("neg", { type: ["ext", "number"], value: "Infinity" }));
+    expect(text(STD_SYNTAX, minus)).toBe("-1e999");
+  });
+
+  it("[SYNTAX.DIGITS-STEP] a step of digits that a number does not write again stays a text", () => {
+    expect(doc(STD_SYNTAX, "a.0.10")).toEqual(ref("names", "a", 0, 10));
+    expect(doc(STD_SYNTAX, "a.007.12345678901234567890")).toEqual(ref("names", "a", "007", "12345678901234567890"));
+    expect(text(STD_SYNTAX, ref("names", "a", "007"))).toBe("a.`007`");
+  });
+
+  it("[SYNTAX.DECIMAL] keeps the exact text of a number in a document of the kind", () => {
+    const exact: SyntaxProfile = { ...STD_SYNTAX, literals: { decimal: "dec", hex: true, words: { Infinity: Number.POSITIVE_INFINITY } }, refs: { index: "ops.at" } };
+    const dec = (value: string): Json => ({ type: "dec", value });
+    expect(checkSyntax(exact)).toEqual([]);
+    expect(doc(exact, "0.10 + 9007199254740993")).toEqual(op("add", dec("0.10"), dec("9007199254740993")));
+    expect([doc(exact, "-2.50"), doc(exact, "1e3"), doc(exact, "0xfF")]).toEqual([dec("-2.50"), dec("1e3"), dec("0xfF")]);
+    expect(doc(exact, "total = 1.0")).toEqual({ ...(dec("1.0") as object), name: "total" });
+    expect(doc(exact, "a[1]")).toEqual(op("at", ref("names", "a"), dec("1")));
+    for (const source of ["0.10 + 1.0", "-2.50", "1e3 * 0xfF", "total = 1.0", "a[1]", "-(5)", "list(1, 0)", "Infinity"]) expect(text(exact, doc(exact, source)), source).toBe(source);
+    // The sign of the option "words" goes into the text.
+    const signed: SyntaxProfile = { literals: { decimal: "dec", signed: "words", words: { Infinity: Number.POSITIVE_INFINITY } } };
+    expect([doc(signed, "- 0.10"), doc(signed, "-Infinity")]).toEqual([dec("-0.10"), { type: ["ext", "number"], value: "-Infinity" }]);
+    expect(text(signed, dec("-0.10"))).toBe("-0.10");
+    // A bare number, and a text that is not a number, have no text.
+    for (const value of [dec("01"), dec("1."), dec("+1"), dec("x"), dec(""), { type: "dec", value: 1 }]) expect(print(exact, value), JSON.stringify(value)).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "The value of a decimal is not the text of a number." } });
+    for (const value of [1, { type: ["ext", "number"], value: "-Infinity" }, { type: ["ext", "number"], value: "-0" }]) expect(print(exact, value), JSON.stringify(value)).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: expect.stringContaining("This syntax has no text for the literal") as string } });
+    expect(print({ literals: { decimal: "dec" } }, dec("0xff"))).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "The value of a decimal is not the text of a number." } });
+    expect(print({ literals: { decimal: "dec", signed: false } }, dec("-1"))).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "This syntax has no text for a decimal with a minus sign." } });
+    // The kind has one use, and a number has one rule.
+    expect(() => parse({ literals: { decimal: "dec", numbers: false } }, "1")).toThrow("needs the numbers");
+    expect(() => parse({ literals: { decimal: "dec", data: true } }, "1")).toThrow("takes no literals of data");
+    expect(() => parse({ literals: { decimal: "dec", envelopes: { number: "number" } } }, "1")).toThrow("takes no literals of data");
+    expect(() => parse({ ...STD_SYNTAX, literals: { decimal: "ops.add" } }, "1")).toThrow('The kind "ops.add" of a decimal has an operator');
+  });
+
+  it("[SYNTAX.ROUNDTRIP] gives the same document back for 2000 seeded documents with literals of data and pairs", () => {
+    expect(checkSyntax(CELLS)).toEqual([]);
+    const data: Json[] = [1, -2, "s", "`\"", true, null, [], {}, [1, ["a"]], { a: [null], "b c": { type: "x" } }];
+    const leaves: Json[] = [...data, { type: "lit", value: { type: "x", value: 1 } }, w("$x"), w("a", "b c", 0), w("true"), w("if"), { type: ["ext", "number"], value: "-Infinity" }, { type: ["ext", "undefined"], value: null }];
+    const build = (rng: Random, depth: number): Json => {
+      const choice = depth > 3 ? 0 : rng.int(6);
+      const sub = (): Json => build(rng, depth + 1);
+      if (choice === 0) return pick(rng, leaves);
+      if (choice === 1) return op(pick(rng, ["<", "+", "-", "*"]), sub(), sub());
+      if (choice === 2) return op(pick(rng, ["+", "f", "a.b", "if", "record", "true", "$f", "", "a b"]), ...Array.from({ length: rng.int(4) }, sub));
+      if (choice === 3) return { type: "record", value: rng.int(2) === 0 ? { a: sub(), "b c": sub() } : {} };
+      if (choice === 4) return { type: "if", value: { test: sub(), then: sub(), ...(rng.int(2) === 0 ? { else: sub() } : {}) } };
+      return { type: "fn", value: { params: ["x"], body: sub() } };
+    };
+    for (let seed = 1; seed <= 2000; seed += 1) {
+      const made = build(random(seed), 0);
+      expect(doc(CELLS, text(CELLS, made)), `${String(seed)}: ${text(CELLS, made)}`).toEqual(made);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type StepKey, type StepWalk, checkStep, isStep, random, stepLadder, stepOf, stepRank } from "./index.ts";
+import { seedAt } from "./corpus.test-support.ts";
 
 /** A small language for the tests: a node has a kind and child nodes in a list or in fields. */
 interface Node {
@@ -87,7 +88,7 @@ describe("the steps of a language", () => {
 
   it("[STEPS.MAX] on random documents, the step and the reason are those of a recursive reference, and a limit accepts each step up to it", () => {
     const kinds = ["lit", "loop", "until", "fix", "rec", "other", undefined];
-    const rng = random(20261103);
+    const rng = random(seedAt(20_261_103));
     const gen = (depth: number): Node => {
       const kind = rng.pick(kinds);
       const n = depth === 0 ? 0 : rng.int(4);

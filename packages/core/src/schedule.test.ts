@@ -18,6 +18,7 @@ import {
   type ScheduleOptions,
   Held,
   STD_MACHINE,
+  THING,
   agreeSchedule,
   checkCycles,
   context,
@@ -41,9 +42,10 @@ import {
   typesOf,
   valueOfThing,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of runs for each configuration of the harness. CI can raise it with COEVAL_SCHEDULE_COUNT. */
-const COUNT = Number(process.env["COEVAL_SCHEDULE_COUNT"] ?? 100);
+/** The number of runs for each configuration of the harness. */
+const COUNT = scaled(100);
 
 /** The number of commands in one run: reads, changes of data, edits, removed nodes and new machines. */
 const STEPS = 30;
@@ -595,6 +597,7 @@ describe("the interface of a schedule", () => {
       wired: 0.8,
       nodes: ["f"],
       contexts,
+      seed: seedAt(9_000_011),
       count: COUNT,
       steps: STEPS,
       equal,
@@ -663,6 +666,7 @@ describe("the interface of a schedule", () => {
       wired: 0.8,
       nodes: ["f", "g", "h"],
       contexts,
+      seed: seedAt(9_000_011),
       count: COUNT,
       steps: STEPS,
       equal,
@@ -706,7 +710,7 @@ describe("the interface of a schedule", () => {
     const machine = treeMachine({ seen: ref("world", "p"), twice: { type: "add", value: [ref("world", "q"), ref("self", "seen")] } });
     const wire = (rng: Random, node: () => Json): unknown =>
       rng.chance(0.5) ? { type: "watch", value: { got: ref("self", "seen"), more: ref("self", "twice") } } : { type: "watch", value: { got: ref("self", "twice"), at: node() } };
-    const outcome = agreeSchedule(schedule, { machines: [machine, { ...machine }], wire, wired: 0.5, count: COUNT / 2, steps: STEPS, equal });
+    const outcome = agreeSchedule(schedule, { machines: [machine, { ...machine }], wire, wired: 0.5, seed: seedAt(9_000_011), count: COUNT / 2, steps: STEPS, equal });
     expect(told(outcome)).toEqual([]);
     expect(outcome.counts.compared).toBeGreaterThan(COUNT * 2);
   });
@@ -759,7 +763,7 @@ describe("the interface of a schedule", () => {
       return treeMachine({ seen: term(rng, 2), twice: { type: "add", value: [term(rng, 1), ref("self", "seen")] } });
     });
     const wire = (rng: Random, node: () => Json): unknown => ({ type: "watch", value: { width: rng.chance(0.5) ? node() : 1, got: ref("self", rng.pick(["seen", "twice"])) } });
-    const outcome = agreeSchedule(schedule, { machines, wire, wired: 0.6, count: COUNT / 2, steps: STEPS, equal });
+    const outcome = agreeSchedule(schedule, { machines, wire, wired: 0.6, seed: seedAt(9_000_011), count: COUNT / 2, steps: STEPS, equal });
     expect(told(outcome)).toEqual([]);
     expect(outcome.counts.compared).toBeGreaterThan(COUNT * 2);
     expect(outcome.counts.values).toBeGreaterThan(COUNT / 2);
@@ -1113,7 +1117,9 @@ describe("a certain cycle longer than the stack", () => {
     expect(wrong).toEqual([]);
   });
 
-  it("[SCHED.DEEP-CYCLE-BOUND] the walks of one data epoch evaluate each node at most two times, and the count does not grow with the reads of a node", () => {
+  // The ring must overflow the stack. The mutation lane starts the tests in a thread with a larger stack, in which the
+  // ring does not overflow, thus the test shows as skipped there (D312).
+  it.skipIf(process.env["STRYKER_MUTATOR_WORKER"] !== undefined)("[SCHED.DEEP-CYCLE-BOUND] the walks of one data epoch evaluate each node at most two times, and the count does not grow with the reads of a node", () => {
     const { machine, ticks } = ticking();
     const s = schedule(machine, flagged(true));
     ring(s, (next) => op("tick", next));
@@ -1154,7 +1160,7 @@ describe("a certain cycle longer than the stack", () => {
     let cyclic = 0;
     const differs: string[] = [];
     for (let seed = 0; seed < COUNT; seed += 1) {
-      const rng = random(seed);
+      const rng = random(seedAt(seed));
       const ids = Array.from({ length: 8 }, (_item, index) => `g${index}`);
       const node = (): Json => ref("world", ids[rng.int(ids.length)] as string);
       const plain = schedule(machine, LIT);
@@ -1191,7 +1197,7 @@ interface Config {
   readonly options: AgreeScheduleOptions;
   /** `true`: some nodes are on the run side. */
   readonly runs: boolean;
-  /** `true`: a literal can hold a reference to a node (S1d). Then the static edges do not show each read of a node. */
+  /** `true`: a literal can hold a reference to a node. Then the edges without `dataEdges` do not show each read of a node (D289). */
   readonly inData: boolean;
 }
 
@@ -1216,7 +1222,7 @@ const CONFIGS: readonly Config[] = [
         maxSize: 16,
         types: [...typesOf(strictMachine.world), ...OP_TYPES, ["ext", "count"], ["ext", "here"], ...MORE_REFS, ["if"], ["and"], ["fn"], ["let"]],
         hints: (type, path) => (type[0] === "call" && path[0] === "fn" ? [["fn"], ["ref"]] : type[0] === "ops" && (type[1] === "map" || type[1] === "apply") ? [["fn"]] : undefined),
-        // A literal that holds a reference to a node: a read of the literal follows it (DEREF.COLLAPSE, S1d).
+        // A literal that holds a reference to a node: a read of the literal follows it (DEREF.COLLAPSE, D289).
         data: (type, rng) => (type.join(".") === "lit" && rng.chance(0.1) ? ref("names", rng.pick(NODES)) : undefined),
       },
       runs: false,
@@ -1255,7 +1261,7 @@ interface Watch {
 
 /**
  * This function makes demand schedules for `agreeSchedule`, and it watches each answer. Each node that gives `#CYCLE!`
- * is on a static cycle of `cycles`, unless a literal holds a reference to a node (S1d). The schedule agrees with the
+ * is on a static cycle of `cycles`, unless a literal holds a reference to a node (D289). The schedule agrees with the
  * evaluation from scratch, thus its answer is also the answer from scratch.
  */
 function watched(config: Config, watch: Watch, order: ScheduleOptions = {}): ScheduleEngineFactory {
@@ -1326,7 +1332,7 @@ describe("one meaning across schedules", () => {
   it("[SCHED.ONE-MEANING] after random changes the demand schedule gives each node the result of an evaluation from scratch, also for each cycle and in each order", () => {
     for (const config of CONFIGS) {
       const watch = newWatch();
-      const outcome = agreeSchedule(watched(config, watch), { ...config.options, count: COUNT, steps: STEPS, equal });
+      const outcome = agreeSchedule(watched(config, watch), { ...config.options, seed: seedAt(9_000_011), count: COUNT, steps: STEPS, equal });
       expect(told(outcome), config.name).toEqual([]);
       expect(watch.missed.slice(0, 3), config.name).toEqual([]);
       const counts: Readonly<Record<string, number>> = { ...(outcome.counts as unknown as Record<string, number>), ...work(watch) };
@@ -1338,10 +1344,10 @@ describe("one meaning across schedules", () => {
       expect(counts["values"] ?? 0, config.name).toBeGreaterThan(COUNT * 3);
       if (config.runs) expect(counts["runs"] ?? 0, config.name).toBeGreaterThan(COUNT / 2);
     }
-    // A host that changes its data in place gets stale values, and the harness finds them.
+    // A host that changes its data in place gets stale values, and the harness finds them. The seeds do not change with the run.
     const first = CONFIGS[0] as Config;
-    expect(agreeSchedule(inPlace, { ...first.options, count: COUNT / 2, equal }).ok).toBe(false);
-  }, 120_000);
+    expect(agreeSchedule(inPlace, { ...first.options, count: COUNT / 2, equal })).toMatchObject({ ok: false, reason: "The engine and the evaluation from scratch give two different errors #NAME? and #N/A for the node r." });
+  }, 120_000 * RUN_SCALE);
 
   it("[SCHED.AGREES] agreeSchedule examines each schedule order of the kernel against an evaluation from scratch, and it finds a wrong engine", () => {
     // The demand schedule with verifying traces: the function schedule itself is a factory of engines.
@@ -1354,7 +1360,7 @@ describe("one meaning across schedules", () => {
       const reuses: number[] = [];
       for (const [name, order] of orders) {
         const watch = newWatch();
-        const outcome = agreeSchedule(watched(config, watch, order), { ...config.options, count: COUNT / 4, equal });
+        const outcome = agreeSchedule(watched(config, watch, order), { ...config.options, seed: seedAt(9_000_011), count: COUNT / 4, equal });
         expect(told(outcome), `${name}, ${config.name}`).toEqual([]);
         expect(outcome.counts.compared, `${name}, ${config.name}`).toBeGreaterThan(COUNT * 2);
         reuses.push(work(watch)["reuses"] ?? 0);
@@ -1398,7 +1404,7 @@ describe("one meaning across schedules", () => {
         read: (id) => s.read(id),
       };
     };
-    expect(agreeSchedule(noEdits, { count: 20 }).ok).toBe(false);
+    expect(agreeSchedule(noEdits, { count: 20 })).toMatchObject({ ok: false, reason: "The engine gives a value for the node r, and the evaluation from scratch gives #VALUE!." });
 
     // An engine without changeMachine gets no new machine, and it still agrees.
     const one: ScheduleEngineFactory = (machine, start) => {
@@ -1407,7 +1413,7 @@ describe("one meaning across schedules", () => {
     };
     const outcome = agreeSchedule(one, { count: 10 });
     expect(outcome).toMatchObject({ ok: true, counts: { machines: 0 } });
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 });
 
 /** This function gives the reason of the `#CYCLE!` of a node. */
@@ -1442,6 +1448,13 @@ function cycleFamily(rng: Random, lazy: boolean): Readonly<Record<string, Json>>
  * This function makes schedules for `agreeSchedule`, and it examines each answer against `checkCycles`. A node of a
  * certain cycle gives no value, for each kind of document that the harness generates.
  */
+/** This function tells if a document holds a `let`. */
+function holdsLet(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const type = (value as { readonly type?: unknown }).type;
+  return type === "let" || (Array.isArray(type) && type[0] === "let") || Object.values(value).some(holdsLet);
+}
+
 function issueChecked(found: string[], counts: { certain: number }): ScheduleEngineFactory {
   return (machine, start) => {
     const s = schedule(machine, start);
@@ -1454,7 +1467,8 @@ function issueChecked(found: string[], counts: { certain: number }): ScheduleEng
         const got = s.read(id);
         if (checkCycles(s).some((issue) => issue.nodes.includes(id))) {
           counts.certain += 1;
-          if (got.ok) found.push(`node ${id} gives ${show(got)}\n  docs ${show([...s.graph()].map(([key, info]) => [key, info.doc]))}`);
+          // A failed binding of `let` fails only when a term reads it, thus such a node can give a value (D337, Limits).
+          if (got.ok && !holdsLet([...s.graph()].flatMap(([key, info]) => (key === id ? [info.doc] : [])))) found.push(`node ${id} gives ${show(got)}\n  docs ${show([...s.graph()].map(([key, info]) => [key, info.doc]))}`);
         }
         return got;
       },
@@ -1591,7 +1605,7 @@ describe("the certain cycles of a schedule", () => {
   it("[SCHED.CYCLE-AGREES] for generated graphs the issues agree with the demand: each node of an issue gives no value, and a #CYCLE! with no lazy read has an issue", () => {
     const counts = { issues: 0, exact: 0, alone: 0, possible: 0 };
     for (let seed = 1; seed <= COUNT * 2; seed += 1) {
-      const rng = random(seed);
+      const rng = random(seedAt(seed));
       const lazy = seed % 2 === 0;
       const docs = cycleFamily(rng, lazy);
       const s = nodes(docs, { ...LIT, context: context({ names: { flag: rng.chance(0.5) } }) });
@@ -1630,12 +1644,12 @@ describe("the certain cycles of a schedule", () => {
     for (const config of CONFIGS) {
       const found: string[] = [];
       const seen = { certain: 0 };
-      const outcome = agreeSchedule(issueChecked(found, seen), { ...config.options, count: COUNT, steps: STEPS, equal });
+      const outcome = agreeSchedule(issueChecked(found, seen), { ...config.options, seed: seedAt(9_000_011), count: COUNT, steps: STEPS, equal });
       expect(told(outcome), config.name).toEqual([]);
       expect(found.slice(0, 3), config.name).toEqual([]);
       expect(seen.certain, config.name).toBeGreaterThan(COUNT / 4);
     }
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 });
 
 /* A context for each node (S1f, D135): `selfOf` gives a node its own `self`, and nodes with one document share one plan. */
@@ -1833,6 +1847,162 @@ describe("a context for each node", () => {
     }
   });
 
+  it("[SCHED.DATA-EDGES] with the option dataEdges the graph shows each node that a reference in data leads to, before a run, and it evaluates no node", () => {
+    const up: Json = op("add", ref("self", "above"), 1);
+    const edgesIn = (s: Schedule, id: string): unknown => s.graph().get(id)?.edges.map(({ to, field, lazy, data }) => ({ to, field, lazy, data }));
+    // The path of a read meets the reference, thus the evaluation does the read: the edge has the lazy mark of the read.
+    const selves: Readonly<Record<string, Json>> = { a: { above: ref("world", "b", "x") }, b: { above: ref("names", "alias") }, c: { above: ref("world", "d") }, d: { above: 0 } };
+    const s = schedule(strictMachine, { ...LIT, dataEdges: true, selfOf: cellsOf(selves), context: context({ names: { alias: ref("world", "a") } }) });
+    for (const id of Object.keys(selves)) s.set(id, up);
+    expect(edgesIn(s, "a")).toEqual([{ to: "b", field: ["x"], lazy: false, data: true }]);
+    expect(edgesIn(s, "b")).toEqual([{ to: "a", field: [], lazy: false, data: true }]);
+    expect(edgesIn(s, "d")).toEqual([]);
+    expect(s.graph().get("a")?.edges[0]?.read).toMatchObject({ root: "self", keys: ["above"], place: [0] });
+    expect(checkCycles(s)).toMatchObject([{ code: "#CYCLE!", nodes: ["a", "b"] }]);
+    expect(s.counts).toMatchObject({ evaluations: 0, compiles: 0 });
+    expect(s.read("a")).toEqual(cycle("a"));
+    expect(s.read("c")).toEqual(ok(2));
+    // The map stays for one data epoch, and new data gives new edges.
+    expect(s.graph()).toBe(s.graph());
+    const before = s.graph();
+    s.changeData(context({ names: { alias: 5 } }));
+    expect(s.graph()).not.toBe(before);
+    expect(edgesIn(s, "b")).toEqual([]);
+    expect(checkCycles(s)).toEqual([]);
+
+    // The keys after the reference are a part of the field, and a reference to the whole world has no target.
+    const names = { row: ref("world", "p", "x"), all: ref("world"), deep: { list: [{ of: ref("world", "q") }] }, thing: { [THING]: true, label: "box", deref: () => undefined, toJson: () => ({ of: ref("world", "r") }) } satisfies HostThing };
+    const one = (doc: Json, more: ScheduleOptions = {}): unknown => {
+      const own = schedule(strictMachine, { ...LIT, dataEdges: true, context: context({ names }), ...more });
+      own.set("n", doc);
+      return edgesIn(own, "n");
+    };
+    expect(one(ref("names", "row", "y"))).toEqual([{ to: "p", field: ["x", "y"], lazy: false, data: true }]);
+    expect(one(ref("names", "all", "z", "y"))).toEqual([{ to: "z", field: ["y"], lazy: false, data: true }]);
+    expect(one(ref("names", "all"))).toEqual([{ to: undefined, field: [], lazy: false, data: true }]);
+    expect(one(op("ifError", 1, ref("names", "row")))).toEqual([{ to: "p", field: ["x"], lazy: true, data: true }]);
+    // Only a later step follows a reference inside a value, thus such an edge is possible and not certain.
+    expect(one(ref("names", "deep"))).toEqual([{ to: "q", field: [], lazy: true, data: true }]);
+    expect(one(ref("names", "thing"))).toEqual([{ to: "r", field: [], lazy: true, data: true }]);
+    expect(one({ type: "lit", value: [ref("names", "deep", "list", 0)] })).toEqual([{ to: "q", field: [], lazy: true, data: true }]);
+    // A read that fails reaches no node, and an edge of the document has no second edge.
+    expect(one(ref("names", "none"))).toEqual([]);
+    expect(one(op("pair", ref("world", "q"), ref("names", "deep")))).toEqual([{ to: "q", field: [], lazy: false, data: undefined }]);
+    // A machine with plain data follows no reference, thus the graph has only the edges of the document.
+    const plain = schedule({ ...strictMachine, plain: true }, { ...LIT, dataEdges: true, context: context({ names }) });
+    plain.set("n", ref("names", "row"));
+    expect(edgesIn(plain, "n")).toEqual([]);
+
+    // A reader resolves a reference to `self` in a value with its own self.
+    const relative = schedule(strictMachine, { ...LIT, dataEdges: true, selfOf: cellsOf({ reader: { x: ref("world", "z") }, middle: { x: 1 } }) });
+    relative.set("reader", ref("world", "middle"));
+    relative.set("middle", ref("world", "holder"));
+    relative.set("holder", { type: "lit", value: ref("self", "x") });
+    relative.set("z", 7);
+    expect(edgesIn(relative, "reader")).toEqual([{ to: "middle", field: [], lazy: false, data: undefined }, { to: "z", field: [], lazy: true, data: true }]);
+    expect(edgesIn(relative, "middle")).toEqual([{ to: "holder", field: [], lazy: false, data: undefined }]);
+
+    // A demand goes ahead along the edges through data, thus a long column needs no walk after an overflow.
+    const LENGTH = 2000;
+    const cells = column(LENGTH);
+    const long = schedule(strictMachine, { ...LIT, dataEdges: true, selfOf: (id) => cells.get(id) });
+    for (const id of cells.keys()) long.set(id, up);
+    expect(long.read(`r${LENGTH - 1}`)).toEqual(ok(LENGTH));
+    expect(long.counts).toMatchObject({ ahead: LENGTH - 1, evaluations: LENGTH, compiles: 1 });
+  });
+
+  it("[SCHED.DATA-AGREES] for generated graphs each node that an evaluation reads is behind the edges with dataEdges, each #CYCLE! is on a cycle of the graph, and each value stays the same", () => {
+    const wire = (rng: Random, node: () => Json): Json => {
+      const own = rng.pick([ref("self"), ref("self", "a"), ref("self", "b"), ref("names", "a"), ref("names", "b", "a")]);
+      const roll = rng.int(5);
+      if (roll === 0) return own;
+      if (roll === 1) return op("pair", own, op("ifError", node(), 0));
+      if (roll === 2) return op("ifError", own, node());
+      if (roll === 3) return { type: "lit", value: rng.pick([own, { a: own }]) };
+      return { type: "let", value: { bind: { v: node() }, body: ref("names", "v", "a") } };
+    };
+    const target = (rng: Random): Json => rng.pick([ref("world", rng.pick(NODES)), ref("self", rng.pick(["a", "b"])), { a: ref("world", rng.pick(NODES)) }, ref("names", "b")]);
+    const values = random(7);
+    const family: Config = {
+      name: "data",
+      options: {
+        machines: [strictMachine, looseMachine],
+        declaredType: "lit",
+        generate: { declaredType: "lit", maxSize: 8, types: [...OP_TYPES, ["ref"], ["lit"]] },
+        runs: false,
+        value: (rng) => (rng.chance(0.6) ? target(rng) : rng.pick<unknown>([0, 1, 2])),
+        selves: [undefined, { a: 1 }, ...Array.from({ length: 8 }, () => ({ a: target(values), b: target(values) }))],
+        wire,
+        wired: 0.6,
+      },
+      runs: false,
+      inData: false,
+    };
+    for (const config of [family, { ...(CONFIGS[0] as Config), inData: false }]) {
+      const watch = newWatch();
+      const hidden: string[] = [];
+      const counts = { reads: 0, through: 0, issues: 0 };
+      const engine: ScheduleEngineFactory = (machine, start) => {
+        let host = { machine, context: start.context };
+        const s = watched(config, watch, { dataEdges: true })(machine, start) as Schedule;
+        const inner = watch.schedules[watch.schedules.length - 1] as Schedule;
+        return {
+          ...s,
+          changeData(next) {
+            if (next !== undefined) host = { ...host, context: next };
+            s.changeData(next);
+          },
+          changeMachine(next) {
+            host = { ...host, machine: next };
+            s.changeMachine(next);
+          },
+          read(id) {
+            const graph = inner.graph();
+            // A new schedule without the option tells which nodes this demand evaluates.
+            const met = new Set<string>();
+            const spy = schedule(host.machine, {
+              ...start,
+              context: host.context,
+              selfOf: (node, base) => {
+                met.add(node);
+                return start.selfOf?.(node, base);
+              },
+            });
+            for (const [node, info] of graph) spy.set(node, info.doc);
+            const result = spy.read(id);
+            const reach = (all: boolean): ReadonlySet<string> => {
+              const seen = new Set([id]);
+              for (const node of seen) {
+                for (const edge of graph.get(node)?.edges ?? []) {
+                  if (!all && edge.data === true) continue;
+                  for (const to of edge.to === undefined ? graph.keys() : [edge.to]) seen.add(to);
+                }
+              }
+              return seen;
+            };
+            const behind = reach(true);
+            const direct = reach(false);
+            for (const node of met) {
+              counts.reads += 1;
+              if (!direct.has(node)) counts.through += 1;
+              if (!behind.has(node)) hidden.push(`${id} reads ${node}: docs ${show([...graph].map(([key, info]) => [key, info.doc]))}`);
+            }
+            const issue = checkCycles(inner).some((each) => each.nodes.includes(id));
+            if (issue) counts.issues += 1;
+            if (issue && result.ok) hidden.push(`${id} has a value on a certain cycle`);
+            return s.read(id);
+          },
+        };
+      };
+      const outcome = agreeSchedule(engine, { ...config.options, count: COUNT, steps: STEPS, equal });
+      expect(told(outcome), config.name).toEqual([]);
+      expect(watch.missed.slice(0, 3), config.name).toEqual([]);
+      expect(hidden.slice(0, 3), config.name).toEqual([]);
+      expect(counts.issues, config.name).toBeGreaterThan(COUNT / 4);
+      if (config === family) expect(counts.through, show(counts)).toBeGreaterThan(COUNT / 2);
+    }
+  }, 120_000);
+
   it("[SCHED.NODE-AGREES] agreeSchedule finds no stale answer for nodes with their own self and shared documents, and it finds an engine that keeps an old self", () => {
     const wire = (rng: Random, node: () => Json): Json => {
       const own = ref("self", rng.pick(["a", "b"]));
@@ -1857,7 +2027,7 @@ describe("a context for each node", () => {
       steps: STEPS,
       equal,
     };
-    const outcome = agreeSchedule(schedule, { ...options, count: COUNT });
+    const outcome = agreeSchedule(schedule, { ...options, seed: seedAt(9_000_011), count: COUNT });
     expect(told(outcome)).toEqual([]);
     for (const name of ["selves", "shared", "cycles"] as const) expect(outcome.counts[name], name).toBeGreaterThan(COUNT / 2);
     expect(outcome.counts.compared).toBeGreaterThan(COUNT * 10);
@@ -1869,11 +2039,11 @@ describe("a context for each node", () => {
       engines.push(s);
       return s;
     };
-    agreeSchedule(counted, { ...options, count: COUNT / 4 });
+    agreeSchedule(counted, { ...options, seed: seedAt(9_000_011), count: COUNT / 4 });
     expect(engines.reduce((sum, s) => sum + s.counts.reuses, 0)).toBeGreaterThan(COUNT / 4);
     // An engine that ignores selfOf gives the self of the host to each node, and the harness finds it.
     const ignores: ScheduleEngineFactory = (machine, start) => schedule(machine, { ...LIT, context: start.context });
-    expect(agreeSchedule(ignores, { ...options, count: 20 }).ok).toBe(false);
+    expect(agreeSchedule(ignores, { ...options, count: 20 })).toMatchObject({ ok: false, reason: "The engine gives #N/A for the node r, and the evaluation from scratch gives a value." });
     // An engine that keeps the first self of each node misses a change, and the harness finds it.
     const keeps: ScheduleEngineFactory = (machine, start) => {
       const seen = new Map<string, unknown>();
@@ -1883,8 +2053,8 @@ describe("a context for each node", () => {
       };
       return schedule(machine, { ...start, selfOf: first });
     };
-    expect(agreeSchedule(keeps, { ...options, count: 40 }).ok).toBe(false);
+    expect(agreeSchedule(keeps, { ...options, count: 40 })).toMatchObject({ ok: false, reason: "The engine gives #N/A for the node p, and the evaluation from scratch gives a value." });
     // A harness without the option gives no node its own self.
     expect(agreeSchedule(schedule, { count: 5 }).counts).toMatchObject({ selves: 0, shared: 0 });
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 });
