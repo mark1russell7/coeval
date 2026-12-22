@@ -775,12 +775,13 @@ ST-HANDLE  [HANDLE.DO, HANDLE.ABORT, HANDLE.RETURN, HANDLE.VALUE]
 An evaluation and a run evaluate the same steps. The handler `evaluate` does not wait, and the handler `run` waits for the host (D11). The plan, `evaluate` and the reference use the first handler. `run` and `plan.run` use the second handler.
 
 ```text
-X-EVALUATE  [RUN.EVAL, RUN.MOCK, RUN.OUTCOME]
+X-EVALUATE  [RUN.EVAL, RUN.MOCK, RUN.OUTCOME, RUN.OUTCOME-OVERFLOW, FAILURE.SYMBOL]
     the handler evaluate, or an effect of a runner in a run without perform: the effect does not wait
         no mock                         ⇒  ok(u)
         the mock gives a                ⇒  ok(a)
         the mock throws Failure(e)      ⇒  place(err(e), ρ)
-        the mock throws x               ⇒  err(#CALC!, ρ), with the cause x
+        the mock overflows the stack    ⇒  err(#DEPTH!, ρ)
+        the mock throws another x       ⇒  err(#CALC!, ρ), with the cause x
         the mock gives a promise        ⇒  err(#CALC!, ρ)
     the outcome of the effect is this result
 
@@ -789,7 +790,7 @@ X-RUN  [RUN.SEQ, RUN.CAUSE, RUN.OUTCOME]
         perform(e) = a, and a is no promise      ⇒  done(ok(a))
         perform(e) = a promise p                 ⇒  wait(p, a ↦ done(ok(a))), and a rejection x gives done(failed(x))
         perform throws x                         ⇒  done(failed(x))
-    failed(Failure(e)) = place(err(e), ρ), and failed(x) = err(#CALC!, ρ) with the cause x
+    failed(Failure(e)) = place(err(e), ρ), failed(an overflow of the stack) = err(#DEPTH!, ρ), and failed(x) = err(#CALC!, ρ) with the cause x
     the outcome of the effect is this result, and a run that stops at the wait gives it no outcome
 
 X-NEEDS-RUNNER  [RUN.NEEDS-RUNNER]
@@ -926,10 +927,10 @@ P-FREE  [PLAN.FOLD]
     free(d) = ⊤                                                 when a part gives ⊤, or when d is not pure
     sees(κ, i) is the list of the names that the scope rules of κ give the part i (STATIC.REFS)
 
-P-FOLD  [PLAN.FOLD, PLAN.SHARED]
+P-FOLD  [PLAN.FOLD, PLAN.FOLD-OVERFLOW, PLAN.SHARED]
     the plan has no trace, and the option fold is not false        free(d) = ∅
     d is not a runner, and the facts mark its code pure and not volatile        κ.side ≠ run        κ.effects = []
-    C⟦d⟧(Γ₀, probe) = r, without a refusal and without an exception        r ≠ err(#DEPTH!)        r is plain data
+    C⟦d⟧(Γ₀, probe) = r, without a refusal, an exception or an overflow        r ≠ err(#DEPTH!)        r is plain data
     ─────────────────────────────────────
     C⟦d⟧(Γ, rt) = v at each evaluation, with v = freeze(copy(r)), the same object each time
     Γ₀ has traps for self, event and names, the world of M and no capabilities
@@ -1004,7 +1005,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
-| TREE.PLAN, TREE.HIGHER-PLAN, TREE.LONG-CHAIN, PLAN.SHARED-PART, PLAN.SHARED-WORK, EXT.SHARED, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS | They tell when the plan compiles, what it keeps, how fast it is, and how much of the stack and the work of the host it takes. SIM-PLAN gives its meaning. |
+| TREE.PLAN, TREE.HIGHER-PLAN, TREE.LONG-CHAIN, PLAN.SHARED-PART, PLAN.SHARED-WORK, EXT.SHARED, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.CACHE-OVERFLOW, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, FORMULA.SPEED, WORK.KEEPS | They tell when the plan compiles, what it keeps, how fast it is, and how much of the stack and the work of the host it takes. SIM-PLAN gives its meaning. |
 | PLAN.PATH, PLAN.PATH-EXPORT, PLAN.PATH-READS, PLAN.PATH-ROUTE, PLAN.PATH-STD, PLAN.PATH-STD-SAME, PLAN.PATH-STD-AGREES, PLAN.PATH-STD-NAV, PLAN.PATH-STD-CACHE, PLAN.PATH-STD-WRAP | They are the compiled form of a path. R-SAME gives its meaning. |
 | PLAN.GUARD, PLAN.GUARD-NONE, PLAN.GUARD-BOUNDARY | A guard tests a value against a type at a boundary, and this page has no types. |
 | PLAN.TRACE, TRACE.*, HOP.*, DEREF.HOPS, READS.*, REF.READS | They tell what the trace, the hops and the list of reads record beside the result. |
