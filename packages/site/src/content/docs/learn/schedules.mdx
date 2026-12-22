@@ -46,6 +46,18 @@ The functions `cycles`, `heights` and `nodeLayers` give these three results, and
 
 A reference in the data of the host can also lead a read to another node. The option `dataEdges` of `schedule` adds an edge for each such reference (decision D289).
 
+## Choose a schedule of the kernel
+
+| Function | Entry | When it computes |
+| --- | --- | --- |
+| `schedule` | the main entry | Demand: a read verifies each node below it after a change (D31) |
+| `pushPullSchedule` | `/reactive` | Push and pull: a change marks the readers, and a read visits only marked nodes (D295) |
+| `pushSchedule` | `/reactive` | Push: a flush evaluates the changed nodes from the lowest height up, for the nodes that a listener observes (D296) |
+
+Each one has the same functions and gives the same values. The harness `agreeSchedule` examines each one with random edits.
+
+The entry `/reactive` runs on a library of signals. A host can give its own library, and the nodes then also follow the signals in the values of the host. The tests examine the two schedules on `@preact/signals-core` (D297).
+
 ## Stop early when nothing changed
 
 A push schedule can stop early. When a cell computes again and gives the same result as before, its readers do not compute again. This is an early cutoff.

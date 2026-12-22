@@ -10,7 +10,7 @@
  */
 
 import { SpanStatusCode, trace } from "@opentelemetry/api";
-import { observe, SCOPE } from "./telemetry.ts";
+import { errorType, observe, SCOPE } from "./telemetry.ts";
 
 /** The name of the span of one evaluation. */
 export const QUERY_SPAN = "coeval.query.evaluate";
@@ -84,7 +84,7 @@ export function evaluationSpan(): EvaluationSpan {
       span.end();
     },
     fail: (error) => {
-      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: error instanceof Error ? error.name : "_OTHER" });
+      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: errorType(error) });
       span.setStatus({ code: SpanStatusCode.ERROR });
       span.end();
     },
@@ -113,7 +113,7 @@ export function compileSpan(): CompileSpan {
       span.end();
     },
     fail: (error) => {
-      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: error instanceof Error ? error.name : "_OTHER" });
+      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: errorType(error) });
       span.setStatus({ code: SpanStatusCode.ERROR });
       span.end();
     },

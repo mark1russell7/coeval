@@ -391,7 +391,8 @@ export function rulesCover(rules: readonly LazyRule[], shape: Shape | undefined,
   return false;
 }
 
-function valueAt(value: unknown, path: readonly Key[]): unknown {
+/** This function gives the value at a path of a value, or `undefined` when a key is not there. */
+export function valueAt(value: unknown, path: readonly Key[]): unknown {
   let here: unknown = value;
   for (const key of path) {
     if (Array.isArray(here)) here = here[Number(key)];
@@ -401,7 +402,8 @@ function valueAt(value: unknown, path: readonly Key[]): unknown {
   return here;
 }
 
-function headerName(item: Json): string | undefined {
+/** This function gives the name in the header of a document, or `undefined` without one. */
+export function headerName(item: Json): string | undefined {
   return isEnvelope(item) && typeof (item as { readonly name?: unknown }).name === "string" ? (item as { readonly name: string }).name : undefined;
 }
 

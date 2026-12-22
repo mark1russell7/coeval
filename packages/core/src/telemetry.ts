@@ -1,5 +1,5 @@
 /**
- * The shared code of the telemetry of the entries `/query` and `/tune`. One observed operation has a span, a point of a
+ * The shared code of the telemetry of the entries `/query`, `/tune` and `/reactive`. One observed operation has a span, a point of a
  * histogram, and a log record for a thrown error. The package does not export this module, and the main entry does not
  * import it. The tracer, the meter and the logger come from the global providers of `@opentelemetry/api`.
  */
@@ -55,7 +55,10 @@ function durationOf({ name, description }: Observed["duration"]): Histogram {
 }
 
 /** This function gives the time in milliseconds from the clock of the host. */
-const now = (): number => (globalThis as { performance?: { now(): number } }).performance?.now() ?? Date.now();
+export const now = (): number => (globalThis as { performance?: { now(): number } }).performance?.now() ?? Date.now();
+
+/** This function gives the class of a thrown value, as `error.type` of the semantic conventions of OpenTelemetry names it. */
+export const errorType = (error: unknown): string => (error instanceof Error ? error.name : "_OTHER");
 
 /**
  * This function observes one operation: a span, a point of the histogram, and a log record for a thrown error. The point
@@ -74,7 +77,7 @@ export function observe<T>(names: Observed, run: () => T, factsOf: (value: T) =>
     span.setAttributes({ ...point, ...counts });
     return value;
   } catch (error) {
-    const type = error instanceof Error ? error.name : "_OTHER";
+    const type = errorType(error);
     point = { ...point, [names.outcome]: "error", [ERROR_TYPE]: type };
     span.setAttributes(point);
     span.setStatus({ code: SpanStatusCode.ERROR });

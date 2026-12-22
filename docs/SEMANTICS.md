@@ -961,7 +961,7 @@ P-FIXED keeps SIM-PLAN too. The test of the names makes `Γ` and the probe the s
 
 ## The laws of the semantics
 
-Property tests examine six laws on generated documents and machines (K93, D37). Each law follows from the rules of its row, and it holds only under its conditions. Each test counts the cases that a condition skips. The equations of effects come with S4.
+Property tests examine six laws on generated documents and machines (K93, D37). Each law follows from the rules of its row, and it holds only under its conditions. Each test counts the cases that a condition skips. The equations of effects are a declaration of a contract, and ORDER.COMMUTE examines them (D298).
 
 | Law | ID | Rules | Conditions |
 | --- | --- | --- | --- |
@@ -1005,7 +1005,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | REACT.* | They tell when a host starts a run. Each run is a run of this page. |
 | CLASSIFY.*, GEN.*, CODEC.*, SYNTAX.*, STEPS.*, LAYERS.*, VER.*, QUERY.*, PKG.* | They are tools beside the evaluation: they make, read, write or compare documents. |
 | STATIC.*, TYPE.*, FACTS.*, ORDER.*, GRAPH.*, EXT.TYPE | They are the static kit. Each one is an abstract version of a rule of this page. |
-| VERB.CHECK, VERB.EFFECTS, RUN.DRIVES, RUN.CAN-WAIT, CAP.DECLARED, CAP.PERMITS, CAP.EFFECTS-OF, CAP.EFFECTS-SOUND, CAP.OWN-EFFECTS | They tell what `check` finds about effects and waits before a run. |
+| VERB.CHECK, VERB.EFFECTS, RUN.DRIVES, RUN.CAN-WAIT, CAP.DECLARED, CAP.PERMITS, CAP.EFFECTS-OF, CAP.EFFECTS-SOUND, CAP.OWN-EFFECTS, EFFECT.COMMUTE, EFFECT.CONFLICT | They tell what `check` finds about effects and waits before a run. |
 | TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |

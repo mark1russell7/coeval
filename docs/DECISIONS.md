@@ -8698,3 +8698,108 @@ The tests compare each result, error, read and host call with the closures. Six 
 **SemVer.** PATCH: a new entry, and no change of the main entry.
 
 **What is left.** The compiler of generated JavaScript for hot regions is K15. It reads `hotParts` and the kinds when it is in the kernel.
+
+## D295 (2026-12-22): the push-pull schedule runs on a small port to a library of signals
+
+**Context.** The kernel had one schedule: demand with verifying traces (D31). After each change, a demand of a node verifies each node below it, also when the change is far away. D155 showed in the tests that signals give the same meaning. Hosts also hold signals of other libraries in their values, and the kernel could not see a change of them.
+
+**The decision.**
+
+- The new entry `/reactive` has `pushPullSchedule`. It has the functions of `schedule` and the meaning of D31, and `agreeSchedule` examines it.
+- A change pushes a dirty mark to the readers, along the reads of the last evaluations. A demand of a clean node gives its result at once. A demand of a dirty node visits only dirty nodes.
+- The port `SignalLibrary` has three functions: `signal`, `computed` and `untracked`. Each evaluation is a computed, and each value of a node is a signal. The library decides if an evaluation is still valid.
+- An evaluation has no nested demand. A read of a dirty node stops the evaluation, the schedule finishes that node, and the reader evaluates again. This is the walk of D139 for each demand. Thus no computed reads a computed, and a library that refuses cycles sees none.
+- Before an evaluation, the schedule finishes the nodes that it probably reads: the reads of the last evaluation, or the eager edges. Thus a second evaluation occurs only for a new lazy read.
+- The algorithm of Tarjan over the demands gives each node of a cycle `#CYCLE!`. A library cannot check a cycle, thus a dirty node of a cycle always evaluates again.
+- `sameResult` is the cutoff. An equal result keeps the old object, thus each library that compares by identity stops there. The port needs no option `equals`.
+- The context of a node tells the schedule when an evaluation reads `names`, `self` or `event`. Thus a change of data marks only the nodes that read data.
+- Each operation with work has a span, a point of a histogram and a log record for a fault. A clean demand has none, because it does no work.
+
+**Alternatives.**
+
+- A computed that reads the computed of another node, as in D155. Rejected. A chain then uses the stack of the host for each node, and some libraries throw on a read of a computed that runs.
+- A strategy as an option of `schedule`. Rejected. Each host of the main entry then loads the library and the telemetry.
+- A dependency on one outside library. Rejected. Each host has its own library, and the kernel stays small.
+
+**Limits.**
+
+- A node that returns to an earlier value between two demands of its reader changes the reader. `schedule` compares the values, thus it keeps that result.
+- The option `inPlace` of `durable` is not in the options, because a reactive schedule keeps no list of reads.
+- A first read of the whole root `world` through a lazy part evaluates its reader one time for each dirty node.
+- A document or a host value cannot change the schedule during an evaluation. The change throws an error.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new entry, and nothing changes in the other entries. Before 1.0.0, a feature is a PATCH.
+
+## D296 (2026-12-22): the push schedule evaluates the dirty nodes by height, at a flush
+
+**Context.** A host that shows many nodes wants each new value after a change, and it asks for none of them. The graph analysis of D33 gives the heights and the necessary nodes, but no schedule of the kernel used them.
+
+**The decision.**
+
+- `pushSchedule` of the entry `/reactive` is the push-pull schedule of D295 with `observe` and `flush`. `agreeSchedule` examines the results of the listeners.
+- A change only marks. `flush` takes the dirty nodes that the observed nodes need, and evaluates them from the lowest height up. Thus many changes cost one evaluation of each node.
+- Each node goes through the demand of D295. A read that no edge shows demands its node first, thus the order is only a plan. A wrong order cannot give a wrong value.
+- The listeners start after all the nodes are up to date. A listener gets a result only when `sameResult` finds a change.
+- The order stays for one structure epoch and one set of observed nodes. A flush after a change of data computes no order.
+- A change or a flush in an evaluation throws an error. In a document, that error is `#CALC!`.
+
+**Alternatives.**
+
+- A flush after each change. Rejected. A host that sets ten nodes then evaluates the nodes above them ten times.
+- A heap of heights that change during the push, as some libraries have. Rejected. The static edges give the order before the push, and a demand serves the other reads.
+- An option of `pushPullSchedule`. Rejected. A schedule with no observer has no use for the two functions.
+
+**Limits.** After a new document, the next flush computes the heights of the whole graph again, in linear time. The schedule has no timer: the host decides when to flush.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new export of the new entry `/reactive`. Before 1.0.0, a feature is a PATCH.
+
+## D297 (2026-12-22): the first outside engine is the signals library of Preact, in the tests
+
+**Context.** S3 asks for an adapter to the reactive engines of the hosts. D155 has a reference adapter that the tests wrote. No library of others had proved the port of D295.
+
+**The decision.**
+
+- `@preact/signals-core` is the first outside engine. It is small, it has no dependency, and it has the three parts of the port: a signal, a computed and `untracked`.
+- The adapter is a few lines in the tests and in the README file. The package gets the library only as a development dependency.
+- `agreeSchedule` examines `pushPullSchedule` and `pushSchedule` on the adapter, with the same count of runs as for the library of the kernel.
+
+**Alternatives.**
+
+- An entry or a package for each library. Rejected. The code of an adapter is shorter than its import, and each entry adds a peer dependency with its own versions.
+- The proposal of TC39 for signals, through its polyfill. Later. The polyfill is not a stable release.
+- The computed of the library reads the computed of another node directly. Rejected. A long chain then uses the stack of the host, and a cycle gives an error of the library in place of `#CYCLE!`.
+
+**Limits.** The host uses `changeSignals` after it changes a signal of the library. The schedule then compares the reads of each node one time. The bindings of a framework, for example for components, stay with the framework.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: tests and documentation, with no change to the API.
+
+## D298 (2026-12-22): a contract declares which effects commute, and an unknown pair keeps its order
+
+**Context.** S4, from R2 P6. Each effect kept its written order, thus two writes to different keys could not change places. A schedule had no way to know that such an order has no meaning.
+
+**The decision.**
+
+- The contract of an effect kind has the optional field `commutes`: a list of rules. A rule names the other effect in `with`. The path `apart` limits the rule to documents with different plain data at that path.
+- Two effects commute when both orders leave the host in the same state and give each effect the same answer. The relation has no direction, thus one contract is sufficient.
+- `stepsOf` reads a document as steps for `order.ts`: the data edges from its scope rules, and the declared effects of each part. `stepsCommute` makes the relation from a world.
+- `effectEdges`, `isAllowedOrder` and `layers` take the relation as an optional argument. Without it, they give the results of before.
+- With a relation, each pair that does not commute keeps its order, not only two steps side by side. The list has no edge that follows from the others.
+- The field `parallel` names the parts that a runner runs at the same time. `effectConflicts` reports the pairs of such parts with effects that do not commute.
+- In the standard world, two writes to different keys commute. A write and a line of the log keep their order, because the log is a history.
+
+**Alternatives.**
+
+- A function of the host in the contract, which gets two payloads. Rejected. A contract is data, and a payload is known only in the run.
+- A default that lets two unknown effects commute. Rejected. A missing declaration then gives a wrong order.
+- The conflicts as issues of `check`. Rejected. Each code of an issue is an error of a run, and a conflict does not fail a run.
+- A runner of `seq` that changes the order. Later. The addresses of the effects, the traces and the logs of a replay follow the written order.
+
+**Limits.**
+
+- The kernel does not test a declaration. A wrong one gives a wrong order.
+- A permitted order gives the same meaning only when no step fails. A failed step stops the later steps of a sequence.
+- The values of the host stay the same in a run. A step that reads the store through a reference has no edge to a write.
+- `stepsOf` examines the document alone. A handler around a sequence can give its effects another meaning.
+- With a relation, `effectEdges` compares each pair of effect steps, thus its time is quadratic. K289 is about the other functions of `order.ts`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, optional fields and optional arguments. Before 1.0.0, a feature is a PATCH.
