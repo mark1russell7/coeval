@@ -148,6 +148,7 @@ type PartShape: build/index.d.ts#Shape
 type PartSlot: build/index.d.ts#PartSlot
 type PartType: build/index.d.ts#PartType
 type PartsSpec: build/index.d.ts#PartsSpec
+type PathTypes: build/index.d.ts#PathTypes
 type Perform: build/index.d.ts#Perform
 type Plan: build/index.d.ts#Plan
 type PlanRunOptions: build/index.d.ts#PlanRunOptions
@@ -1708,6 +1709,11 @@ interface PartType {
 ### build/index.d.ts#PartsSpec
 type PartsSpec = Shape;
 
+### build/index.d.ts#PathTypes
+type PathTypes = (path: readonly string[]) => ValueType | {
+  readonly missing: readonly string[];
+} | undefined;
+
 ### build/index.d.ts#Perform
 type Perform = (effect: Effect) => unknown;
 
@@ -1972,7 +1978,7 @@ type Root = (typeof ROOTS)[number];
 interface RootTypes {
   readonly names?: Readonly<Record<string, ValueType>>;
   readonly self?: ValueType;
-  readonly world?: ValueType;
+  readonly world?: ValueType | PathTypes;
   readonly event?: ValueType;
 }
 
@@ -2539,6 +2545,9 @@ interface TypeInput {
   typeOf(path: readonly Key[]): ValueType;
   nameType(name: string): ValueType | undefined;
   rootType(root: string): ValueType;
+  rootPath(path: readonly unknown[]): StepType & {
+    readonly keys: number;
+  };
   contract(type: unknown, what: string): ValueType;
   readOf(path: readonly Key[]): readonly string[] | undefined;
   provenBy(path: readonly Key[]): Proven;

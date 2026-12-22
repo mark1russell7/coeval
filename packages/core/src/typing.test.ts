@@ -10,6 +10,7 @@ import {
   type Key,
   type Machine,
   type OpFn,
+  type PathTypes,
   type Random,
   type RootTypes,
   type Signature,
@@ -52,6 +53,7 @@ import {
   typesOf,
   type Result,
 } from "./index.ts";
+import { holdsEnvelope, stepType } from "./types.ts";
 import { corpus, inOrder } from "./corpus.test-support.ts";
 
 /** The number of documents for each property. CI and a nightly run can raise it with COEVAL_AGREE_COUNT. */
@@ -679,6 +681,103 @@ describe("the types of the roots, of the names and of the paths", () => {
     expect(typeCheck(rooted, ruled, options)).toMatchObject({ type: { one: ["swapped"] }, issues: [] });
     expect(typeIssuesOf(rooted, { type: "swapRuled", value: { body: op("add", ref("self", "a"), 1) } }, options).map((issue) => issue.place)).toEqual([["body", 0]]);
     expect(evaluate(rooted, ruled, context({ self: { a: 1 } })).result).toEqual(ok("swapped"));
+  });
+
+  it("[TYPE.ON-DEMAND] the check asks for the type of a path into the world only when a reference reads it, one time for each path", () => {
+    const asked: string[] = [];
+    const tables: Readonly<Record<string, ValueType>> = { orders: { list: { record: { price: "number", note: "text" }, closed: true } }, users: { record: { name: "text" }, closed: true } };
+    const world: PathTypes = (path) => {
+      asked.push(path.join("."));
+      if (path.length < 2) return undefined;
+      const table = tables[path[1] as string];
+      return path[0] !== "tables" ? "unknown" : (table ?? { missing: Object.keys(tables) });
+    };
+    const options = { ...LIT, rootTypes: { world } };
+    const price = ref("world", "tables", "orders", 0, "price");
+    expect(typeCheck(rooted, price, options)).toMatchObject({ type: "number", issues: [] });
+    // The first answer stops the questions, and the other steps go through its type.
+    expect(asked).toEqual(["", "tables", "tables.orders"]);
+    asked.length = 0;
+    const doc = op("add", op("add", price, price), op("add", ref("world", "tables", "orders", "length"), ref("world", "tables", "users", "name")));
+    expect(typeIssuesOf(rooted, doc, options).map((issue) => [issue.place, issue.found])).toEqual([[[1, 1], "text"]]);
+    expect(asked).toEqual(["", "tables", "tables.orders", "tables.users"]);
+    // An answer ends each question below it, also unknown. A document without a reference to the world asks nothing.
+    asked.length = 0;
+    expect(typeCheck(rooted, ref("world", "cache", "a", "b"), options)).toMatchObject({ type: "unknown", issues: [] });
+    expect(asked).toEqual(["", "cache", "cache.a"]);
+    asked.length = 0;
+    typeCheck(rooted, op("add", 1, ref("self", "tables", "orders")), options);
+    check(rooted, price, options);
+    expect(asked).toEqual([]);
+    // A path that ends before an answer, and a path with a step document, have no type.
+    expect(typeCheck(rooted, ref("world", "tables"), options)).toMatchObject({ type: "unknown", issues: [] });
+    expect(typeCheck(rooted, ref("world", "tables", { type: "walk", value: "x" }), options).type).toBe("unknown");
+  });
+
+  it("[TYPE.ON-DEMAND] a path that reaches nothing, a bad type and a failure of the function give one issue at the reference", () => {
+    const world: PathTypes = (path) => {
+      if (path[0] === "bad") return "nmber";
+      if (path[0] === "down") throw new Error("no connection");
+      return path.length === 0 ? undefined : { missing: ["orders", "users"] };
+    };
+    const reasons = (...docs: Json[]) => typeIssuesOf(rooted, { type: "list", value: docs }, { ...LIT, rootTypes: { world } }).map((issue) => [issue.place, issue.reason]);
+    expect(reasons(ref("world", "order", "price"))).toEqual([[[0], "The value at world has no field order. Its fields are orders and users."]]);
+    expect(reasons(1, ref("world", "bad"), ref("world", "bad"))).toEqual([[[1], "The type of the path world.bad is not a correct value type. The machine has no domain nmber."]]);
+    expect(reasons(ref("world", "down"), ref("world", "down", "x"))).toEqual([[[0], "The function that gives the types of world fails at world.down: no connection"]]);
+  });
+
+  it("[TYPE.ON-DEMAND] a rule can give its parts a world with types on demand, and the parts of an evaluator without a rule get unknown", () => {
+    const world: PathTypes = (path) => (path.length === 0 ? undefined : path[0] === "a" ? "number" : { missing: ["a"] });
+    const inner: PathTypes = (path) => (path.length === 0 ? undefined : "text");
+    const rule: TypeRule = { part: () => ({ roots: { world: inner } }), synth: (input) => input.typeOf(["body"]) };
+    const base = rooted.evaluators["test.swapRuled"] as CompiledEvaluator;
+    const machine: Machine = { ...rooted, evaluators: { ...rooted.evaluators, "test.swapRuled": { ...base, type: rule } } };
+    const options = { ...LIT, rootTypes: { world } };
+    const within = (type: string): Json => ({ type, value: { body: ref("world", "a") } });
+    expect(typeCheck(machine, { type: "list", value: [ref("world", "a"), within("swapRuled"), within("swap")] }, options).places.map((item) => item.type)).toEqual([{ list: "unknown" }, "number", "text", "text", "unknown", "unknown"]);
+    // A type of the world from a rule replaces the function of the host.
+    expect(typeCheck(rooted, within("swapRuled"), options).type).toEqual({ one: ["swapped"] });
+  });
+
+  it("[TYPE.ON-DEMAND] for generated worlds and documents, the types on demand give the result of the whole type", () => {
+    const machine = swapMachine({ ops: GUARDED, sigs: SIGS });
+    const rng = random(SEED * 7 + 5);
+    /** This function gives the count of the keys below the root of the shortest path into the world. */
+    const shortest = (value: Json): number => {
+      if (typeof value !== "object" || value === null) return Number.POSITIVE_INFINITY;
+      const path = isRecord(value) && value["type"] === "ref" ? value["value"] : undefined;
+      if (Array.isArray(path) && path[0] === "world") return path.length - 1;
+      return Math.min(...Object.values(value as Readonly<Record<string, Json>>).map(shortest), Number.POSITIVE_INFINITY);
+    };
+    let typed = 0;
+    let issues = 0;
+    let deep = 0;
+    for (let index = 0; index < 2 * COUNT; index += 1) {
+      const world = rootTypeOf(rng, 3);
+      const doc = rootDoc(rng, 3, [], { self: world, world, event: world });
+      // The function walks the whole type, as a store walks its schema. It gives no answer above its depth, and each path
+      // of the document is as long as that depth.
+      const depth = Math.min(index % 3, shortest(doc));
+      const paths: PathTypes = (path) => {
+        let type: ValueType = world;
+        for (const key of path) {
+          if (type === "unknown" || holdsEnvelope(type, machine.domains)) return "unknown";
+          const step = stepType(type, key, machine.domains);
+          if ("missing" in step) return step;
+          type = step.type;
+        }
+        return path.length < depth ? undefined : type;
+      };
+      const whole = typeCheck(machine, doc, { names: [...HOST], rootTypes: { world } });
+      const found = typeCheck(machine, doc, { names: [...HOST], rootTypes: { world: paths } });
+      expect({ issues: found.issues, places: found.places.map((item) => item.type) }, JSON.stringify({ doc, world, depth })).toEqual({ issues: whole.issues, places: whole.places.map((item) => item.type) });
+      if (depth > 0) deep += 1;
+      if (whole.places.some((item) => item.read === true && item.type !== "unknown")) typed += 1;
+      if (whole.issues.length > 0) issues += 1;
+    }
+    expect(typed).toBeGreaterThan(COUNT / 10);
+    expect(issues).toBeGreaterThan(0);
+    expect(deep).toBeGreaterThan(COUNT / 10);
   });
 
   it("[TYPE.PATH] each step of a path asks the type that the path reached: a field, an item, a step of a domain, a union or values", () => {

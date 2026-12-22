@@ -463,6 +463,11 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
         if (input.address || !Array.isArray(path) || path.length === 0) return "unknown";
         const domains = input.machine.domains;
         const plain = input.machine.plain === true;
+        const noField = (missing: readonly string[], index: number): ValueType => {
+          const fields = missing.length === 0 ? "" : ` Its fields are ${listText(missing)}.`;
+          report({ reason: `The value at ${path.slice(0, index).map(stepText).join(".")} has no field ${String(path[index])}.${fields}` });
+          return "unknown";
+        };
         let type: ValueType;
         let start: number;
         if (path[0] === "names") {
@@ -473,8 +478,10 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
           type = input.nameType(String(name)) ?? "unknown";
           start = 2;
         } else {
-          type = input.rootType(String(path[0]));
-          start = 1;
+          const root = input.rootPath(path);
+          if ("missing" in root) return noField(root.missing, root.keys - 1);
+          type = root.type;
+          start = root.keys;
         }
         for (let index = start; ; index += 1) {
           // A path follows a reference document that it reaches, and it asks the ladder for a step into an envelope.
@@ -486,11 +493,7 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
             continue;
           }
           const next = stepType(type, step, domains, input.contract);
-          if ("missing" in next) {
-            const fields = next.missing.length === 0 ? "" : ` Its fields are ${listText(next.missing)}.`;
-            report({ reason: `The value at ${path.slice(0, index).map(stepText).join(".")} has no field ${String(step)}.${fields}` });
-            return "unknown";
-          }
+          if ("missing" in next) return noField(next.missing, index);
           type = next.type;
         }
       },

@@ -7777,3 +7777,32 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - The test names only the rows of a prefix that a rule covers. Rejected. A new prefix then enters `SPEC.md` with no rule and no reason.
 
 **SemVer.** None: the package code does not change.
+
+## D286 (2026-12-22): a function gives the types of the paths into the world on demand
+
+**Context.** D28 has one type for the whole root `world`, and it left a function of a path for later. A large store has a schema of many tables. A host then makes and examines the type of each table for a check that reads one of them.
+
+**The decision.**
+
+- The type of `world` in `rootTypes` is a value type, as before, or a function `PathTypes`. A value type is JSON data, thus a function is not a value type.
+- The check asks for the keys below `world` from the shortest path to the full path. It stops at the first answer. The rules of D28 decide each step after the answer.
+- The answer `undefined` asks for one more key. The answer `{ missing }` tells that the path reaches nothing, and the reference gets the issue of TYPE.CLOSED.
+- A check keeps each answer, thus it asks one time for each path. A document without a reference into the world asks nothing.
+- A bad type and an error of the function give one issue at the first reference that asks. The path then reads as `unknown`.
+- A proof of a branch narrows each answer at its path or above it (STATIC.OCCURRENCE). A proof of a shorter path has no type to narrow.
+- A rule reads such a type with `TypeInput.rootPath`. For a world on demand, `rootType("world")` gives `unknown`. Thus a rule from before this decision stays sound.
+- A rule can also give its parts a function as the type of `world` in `PartType.roots`.
+
+**Limits.**
+
+- The function answers at once. A store that needs a request for its schema reads the schema before the check.
+- The function keeps its answers true. A path with an answer does not go through an envelope or a reference document. The check does not see the values above the answer.
+- A path that ends before an answer has the type `unknown`, although the function knows a type of a longer path.
+
+**Alternatives.**
+
+- One question with the full path. Rejected. Each path of a table then needs its own answer, and the function repeats the rules of lists, unions and domains.
+- A function for each root. Rejected. The values of `self` and `event` are small, and no host asked for it.
+- A question that gives a promise. Rejected. `check` gives its result at once, and an editor calls it for each key press.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new type, a new method of `TypeInput` and a wider option. Before 1.0.0, a feature is a PATCH.
