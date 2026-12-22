@@ -10,6 +10,7 @@ import {
   checkWorkflow,
   getIn,
   jobOutputs,
+  callableEntries,
   outputChoices,
   outputTypesOfCatalog,
   procedureOfWorkflow,
@@ -142,6 +143,15 @@ describe("the pick of a value of another workflow of the workspace", () => {
       ["workflows", "wf.technical.backup", "size", "steps.backup.size", true],
     ]);
     expect(choices[0]?.workflow).toEqual({ id: "backup", workspace: "technical" });
+  });
+
+  it("the entries that a document can call are the procedures and the other workflows of its workspace", () => {
+    const other = workflowCatalog({ elsewhere: ["y"] }, "home");
+    const all: Catalog = { entries: [...workflows.entries, ...other.entries.filter((entry) => entry.workflow !== undefined)], problems: [] };
+    const called = callableEntries(SAMPLE_WORKFLOW, all, { self: "self" });
+    expect(called.flatMap((entry) => entry.workflow?.id ?? [])).toEqual(["backup", "notify"]);
+    expect(called.filter((entry) => entry.workflow === undefined)).toEqual(all.entries.filter((entry) => entry.workflow === undefined));
+    expect(callableEntries({}, all).length).toBe(all.entries.length);
   });
 
   it("adds the call before the step, writes the reference, and the check finds no problem of a reference", () => {

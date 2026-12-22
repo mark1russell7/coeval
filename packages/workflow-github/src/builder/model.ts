@@ -1,7 +1,7 @@
 import { isRecord } from "@mark1russell7/coeval";
-import { type Catalog, getIn, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, type Operation, type OutputChoice, outputChoices, type RefChoice, refChoices, setIn, workflowValueChoices, type ValueType, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
-import { githubChoicesAt } from "../contexts.ts";
+import { githubChoicesAt, githubOutputChoicesAt } from "../contexts.ts";
 import { GITHUB_CONTEXT_CHOICES } from "../language.ts";
 
 /**
@@ -462,4 +462,74 @@ export function hostChoicesOf(mode: "general" | "github"): readonly RefChoice[] 
  */
 export function choicesAt(doc: unknown, at: readonly (string | number)[], mode: "general" | "github", catalog?: Catalog): readonly RefChoice[] {
   return mode === "github" ? githubChoicesAt(doc, at) : refChoices(doc, at, hostChoicesOf(mode), catalog);
+}
+
+/** A value of another job or of another workflow that a person takes with one click: its text, its edits and its operation. */
+export interface FarPick {
+  /** The text of the reference, for example `needs.build.outputs.folder`. */
+  readonly label: string;
+  readonly type?: ValueType;
+  /** The words of the edits that the pick makes before the reference, in their order. */
+  readonly edits: readonly string[];
+  /** The operation that makes the edits and writes the reference. */
+  readonly operation: Operation;
+  /** The place of the value after the pick. A new call step before the place moves it down. Without it, the place stays. */
+  readonly moved?: Path;
+}
+
+/** The values of one source: another job, or another workflow of the workspace. */
+export interface FarSource {
+  readonly key: string;
+  /** The words of the source, for example `The job build`. */
+  readonly title: string;
+  readonly picks: readonly FarPick[];
+}
+
+/** This function gives the words of the edits of a value of another job. */
+function editWords(choice: OutputChoice): readonly string[] {
+  const edits = choice.edits.map((one) => (one.kind === "need" ? `${one.job} waits for ${one.need}` : `${one.job} gives the output ${one.name} from ${choice.source ?? "its step"}`));
+  return choice.lastRow === true ? [...edits, "the value of the last row of the matrix"] : edits;
+}
+
+/**
+ * This function gives the values that are not in scope at a JSON path, by their source. A person picks the job or the
+ * workflow first, then the value. Each pick is one operation: it makes the edits that bring the value into scope, and it
+ * writes the reference. A value in scope with no edit is in `choicesAt`, thus it is not in this list.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param mode - The mode of the builder. A GitHub workflow calls no workflow of the workspace.
+ * @param catalog - The catalog of procedures.
+ * @param self - The id of the edited workflow in its store. Its own outputs are not a source.
+ * @returns The sources: the jobs in the order of the document, then the workflows in the order of the catalog.
+ */
+export function farSources(doc: unknown, at: Path, mode: BuilderMode, catalog: Catalog, self?: string): readonly FarSource[] {
+  const sources = new Map<string, { title: string; picks: FarPick[] }>();
+  const add = (key: string, title: string, pick: FarPick): void => {
+    const source = sources.get(key) ?? { title, picks: [] };
+    source.picks.push(pick);
+    sources.set(key, source);
+  };
+  for (const choice of mode === "github" ? githubOutputChoicesAt(doc, at) : outputChoices(doc, at, catalog)) {
+    if (choice.edits.length === 0) continue;
+    add(`job:${choice.job}`, `The job ${choice.job}`, {
+      label: choice.label,
+      ...(choice.type === undefined ? {} : { type: choice.type }),
+      edits: editWords(choice),
+      operation: { op: "takeOutput", at: [...at], label: choice.label },
+    });
+  }
+  if (mode === "general") {
+    for (const choice of workflowValueChoices(doc, at, catalog, self === undefined ? {} : { self })) {
+      if (choice.adds === undefined) continue;
+      add(`workflow:${choice.procedure}`, `The workflow ${choice.workflow.id}`, {
+        label: choice.label,
+        ...(choice.type === undefined ? {} : { type: choice.type }),
+        edits: [`a new step ${choice.step} calls ${choice.procedure}`],
+        operation: { op: "takeWorkflowValue", at: [...at], procedure: choice.procedure, output: choice.output, ...(self === undefined ? {} : { self }) },
+        ...(at[4] === "steps" && typeof at[5] === "number" ? { moved: [...at.slice(0, 5), at[5] + 1, ...at.slice(6)] } : {}),
+      });
+    }
+  }
+  return [...sources].map(([key, source]) => ({ key, ...source }));
 }

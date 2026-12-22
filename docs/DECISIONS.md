@@ -7944,3 +7944,28 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The id is a claim of the module, as `values` and `covers` are. A wrong id merges two different domains. The merge keeps the functions of the first part. A test with `instanceof` then refuses the members that the class of the other copy makes.
 
 **SemVer.** PATCH: a new optional field. A domain without an id merges as before.
+
+## D347 (2026-12-22): the builder offers the values that are not in scope, by their source, and the diagram shows the outputs
+
+**Context.** The core gives the values of the other jobs (D255) and of the other workflows (D265), with the edits that bring each one into scope. The builder offered only the values in scope. A person added the need, the output and the call by hand. The diagram showed the needs and no value, and the picker offered the open workflow, which makes a cycle.
+
+**The decision.**
+
+- The tray has the group "From another job or workflow". It has one fold for each source: a job, or a workflow of the workspace. A person opens the source, then picks the value.
+- Each pick shows its edits before the click, for example "release waits for build". The click is one operation of the table, `takeOutput` or `takeWorkflowValue`. Thus one undo takes all of its edits back, and the span of the edit names the operation.
+- A value in scope with no edit stays in the groups of the tray. It is not a second time in the new group.
+- A new call step goes before the step of the value. The tray then follows the value to its new place.
+- A GitHub workflow offers the outputs of the other jobs only at the keys that give the context `needs` or `jobs`. It offers no workflow of the workspace, because GitHub cannot call one.
+- `callableEntries(doc, catalog, { self })` is the one rule for the procedures that a document can call. It leaves out the open workflow and the workflows of another workspace. The picker of a step and `workflowValueChoices` both use it.
+- The picker of a step shows the workflows of the workspace as its first group.
+- `jobDiagram` takes the catalog as an option. Then each output is a pill between its job and its readers, and each move of a value is a dashed route. The button "Values" hides them. The board export keeps only the jobs and the needs.
+
+**Alternatives.**
+
+- All values in one flat list. Rejected. A catalog with 50 workflows gives some hundreds of chips, and the source is the first question of a person.
+- A dialog that asks before the edits. Rejected. The edits are visible before the click, and one undo removes them.
+- The data edges between steps in the diagram. Rejected. The diagram has one box for each job, and the steps are in the form below it.
+
+**The limits.** The id of the open workflow comes from the store. A workflow that a host gives in the property `doc` has no id before its first save, thus the pickers then offer it too. The host refuses the cycle at the save (D255).
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the new function `callableEntries`. `@mark1russell7/workflow-github` gets PATCH: the new function `githubOutputChoicesAt` and the new parts of the builder.

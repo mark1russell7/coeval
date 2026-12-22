@@ -11,10 +11,12 @@ import {
   type StartEntry,
   type Starts,
   applyOperation,
+  callableEntries,
   checkWorkflow,
   emptyValueOf,
   getIn,
   grantsUnknown,
+  jobOutputs,
   outputOfStep,
   type Operation,
   type OperationResult,
@@ -62,10 +64,13 @@ import {
   triggerText,
   type Path,
   choicesAt,
+  farSources,
+  type FarPick,
+  type FarSource,
   modeOfDoc,
   type BuilderMode,
 } from "./model.ts";
-import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
+import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, WORKFLOW_GROUP, type CatalogGroup } from "./catalog.ts";
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type WorkflowStarter } from "./starters.ts";
@@ -116,6 +121,8 @@ interface Builder {
   readonly say: (text: string, tone?: MessageTone) => void;
   readonly mode: Mode;
   readonly catalog: Catalog;
+  /** The id of the open workflow in the store, or undefined before its first save. The pickers leave out this workflow. */
+  readonly self: string | undefined;
   /** The hosts of the workspace, from the props. Undefined: the builder does not compare hosts. */
   readonly hosts: readonly string[] | undefined;
   /** The keys of the procedures that change data in workspaces that the catalog does not name. The check cannot check their grants. */
@@ -319,12 +326,37 @@ function Place({ at, label, onRemove }: { readonly at: Path; readonly label: str
   );
 }
 
+/** The values of one other job or workflow: a fold with its picks. Each pick tells the edits that it makes. */
+function FarValues({ source, onPick }: { readonly source: FarSource; readonly onPick: (pick: FarPick) => void }) {
+  return (
+    <details className="wfb-far">
+      <summary>
+        {source.title}
+        <span className="wfb-tag">
+          {source.picks.length} {source.picks.length === 1 ? "value" : "values"}
+        </span>
+      </summary>
+      <ul className="wfb-far-list" aria-label={`The values of ${source.title.charAt(0).toLowerCase()}${source.title.slice(1)}`}>
+        {source.picks.map((pick) => (
+          <li key={pick.label}>
+            <button type="button" className="wfb-chip" data-kind="ref" onClick={() => onPick(pick)}>
+              {pick.label}
+              {pick.type === undefined ? null : <span className="wfb-chip-type">{typeLabel(pick.type)}</span>}
+            </button>
+            <span className="wfb-far-edits">Also: {pick.edits.join(", ")}.</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 /**
  * The tray of blocks and values. It puts a block in the selected value, or a person drags a block to a place. It shows
  * only while a value is selected, in the place of that value. It has its own space in the form, thus it covers no row.
  */
 function Tray({ selected }: { readonly selected: Selection }) {
-  const { doc, select, put, mode, catalog } = useBuilder();
+  const { doc, select, put, apply, say, mode, catalog, self } = useBuilder();
   const tray = useRef<HTMLElement>(null);
   // A value at the bottom of the screen opens its tray below the edge. The smallest scroll that shows the tray follows.
   useEffect(() => tray.current?.scrollIntoView({ block: "nearest" }), []);
@@ -332,7 +364,14 @@ function Tray({ selected }: { readonly selected: Selection }) {
   const choices: readonly RefChoice[] = choicesAt(doc, selected.at, mode, mode === "general" ? catalog : undefined);
   const groups = [...new Set(PALETTE.map((item) => item.group))];
   const valueGroups = [...new Set(choices.map((choice) => choice.group))];
+  const far = useMemo(() => farSources(doc, selected.at, mode, catalog, self), [doc, selected.at, mode, catalog, self]);
   const pick = (value: unknown) => put(selected.at, value);
+  /** This function takes a value of another job or workflow. The operation makes its edits and writes the reference. */
+  const take = (from: FarPick): void => {
+    if (!apply(from.operation).ok) return;
+    if (from.moved !== undefined) select({ at: from.moved, label: selected.label });
+    say(`Took ${from.label}: ${from.edits.join(", ")}.`, "done");
+  };
   return (
     <section ref={tray} className="wfb-tray" data-open="" aria-label="Blocks and values">
       <div className="wfb-tray-head">
@@ -366,6 +405,16 @@ function Tray({ selected }: { readonly selected: Selection }) {
               ))}
           </div>
         ))}
+        {far.length === 0 ? null : (
+          <div className="wfb-tray-group">
+            <span className="wfb-bar-label">From another job or workflow</span>
+            <div className="wfb-far-sources">
+              {far.map((source) => (
+                <FarValues key={source.key} source={source} onPick={take} />
+              ))}
+            </div>
+          </div>
+        )}
         {groups.map((group) => (
           <div key={group} className="wfb-tray-group">
             <span className="wfb-bar-label">{group}</span>
@@ -1102,10 +1151,15 @@ function PickerGroup({ group, onPick }: { readonly group: CatalogGroup; readonly
  * procedures. A search reads all the entries and shows the first matches. A click adds a step that calls the procedure.
  */
 function ProcedurePicker({ job, onPick, startOpen = false, large = false }: { readonly job: string; readonly onPick: (entry: CatalogEntry) => void; readonly startOpen?: boolean; readonly large?: boolean }) {
-  const { catalog } = useBuilder();
+  const { doc, catalog: all, self } = useBuilder();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(startOpen);
+  // The open workflow and the workflows of another workspace are not in the picker. A call of the first one is a cycle, and the host refuses the others.
+  const workspace = getIn(doc, ["value", "workspace"]);
+  const catalog = useMemo((): Catalog => ({ ...all, entries: callableEntries({ value: { workspace } }, all, self === undefined ? {} : { self }) }), [all, workspace, self]);
   const groups = useMemo(() => groupCatalog(catalog.entries), [catalog]);
+  const workflows = groups.find((group) => group.name === WORKFLOW_GROUP)?.entries.length ?? 0;
+  const packages = groups.length - (workflows > 0 ? 1 : 0);
   const searching = search.trim() !== "";
   const matches = searching ? filterCatalog(catalog, search) : catalog.entries;
   const shown = matches.slice(0, PICKER_MATCHES);
@@ -1142,7 +1196,7 @@ function ProcedurePicker({ job, onPick, startOpen = false, large = false }: { re
           )}
           <p className="wfb-note" aria-live="polite">
             {!searching
-              ? `${count(catalog.entries.length, "procedure", "procedures")} in ${count(groups.length, "package", "packages")}. Open a package, or search all of them.`
+              ? `${count(catalog.entries.length - workflows, "procedure", "procedures")} in ${count(packages, "package", "packages")}${workflows > 0 ? ` and ${count(workflows, "workflow", "workflows")}` : ""}. Open a package, or search all of them.`
               : matches.length === 0
                 ? "No procedure matches."
                 : matches.length > shown.length
@@ -1293,8 +1347,12 @@ function Views({ doc }: { readonly doc: unknown }) {
 /** The diagram of the jobs. A click on a job goes to its card. */
 function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: readonly WorkflowIssue[] }) {
   const [side, setSide] = useState<"right" | "bottom">("right");
-  const shown = useJobDiagram(doc, issues, side);
+  const [values, setValues] = useState(true);
+  const { catalog } = useBuilder();
+  const shown = useJobDiagram(doc, issues, side, values ? catalog : undefined);
+  const hasOutputs = useMemo(() => jobOutputs(doc).length > 0 || countAt(doc, ["value", "outputs"]) > 0, [doc]);
   const diagram = shown.state === "ready" ? shown.diagram : NO_JOBS;
+  const outputs = diagram.outputs ?? [];
   const board = shown.state === "ready" ? shown.module?.jobsBoard : undefined;
   const go = (id: string) => {
     const card = document.getElementById(`wfb-job-${id}`);
@@ -1322,6 +1380,11 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
           <button type="button" className="wfb-btn" aria-pressed={side === "bottom"} onClick={() => setSide("bottom")}>
             Down
           </button>
+          {hasOutputs ? (
+            <button type="button" className="wfb-btn" aria-pressed={values} onClick={() => setValues(!values)}>
+              Values
+            </button>
+          ) : null}
         </div>
       </div>
       {shown.state === "loading" ? (
@@ -1337,11 +1400,36 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
         <p className="wfb-hint">The workflow has no job.</p>
       ) : (
         <div className="wfb-diagram">
-          <svg viewBox={`0 0 ${String(diagram.width)} ${String(diagram.height)}`} width={diagram.width} height={diagram.height} role="group" aria-label={`${String(diagram.boxes.length)} jobs and ${String(diagram.routes.length)} needs`}>
+          <svg viewBox={`0 0 ${String(diagram.width)} ${String(diagram.height)}`} width={diagram.width} height={diagram.height} role="group" aria-label={`${String(diagram.boxes.length)} jobs and ${String(diagram.routes.length)} needs${outputs.length === 0 ? "" : `, ${String(outputs.length)} outputs`}`}>
             {diagram.routes.map((route) => (
               <g key={route.id} className="wfb-need-line">
                 <path d={route.d} fill="none" />
                 <path d="M -9 -5 L 0 0 L -9 5 z" transform={`translate(${String(route.head.x)} ${String(route.head.y)}) rotate(${String(route.head.angle)})`} />
+              </g>
+            ))}
+            {(diagram.flows ?? []).map((route) => (
+              <g key={route.id} className="wfb-value-line" data-from={route.from} data-to={route.to}>
+                <path d={route.d} fill="none" />
+                <path d="M -9 -5 L 0 0 L -9 5 z" transform={`translate(${String(route.head.x)} ${String(route.head.y)}) rotate(${String(route.head.angle)})`} />
+              </g>
+            ))}
+            {outputs.map((output) => (
+              <g
+                key={output.id}
+                className="wfb-output-box"
+                role="button"
+                tabIndex={0}
+                aria-label={`Output ${output.name} of ${output.job === undefined ? "the workflow" : `the job ${output.job}`}${output.type === undefined ? "" : `, ${output.type}`}. Go to the output.`}
+                onClick={() => goToPath(output.at)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    goToPath(output.at);
+                  }
+                }}
+              >
+                <rect x={output.x} y={output.y} width={output.w} height={output.h} rx={output.h / 2} />
+                <text x={output.x + 14} y={output.y + 20}>{output.type === undefined ? output.name : `${output.name} · ${output.type}`}</text>
               </g>
             ))}
             {diagram.boxes.map((box) => (
@@ -2504,6 +2592,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     say,
     mode,
     catalog,
+    self: savedId,
     hosts,
     unchecked,
   };

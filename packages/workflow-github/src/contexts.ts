@@ -1,5 +1,5 @@
 import { isEnvelope, isRecord } from "@mark1russell7/coeval";
-import { type Catalog, type RefChoice, type WorkflowIssue, getIn, refChoices, setIn } from "@mark1russell7/workflow";
+import { type Catalog, type OutputChoice, type RefChoice, type WorkflowIssue, getIn, outputChoices, refChoices, setIn } from "@mark1russell7/workflow";
 import { parseExpression, splitText } from "./expression.ts";
 import { GITHUB_CONTEXT_CHOICES } from "./language.ts";
 
@@ -356,8 +356,24 @@ export function contextKeyAt(doc: unknown, at: readonly (string | number)[]): st
  * @returns The choices, in groups.
  */
 export function githubChoicesAt(doc: unknown, at: readonly (string | number)[], catalog?: Catalog): RefChoice[] {
-  const choices = refChoices(doc, at, GITHUB_CONTEXT_CHOICES, catalog);
+  return inContexts(doc, at, refChoices(doc, at, GITHUB_CONTEXT_CHOICES, catalog));
+}
+
+/** This function keeps the choices of the contexts that GitHub gives at a JSON path. A path that is not in the table keeps each choice. */
+function inContexts<T extends RefChoice>(doc: unknown, at: readonly (string | number)[], choices: readonly T[]): T[] {
   const key = contextKeyAt(doc, at);
   const row = key === undefined ? undefined : GITHUB_CONTEXT_TABLE[key];
-  return row === undefined ? choices : choices.filter((choice) => row.contexts.includes(choice.group));
+  return row === undefined ? [...choices] : choices.filter((choice) => row.contexts.includes(choice.group));
+}
+
+/**
+ * This function gives the values of the other jobs for an expression at a JSON path of a GitHub workflow. Each value has
+ * the edits that bring it into scope. These are the choices of `outputChoices` in the contexts of the path.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @returns The choices, by job.
+ */
+export function githubOutputChoicesAt(doc: unknown, at: readonly (string | number)[]): OutputChoice[] {
+  return inContexts(doc, at, outputChoices(doc, at));
 }

@@ -19,9 +19,12 @@ export function filterCatalog(catalog: Catalog, search: string): readonly Catalo
   });
 }
 
-/** The group of an entry: its package, or else the first part of its path. */
+/** The group of the workflows of the workspace. It is the first group of the picker. */
+export const WORKFLOW_GROUP = "Workflows of the workspace";
+
+/** The group of an entry: the group of the workflows, its package, or else the first part of its path. */
 export function groupOf(entry: CatalogEntry): string {
-  return entry.package ?? entry.path[0] ?? "";
+  return entry.workflow === undefined ? (entry.package ?? entry.path[0] ?? "") : WORKFLOW_GROUP;
 }
 
 /** One group of a catalog: the name of its package and its entries. */
@@ -30,7 +33,7 @@ export interface CatalogGroup {
   readonly entries: readonly CatalogEntry[];
 }
 
-/** This function gives the groups of the entries by package, in the order of their names. Each group keeps the catalog order. */
+/** This function gives the groups of the entries: first the workflows of the workspace, then the packages in the order of their names. Each group keeps the catalog order. */
 export function groupCatalog(entries: readonly CatalogEntry[]): readonly CatalogGroup[] {
   const groups = new Map<string, CatalogEntry[]>();
   for (const entry of entries) {
@@ -39,7 +42,7 @@ export function groupCatalog(entries: readonly CatalogEntry[]): readonly Catalog
     if (group === undefined) groups.set(name, [entry]);
     else group.push(entry);
   }
-  return [...groups].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([name, items]) => ({ name, entries: items }));
+  return [...groups].sort(([a], [b]) => (a === WORKFLOW_GROUP ? -1 : b === WORKFLOW_GROUP ? 1 : a < b ? -1 : a > b ? 1 : 0)).map(([name, items]) => ({ name, entries: items }));
 }
 
 /** The empty catalog. The builder shows it while it loads the manifest of the host. */
