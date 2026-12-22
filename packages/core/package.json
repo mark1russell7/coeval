@@ -50,6 +50,7 @@
     "@opentelemetry/sdk-logs": "^3.1.2",
     "@opentelemetry/sdk-metrics": "^3.1.2",
     "@opentelemetry/sdk-trace": "^3.1.2",
+    "@preact/signals-core": "^1.14.5",
     "@types/node": "^26.6.4",
     "@vitest/coverage-v8": "^5.0.3",
     "esbuild": "^0.28.2",

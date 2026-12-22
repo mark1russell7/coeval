@@ -3,12 +3,13 @@ import {
   type AgreeScheduleOptions,
   type HostThing,
   type Json,
+  type Key,
   type ScheduleEngineFactory,
   type ScheduleEngineStart,
   THING,
   agreeSchedule,
 } from "./index.ts";
-import type { ReactiveOptions } from "./reactive.ts";
+import type { ReactiveOptions, WritableSignal } from "./reactive.ts";
 
 /** This function gives the options of a reactive schedule from the start of the harness. */
 export const optionsOf = (start: ScheduleEngineStart): ReactiveOptions => ({
@@ -53,4 +54,14 @@ export function agreePart(engine: ScheduleEngineFactory, part: number, seed: num
   expect(outcome).toMatchObject({ ok: true });
   if (!outcome.ok) throw new Error("not reached");
   return outcome.counts;
+}
+
+/** This function gives a host value whose fields are signals of the library. */
+export function store(fields: Readonly<Record<string, WritableSignal<unknown>>>): HostThing {
+  return {
+    [THING]: true,
+    label: "store",
+    deref: (key: Key) => fields[String(key)]?.get(),
+    toJson: () => Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.get()])),
+  };
 }

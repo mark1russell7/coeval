@@ -7809,3 +7809,23 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** After a new document, the next flush computes the heights of the whole graph again, in linear time. The schedule has no timer: the host decides when to flush.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a new export of the new entry `/reactive`. Before 1.0.0, a feature is a PATCH.
+
+## D297 (2026-12-22): the first outside engine is the signals library of Preact, in the tests
+
+**Context.** S3 asks for an adapter to the reactive engines of the hosts. D155 has a reference adapter that the tests wrote. No library of others had proved the port of D295.
+
+**The decision.**
+
+- `@preact/signals-core` is the first outside engine. It is small, it has no dependency, and it has the three parts of the port: a signal, a computed and `untracked`.
+- The adapter is a few lines in the tests and in the README file. The package gets the library only as a development dependency.
+- `agreeSchedule` examines `pushPullSchedule` and `pushSchedule` on the adapter, with the same count of runs as for the library of the kernel.
+
+**Alternatives.**
+
+- An entry or a package for each library. Rejected. The code of an adapter is shorter than its import, and each entry adds a peer dependency with its own versions.
+- The proposal of TC39 for signals, through its polyfill. Later. The polyfill is not a stable release.
+- The computed of the library reads the computed of another node directly. Rejected. A long chain then uses the stack of the host, and a cycle gives an error of the library in place of `#CYCLE!`.
+
+**Limits.** The host uses `changeSignals` after it changes a signal of the library. The schedule then compares the reads of each node one time. The bindings of a framework, for example for components, stay with the framework.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: tests and documentation, with no change to the API.

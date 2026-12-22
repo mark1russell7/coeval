@@ -1,12 +1,11 @@
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import fc from "fast-check";
 import { afterEach, describe, expect, it } from "vitest";
-import { type HostThing, type Key, type Perform, STD_MACHINE, THING, agreeSchedule, context, ok, schedule } from "./index.ts";
-import { AGREE_PARTS, add, agreePart, evaluationLog, ifDoc, num, optionsOf, probe, ref } from "./reactive.test-support.ts";
+import { type HostThing, type Perform, STD_MACHINE, THING, agreeSchedule, context, ok, schedule } from "./index.ts";
+import { AGREE_PARTS, add, agreePart, evaluationLog, ifDoc, num, optionsOf, probe, ref, store } from "./reactive.test-support.ts";
 import {
   type ReactiveSchedule,
   type SignalLibrary,
-  type WritableSignal,
   SCHEDULE_ATTRIBUTES,
   SCHEDULE_DURATION,
   SCHEDULE_FAILURE_EVENT,
@@ -175,16 +174,6 @@ describe("the push-pull schedule", () => {
     );
   });
 });
-
-/** A host value whose fields are signals of the library. */
-export function store(fields: Readonly<Record<string, WritableSignal<unknown>>>): HostThing {
-  return {
-    [THING]: true,
-    label: "store",
-    deref: (key: Key) => fields[String(key)]?.get(),
-    toJson: () => Object.fromEntries(Object.entries(fields).map(([key, field]) => [key, field.get()])),
-  };
-}
 
 describe("signals in the values of the host", () => {
   it("[SCHED.HOST-SIGNALS] a changed signal evaluates only the nodes that read it", () => {

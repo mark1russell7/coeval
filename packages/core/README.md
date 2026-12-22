@@ -234,6 +234,26 @@ shown.set("price", { type: "number", value: 20 });
 shown.flush(); // The listener gets { ok: true, value: 20 }.
 ```
 
+An adapter to a library of signals is a few lines. The tests examine this adapter to `@preact/signals-core` with `agreeSchedule` (D297):
+
+```ts
+import { computed, signal, untracked } from "@preact/signals-core";
+import type { SignalLibrary } from "@mark1russell7/coeval/reactive";
+
+const preact: SignalLibrary = {
+  signal(first) {
+    const held = signal(first);
+    return { get: () => held.value, set: (next) => void (held.value = next) };
+  },
+  computed(code) {
+    const held = computed(code);
+    return { get: () => held.value };
+  },
+  untracked,
+};
+const cells = pushPullSchedule(STD_MACHINE, { signals: preact });
+```
+
 | Name | What it is |
 | --- | --- |
 | `pushPullSchedule`, `ReactiveOptions`, `ReactiveSchedule` | The schedule with dirty marks and a demand |
