@@ -3060,8 +3060,8 @@ class CompiledPlan implements Plan {
 
 /**
  * A plan with a document that can add work or apply a closure. Its evaluation has its own count in `RUNNING`
- * (WORK.CALLER). It is a class and not a field, thus a plan without such a document has the same code and the same size
- * as before the count (WORK.QUIET, PLAN.LEAN).
+ * (WORK.CALLER). The mark is a class and not a field, thus each other plan keeps its code and its size (WORK.QUIET,
+ * PLAN.LEAN).
  */
 class CountingPlan extends CompiledPlan {
   // The lines of `counting` without a closure, because this is the hot path of a formula.
