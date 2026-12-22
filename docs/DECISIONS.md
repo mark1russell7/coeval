@@ -7918,3 +7918,28 @@ A first look at the plans showed a fault. SQLite found the rows of an equality i
 | A lock between the runners and the sweep is easier to prove. | It stops each append during a sweep, and the blob store port has no lock. |
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new exports and an optional method of a port. Before 1.0.0, a feature is a PATCH.
+
+## D366 (2026-12-22): a workspace keeps its own starters in a store of the host, and a person makes one from the open workflow
+
+**Context.** The gallery has the starters of the builder (D242). A team has workflows of its own that it starts again and again with other values.
+
+**The decision.**
+
+- The builder gets a second store port, `starters`: `list`, `save` and `remove`. With no port, the builder has no save of a starter.
+- "Save as a starter" opens a form with a title, a summary and the blanks. The open workflow does not change.
+- Each mark that the workflow holds is a blank. A person also selects texts of the inputs of the steps, and each one becomes a mark at all its places.
+- The gallery shows the starters of the workspace first. Their blanks work as the blanks of the other starters.
+- A save with the title of a saved starter replaces it, and the form tells it first. A remove asks one time, because it is for each person.
+- A secret in the document or in the words of the form stops the save. The check is the check of a saved workflow.
+- A starter does not keep the hashes of the catalogs. They are facts of one workflow at its save.
+- Each save and each remove gives a span `workflow.builder.starter` with the operation, the mode and the count of the blanks. The span has no title and no value.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| A flag on a saved workflow needs no second port. | Rejected. The document of a starter holds marks and does not pass the check, so a host can start it by mistake. A host can keep the two in one table. |
+| The form does not offer a script or a prompt as a blank. | Accepted. A person writes a mark in the text, for example `<question>`, and the form then has it. |
+| A starter of a workspace has no task. | Accepted. Its group is the workspace. A task field can come with a real need. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: a new optional prop and new types. Before 1.0.0, a feature is a PATCH.

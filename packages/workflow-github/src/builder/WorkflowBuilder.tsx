@@ -75,7 +75,9 @@ import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatal
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
 import { NextStarts, type NextFiresPort } from "./NextStarts.tsx";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
-import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type WorkflowStarter } from "./starters.ts";
+import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type OpenStarter } from "./starters.ts";
+import { StarterFormCard, WorkspaceStarterGroup, useWorkspaceStarters } from "./WorkspaceStarters.tsx";
+import { type StarterForm, starterOf } from "./workspace-starters.ts";
 import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type SimpleBlock, blockOutputs, hiddenParts, jobIds, newBlockStep, outputText, simpleBlocks } from "./simple.ts";
 import {
   BUILDER_SPANS,
@@ -1649,11 +1651,12 @@ function goToPath(path: Path): void {
   place?.querySelector<HTMLElement>("button, input, textarea")?.focus({ preventScroll: true });
 }
 
-/** The gallery of starters: a card for each starter, in a group for each task. */
-function StarterGallery({ onUse }: { readonly onUse: (starter: WorkflowStarter) => void }) {
+/** The gallery of starters: the starters of the workspace first, then a card for each starter of the builder, in a group for each task. */
+function StarterGallery({ onUse, first }: { readonly onUse: (starter: OpenStarter) => void; readonly first: ReactNode }) {
   return (
     <section className="wfb-gallery" aria-label="The starters">
       <p className="wfb-hint">A starter is a workflow for a task, with blanks. Use a starter, then fill each blank.</p>
+      {first}
       {startersByTask().map((group) => (
         <div key={group.task} className="wfb-gallery-group" role="group" aria-label={group.task}>
           <h3 className="wfb-panel-title">{group.task}</h3>
@@ -1681,7 +1684,7 @@ function StarterGallery({ onUse }: { readonly onUse: (starter: WorkflowStarter) 
 }
 
 /** The blanks of the open starter: each blank with its places that still hold its mark. A click goes to the first place. */
-function StarterBlanks({ starter, doc }: { readonly starter: WorkflowStarter; readonly doc: unknown }) {
+function StarterBlanks({ starter, doc }: { readonly starter: OpenStarter; readonly doc: unknown }) {
   const places = blankPlaces(doc, starter.blanks);
   const open = places.filter((item) => item.paths.length > 0).length;
   return (
@@ -2377,7 +2380,7 @@ function editGroup(operation: Operation): string | undefined {
 type Replacement = { readonly name: string } & (
   | { readonly source: "open"; readonly saved: SavedWorkflow }
   | { readonly source: "open"; readonly saved: undefined; readonly start: string }
-  | { readonly source: "starter"; readonly starter: WorkflowStarter }
+  | { readonly source: "starter"; readonly starter: OpenStarter }
   | { readonly source: "yaml"; readonly doc: unknown; readonly problems: readonly string[] }
 );
 
@@ -2427,7 +2430,7 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, nextFires, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, workflowId, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, starters, workspace, starts: hostStarts, manifest, manifestUrl, hosts, nextFires, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, workflowId, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
   // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
   const [view, setView] = useState<BuilderView>(firstView);
@@ -2512,8 +2515,9 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const [message, setMessage] = useState<{ readonly text: string; readonly tone: MessageTone }>({ text: "", tone: "problem" });
   const [pasting, setPasting] = useState(false);
   const [gallery, setGallery] = useState(false);
+  const [templating, setTemplating] = useState(false);
   // The starter of the open workflow. A load of another workflow clears it, and a use of a starter sets it after the load.
-  const [starter, setStarter] = useState<WorkflowStarter | undefined>(undefined);
+  const [starter, setStarter] = useState<OpenStarter | undefined>(undefined);
   const [pasted, setPasted] = useState("");
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
@@ -2632,6 +2636,36 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
       .catch((error: unknown) => say(`Not removed: ${error instanceof Error ? error.message : String(error)}`))
       .finally(() => setBusy(false));
   };
+  // The starters of the workspace: the save of the open workflow as a starter, and the remove of a starter.
+  const own = useWorkspaceStarters(starters, workspace);
+  /** This function does one change of the starters in a span of the tracer of the host. The span has no title and no value of the workflow. */
+  const changeStarters = (change: "save" | "remove", facts: Readonly<Record<string, string | number>>, work: () => Promise<void>, done: string): void => {
+    const span = startSpan(tracer, BUILDER_SPANS.starter, { "workflow.builder.starter.op": change, ...facts });
+    setBusy(true);
+    // A port that throws before its promise is the same as a promise that rejects.
+    Promise.resolve()
+      .then(work)
+      .then(() => {
+        endSpan(span, undefined);
+        if (change === "save") setTemplating(false);
+        say(done, "done");
+        return own.refresh();
+      })
+      .catch((error: unknown) => {
+        endSpan(span, `The port of the starters failed at ${change}.`);
+        say(`${change === "save" ? "Not saved" : "Not removed"}: ${error instanceof Error ? error.message : String(error)}`);
+      })
+      .finally(() => setBusy(false));
+  };
+  const saveStarter = (form: StarterForm): void => {
+    if (starters === undefined) return;
+    const made = starterOf(doc, form, { mode, workspace: workspace ?? "default", now: new Date(), saved: own.items ?? [] });
+    if (!made.ok) {
+      say(`Not saved: ${made.why}`);
+      return;
+    }
+    changeStarters("save", { "workflow.builder.starter.mode": mode, "workflow.builder.starter.blanks": made.starter.blanks.length }, () => starters.save(made.starter), `Saved the starter “${made.starter.title}”. It is in the gallery.`);
+  };
   // A workflow with a store has a save. Its changes after the last save or load get a mark, and a warning before the page goes.
   const dirty = store !== undefined && isDirty(history);
   useEffect(() => {
@@ -2646,7 +2680,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   // The run of the bar: it opens the simple view, and the simple view starts the run when it has no problem.
   const runAsk = useRef(false);
   const [runs, setRuns] = useState(0);
-  const openStarter = (chosen: WorkflowStarter) => {
+  const openStarter = (chosen: OpenStarter) => {
     const next = starterDoc(chosen);
     const general = starterMode(chosen) === "general";
     setStart(`starter:${chosen.id}`);
@@ -2655,7 +2689,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     load(general && workspace !== undefined ? inWorkspace(next.doc, workspace) : next.doc, next.problems);
     setStarter(chosen);
     setGallery(false);
-    say(`The starter ${chosen.title} is open. Fill each blank.`, "done");
+    say(`The starter ${chosen.title} is open.${chosen.blanks.length === 0 ? "" : " Fill each blank."}`, "done");
   };
   /** This function opens a workflow in place of the open one. Only `replace` and the answer to its question call it. */
   const open = (next: Replacement): void => {
@@ -2810,8 +2844,13 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             </optgroup>
           </select>
           <button type="button" className="wfb-btn" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
-            {`Starters (${String(WORKFLOW_STARTERS.length)})`}
+            {`Starters (${String(WORKFLOW_STARTERS.length + (own.items?.length ?? 0))})`}
           </button>
+          {starters === undefined ? null : (
+            <button type="button" className="wfb-btn" aria-expanded={templating} disabled={calm} onClick={() => setTemplating(!templating)}>
+              Save as a starter
+            </button>
+          )}
           <button type="button" className="wfb-btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
             Paste YAML
           </button>
@@ -2879,7 +2918,25 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
           </span>
         </div>
         {asked === undefined ? null : <ReplaceQuestion next={asked} canSave={store !== undefined} onAnswer={answer} />}
-        {gallery ? <StarterGallery onUse={(chosen) => replace({ source: "starter", name: chosen.title, starter: chosen })} /> : null}
+        {templating && starters !== undefined ? (
+          <StarterFormCard key={`starter-form-${String(version)}`} doc={doc} name={starter?.title ?? nameOf(doc)} mode={mode} workspace={workspace ?? "default"} known={starter?.blanks ?? []} saved={own.items ?? []} busy={busy} onSave={saveStarter} onClose={() => setTemplating(false)} />
+        ) : null}
+        {gallery ? (
+          <StarterGallery
+            onUse={(chosen) => replace({ source: "starter", name: chosen.title, starter: chosen })}
+            first={
+              starters === undefined ? null : (
+                <WorkspaceStarterGroup
+                  starters={own}
+                  workspace={workspace ?? "default"}
+                  busy={busy}
+                  onUse={(chosen) => replace({ source: "starter", name: chosen.title, starter: chosen })}
+                  onRemove={(one) => changeStarters("remove", { "workflow.builder.starter.mode": one.mode }, () => starters.remove(one.id), `Removed the starter “${one.title}”.`)}
+                />
+              )
+            }
+          />
+        ) : null}
         {pasting ? (
           <form
             className="wfb-paste"

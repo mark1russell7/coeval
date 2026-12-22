@@ -26,8 +26,14 @@ export const STARTER_TASKS = ["Build and ship", "Test", "Release", "Watch", "Tel
 /** A task of the gallery. */
 export type StarterTask = (typeof STARTER_TASKS)[number];
 
-/** The source of a starter: the YAML of a GitHub workflow, or the document of a general workflow. */
-export type StarterSource = { readonly kind: "github"; readonly text: string } | { readonly kind: "general"; readonly doc: unknown };
+/**
+ * The source of a starter: the YAML of a GitHub workflow, or the document of a general workflow. A starter of a workspace
+ * has the document of a workflow of one of the two modes.
+ */
+export type StarterSource =
+  | { readonly kind: "github"; readonly text: string }
+  | { readonly kind: "general"; readonly doc: unknown }
+  | { readonly kind: "document"; readonly mode: "general" | "github"; readonly doc: unknown };
 
 /** A starter workflow of the gallery: a workflow with blanks for a task. */
 export interface WorkflowStarter {
@@ -39,6 +45,9 @@ export interface WorkflowStarter {
   readonly source: StarterSource;
   readonly blanks: readonly StarterBlank[];
 }
+
+/** A starter that the builder can open. A starter of a workspace has no task. */
+export type OpenStarter = Omit<WorkflowStarter, "task">;
 
 /** This function gives a step that calls a procedure with the given inputs. */
 const call = (id: string, path: readonly string[], inputs: Readonly<Record<string, unknown>>): unknown => ({ type: "step", value: { id, do: { type: ["procedure", ...path], value: { ...inputs } } } });
@@ -154,11 +163,11 @@ export const WORKFLOW_STARTERS: readonly WorkflowStarter[] = [
 export const STARTER_CATALOG: Catalog = SAMPLE_CATALOG;
 
 /** This function gives the mode of the builder for a starter. */
-export const starterMode = (starter: WorkflowStarter): "general" | "github" => starter.source.kind;
+export const starterMode = (starter: OpenStarter): "general" | "github" => (starter.source.kind === "document" ? starter.source.mode : starter.source.kind);
 
 /** This function gives the document of a starter, and the problems of its import. */
-export function starterDoc(starter: WorkflowStarter): { readonly doc: unknown; readonly problems: readonly string[] } {
-  if (starter.source.kind === "general") return { doc: structuredClone(starter.source.doc), problems: [] };
+export function starterDoc(starter: OpenStarter): { readonly doc: unknown; readonly problems: readonly string[] } {
+  if (starter.source.kind !== "github") return { doc: structuredClone(starter.source.doc), problems: [] };
   const result = fromGitHub(starter.source.text, { file: `${starter.id}.yml` });
   return { doc: result.ok ? result.doc : undefined, problems: result.issues.map((issue) => issue.message) };
 }

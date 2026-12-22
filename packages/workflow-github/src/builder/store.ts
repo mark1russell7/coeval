@@ -2,6 +2,7 @@ import { getIn } from "@mark1russell7/workflow";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
 import type { Operation } from "@mark1russell7/workflow";
 import type { NextFiresPort } from "./NextStarts.tsx";
+import type { StarterBlank } from "./starters.ts";
 
 /** The mode of a saved workflow: a general workflow calls procedures, a GitHub workflow uses actions and scripts. */
 export type SavedMode = "general" | "github";
@@ -26,6 +27,31 @@ export interface WorkflowStore {
   /** This function writes a workflow. A save with the id of a saved workflow replaces it. */
   readonly save: (workflow: SavedWorkflow) => Promise<void>;
   /** This function removes the workflow with this id. */
+  readonly remove: (id: string) => Promise<void>;
+}
+
+/** A starter of a workspace: a workflow with blanks that a person of the workspace saved. It is JSON data. */
+export interface SavedStarter {
+  readonly id: string;
+  readonly title: string;
+  /** What the workflow does, and what it needs. It can be empty. */
+  readonly summary: string;
+  readonly mode: SavedMode;
+  readonly workspace: string;
+  /** The time of the last save, as an ISO 8601 text. */
+  readonly updated: string;
+  readonly doc: unknown;
+  /** The blanks. The hint of a blank can be empty. */
+  readonly blanks: readonly StarterBlank[];
+}
+
+/** The store port of the starters of a workspace. The builder keeps no starter of its own. */
+export interface StarterStore {
+  /** This function gives the starters of the workspace. */
+  readonly list: () => Promise<readonly SavedStarter[]>;
+  /** This function writes a starter. A save with the id of a saved starter replaces it. */
+  readonly save: (starter: SavedStarter) => Promise<void>;
+  /** This function removes the starter with this id, for each person of the workspace. */
   readonly remove: (id: string) => Promise<void>;
 }
 
@@ -56,6 +82,8 @@ export const BUILDER_SPANS = {
   run: "workflow.builder.run",
   /** One span for each request to open another workflow, and one for each answer to the question about the unsaved edits. */
   replace: "workflow.builder.replace",
+  /** One span for each save and each remove of a starter of the workspace. */
+  starter: "workflow.builder.starter",
 } as const;
 
 /** A request of the builder to run the open workflow. The host runs it, with the grants of the workspace. */
@@ -100,6 +128,11 @@ export interface BuilderEdit {
 /** The props of the builder. A host with a store gets the bar of the saved workflows of its workspace. */
 export interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
+  /**
+   * The store of the starters of the workspace. With it, the gallery shows them before the starters of the builder, and
+   * a person can save the open workflow as a starter.
+   */
+  readonly starters?: StarterStore;
   readonly workspace?: string;
   /**
    * The catalog of starts of the workspace, of the format `workflow.starts/1`: its events and its feeds. Without it,
