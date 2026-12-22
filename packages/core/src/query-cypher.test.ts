@@ -11,13 +11,14 @@
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { scaled } from "./corpus.test-support.ts";
 import { keysIn, normalFilterArb, TABLES, type Column, type Type } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
 import { CATALOG, idOf, stepsAfter } from "./query-names.test-support.ts";
 import * as query1 from "./query.ts";
 
-/** The seeds of the properties: `SEED=<n>` gives other seeds, and a failure prints its seed. */
-const SEEDS = seedsFrom(process.env["SEED"], [seedOf("query/1 cypher") | 0]);
+/** The seeds of the properties: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
+const SEEDS = seedsFrom(process.env["COEVAL_SEED"], [seedOf("query/1 cypher") | 0]);
 
 /** This function gives the columns of a table of the catalog that a query can read, with the short name `alias`. */
 function columnsOf(alias: string, table: string): Column[] {
@@ -83,7 +84,7 @@ function placed(problems: readonly query1.QueryTextProblem[], text: string): voi
 }
 
 describe.each(SEEDS)("the Cypher form of query/1, seed %i", (seed) => {
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns = 300): void => fc.assert(property, { seed, numRuns, endOnFailure: true });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns = scaled(300)): void => fc.assert(property, { seed, numRuns, endOnFailure: true });
 
   it("[QUERY.CYPHER-ROUND] (a) gives the query of a printed query, and the catalog has each of its names", () => {
     let steps = 0;
@@ -262,7 +263,7 @@ describe("the names of a Cypher text", () => {
 
   it("[QUERY.CYPHER-NAMES] (e) gives a column that a table does not have, with the near names", () => {
     const checked = query1.checkCypher("MATCH (o:orders) WHERE o.Sise > 1 RETURN o.word", CATALOG);
-    expect(checked.ok || checked.problems.map(({ problem, place }) => [problem, place.column])).toEqual([['the table "orders" has no column "Sise". The near names are: Size. Use one of: word, Size, order, day, done, main.', 24]]);
+    expect(checked.ok || checked.problems.map(({ problem, place }) => [problem, place.column])).toEqual([['the table "orders" has no column "Sise". The near names are: Size. Use one of: word, Size, order, day, done, $tag, main.', 24]]);
   });
 
   it("[QUERY.CYPHER-NAMES] (e) gives a label that is not the table of the step", () => {

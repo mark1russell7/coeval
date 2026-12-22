@@ -2,6 +2,7 @@ import { useMemo, useState, type KeyboardEvent } from "react";
 import { Port } from "../glyphs/Card.tsx";
 import { SCENARIOS, SLOTS, attributeModel, formulaOf, formulaText, type Scenario, type Slot } from "../lib/attributes.ts";
 import { prettyJson, useStepper } from "../lib/motion.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const LANES = [14, 26, 38] as const;
 
@@ -9,7 +10,7 @@ const LANES = [14, 26, 38] as const;
  * The attribute diagram. A reader picks a tree of a panel and a box. The model evaluates the decorated tree. The
  * diagram numbers each attribute in the order of its evaluation, draws each read, and shows a cycle with its chain.
  */
-export default function AttributeDiagram() {
+function AttributeDiagram() {
   const [id, setId] = useState("flow");
   const [replay, setReplay] = useState(0);
   const scenario = SCENARIOS.find((item) => item.id === id) ?? (SCENARIOS[0] as Scenario);
@@ -109,6 +110,7 @@ export default function AttributeDiagram() {
                   data-chain={inChain(slot)}
                   role="button"
                   tabIndex={0}
+                  aria-pressed={slot.id === selected.id}
                   aria-label={`${slot.text}: ${formulaText(formulaOf(scenario.doc, slot))}. ${lit ? `Evaluation ${String(order)}, ${resultText}` : unread ? "Not read" : "Not yet evaluated"}.`}
                   onClick={() => setPicked(slot.id)}
                   onKeyDown={(event) => onKey(event, slot)}
@@ -194,3 +196,5 @@ export default function AttributeDiagram() {
     </figure>
   );
 }
+
+export default island(AttributeDiagram);

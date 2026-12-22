@@ -2,7 +2,7 @@
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { fakeClock } from "@mark1russell7/algebra/clock";
 import { describe, expect, test } from "vitest";
-import { type ProcedureCall, type RunEntry, type RunStore, type RunnerOptions, WORKFLOW_ATTRIBUTES, memoryStore, runGraph, workflowRunner } from "./index.ts";
+import { type ProcedureCall, type RunEntry, type RunStore, type RunnerOptions, WORKFLOW_ATTRIBUTES, doubtsOf, memoryStore, runGraph, workflowRunner } from "./index.ts";
 import { passOfKey } from "./job-groups.ts";
 
 const ref = (...path: readonly string[]): unknown => ({ type: "ref", value: ["names", ...path] });
@@ -94,6 +94,35 @@ describe("a group of jobs that repeats", () => {
     expect(jobEnds(result.entries).slice(-3)).toEqual(["draft failed", "critic failed", "send skipped"]);
     expect(JSON.stringify(result.entries)).toContain("The last pass 2 ended, and until is false.");
     expect(calls.some((call) => call.startsWith("send"))).toBe(false);
+  });
+
+  test("an answer to a doubt in a pass goes on with the group, and the jobs after it read the last pass", async () => {
+    const never = { judge: (inputs: Readonly<Record<string, unknown>>) => (String(inputs["text"]).startsWith("text 2") ? new Promise(() => undefined) : { ok: false, notes: "again" }) };
+    const doc = REVIEW({ within: 60 });
+    const steps = (doc as { value: { jobs: { critic: { value: { steps: { value: Record<string, unknown> }[] } } } } }).value.jobs.critic.value.steps;
+    if (steps[0] !== undefined) steps[0].value["timeout"] = 1;
+    const procedures = Object.fromEntries(["ask", "write", "judge", "send"].map((name) => [`work.${name}`, name === "judge" ? {} : { idempotent: true }]));
+    const first = host({ procedures }, never);
+    const pending = first.runner.start(start(doc));
+    for (let i = 0; i < 12; i += 1) await first.clock.advance(1000);
+    const doubt = await pending;
+    expect(doubt.status, doubt.why).toBe("in-doubt");
+    // The draft of the pass 2 ended before the doubt, so the group gave it an end.
+    expect(jobEnds(doubt.entries)).toContain("draft succeeded");
+
+    // The answer comes a long time after the limit `within`: the time in doubt does not count.
+    const later = host({ procedures, store: first.store, at: 3_600_000 });
+    const [open] = doubtsOf(doubt.entries);
+    expect(open?.step).toBe("critic#2/judge");
+    const result = await later.runner.settle({ run: doubt.run, answers: [{ at: open?.at ?? "", answer: { kind: "happened", outcome: { ok: true, value: { ok: false, notes: "notes of a person" } } } }] });
+    expect(result.status, result.why).toBe("succeeded");
+    expect(result.outputs).toEqual({ text: "text 3 after notes of a person" });
+    expect(later.calls.map((call) => call.split(" ")[0])).toEqual(["write", "judge", "send"]);
+    expect(later.calls.at(-1)).toBe('send {"text":"text 3 after notes of a person"}');
+    const reopened = result.entries.findIndex((entry) => entry.type === "transition" && entry.machine === "workflow.run" && entry.on === "settle");
+    const again = runGraph(result.entries.slice(0, reopened + 1));
+    expect(again.nodes.find((node) => node.id === "job:draft")?.status).toBeUndefined();
+    expect(runGraph(result.entries).nodes.find((node) => node.id === "job:draft")).toMatchObject({ state: "done", outputs: { text: "text 3 after notes of a person" } });
   });
 
   test("a job that fails in a pass ends the group", async () => {

@@ -124,6 +124,21 @@ WORKFLOW_RECORDS: build/catalog-records.d.ts#WORKFLOW_RECORDS
 WORKFLOW_RUN_RECORD: build/catalog-records.d.ts#WORKFLOW_RUN_RECORD
 WorkflowComponentRecord: build/catalog-records.d.ts#WorkflowComponentRecord
 
+## ./starters (build/starters.d.ts): names
+
+BlankPlaces: build/starters.d.ts#BlankPlaces
+STARTERS: build/starters.d.ts#STARTERS
+STARTER_TASKS: build/starters.d.ts#STARTER_TASKS
+StarterBlank: build/starters.d.ts#StarterBlank
+StarterPath: build/starters.d.ts#StarterPath
+StarterSource: build/starters.d.ts#StarterSource
+StarterTask: build/starters.d.ts#StarterTask
+WorkflowStarter: build/starters.d.ts#WorkflowStarter
+blankPlaces: build/starters.d.ts#blankPlaces
+marksIn: build/starters.d.ts#marksIn
+openBlanks: build/starters.d.ts#openBlanks
+startersByTask: build/starters.d.ts#startersByTask
+
 ## Declarations
 
 ### build/builder.d.ts#BUILDER_COLORS
@@ -697,3 +712,65 @@ export declare function toGitHub(doc: unknown): string;
 
 ### build/index.d.ts#toGitHubObject
 export declare function toGitHubObject(doc: unknown): Rec;
+
+### build/starters.d.ts#BlankPlaces
+export interface BlankPlaces {
+  readonly blank: StarterBlank;
+  readonly paths: readonly StarterPath[];
+}
+
+### build/starters.d.ts#STARTERS
+export declare const STARTERS: readonly WorkflowStarter[];
+
+### build/starters.d.ts#STARTER_TASKS
+export declare const STARTER_TASKS: readonly ["Build and ship", "Test", "Release", "Watch", "Tell", "Answer"];
+
+### build/starters.d.ts#StarterBlank
+export interface StarterBlank {
+  readonly mark: string;
+  readonly label: string;
+  readonly hint: string;
+}
+
+### build/starters.d.ts#StarterPath
+export type StarterPath = readonly (string | number)[];
+
+### build/starters.d.ts#StarterSource
+export type StarterSource = {
+  readonly kind: "github";
+  readonly text: string;
+} | {
+  readonly kind: "general";
+  readonly doc: unknown;
+};
+
+### build/starters.d.ts#StarterTask
+export type StarterTask = (typeof STARTER_TASKS)[number];
+
+### build/starters.d.ts#WorkflowStarter
+export interface WorkflowStarter {
+  readonly id: string;
+  readonly task: StarterTask;
+  readonly title: string;
+  readonly summary: string;
+  readonly source: StarterSource;
+  readonly blanks: readonly StarterBlank[];
+}
+
+### build/starters.d.ts#blankPlaces
+export declare function blankPlaces(doc: unknown, blanks: readonly StarterBlank[]): readonly BlankPlaces[];
+
+### build/starters.d.ts#marksIn
+export declare function marksIn(value: unknown, mark: string, at?: StarterPath): readonly StarterPath[];
+
+### build/starters.d.ts#openBlanks
+export declare function openBlanks(doc: unknown, blanks: readonly StarterBlank[]): readonly {
+  readonly blank: StarterBlank;
+  readonly at: StarterPath;
+}[];
+
+### build/starters.d.ts#startersByTask
+export declare function startersByTask(starters?: readonly WorkflowStarter[]): readonly {
+  readonly task: StarterTask;
+  readonly starters: readonly WorkflowStarter[];
+}[];

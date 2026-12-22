@@ -3,9 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PairedTime } from "@mark1russell7/rigor-bench";
+import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
-import { speedState, type BenchCase, type BenchRun } from "./merge.ts";
+import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
+import { gateError } from "./speed-read.ts";
+import { workflowText } from "./workflow-text.ts";
 
 const SCRIPT = fileURLToPath(new URL("./speed-read.ts", import.meta.url));
 const MERGE = fileURLToPath(new URL("./merge.ts", import.meta.url));
@@ -52,8 +54,8 @@ function verdict(name: string, first: string, second: string, accepted: string =
 }
 
 /** This function starts the script of the check with a state, a reason and the gate. `text` is the first line of the output. */
-function check(state: string, reason: string, gate = "", gateOutcome = "", annotation = ""): { status: number | null; text: string; lines: string[] } {
-  const env = { ...process.env, STATE: state, REASON: reason, GATE: gate, GATE_OUTCOME: gateOutcome, GATE_ANNOTATION: annotation, GITHUB_STEP_SUMMARY: "" };
+function check(state: string, reason: string, gate = "", gateOutcome = "", annotation = "", mode = "report"): { status: number | null; text: string; lines: string[] } {
+  const env = { ...process.env, STATE: state, REASON: reason, GATE: gate, GATE_OUTCOME: gateOutcome, GATE_ANNOTATION: annotation, GATE_MODE: mode, GITHUB_STEP_SUMMARY: "" };
   const child = spawnSync(process.execPath, [SCRIPT], { encoding: "utf8", env });
   const lines = child.stdout.trim().split("\n");
   return { status: child.status, text: lines[0] ?? "", lines };
@@ -83,9 +85,43 @@ describe("the check shows the line of the report-only gate (K225, D181, K242)", 
   });
 });
 
+describe("the mode of the gate tells if it turns the check red (K225, D327)", () => {
+  it.each([
+    ["report", "block", undefined],
+    ["report", "no read", undefined],
+    ["block", "pass", undefined],
+    ["block", "no read", undefined],
+    ["block", "block", 'block. The mode "block" of the gate does not permit this.'],
+    ["block", "", 'no outcome. The mode "block" of the gate does not permit this.'],
+    ["strict", "pass", undefined],
+    ["strict", "no read", 'no read. The mode "strict" of the gate does not permit this.'],
+    ["strict", "block", 'block. The mode "strict" of the gate does not permit this.'],
+    ["on", "pass", 'the mode "on" is unknown. Use report, block or strict.'],
+  ])("in the mode %j with the outcome %j", (mode, outcome, text) => {
+    expect(gateError(mode, outcome)).toBe(text === undefined ? undefined : `::error::Speed gate (D163): ${text}`);
+  });
+
+  it("turns the check red on a slowdown of 10 % in the mode block, and leaves it green on equal times", () => {
+    const equal = { base: "a", head: "a" };
+    const slow = verdict("mode-slow", runFile("mode-slow-1", [benchCase("x", 1.1, 0)], equal), runFile("mode-slow-2", [benchCase("x", 1.1, 12)], equal));
+    expect(slow).toMatchObject({ state: "slower", gateOutcome: "block" });
+    const red = check(slow.state, slow.reason, slow.gate, slow.gateOutcome, slow.gateAnnotation, "block");
+    expect(red.status).toBe(1);
+    expect(red.lines.at(-1)).toMatch(/^::error::Speed gate \(D163\): block\./);
+    expect(check(slow.state, slow.reason, slow.gate, slow.gateOutcome, slow.gateAnnotation).status).toBe(0);
+    expect(check("same", "r", "Speed gate (D163): pass.", "pass", "", "block").status).toBe(0);
+  });
+
+  it("is report only in the workflow until the owner of the gate changes it", () => {
+    expect(workflowText("bench.yml")).toMatch(/^ {10}GATE_MODE: report$/m);
+  });
+});
+
 describe("the check reads the state of the verdict (K235, D167)", () => {
   it.each([
     ["same", 0, "Speed OK: same. the reason"],
+    ["no decision", 0, "Speed OK: no decision for some cases. the reason"],
+    ["no case read", 0, "::warning title=Speed (D117) no case read::Speed OK: no case read. This is not a pass. the reason"],
     ["slower", 0, "Speed OK: slower, report only. the reason"],
     ["accepted", 0, "Speed OK: slower, accepted by a record. the reason"],
     ["held", 1, "::error::Speed OK: held. A slower case on different arms has no record in bench/accepted. the reason"],
@@ -126,6 +162,12 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
     expect(check("same", "r", split.gate, split.gateOutcome, split.gateAnnotation).lines.slice(1)).toEqual([line, split.gateAnnotation]);
   });
 
+  it("writes no case read when no case has its times, and the check gives a warning (D203, D327)", () => {
+    const old = (offset: number): BenchCase => ({ ...benchCase("x", 1, offset), head: [], aa: [] });
+    const read = verdict("blind", runFile("blind-1", [old(0)]), runFile("blind-2", [old(12)]));
+    expect(read).toMatchObject({ status: 0, state: "no case read", reason: "0 slower, 1 of 1 cases with no decision." });
+  });
+
   it("writes slower on a slower case, and it exits 0, because this stays report only", () => {
     const read = verdict("slow", runFile("slow-1", [benchCase("x", 1.1, 0)]), runFile("slow-2", [benchCase("x", 1.1, 12)]));
     expect(read).toMatchObject({ status: 0, state: "slower" });
@@ -143,17 +185,17 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
     const read = verdict("held", ...slowRuns("held"));
     expect(read).toMatchObject({ status: 0, state: "held" });
     expect(read.reason).toContain("Hold (D117): hold. 1 slower, and the arms differ.");
-    expect(read.reason).toContain("Not accepted (K239): x has no record in bench/accepted for the head abcdef012345.");
+    expect(read.reason).toContain("Held: x is slower, and no record accepts its cost on the head abcdef012345.");
     expect(check(read.state, read.reason).status).toBe(1);
   });
 
   it("writes accepted on a hold when a record names the case and the head, and the check names the record", () => {
     const read = verdict("accepted", ...slowRuns("accepted"), acceptedDir("accepted", [record]));
     expect(read).toMatchObject({ status: 0, state: "accepted" });
-    expect(read.reason).toContain("Accepted (K239): x, +10 %, by coeval: a test of K239 (accepted/1.json).");
+    expect(read.reason).toContain("Accepted: x, +10 %, by coeval: a test of K239 (1.json).");
     const answer = check(read.state, read.reason);
     expect(answer.status).toBe(0);
-    expect(answer.text).toContain("accepted/1.json");
+    expect(answer.text).toContain("(1.json)");
   });
 
   it("writes held when the record has the hash of another head, so a record on main accepts no later change", () => {
@@ -166,10 +208,16 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
     expect(read.state).toBe("held");
   });
 
+  it("reads each committed record of bench/accepted with no fault (K240, D325)", () => {
+    const read = readHoldAcceptances(ACCEPTED_DIR);
+    expect(read.faults).toEqual([]);
+    expect(read.records.length).toBeGreaterThan(0);
+  });
+
   it("writes no read when a record has an empty field", () => {
     const read = verdict("empty", ...slowRuns("empty"), acceptedDir("empty", [{ ...record, owner: " " }]));
     expect(read).toMatchObject({ status: 1, state: "no read" });
-    expect(read.reason).toContain("The record 1 of accepted/1.json has no owner (K239).");
+    expect(read.reason).toContain("The record 1 of 1.json has no owner.");
   });
 
   it("keeps a slower case on equal arms report only, with no record (D166)", () => {
@@ -221,9 +269,12 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
   });
 
   it("gives a fault before a slower case, and a reason on one line", () => {
-    expect(speedState(3, 0, "a hold", ["The first\nfault.", "The second."])).toEqual({ state: "no read", reason: "The first fault. The second." });
-    expect(speedState(1, 2, "a hold", []).reason).toBe("1 slower, 2 cannot decide. a hold");
-    expect(speedState(0, 1, "a hold", [], 0, false, undefined, "Mixed CPU pair (D183): a + b. 1 no read: x.")).toEqual({ state: "same", reason: "0 slower, 1 cannot decide. Mixed CPU pair (D183): a + b. 1 no read: x." });
-    expect(speedState(3, 0, "a hold", ["A short run."], 2)).toEqual({ state: "different results", reason: "2 cases read different results. The arms differ or have no hashes, so a changed result can explain this. A short run." });
+    const counts = (slower: number, undecided: number, noRead = 0): SpeedCounts => ({ cases: 4, slower, undecided, noRead });
+    expect(speedState(counts(3, 0), "a hold", ["The first\nfault.", "The second."])).toEqual({ state: "no read", reason: "The first fault. The second." });
+    expect(speedState(counts(1, 2), "a hold", []).reason).toBe("1 slower, 2 cannot decide. a hold");
+    expect(speedState(counts(0, 0), "a hold", [])).toEqual({ state: "same", reason: "0 slower, 0 of 4 cases with no decision." });
+    expect(speedState(counts(0, 0, 1), "a hold", [], 0, false, undefined, "Mixed CPU pair (D183): a + b. 1 no read: x.")).toEqual({ state: "no decision", reason: "0 slower, 1 of 4 cases with no decision. Mixed CPU pair (D183): a + b. 1 no read: x." });
+    expect(speedState(counts(0, 3, 1), "a hold", [])).toEqual({ state: "no case read", reason: "0 slower, 4 of 4 cases with no decision." });
+    expect(speedState(counts(3, 0), "a hold", ["A short run."], 2)).toEqual({ state: "different results", reason: "2 cases read different results. The arms differ or have no hashes, so a changed result can explain this. A short run." });
   });
 });

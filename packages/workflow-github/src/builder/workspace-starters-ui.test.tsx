@@ -2,7 +2,7 @@
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { type BuilderSpan, type MountedBuilder, type SavedStarter, type StarterStore, type WorkflowBuilderProps, mountBuilder } from "./index.tsx";
-import { WORKFLOW_STARTERS } from "./starters.ts";
+import { STARTERS } from "../starters.ts";
 
 // The starters of a workspace in the builder: the save of the open workflow, the gallery, a use by another person and a remove.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -120,7 +120,7 @@ describe("the starters of a workspace in the builder", () => {
     expect(JSON.parse(text!)).toMatchObject({ title: "Tell the team", workspace: "team", mode: "general", blanks: [{ mark: "<topic>", label: "The topic of the team", hint: "A long random name." }] });
 
     const { host } = await mount({ workspace: "team", starters });
-    await click(host, `Starters (${String(WORKFLOW_STARTERS.length + 1)})`);
+    await click(host, `Starters (${String(STARTERS.length + 1)})`);
     expect(host.querySelector(".wfb-gallery-group .wfb-panel-title")?.textContent).toBe("The starters of team");
     await click(host, "Use the starter: Tell the team");
     expect(documentText(host)).toContain('"topic": "<topic>"');
@@ -172,7 +172,7 @@ describe("the starters of a workspace in the builder", () => {
     await click(host, "Starters (");
     expect(host.textContent).toContain("The starters did not load: The database is away.");
     // The starters of the builder stay usable.
-    expect(host.querySelectorAll(".wfb-starter")).toHaveLength(WORKFLOW_STARTERS.length);
+    expect(host.querySelectorAll(".wfb-starter")).toHaveLength(STARTERS.length);
     broken = false;
     await click(host, "Read them again");
     expect(host.textContent).toContain("None yet.");

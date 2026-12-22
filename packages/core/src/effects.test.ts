@@ -29,9 +29,10 @@ import {
   run,
   typesOf,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of documents for each configuration of the property tests. CI can raise it with COEVAL_EFFECTS_COUNT. */
-const COUNT = Number(process.env["COEVAL_EFFECTS_COUNT"] ?? 300);
+/** The number of documents for each configuration of the property tests. */
+const COUNT = scaled(300);
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const log = (text: Json = "x"): Json => ({ type: "log", value: [text] });
@@ -346,7 +347,7 @@ async function harness(config: Config): Promise<Outcome> {
   };
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < COUNT; index += 1) {
-    const seed = 9_000_011 + index;
+    const seed = seedAt(9_000_011, index);
     const doc = generate(config.machine.world, { ...config.options, seed });
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const least = effectsOf(config.machine, doc, declared);
@@ -418,12 +419,12 @@ describe("the soundness of the effects", () => {
       // The documents give the host effects in evaluations and in runs.
       expect(outcome.counts["evaluated"] ?? 0, show(outcome.counts)).toBeGreaterThan(COUNT / 20);
       if (config.machine !== formulaEffects) expect(outcome.counts["ran"] ?? 0, show(outcome.counts)).toBeGreaterThan(COUNT / 20);
-    }, 300_000);
+    }, 300_000 * RUN_SCALE);
 
     it("[RUN.CAN-WAIT] a generated document that check passes with the option run refuses no wait in a run: " + config.name, async () => {
       const outcome = await outcomeOf(config);
       expect(outcome.unwaited.slice(0, 3), show(outcome.counts)).toEqual([]);
       expect(outcome.counts["refused"] ?? 0, show(outcome.counts)).toBeGreaterThan(0);
-    }, 300_000);
+    }, 300_000 * RUN_SCALE);
   }
 });

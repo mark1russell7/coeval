@@ -228,7 +228,7 @@ describe("circular attributes (L2f, D113)", () => {
       error: { code: "#VALUE!", reason: `The attribute c of bad at [] has a bad declaration circular. ${badLimit}` },
     });
     expect(circularOf({ start: () => 1 })).toEqual({ ok: false, reason: "The start value of the declaration circular must be JSON data." });
-    expect(circularOf({ start: [Number.NaN] })).toMatchObject({ ok: false });
+    expect(circularOf({ start: [Number.NaN] })).toMatchObject({ ok: false, reason: "The start value of the declaration circular must be JSON data." });
   });
 
   it("[TREE.CIRCULAR-CELL] the cells of a host keep only final values, and a second evaluation computes nothing", () => {

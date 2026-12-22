@@ -88,6 +88,20 @@ describe("narrowing in a branch", () => {
     expect(issues(when(op("isNum", event), op("add", event, lit(1))), { event: { record: { x: EITHER } } })).toEqual([]);
   });
 
+  it("[TYPE.ON-DEMAND] a proof narrows the types on demand as it narrows the whole type", () => {
+    const Y = ref("world", "box", "x");
+    const doc = (test: Json): Json => when(test, op("add", Y, lit(1)), op("concat", Y, lit("!")));
+    const at = (type: ValueType, depth: number): RootTypes => ({ world: (path) => (path.length < depth ? undefined : depth === 2 ? type : { record: { x: type } }) });
+    for (const depth of [1, 2]) {
+      expect(issues(doc(lit(true)), at(EITHER, depth))).toHaveLength(2);
+      expect(issues(doc(op("isNum", Y)), at(EITHER, depth))).toEqual([]);
+    }
+    // A path without an answer gets the type of the proof.
+    const typeOf = (test: Json, then: Json): ValueType | undefined => typeCheck(machine, when(test, then), { ...LIT, rootTypes: { world: () => undefined } }).places.at(-1)?.type;
+    expect(typeOf(op("isNum", Y), Y)).toBe("number");
+    expect(typeOf(op("isNum", Y), ref("world", "box", "y"))).toBe("unknown");
+  });
+
   it("[STATIC.OCCURRENCE] keeps the other members of a union in else, and removes the values of a set", () => {
     const three: ValueType = { union: ["number", "text", "bool"] };
     expect(issues(when(op("isNum", X), lit(0), OTHER), roots(three))).toHaveLength(1);

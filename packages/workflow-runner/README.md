@@ -32,6 +32,7 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 | `store` | The store of the records. An append at a wrong place gives `RecordConflict`. |
 | `reconcile` | Optional. The host tells if a call in doubt happened, and its outcome. |
 | `clock` | The clock of the time limits and the retry waits. |
+| `formulas` | Optional. The engines of the formulas in the conditions, the inputs and the outputs, for example `vexFormulas(vex, domains)`. |
 | `warn` | Optional. The runner tells the host that a second process uses its `holder` id. The default is a log record with the severity WARN. |
 
 ## The schedules
@@ -61,9 +62,27 @@ A run record holds the lease of its run. The runner renews the lease after each 
 
 - Each running job of a run can wait for a retry, with the limit `releaseWait` or more left. Then the runner releases the lease. The default of `releaseWait` is the time of the lease.
 - The release is one entry with the field `due`. A recovery does not take the run before `due` and one lease time, and it reports the run in `waiting`.
-- At the end of the wait, the runner takes the lease again. When another runner took the run during the wait, the first runner gets `RecordConflict`.
+- At the end of the wait, the runner takes the lease again. During the wait it looks at the record, first after one lease time and then less often.
+- When another runner took the run, the first runner stops with `RunMoved`. The fields `run`, `holder` and `until` tell where the run goes on. `RunMoved` is a `RecordConflict`.
 - Each runner instance writes a random nonce in its leases. A live lease with the same `holder` id and another nonce gives `RunHeld` and a warning to the port `warn`.
-- A restart with a stable `holder` id waits for the end of its old lease. Recover again at the time `until` of each run in `held`.
+- A restart with a stable `holder` id waits for the end of its old lease. `recover({ within: 120_000 })` tries each held run again at the end of its lease, for 2 minutes at most.
+- A store can write an entry and then fail to answer. The runner reads the record after each failed append, and an entry at its place is a success.
+- Each of these events gives one point of the counter `coeval.workflow.lease.events`.
+
+### A planned restart
+
+`close` gives the runs to the next process with no wait for a lease. Call it when the process gets its stop signal.
+
+```ts
+const { released, kept } = await runner.close({ within: 20_000 });
+```
+
+- From this call, no run and no call of a step starts. `start`, `resume`, `recover` and `settle` reject with `RunnerClosed`.
+- The runner waits for the live calls, for the time `within` (default 20 seconds). Their outcomes go into the record.
+- Then it releases the lease of each run. The promise of each such run rejects with `RunnerClosed`, and the next recovery takes the run at once.
+- An idempotent call that still runs at the end of the time gets the abort signal. The next runner calls again with the same key.
+- Another call that still runs keeps the lease of its run. The report gives it in `kept`, with the addresses of the calls. When the process then stops, the call is in doubt.
+- Close a run queue before the runner. A request that stays in a queue is not in a record.
 
 The decision D236 in `docs/DECISIONS.md` gives the reasons.
 
@@ -103,7 +122,7 @@ A store that gives the port `starts` makes the budget cover each runner of the s
 
 ## The record
 
-The record of a run is also the log of its resume. `runner.resume(run)` answers each recorded effect from the record, then it runs live. A call with a start and no end calls again only for an idempotent procedure. Else the run ends as `in-doubt`.
+The record of a run is also the log of its resume. `runner.resume(run)` answers each recorded effect from the record, then it runs live. A call with a start and no end calls again only for an idempotent procedure. Else the run ends as `in-doubt`. `runner.settle` opens such a run again after an answer.
 
 The decision D225 in `docs/DECISIONS.md` gives the reasons and the case against.
 
@@ -124,14 +143,15 @@ The limit `recordBytes` bounds the record of one run (default 100,000,000 bytes 
 
 ## The reconcile port
 
-A host can give the optional port `reconcile`. At a resume, the runner asks it about each call in doubt of a procedure that is not idempotent. The host finds the call by the key and the try.
+A host can give the optional port `reconcile`. The runner asks it about each call in doubt of a procedure that is not idempotent. The host finds the call by the key, the try and the number of the call in its try.
 
 ```ts
 const runner = workflowRunner({
   ...ports,
-  reconcile: async ({ key, try: attempt }) => {
-    const call = await ledger.find(key, attempt);
+  reconcile: async ({ key, try: attempt, call: number }) => {
+    const call = await ledger.find(key, attempt, number);
     if (call === undefined) return { kind: "unknown", why: "The ledger has no entry." };
+    if (call.state === "running") return { kind: "running", why: "The call has no result yet.", after: 5000 };
     if (call.state === "cancelled") return { kind: "not-happened", why: "The host cancelled the call." };
     return { kind: "happened", outcome: { ok: true, value: call.value } };
   },
@@ -142,12 +162,46 @@ const runner = workflowRunner({
 | --- | --- |
 | `happened` | It records the outcome as the `effect-end` of the effect, with `reconciled: true`. It does not call again, and the run continues. |
 | `not-happened` | It records a failure with the code `#LOST!`. The retry rule of the step applies. |
+| `not-happened` with `again: true` | It records the same failure and calls again in the same try. The new call has the same key and the next number `call`. |
+| `running` | It waits `after` milliseconds and asks again. The default wait grows from 1 second. |
 | `unknown` | It records no outcome. The run ends as `in-doubt`, as with no port. |
 
-- A throw, an answer of a wrong shape and no answer in the limit `reconcile` (default 30 seconds) give `in-doubt`.
+The field `moment` of the question tells when it comes:
+
+- `resume`: a resume found a call with a start and no outcome.
+- `limit`: the time limit of the step ended during the call. The host has the time `reconcileGrace` (default 5 seconds) for its answer. The call itself can also give its outcome in that time, and the first outcome wins.
+- `settle`: the host called `settle` for a run in doubt.
+
+These rules hold for each question:
+
+- An answer of a wrong shape and no answer in the limit `reconcile` (default 30 seconds) give `in-doubt`. After a throw, the runner asks again in that limit.
 - Give `not-happened` only when the host can stop a late arrival of the call. Else give `unknown`.
 - Give `happened` with `ok: true` only with the full value of the call. Each question on one call gets the same answer.
-- A later resume answers from the record and does not ask again. The decision D235 in `docs/DECISIONS.md` gives the reasons.
+- A later resume answers from the record and does not ask again. The decisions D235 and D323 in `docs/DECISIONS.md` give the reasons.
+
+Each answer gives one point of the counter `coeval.workflow.reconcile.answers` and one event on the span of the step.
+
+## The end of a doubt
+
+A run that ended as `in-doubt` is not lost. `doubtsOf` gives its open calls for a view, and `settle` takes the answers.
+
+```ts
+const doubts = doubtsOf(await store.read(run));
+const result = await runner.settle({
+  run,
+  by: "operator-7",
+  answers: [{ at: doubts[0].at, answer: { kind: "happened", outcome: { ok: true, value: { id: 41 } } } }],
+});
+```
+
+- The runner asks the `reconcile` port about each call with no answer in the request. A service can thus call `settle({ run })` after a new fact.
+- With an answer for each call, the run is open again. The step goes on in the same try, and each step that the doubt cancelled starts.
+- With an open call left, the record does not change. The field `doubts` of the result gives these calls and the reasons.
+- The first answer about a call wins. A second `settle` gives the same outcome, also after a stop in the first one.
+- The time in doubt does not count for the time limit of a job or of a loop.
+- The host checks that the person can settle the run. The runner checks the grant before a question to the port only.
+- A step that called the run in doubt keeps its failure. A retry of that step finds the new end.
+- The function `open` of a store also gives the runs that `settle` opened again. `isOpenRun` tells it from the entries.
 
 ## The span tree
 

@@ -13,11 +13,12 @@ import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { openDatabase } from "@mark1russell7/sqlite";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
 import { filters } from "./query-filters.test-support.ts";
 
-/** The seeds of the property: `SEED=<n>` gives other seeds, and a failure prints its seed. */
-const SEEDS = seedsFrom(process.env["SEED"], [seedOf("query/1 ref join") | 0]);
+/** The seeds of the property: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
+const SEEDS = seedsFrom(process.env["COEVAL_SEED"], [seedOf("query/1 ref join") | 0]);
 
 const FIELDS = {
   orders: [{ name: "part", type: "ref", table: "parts" }, { name: "count", type: "number" }],
@@ -168,7 +169,7 @@ describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
         const { document, expected } = caseOf(shape, data, [first, second]);
         expect(bag(storedRowsOf(data, document).map((row) => Object.values(row)))).toEqual(bag(expected));
       }),
-      { seed, numRuns: 200 },
+      { seed, numRuns: scaled(200) },
     );
   });
 
@@ -179,7 +180,7 @@ describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
         const { document, expected } = caseOf(shape, data, [first, second]);
         expect(rowsOf(data, document).map((row) => Object.values(row))).toEqual(expected);
       }),
-      { seed, numRuns: 300 },
+      { seed, numRuns: scaled(300) },
     );
   });
 
@@ -217,7 +218,7 @@ describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
           db.close();
         }
       }),
-      { seed, numRuns: 200 },
+      { seed, numRuns: scaled(200) },
     );
   });
 });

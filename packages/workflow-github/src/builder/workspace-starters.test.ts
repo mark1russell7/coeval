@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { checkWorkflow, getIn, withCatalogs } from "@mark1russell7/workflow";
 import { actionStep, githubJob, runStep } from "./model.ts";
-import { WORKFLOW_STARTERS, blankPlaces, starterDoc, starterMode } from "./starters.ts";
+import { STARTERS, blankPlaces } from "../starters.ts";
+import { starterDoc, starterMode } from "./starters.ts";
 import type { SavedStarter } from "./store.ts";
 import { type SelectedBlank, blankChoices, openStarterOf, starterOf } from "./workspace-starters.ts";
 
@@ -68,7 +69,7 @@ describe("the starter of a workflow", () => {
   });
 
   it("a starter of a starter gives the same document: no value is lost", () => {
-    for (const starter of WORKFLOW_STARTERS) {
+    for (const starter of STARTERS) {
       const { doc } = starterDoc(starter);
       const blanks = blankChoices(doc, starter.blanks).filter((choice) => choice.value === undefined);
       const made = starterOf(doc, { title: starter.title, summary: starter.summary, blanks }, { ...place, mode: starterMode(starter) });

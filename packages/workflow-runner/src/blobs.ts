@@ -11,7 +11,7 @@
  */
 import { readRecord } from "@mark1russell7/optional/read";
 import { canonicalJson, sha256Hex } from "@mark1russell7/rigor-generators";
-import type { RunEntry, RunStatus, RunStore } from "./record.ts";
+import { type RunEntry, type RunStatus, type RunStore, endOf } from "./record.ts";
 
 /** The part of a content-addressed blob store that the run records need. The id of a blob is the SHA-256 of its bytes. */
 export interface RunBlobs {
@@ -229,7 +229,7 @@ export interface RunFacts {
 export function runFactsOf(entries: readonly RunEntry[]): RunFacts | undefined {
   const first = entries[0];
   if (first?.type !== "start") return undefined;
-  const end = entries.findLast((entry) => entry.type === "end");
+  const end = endOf(entries);
   const name = readRecord(readRecord(first.doc)?.["value"])?.["name"];
   return {
     run: first.run,

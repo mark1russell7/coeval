@@ -1,6 +1,7 @@
 /** The starters of a workspace in the builder: the group of the gallery, and the form that saves the open workflow as a starter (D366). */
 import { useEffect, useId, useState, type JSX } from "react";
-import type { OpenStarter, StarterBlank } from "./starters.ts";
+import type { StarterBlank } from "../starters.ts";
+import type { OpenStarter } from "./starters.ts";
 import type { SavedMode, SavedStarter, StarterStore } from "./store.ts";
 import { type SelectedBlank, type StarterForm, blankChoices, openStarterOf, starterWithTitle } from "./workspace-starters.ts";
 

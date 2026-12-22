@@ -4,7 +4,8 @@
  */
 import { getIn, setIn } from "@mark1russell7/workflow";
 import type { Path } from "./model.ts";
-import { type OpenStarter, type StarterBlank, marksIn } from "./starters.ts";
+import { type StarterBlank, marksIn } from "../starters.ts";
+import type { OpenStarter } from "./starters.ts";
 import { type SavedMode, type SavedStarter, savedId, secretValuesIn } from "./store.ts";
 
 /** The most characters of a value that the form offers as a blank. A longer text is a script or a prompt. */

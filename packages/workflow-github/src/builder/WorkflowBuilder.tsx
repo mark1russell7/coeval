@@ -75,7 +75,8 @@ import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatal
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
 import { NextStarts, type NextFiresPort } from "./NextStarts.tsx";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
-import { blankPlaces, starterDoc, starterMode, startersByTask, WORKFLOW_STARTERS, type OpenStarter } from "./starters.ts";
+import { blankPlaces, STARTERS, startersByTask } from "../starters.ts";
+import { type OpenStarter, starterDoc, starterMode } from "./starters.ts";
 import { StarterFormCard, WorkspaceStarterGroup, useWorkspaceStarters } from "./WorkspaceStarters.tsx";
 import { type StarterForm, starterOf } from "./workspace-starters.ts";
 import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type SimpleBlock, blockOutputs, hiddenParts, jobIds, newBlockStep, outputText, simpleBlocks } from "./simple.ts";
@@ -2844,7 +2845,7 @@ export default function WorkflowBuilder({ store, starters, workspace, starts: ho
             </optgroup>
           </select>
           <button type="button" className="wfb-btn" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
-            {`Starters (${String(WORKFLOW_STARTERS.length + (own.items?.length ?? 0))})`}
+            {`Starters (${String(STARTERS.length + (own.items?.length ?? 0))})`}
           </button>
           {starters === undefined ? null : (
             <button type="button" className="wfb-btn" aria-expanded={templating} disabled={calm} onClick={() => setTemplating(!templating)}>

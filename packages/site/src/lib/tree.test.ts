@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MOVES, resolveMove, treeDoc, type TreeMove } from "./tree.ts";
+import { pathKey } from "./path-key.ts";
 
 const move = (id: string): TreeMove => {
   const found = MOVES.find((item) => item.id === id);
@@ -10,9 +11,9 @@ const move = (id: string): TreeMove => {
 describe("the example tree as documents", () => {
   it("gives each node a place, and puts the reference on the focus", () => {
     const { places, goal } = treeDoc("b", ["parent"]);
-    expect(places.get("")).toBe("page");
-    expect(places.get("children/1")).toBe("list");
-    expect(places.get("children/1/children/1")).toBe("b");
+    expect(places.get(pathKey([]))).toBe("page");
+    expect(places.get(pathKey(["children", "1"]))).toBe("list");
+    expect(places.get(pathKey(["children", "1", "children", "1"]))).toBe("b");
     expect(goal).toEqual(["children", "1", "children", "1", "height"]);
   });
 });

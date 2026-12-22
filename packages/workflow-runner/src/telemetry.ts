@@ -11,7 +11,7 @@
 
 import { type Attributes, type Context, SpanStatusCode, context, trace } from "@opentelemetry/api";
 import { captureLink, parseTraceparent } from "@mark1russell7/otel-ts/spans";
-import type { RunEntry, RunStatus, StepStatus } from "./record.ts";
+import { type RunEntry, type RunStatus, type StepStatus, RunnerClosed } from "./record.ts";
 
 /** The name of the tracer of the runner. */
 const SCOPE = "@mark1russell7/workflow-runner";
@@ -20,7 +20,7 @@ const SCOPE = "@mark1russell7/workflow-runner";
  * The first word of the name of each span. The name of the workflow, the id of the job or the id of the step follows it,
  * for example `workflow.step test`.
  */
-export const WORKFLOW_SPANS = { run: "workflow.run", job: "workflow.job", step: "workflow.step" } as const;
+export const WORKFLOW_SPANS = { run: "workflow.run", job: "workflow.job", step: "workflow.step", settle: "workflow.settle", close: "workflow.close" } as const;
 
 /** The names of the attributes of the spans. The names of `cicd.*` and `error.type` are the names of the semantic conventions of OpenTelemetry. */
 export const WORKFLOW_ATTRIBUTES = {
@@ -56,6 +56,12 @@ export const WORKFLOW_ATTRIBUTES = {
   group: "workflow.group.id",
   /** The number of the pass of the group, from 1. */
   groupPass: "workflow.group.pass",
+  /** The count of the calls in doubt at a call of `settle`. Only its span has it. */
+  doubts: "workflow.settle.doubts",
+  /** The count of the runs whose lease `close` released. Only its span has it. */
+  released: "workflow.close.released",
+  /** The count of the runs whose lease `close` kept. Only its span has it. */
+  kept: "workflow.close.kept",
   /** On an error event: the number of the try that gave the error. */
   attempt: "workflow.step.try",
   /** The bytes of the record of the run at its end. Only the span of the run has it. */
@@ -98,6 +104,8 @@ export interface WorkflowSpan {
   readonly child: (name: string, attributes: Attributes, result?: string) => WorkflowSpan;
   /** This function adds attributes. */
   readonly set: (attributes: Attributes) => void;
+  /** This function adds one event that is not an error. */
+  readonly event: (name: string, attributes: Attributes) => void;
   /** This function records one error as an event. The span ends as an error only when its final status is an error. */
   readonly error: (type: string, why: string, attempt?: number) => void;
   /** This function ends the span with the final status of the record. */
@@ -132,6 +140,7 @@ function open(name: string, attributes: Attributes, place: Place, text: (why: st
     run: (fn) => context.with(active, fn),
     child: (childName, childAttributes, result) => open(childName, childAttributes, { parent: active, ...(result === undefined ? {} : { result }) }, text),
     set: (more) => void span.setAttributes(more),
+    event: (eventName, eventAttributes) => void span.addEvent(eventName, eventAttributes),
     error,
     end(status, why) {
       span.setAttributes({ [WORKFLOW_ATTRIBUTES.status]: status, ...(place.result === undefined ? {} : { [place.result]: RESULTS[status] }) });
@@ -143,6 +152,12 @@ function open(name: string, attributes: Attributes, place: Place, text: (why: st
       span.end();
     },
     fail(thrown) {
+      if (thrown instanceof RunnerClosed) {
+        // A close hands the run to the next runner, thus the span ends with no error.
+        if (place.result !== undefined) span.setAttribute(place.result, RESULTS.cancelled);
+        span.end();
+        return;
+      }
       const type = thrown instanceof Error ? thrown.name : "_OTHER";
       error(type, thrown instanceof Error ? thrown.message : String(thrown));
       span.setAttributes({ [WORKFLOW_ATTRIBUTES.error]: type, ...(place.result === undefined ? {} : { [place.result]: "error" }) });
@@ -193,6 +208,17 @@ export function runSpan(start: RunEntry & { readonly type: "start" }, name: unkn
     [WORKFLOW_ATTRIBUTES.resumed]: resumed,
   };
   return open(typeof name === "string" ? `${WORKFLOW_SPANS.run} ${name}` : WORKFLOW_SPANS.run, attributes, place, errorText(redact));
+}
+
+/** This function starts the span of a call of `settle` below the active span. It has a link to the first span of the run. */
+export function settleSpan(start: RunEntry & { readonly type: "start" }, name: unknown, from: Context, redact: (value: unknown) => unknown): WorkflowSpan {
+  const attributes: Attributes = { [WORKFLOW_ATTRIBUTES.run]: start.run, [WORKFLOW_ATTRIBUTES.workspace]: start.owner, [WORKFLOW_ATTRIBUTES.document]: start.document ?? start.docHash };
+  return open(typeof name === "string" ? `${WORKFLOW_SPANS.settle} ${name}` : WORKFLOW_SPANS.settle, attributes, { parent: from, causes: [start.traceparent], result: WORKFLOW_ATTRIBUTES.result }, errorText(redact));
+}
+
+/** This function starts the span of a call of `close` below the active span. */
+export function closeSpan(): WorkflowSpan {
+  return open(WORKFLOW_SPANS.close, {}, { parent: context.active() }, errorText((value) => value));
 }
 
 /** This function starts the span of a job below the span of its run. A job of a group has one span for each pass. */

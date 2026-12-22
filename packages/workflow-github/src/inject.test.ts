@@ -102,7 +102,7 @@ describe("script injection", () => {
 
   test("the move refuses a shell with no known form and a runner that is an expression", () => {
     const python = fromGitHub(workflow(`      - run: print("\${{ github.head_ref }}")\n        shell: python\n`)).doc;
-    expect(moveToEnv(python, scriptAt).ok).toBe(false);
+    expect(moveToEnv(python, scriptAt)).toMatchObject({ ok: false, why: "The move knows no safe form of an environment variable in the shell python." });
     const matrix = fromGitHub(workflow(`      - run: echo \${{ github.head_ref }}\n`).replace("ubuntu-latest", "${{ matrix.os }}")).doc;
     const refused = moveToEnv(matrix, scriptAt);
     expect(refused.ok ? "" : refused.why).toContain("shell");
@@ -125,9 +125,9 @@ describe("script injection", () => {
     const movedJs = moveToEnv(js, at);
     expect(movedJs.ok && getIn(movedJs.doc, at)).toBe("const a = `x ${process.env.HEAD_REF}`; const b = process.env.ISSUE_TITLE\n");
     const pwsh = fromGitHub(workflow(`      - run: echo '\${{ github.head_ref }}'\n        shell: pwsh\n`)).doc;
-    expect(moveToEnv(pwsh, scriptAt).ok).toBe(false);
+    expect(moveToEnv(pwsh, scriptAt)).toMatchObject({ ok: false, why: "The value is in a quote that does not read variables. Close the quote around the value first." });
     const cmd = fromGitHub(workflow(`      - run: echo \${{ github.head_ref }}\n        shell: cmd\n`)).doc;
-    expect(moveToEnv(cmd, scriptAt).ok).toBe(false);
+    expect(moveToEnv(cmd, scriptAt)).toMatchObject({ ok: false, why: "The move knows no safe form of an environment variable in the shell cmd." });
   });
 
   test("the move refuses a part that the scanner does not read, and keeps the error", () => {
@@ -145,7 +145,7 @@ describe("script injection", () => {
     }
     const regex = fromGitHub(workflow(`      - uses: actions/github-script@v7\n        with:\n          script: const r = /'/; const t = "\${{ github.head_ref }}"\n`)).doc;
     const at = ["value", "jobs", "a", "value", "steps", 0, "value", "do", "value", "with", "script"];
-    expect(moveToEnv(regex, at).ok).toBe(false);
+    expect(moveToEnv(regex, at)).toMatchObject({ ok: false, why: "The script has a / before the value. It can be a regular expression, which the move does not read. Move the value by hand." });
   });
 
   test("a quote in a comment opens no quote", () => {
@@ -196,7 +196,7 @@ describe("more places that run text", () => {
     const ssh = fromGitHub(workflow(`      - uses: appleboy/ssh-action@v1\n        with:\n          script: echo \${{ github.event.issue.title }}\n`)).doc;
     const at = ["value", "jobs", "a", "value", "steps", 0, "value", "do", "value", "with", "script"];
     expect(scriptInjections(ssh).map((issue) => issue.at)).toEqual([at]);
-    expect(moveToEnv(ssh, at).ok).toBe(false);
+    expect(moveToEnv(ssh, at)).toMatchObject({ ok: false, why: "The script runs on a remote host, which does not get the env of the step. Move the value by hand." });
     expect(codes(workflow(`      - uses: azure/cli@v2\n        with:\n          azcliversion: \${{ github.event.issue.title }}\n`))).toEqual([]);
   });
 

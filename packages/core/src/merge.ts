@@ -91,13 +91,28 @@ function own<T>(table: Readonly<Record<string, T>> | undefined, key: string): T 
   return table !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
-/** This function gives a copy of a JSON value without the fields whose value is `undefined`, as JSON writes it. */
+/**
+ * This function gives a copy of a JSON value without the fields whose value is `undefined`, as JSON writes it. A copy
+ * goes into its place empty, and its items come later. Thus no depth uses the stack, and a cycle stays a cycle.
+ */
 function defined(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(defined);
-  if (!isRecord(value)) return value;
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) if (value[key] !== undefined) setOwn(out, key, defined(value[key]));
-  return out;
+  const copies = new Map<object, unknown>();
+  const open: (() => void)[] = [];
+  const copy = (item: unknown): unknown => {
+    if (!Array.isArray(item) && !isRecord(item)) return item;
+    const known = copies.get(item);
+    if (known !== undefined) return known;
+    const out: unknown[] | Record<string, unknown> = Array.isArray(item) ? [] : {};
+    copies.set(item, out);
+    open.push(() => {
+      if (Array.isArray(item)) for (const one of item) (out as unknown[]).push(copy(one));
+      else for (const key of Object.keys(item)) if (item[key] !== undefined) setOwn(out as Record<string, unknown>, key, copy(item[key]));
+    });
+    return out;
+  };
+  const root = copy(value);
+  for (let fill = open.pop(); fill !== undefined; fill = open.pop()) fill();
+  return root;
 }
 
 /** Two values are the same when they are equal by `docEquals`. A function and a host value are equal only to themselves. */

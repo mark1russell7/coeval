@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   type HostThing,
   type Json,
+  type Kind,
   type Machine,
   type Result,
   type Runner,
+  type World,
   STD_CAPS,
   STD_MACHINE,
   STD_WORLD,
@@ -115,7 +117,7 @@ describe("documents", () => {
   });
 
   it("[DOC.RECORD] only a plain object is a record", () => {
-    expect(splitParts({ shape: "map" }, new Date(0) as never)).toMatchObject({ ok: false });
+    expect(splitParts({ shape: "map" }, new Date(0) as never)).toMatchObject({ ok: false, reason: "The value must be a record." });
   });
 
   it("[DOC.HOST-EQUALS] a value that is not plain JSON is equal only to itself, and a cycle does not stop the comparison", () => {
@@ -301,11 +303,115 @@ describe("the static kit", () => {
     expect(refs[2]?.at).toEqual(["value", "body", "value", 1]);
   });
 
+  describe("the binding of a reference", () => {
+    const named = (value: number, name: string): Json => ({ type: "number", value, name });
+    const read = (name: string): Json => ({ type: "ref", value: ["names", name] });
+    const bindings = (at: World, value: unknown): readonly (string | undefined)[] => refsOf(at, value).map((use) => use.binding?.join("."));
+
+    it("[STATIC.BINDING] a binding of let is the part with its value, and a free reference has no binding", () => {
+      expect(bindings(world, doc)).toEqual([undefined, "bind.a", undefined]);
+    });
+
+    it("[STATIC.BINDING] in a sequence, the nearest earlier step gives the name, and last is the step before", () => {
+      const source = { type: "seq", value: [named(1, "a"), named(2, "a"), read("a"), read("last"), read("b"), named(3, "b")] };
+      expect(bindings(STD_WORLD, source)).toEqual(["1", "2", undefined]);
+    });
+
+    it("[STATIC.BINDING] a step with the name last binds it only for the step after it, as in a run", () => {
+      const source = { type: "seq", value: [named(1, "last"), read("last"), read("last")] };
+      expect(bindings(STD_WORLD, source)).toEqual(["0", "1"]);
+    });
+
+    it("[STATIC.BINDING] a clause of handle binds payload and result, not an earlier step with the name payload", () => {
+      const handle = { type: "handle", value: { with: [{ op: "log", do: read("payload") }], return: read("result"), body: read("payload") } };
+      const source = { type: "seq", value: [named(1, "payload"), handle] };
+      expect(refsOf(STD_WORLD, source).map((use) => [use.place.join("."), use.binding?.join(".")])).toEqual([
+        ["1.with.0.do", "1"],
+        ["1.return", "1"],
+        ["1.body", "0"],
+      ]);
+    });
+
+    it("[STATIC.BINDING] a kind of a host with its own scope rule binds its names", () => {
+      const each: Kind = { verbs: {}, parts: { shape: "record", fields: { list: { shape: "term" }, body: { shape: "term" } } }, scope: [{ names: { textAt: ["as"], otherwise: "item" }, in: [["body"]] }] };
+      const host: World = { ...STD_WORLD, kinds: { ...STD_WORLD.kinds, each } };
+      const source = { type: "list", value: [{ type: "each", value: { list: read("item"), body: read("item") } }] };
+      expect(bindings(host, source)).toEqual([undefined, "0"]);
+    });
+  });
+
   it("[STATIC.MAP] mapRefs changes the free references and shares the rest", () => {
     const next = mapRefs(world, doc, (use) => (use.root === "world" ? { type: "ref", value: ["names", "n1"] } : undefined)) as typeof doc;
     expect(next.value.body.value[1]).toEqual({ type: "ref", value: ["names", "n1"] });
     expect(next.value.bind).toBe(doc.value.bind);
     expect(doc.value.body.value[1]).toEqual({ type: "ref", value: ["world", "n1"] });
+  });
+
+  describe("the changes of a document", () => {
+    const stepped = {
+      ...world,
+      kinds: { ...world.kinds, ref: { verbs: { eval: "formula.ref" }, parts: { shape: "deep" as const } }, at: { verbs: { step: "walk.at" }, parts: { shape: "deep" as const } } },
+    };
+    const nested = (inner: Json): Json => ({ type: "ref", value: ["world", "list", { type: "at", value: inner }] });
+    const number = (value: number): Json => ({ type: "number", value });
+
+    it("[STATIC.MAP-NESTED] mapRefs does not go into the steps of a reference that got a change", () => {
+      const doc: Json = { type: "list", value: [nested({ type: "ref", value: ["world", "index"] }), nested({ type: "ref", value: ["names", "i"] })] };
+      const seen: string[] = [];
+      const next = mapRefs(stepped, doc, (use) => {
+        seen.push(use.path.filter((step) => typeof step === "string").join("."));
+        if (use.path[1] === "list" && seen.length === 1) return { type: "ref", value: ["names", "moved"] };
+        return use.path[1] === "i" ? number(2) : undefined;
+      });
+      expect(next).toEqual({ type: "list", value: [{ type: "ref", value: ["names", "moved"] }, nested(number(2))] });
+      expect(seen).toEqual(["world.list", "world.list", "names.i"]);
+    });
+
+    it("[STATIC.EDIT-LINEAR] a list with a change at each item gets one copy", () => {
+      const count = 200_000;
+      const doc = { type: "list", value: Array.from({ length: count }, (_, index) => ({ type: "ref", value: ["world", `n${index}`] })) };
+      const next = mapRefs(world, doc, (use) => number(Number(String(use.path[1]).slice(1)))) as { readonly value: readonly unknown[] };
+      expect(next.value).toHaveLength(count);
+      expect(next.value.every((item, index) => docEquals(item, number(index)))).toBe(true);
+    }, 20_000);
+
+    it("[STATIC.EDIT-LINEAR] a change at the depth 100000 does not overflow, also with a change at each level", () => {
+      let deep: Json = { type: "ref", value: ["world", "x"] };
+      for (let index = 0; index < 100_000; index += 1) deep = { type: "list", value: [deep] };
+      const bottomOf = (value: unknown, type: string): unknown => {
+        let here = value as { readonly type: string; readonly value: readonly unknown[] };
+        while (here.type === type) here = here.value[0] as typeof here;
+        return here;
+      };
+      expect(bottomOf(mapRefs(world, deep, () => number(1)), "list")).toEqual(number(1));
+      const renamed = mapDocs({ ...world, kinds: { ...world.kinds, seq: { verbs: {}, parts: { shape: "list" } } } }, deep, (visit) =>
+        visit.doc.type === "list" ? { to: { ...visit.doc, type: "seq" }, into: true } : { to: number(1) },
+      );
+      expect(bottomOf(renamed, "seq")).toEqual(number(1));
+    }, 20_000);
+
+    it("[STATIC.EDIT-LINEAR] a change keeps the order of the fields and a field with the name __proto__", () => {
+      const source = JSON.parse('{"type":"let","value":{"bind":{"a":{"type":"ref","value":["world","x"]},"__proto__":{"type":"ref","value":["world","y"]},"b":{"type":"number","value":3}},"body":{"type":"number","value":4}}}') as Json;
+      const next = mapRefs(world, source, () => number(0));
+      expect(JSON.stringify(next)).toBe('{"type":"let","value":{"bind":{"a":{"type":"number","value":0},"__proto__":{"type":"number","value":0},"b":{"type":"number","value":3}},"body":{"type":"number","value":4}}}');
+    });
+
+    it("[STATIC.AT-BARE] the JSON path of a step of a bare path goes to the step", () => {
+      const holder = { ...world, kinds: { ...world.kinds, hold: { verbs: { eval: "formula.list" }, parts: { shape: "list" as const, of: "ref" } } } };
+      const read = (value: unknown, at: readonly (string | number)[] | undefined): unknown => {
+        let here = value;
+        for (const key of at ?? []) here = (here as Readonly<Record<string | number, unknown>>)[key];
+        return here;
+      };
+      const doc = { type: "hold", value: [["names", "lost"], ["here", "x"], { type: "ref", value: ["names", "gone"] }, ["names", "a", { type: "nothing" }]] };
+      const issues = check({ ...machine, world: { ...machine.world, ...holder } }, doc, { names: ["a"] });
+      expect(issues.map((issue) => [issue.code, issue.at, read(doc, issue.at)])).toEqual([
+        ["#NAME?", ["value", 0, 1], "lost"],
+        ["#REF!", ["value", 1, 0], "here"],
+        ["#NAME?", ["value", 2, "value", 1], "gone"],
+        ["#STEP?", ["value", 3, 2], { type: "nothing" }],
+      ]);
+    });
   });
 
   describe("mapDocs", () => {
@@ -427,8 +533,21 @@ describe("the static kit", () => {
   });
 
   it("[STATIC.AGREES] a document that checks evaluates without the errors that check finds", () => {
-    const ok = prepare(machine, doc).evaluate(context({ names: { x: 2 }, world: { n1: 3 } }));
-    expect(ok).toEqual({ ok: true, value: 5 });
+    const at = context({ names: { x: 2 }, world: { n1: 3 } });
+    expect(check(machine, doc, { names: ["x"] })).toEqual([]);
+    expect(prepare(machine, doc).evaluate(at)).toEqual({ ok: true, value: 5 });
+    // Each error that check finds is the error of the evaluation, at the same place.
+    const add = (value: Json): Json => ({ type: ["ops", "add"], value: [1, value] });
+    for (const [bad, code] of [
+      [{ type: "nothing", value: 1 }, "#KIND?"],
+      [{ type: "ref", value: ["names", "y"] }, "#NAME?"],
+      [{ type: "ref", value: ["nowhere", "y"] }, "#REF!"],
+      [{ type: "let", value: { body: 1 } }, "#VALUE!"],
+    ] as const) {
+      const issues = check(machine, add(bad), { names: ["x"] });
+      expect(issues, code).toMatchObject([{ code, place: [1] }]);
+      expect(prepare(machine, add(bad)).evaluate(at), code).toMatchObject({ ok: false, error: { code, place: [1] } });
+    }
   });
 
   it("[STATIC.AGREES] check finds the #CAP! of a run at the same place, also when a kind narrows the capabilities", async () => {

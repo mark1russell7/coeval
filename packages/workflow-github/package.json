@@ -11,6 +11,7 @@
     "./builder.css": "./src/builder/builder.css",
     "./catalog": "./src/catalog/index.tsx",
     "./catalog/records": "./src/catalog/records.ts",
+    "./starters": "./src/starters.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -88,6 +89,10 @@
       "./catalog/records": {
         "types": "./build/catalog-records.d.ts",
         "default": "./build/catalog-records.js"
+      },
+      "./starters": {
+        "types": "./build/starters.d.ts",
+        "default": "./build/starters.js"
       },
       "./package.json": "./package.json"
     }

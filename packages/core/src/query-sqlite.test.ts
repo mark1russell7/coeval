@@ -11,6 +11,7 @@ import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { openDatabase } from "@mark1russell7/sqlite";
 import fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { RUN_SCALE, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
 import { documentArb, filtersOf, keysIn, tablesArb, VALUES, type Values } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
@@ -18,8 +19,8 @@ import { filters } from "./query-filters.test-support.ts";
 type Row = Readonly<Record<string, query1.QueryCell | null>>;
 type Database = ReturnType<typeof openDatabase>;
 
-/** The seeds of the property: `SEED=<n>` gives other seeds, and a failure prints its seed. */
-const SEEDS = seedsFrom(process.env["SEED"], [seedOf("query/1 sqlite") | 0]);
+/** The seeds of the property: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
+const SEEDS = seedsFrom(process.env["COEVAL_SEED"], [seedOf("query/1 sqlite") | 0]);
 
 /** This function gives stored names that differ from the names of the query: other words, spaces, quotes and words of SQL. */
 function storedNames(tables: ReadonlyMap<string, readonly query1.QueryField[]>): query1.SqliteNames {
@@ -429,12 +430,12 @@ describe.each(SEEDS)("the rows of SQLite and of the evaluator, seed %i", (seed) 
         for (const { kind } of query.joins ?? []) if (kind === "right" || kind === "full") covered[kind]++;
         for (const { fn } of query.group?.totals ?? []) if (fn === "median" || fn === "percentile") covered[fn]++;
       }),
-      { seed, numRuns: 1500, endOnFailure: true },
+      { seed, numRuns: scaled(1500), endOnFailure: true },
     );
     expect(compared).toBeGreaterThan(1100);
     expect(rows).toBeGreaterThan(1000);
     // Each part has rows in some comparisons, also the parts that are less frequent in a document.
     for (const [kind, count] of Object.entries(covered)) expect(count, kind).toBeGreaterThan(10);
     // Each comparison makes two databases, and a run with coverage is slower.
-  }, 60_000);
+  }, 60_000 * RUN_SCALE);
 });

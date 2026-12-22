@@ -40,9 +40,10 @@ import {
   valueOfThing,
   worldThing,
 } from "./index.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of random paths of the property test. CI can raise it with COEVAL_PATHS_COUNT. */
-const COUNT = Number(process.env["COEVAL_PATHS_COUNT"] ?? 4000);
+/** The number of random paths of the property test. */
+const COUNT = scaled(4000);
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 
@@ -329,7 +330,7 @@ describe("compiled paths", () => {
     const differences: string[] = [];
     let quick = 0;
     for (let index = 0; index < COUNT; index += 1) {
-      const path = randomPath(31_000_017 + index);
+      const path = randomPath(seedAt(31_000_017, index));
       const nav = NAVIGATORS[index % NAVIGATORS.length] as Navigator;
       const ctx = CONTEXTS[Math.floor(index / NAVIGATORS.length) % CONTEXTS.length] as Context;
       const found = compare(nav, ctx, path, `path ${JSON.stringify(path)}, navigator ${index % NAVIGATORS.length}`, differences);

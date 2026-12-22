@@ -16,14 +16,20 @@ type CatalogChange: build/index.d.ts#CatalogChange
 type CatalogEntry: build/index.d.ts#CatalogEntry
 type CatalogField: build/index.d.ts#CatalogField
 type CatalogHashes: build/index.d.ts#CatalogHashes
+type CronHome: build/index.d.ts#CronHome
+type CronRead: build/index.d.ts#CronRead
 type EditResult: build/index.d.ts#EditResult
 type FieldKind: build/index.d.ts#FieldKind
+type FormulaEngine: build/index.d.ts#FormulaEngine
+type FormulaProgram: build/index.d.ts#FormulaProgram
+type FormulaRead: build/index.d.ts#FormulaRead
 type InputCheck: build/index.d.ts#InputCheck
 type InputProblem: build/index.d.ts#InputProblem
 type InputTarget: build/index.d.ts#InputTarget
 type JobOutput: build/index.d.ts#JobOutput
 MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
 MAX_WAIT_SECONDS: build/index.d.ts#MAX_WAIT_SECONDS
+type NextFires: build/index.d.ts#NextFires
 OPERATIONS: build/index.d.ts#OPERATIONS
 type ObjectSchema: build/index.d.ts#ObjectSchema
 type Operation: build/index.d.ts#Operation
@@ -40,9 +46,11 @@ PASSES_WARNING: build/index.d.ts#PASSES_WARNING
 type ProcedureInfo: build/index.d.ts#ProcedureInfo
 type RefChoice: build/index.d.ts#RefChoice
 SAMPLE_WORKFLOW: build/index.d.ts#SAMPLE_WORKFLOW
+SCHEDULE_ZONE: build/index.d.ts#SCHEDULE_ZONE
 STARTED_RUN: build/index.d.ts#STARTED_RUN
 STARTS_FORMAT: build/index.d.ts#STARTS_FORMAT
 STARTS_LIMIT: build/index.d.ts#STARTS_LIMIT
+type ScheduleProblem: build/index.d.ts#ScheduleProblem
 type SecretRef: build/index.d.ts#SecretRef
 type StartEntry: build/index.d.ts#StartEntry
 type StartKind: build/index.d.ts#StartKind
@@ -50,6 +58,7 @@ type Starts: build/index.d.ts#Starts
 TRIES_WARNING: build/index.d.ts#TRIES_WARNING
 type ValueField: build/index.d.ts#ValueField
 type ValueType: build/index.d.ts#ValueType
+type VexModule: build/index.d.ts#VexModule
 WORKFLOW_FORMAT: build/index.d.ts#WORKFLOW_FORMAT
 WORKFLOW_LANGUAGE: build/index.d.ts#WORKFLOW_LANGUAGE
 WORKFLOW_OPS: build/index.d.ts#WORKFLOW_OPS
@@ -62,12 +71,14 @@ type WorkflowDependent: build/index.d.ts#WorkflowDependent
 type WorkflowEdge: build/index.d.ts#WorkflowEdge
 type WorkflowGraph: build/index.d.ts#WorkflowGraph
 type WorkflowGraphOptions: build/index.d.ts#WorkflowGraphOptions
+type WorkflowGroup: build/index.d.ts#WorkflowGroup
 type WorkflowIssue: build/index.d.ts#WorkflowIssue
 type WorkflowNode: build/index.d.ts#WorkflowNode
 type WorkflowOfSet: build/index.d.ts#WorkflowOfSet
 type WorkflowProcedure: build/index.d.ts#WorkflowProcedure
 type WorkflowProcedureOptions: build/index.d.ts#WorkflowProcedureOptions
 type WorkflowProcedureResult: build/index.d.ts#WorkflowProcedureResult
+type WorkflowSchedule: build/index.d.ts#WorkflowSchedule
 type WorkflowScope: build/index.d.ts#WorkflowScope
 type WorkflowTrigger: build/index.d.ts#WorkflowTrigger
 type WorkflowValueChoice: build/index.d.ts#WorkflowValueChoice
@@ -86,9 +97,12 @@ checkWorkflow: build/index.d.ts#checkWorkflow
 emptyValueOf: build/index.d.ts#emptyValueOf
 expandMatrix: build/index.d.ts#expandMatrix
 fieldsOfSchema: build/index.d.ts#fieldsOfSchema
+formulaLanguage: build/index.d.ts#formulaLanguage
 freeId: build/index.d.ts#freeId
 getIn: build/index.d.ts#getIn
 grantsUnknown: build/index.d.ts#grantsUnknown
+groupOfJobs: build/index.d.ts#groupOfJobs
+groupsOf: build/index.d.ts#groupsOf
 inputProblems: build/index.d.ts#inputProblems
 inputTargets: build/index.d.ts#inputTargets
 isPresenceTest: build/index.d.ts#isPresenceTest
@@ -97,6 +111,7 @@ jobOutputs: build/index.d.ts#jobOutputs
 knownInputs: build/index.d.ts#knownInputs
 moveStep: build/index.d.ts#moveStep
 newGeneralWorkflow: build/index.d.ts#newGeneralWorkflow
+nextFires: build/index.d.ts#nextFires
 outputChoices: build/index.d.ts#outputChoices
 outputOfStep: build/index.d.ts#outputOfStep
 outputTypesOfCatalog: build/index.d.ts#outputTypesOfCatalog
@@ -107,6 +122,7 @@ proceduresOfCatalog: build/index.d.ts#proceduresOfCatalog
 refChoices: build/index.d.ts#refChoices
 removeJob: build/index.d.ts#removeJob
 renameJob: build/index.d.ts#renameJob
+schedulesOf: build/index.d.ts#schedulesOf
 scopeAt: build/index.d.ts#scopeAt
 setIn: build/index.d.ts#setIn
 setNeed: build/index.d.ts#setNeed
@@ -123,6 +139,7 @@ typeFits: build/index.d.ts#typeFits
 typeLabel: build/index.d.ts#typeLabel
 typeOfInput: build/index.d.ts#typeOfInput
 typeOfSchema: build/index.d.ts#typeOfSchema
+vexFormulas: build/index.d.ts#vexFormulas
 withCatalogs: build/index.d.ts#withCatalogs
 workflowCallCycles: build/index.d.ts#workflowCallCycles
 workflowDependents: build/index.d.ts#workflowDependents
@@ -202,6 +219,23 @@ interface CatalogField {
 ### build/index.d.ts#CatalogHashes
 type CatalogHashes = Partial<Record<(typeof CATALOG_NAMES)[number], string>>;
 
+### build/index.d.ts#CronHome
+interface CronHome<C = unknown> {
+  readonly parseCron: (text: string) => CronRead<C>;
+  readonly nextFire: (cron: C, after: number, options?: {
+    readonly zone?: string | undefined;
+  }) => number | undefined;
+}
+
+### build/index.d.ts#CronRead
+type CronRead<C> = {
+  readonly ok: true;
+  readonly cron: C;
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
+
 ### build/index.d.ts#EditResult
 type EditResult = {
   readonly ok: true;
@@ -213,6 +247,28 @@ type EditResult = {
 
 ### build/index.d.ts#FieldKind
 type FieldKind = "text" | "number" | "integer" | "boolean" | "choice" | "list" | "record" | "any";
+
+### build/index.d.ts#FormulaEngine
+interface FormulaEngine {
+  readonly name: string;
+  read(program: unknown): FormulaRead;
+}
+
+### build/index.d.ts#FormulaProgram
+interface FormulaProgram {
+  readonly reads?: readonly string[];
+  run(inputs: Readonly<Record<string, unknown>>): Result;
+}
+
+### build/index.d.ts#FormulaRead
+type FormulaRead = {
+  readonly ok: true;
+  readonly program: FormulaProgram;
+} | {
+  readonly ok: false;
+  readonly reason: string;
+  readonly place?: readonly Key$2[];
+};
 
 ### build/index.d.ts#InputCheck
 interface InputCheck {
@@ -249,6 +305,15 @@ export declare const MANIFEST_FORMAT = "procedures.manifest/1";
 
 ### build/index.d.ts#MAX_WAIT_SECONDS
 export declare const MAX_WAIT_SECONDS = 2147483;
+
+### build/index.d.ts#NextFires
+type NextFires = {
+  readonly ok: true;
+  readonly times: readonly number[];
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
 
 ### build/index.d.ts#OPERATIONS
 export declare const OPERATIONS: Readonly<Record<OperationId, OperationSpec>>;
@@ -499,6 +564,9 @@ export declare const SAMPLE_WORKFLOW: {
   };
 };
 
+### build/index.d.ts#SCHEDULE_ZONE
+export declare const SCHEDULE_ZONE = "UTC";
+
 ### build/index.d.ts#STARTED_RUN
 export declare const STARTED_RUN: ValueType;
 
@@ -507,6 +575,12 @@ export declare const STARTS_FORMAT = "workflow.starts/1";
 
 ### build/index.d.ts#STARTS_LIMIT
 export declare const STARTS_LIMIT = 5e3;
+
+### build/index.d.ts#ScheduleProblem
+interface ScheduleProblem {
+  readonly trigger: WorkflowTrigger;
+  readonly why: string;
+}
 
 ### build/index.d.ts#SecretRef
 interface SecretRef {
@@ -558,6 +632,26 @@ type ValueType = {
   readonly open: boolean;
 };
 
+### build/index.d.ts#VexModule
+interface VexModule<Expr, Domain, Space> {
+  fromDocument(doc: unknown, domains?: readonly Domain[]): VexResult<Expr>;
+  compile(source: Expr, options?: {
+    readonly domains?: readonly Domain[];
+  }): {
+    run(options: {
+      readonly space: Space;
+      readonly origin: string;
+    }): VexResult<unknown>;
+  };
+  deps(source: Expr): readonly {
+    readonly path: readonly unknown[];
+  }[];
+  isVexList(value: unknown): boolean;
+  readonly space: {
+    record(records: Readonly<Record<string, unknown>>): Space;
+  };
+}
+
 ### build/index.d.ts#WORKFLOW_FORMAT
 export declare const WORKFLOW_FORMAT = "workflow/1";
 
@@ -587,6 +681,7 @@ interface WorkflowCallOptions {
 ### build/index.d.ts#WorkflowCheckOptions
 interface WorkflowCheckOptions {
   readonly machine?: Machine;
+  readonly formulas?: readonly FormulaEngine[];
   readonly access?: Access;
   readonly procedures?: Readonly<Record<string, ProcedureInfo>>;
   readonly hosts?: readonly string[];
@@ -627,6 +722,15 @@ interface WorkflowGraphOptions {
   readonly outputs?: boolean;
 }
 
+### build/index.d.ts#WorkflowGroup
+interface WorkflowGroup {
+  readonly id: string;
+  readonly name?: string;
+  readonly jobs: readonly string[];
+  readonly needs: readonly string[];
+  readonly repeat: Readonly<Record<string, unknown>>;
+}
+
 ### build/index.d.ts#WorkflowIssue
 interface WorkflowIssue {
   readonly level: "error" | "warning";
@@ -640,6 +744,7 @@ interface WorkflowNode {
   readonly id: string;
   readonly kind: "trigger" | "job" | "step" | "output";
   readonly job?: string;
+  readonly group?: string;
   readonly label: string;
   readonly at: readonly Key$2[];
 }
@@ -675,12 +780,21 @@ type WorkflowProcedureResult = {
   readonly problems: readonly string[];
 };
 
+### build/index.d.ts#WorkflowSchedule
+interface WorkflowSchedule<C = unknown> {
+  readonly trigger: WorkflowTrigger;
+  readonly text: string;
+  readonly zone: string;
+  readonly cron: C;
+}
+
 ### build/index.d.ts#WorkflowScope
 interface WorkflowScope {
   readonly names: ReadonlySet<string>;
   readonly steps?: ReadonlySet<string>;
   readonly needs?: ReadonlySet<string>;
   readonly matrix?: ReadonlySet<string> | "any" | undefined;
+  readonly jobs?: ReadonlySet<string>;
   readonly pass?: ReadonlySet<string>;
 }
 
@@ -757,6 +871,9 @@ export declare function expandMatrix(axes: Readonly<Record<string, unknown>>, in
 ### build/index.d.ts#fieldsOfSchema
 export declare function fieldsOfSchema(schema: unknown): readonly CatalogField[];
 
+### build/index.d.ts#formulaLanguage
+export declare function formulaLanguage(...engines: readonly FormulaEngine[]): Language;
+
 ### build/index.d.ts#freeId
 export declare function freeId(taken: Iterable<string>, base: string): string;
 
@@ -765,6 +882,12 @@ export declare function getIn(doc: unknown, at: readonly Key$1[]): unknown;
 
 ### build/index.d.ts#grantsUnknown
 export declare function grantsUnknown(catalog: Catalog): readonly CatalogEntry[];
+
+### build/index.d.ts#groupOfJobs
+export declare function groupOfJobs(doc: unknown): ReadonlyMap<string, WorkflowGroup>;
+
+### build/index.d.ts#groupsOf
+export declare function groupsOf(doc: unknown): readonly WorkflowGroup[];
 
 ### build/index.d.ts#inputProblems
 export declare function inputProblems(info: ProcedureInfo | undefined, inputs: unknown, computed?: readonly (readonly Key$2[])[]): InputCheck;
@@ -794,6 +917,9 @@ export declare function moveStep(doc: unknown, job: string, from: number, to: nu
 
 ### build/index.d.ts#newGeneralWorkflow
 export declare function newGeneralWorkflow(catalog: Catalog): unknown;
+
+### build/index.d.ts#nextFires
+export declare function nextFires<C>(home: CronHome<C>, text: string, zone: string | undefined, after: number, count: number): NextFires;
 
 ### build/index.d.ts#outputChoices
 export declare function outputChoices(doc: unknown, at: readonly Key$1[], catalog?: Catalog): OutputChoice[];
@@ -826,6 +952,12 @@ export declare function removeJob(doc: unknown, id: string): unknown;
 
 ### build/index.d.ts#renameJob
 export declare function renameJob(doc: unknown, from: string, to: string): EditResult;
+
+### build/index.d.ts#schedulesOf
+export declare function schedulesOf<C>(doc: unknown, home: CronHome<C>): {
+  readonly schedules: readonly WorkflowSchedule<C>[];
+  readonly problems: readonly ScheduleProblem[];
+};
 
 ### build/index.d.ts#scopeAt
 export declare function scopeAt(doc: unknown, at: readonly Key$2[]): WorkflowScope | undefined;
@@ -874,6 +1006,9 @@ export declare function typeOfInput(declaration: unknown): ValueType;
 
 ### build/index.d.ts#typeOfSchema
 export declare function typeOfSchema(schema: unknown, depth?: number): ValueType;
+
+### build/index.d.ts#vexFormulas
+export declare function vexFormulas<Expr, Domain, Space>(vex: VexModule<Expr, Domain, Space>, domains: readonly Domain[]): FormulaEngine;
 
 ### build/index.d.ts#withCatalogs
 export declare function withCatalogs(doc: unknown, hashes: CatalogHashes): unknown;

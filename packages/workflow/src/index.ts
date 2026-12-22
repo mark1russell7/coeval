@@ -1,5 +1,6 @@
 export { WORKFLOW_FORMAT, WORKFLOW_WORLD } from "./world.ts";
 export { type SecretRef, WORKFLOW_LANGUAGE, WORKFLOW_OPS, WORKFLOW_VERSION, expandMatrix, isSecretRef, workflowMachine, workflowMachineWith } from "./language.ts";
+export { type FormulaEngine, type FormulaProgram, type FormulaRead, type VexModule, formulaLanguage, vexFormulas } from "./formula.ts";
 export {
   type Access,
   type AccessAnswer,

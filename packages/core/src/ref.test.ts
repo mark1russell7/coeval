@@ -24,6 +24,7 @@ import {
   reference,
   resolve,
 } from "./index.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
  * The standard evaluator `ref.resolve` (D133). The plan compiles its path. The function `TODAY` is the form before
@@ -195,8 +196,8 @@ describe("the compiled form of ref.resolve", () => {
 
   it("[PLAN.PATH-STD-AGREES] generated documents give the same result, the same reads and the agreement of each tier", () => {
     let references = 0;
-    for (let seed = 1; seed <= 300; seed += 1) {
-      const doc = generate(STD_MACHINE.world, { seed, names: Object.keys(NAMES), maxSize: 12 }) as Json;
+    for (let seed = 1; seed <= scaled(300); seed += 1) {
+      const doc = generate(STD_MACHINE.world, { seed: seedAt(seed), names: Object.keys(NAMES), maxSize: 12 }) as Json;
       const ctx = CONTEXTS[seed % CONTEXTS.length] as Context;
       if (JSON.stringify(doc).includes('"ref"')) references += 1;
       expect(comparable(planned(STD_MACHINE, doc, ctx)), `seed ${seed}`).toEqual(comparable(planned(INTERPRETED, doc, ctx)));

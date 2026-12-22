@@ -17,6 +17,7 @@ import {
   replayProblemText,
 } from "./versions.ts";
 import { type Change, type Doc, docArb, type Problem, records, stepsOf } from "./versions.test-support.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 /** The checkpoints of a list of documents: one after each `every` versions. */
 const checkpointsOf = <D>(docs: readonly D[], every: number): DocAt<D>[] =>
@@ -41,7 +42,7 @@ const historyArb = fc.record({ docs: fc.array(docArb, { minLength: 1, maxLength:
 
 describe("the replay from a checkpoint", () => {
   it("[VER.CHECKPOINT] a replay from a checkpoint gives the same document as the full replay", () => {
-    const inputs = fc.sample(historyArb, { seed: 20261221, numRuns: 300 });
+    const inputs = fc.sample(historyArb, { seed: seedAt(20261221), numRuns: scaled(300) });
     const versionOf = (at: number, docs: readonly Doc[]): number => at % (docs.length + 1);
     const result = behaviorCheck(
       ({ docs, every, at }: (typeof inputs)[number]) => replayAt(records, stepsOf(docs), versionOf(at, docs), checkpointsOf(docs, every)),
@@ -64,7 +65,7 @@ describe("the replay from a checkpoint", () => {
         expect(applied()).toBe(docs.length - from);
         expect(applied()).toBeLessThan(every);
       }),
-      { seed: 20261221, numRuns: 300 },
+      { seed: seedAt(20261221), numRuns: scaled(300) },
     );
   });
 
@@ -115,7 +116,7 @@ describe("the drift of a checkpoint", () => {
         const wrong = { version, doc: other };
         expect(checkpointDrift(records, stepsOf(docs), wrong, [...checkpoints, wrong])).toEqual(ok(records.diff(docs.at(-1)!, other)));
       }),
-      { seed: 20261221, numRuns: 150 },
+      { seed: seedAt(20261221), numRuns: scaled(150) },
     );
   });
 

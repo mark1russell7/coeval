@@ -63,6 +63,23 @@ view(); // removes the view
 - A click on a job shows its steps. A click on a step shows the inputs and the outcome of each call, and the output of the step.
 - The slider and the buttons replay the record from its start. **Follow the end** shows each new entry of a live run.
 
+## The starters
+
+The entry `@mark1russell7/workflow-github/starters` gives the starter workflows of the gallery as plain data. It imports nothing, so a host with a canvas of its own loads no builder.
+
+```js
+import { STARTERS, openBlanks } from "@mark1russell7/workflow-github/starters";
+
+const starter = STARTERS.find((one) => one.id === "docker-image");
+starter.source; // { kind: "github", text }, or { kind: "general", doc }
+openBlanks(doc, starter.blanks); // each blank that the document still has, with its first place
+```
+
+- A blank is a mark text in angle brackets, for example `<image>`. `marksIn` gives each place of one mark, and `blankPlaces` gives the places of all the blanks.
+- A mark in the source text that an import keeps is not a place to fill.
+- The document of a general starter is shared data. A host makes a copy before an edit.
+- `startersByTask` gives the starters in the groups of the gallery.
+
 ## The catalog components
 
 The entry `@mark1russell7/workflow-github/catalog` gives the builder and the run view as components of the catalog of `@mark1russell7/splay`. Each part has a component record and a mount function. The entry `@mark1russell7/workflow-github/catalog/records` has the records alone, with no React.

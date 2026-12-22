@@ -2,7 +2,7 @@ import { getIn } from "@mark1russell7/workflow";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
 import type { Operation } from "@mark1russell7/workflow";
 import type { NextFiresPort } from "./NextStarts.tsx";
-import type { StarterBlank } from "./starters.ts";
+import type { StarterBlank } from "../starters.ts";
 
 /** The mode of a saved workflow: a general workflow calls procedures, a GitHub workflow uses actions and scripts. */
 export type SavedMode = "general" | "github";

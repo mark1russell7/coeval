@@ -22,6 +22,7 @@ import {
   typesOf,
 } from "./index.ts";
 import { sharedCopy } from "./evaluate.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 /* The folds of closed pure parts (K13, D43). */
 
@@ -539,8 +540,8 @@ describe("the names that the host declares fixed", () => {
     };
     const contexts = [makeContext(fixedNames), makeContext({ ...fixedNames, a: deepFreeze({ x: 9, list: [8] }) }), makeContext({ b: "two" })];
     let fewer = 0;
-    for (let index = 0; index < 300; index += 1) {
-      const doc = formula(random(9_000_000 + index), 4);
+    for (let index = 0; index < scaled(300); index += 1) {
+      const doc = formula(random(seedAt(9_000_000, index)), 4);
       const fixed = prepare(machine, doc, { fixed: { names: fixedNames } });
       const plain = prepare(machine, doc);
       for (const ctx of contexts) {

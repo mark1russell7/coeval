@@ -51,9 +51,16 @@ export class GroupRun {
   begun: number | undefined;
   /** The last pass that the record of before this resume has. */
   readonly recorded: number;
+  private readonly paused: (since: number) => number;
 
-  constructor(group: WorkflowGroup, entries: readonly RunEntry[]) {
+  /**
+   * @param group - The group of the document.
+   * @param entries - The entries of the record before this resume.
+   * @param paused - The time in doubt after a time, in milliseconds. It does not count for the time limit `within`.
+   */
+  constructor(group: WorkflowGroup, entries: readonly RunEntry[], paused: (since: number) => number) {
     this.group = group;
+    this.paused = paused;
     let recorded = 0;
     for (const entry of entries) {
       const at = passOfKey(instanceOf(entry) ?? "");
@@ -79,7 +86,9 @@ export class GroupRun {
   /** The wall time at the end of the time limit `within`. */
   end(now: number): number | undefined {
     const within = this.time("within");
-    return within === undefined ? undefined : (this.begun ?? now) + within;
+    if (within === undefined) return undefined;
+    const from = this.begun ?? now;
+    return from + this.paused(from) + within;
   }
 
   /** The jobs of the current pass that did not succeed and were not skipped. */
@@ -89,9 +98,9 @@ export class GroupRun {
 }
 
 /** This function gives the state of each group of a document, by the id of each of its jobs. */
-export function groupRuns(doc: unknown, entries: readonly RunEntry[]): ReadonlyMap<string, GroupRun> {
+export function groupRuns(doc: unknown, entries: readonly RunEntry[], paused: (since: number) => number = () => 0): ReadonlyMap<string, GroupRun> {
   return new Map(groupsOf(doc).flatMap((group) => {
-    const state = new GroupRun(group, entries);
+    const state = new GroupRun(group, entries, paused);
     return group.jobs.map((job) => [job, state] as const);
   }));
 }

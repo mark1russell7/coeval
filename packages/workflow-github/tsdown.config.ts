@@ -2,11 +2,11 @@ import { defineConfig } from "tsdown";
 
 // The build of the package for npm in build/. The workspace uses the source.
 // vite.builder.config.ts builds the module of the entry /builder first, and it empties the folder. Thus no part of this build empties it.
-// The first part is the main entry and the records of the entry /catalog (plain data, no React): ES modules and their declarations.
+// The first part is the main entry and two entries of plain data with no React: the records of /catalog, and /starters: ES modules and their declarations.
 // The second and the third part give only the declarations of the entries /builder and /catalog. vite.catalog.config.ts builds the module of /catalog.
 export default defineConfig([
   {
-    entry: { index: "src/index.ts", "catalog-records": "src/catalog/records.ts" },
+    entry: { index: "src/index.ts", "catalog-records": "src/catalog/records.ts", starters: "src/starters.ts" },
     outDir: "build",
     format: "esm",
     platform: "neutral",
