@@ -7784,3 +7784,33 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A timer for each schedule. Rejected. A period loop needs no plan after a change of a document, and a late tick loses nothing.
 
 **SemVer.** `@mark1russell7/workflow`, `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: new exports and one optional prop. Before 1.0.0, a feature is a PATCH.
+
+## D361 (2026-12-22): a named group of jobs repeats as one unit, each pass has its own job instances, and the needs keep no cycle
+
+**Context.** D254 gave the repeat of a step and rejected an edge back to an earlier job. Row W49 asks for the loop over several jobs, for example a writer and a critic that repeat until the critic accepts.
+
+**The decision.**
+
+- A workflow gets the optional field `groups`: a map from the id of a group to `{ jobs, repeat, name }`. The rule `repeat` has the fields of D254.
+- The group runs as one unit. It starts after each need of its jobs that is outside the group. Each pass runs each job one time, in the order of the needs.
+- The expressions `until` and `carry` read `inputs`, the results of the jobs of the group as `jobs`, and `pass`. A job of the group reads `pass.number` and `pass.carry`.
+- A job after the group reads the outputs of the last pass. When the group fails, each of its jobs fails with the reason, thus no job after it runs.
+- A job that fails in a pass ends the group. A job that its condition skips does not.
+- The repeat of one job is a group with one job.
+- The check gives `group-cycle` when the parts need each other in a cycle, with each group as one part. Thus a job between two jobs of a group is in the group too.
+- The check also gives `group-id`, `group-empty`, `group-job`, `group-job-twice` and `ref-group`.
+- The record: a job in a pass is the instance `job#n`, and its steps are `job#n/step`. The entry `pass` has the id of the group. At the end, each job gets its `job-end` with its plain id. Thus the outputs, the needs and a replay read a job as before.
+- A resume reads each recorded pass and does not evaluate its rule again. The limits `repeatPasses` and 10,000 bytes of carry are the limits of D254.
+- Each pass of a job has its own span, with the id of the group and the number of the pass. The failure of a group is an event of the span of the run.
+- The run graph has `groups`, and `passes` for each repeated step and each job of a group.
+- The GitHub mode refuses a group with `github-repeat`.
+
+**Limits.** A group has no condition of its own: the conditions of its jobs do that work. A group is not in a group.
+
+**Alternatives.**
+
+- A field `group` in each job, and the rule at one of them. Rejected. The rule then has no clear place, and a rename of a job can lose it.
+- A new entry kind for the end of a group. Rejected. The end of each job and the last entry `pass` tell the same facts, and an old reader stays correct.
+- A run of its own for each pass. Rejected. The run budget then counts each pass, and one record no longer holds the whole run.
+
+**SemVer.** The three packages `workflow`, `workflow-runner` and `workflow-github` get PATCH: an optional field, new exports and optional fields of the graph. The kinds of the record entries do not change.

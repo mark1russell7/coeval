@@ -21,10 +21,12 @@ export {
 } from "./engine.ts";
 export {
   type JobFacts,
+  type PassRun,
   type RunEffect,
   type RunFold,
   type RunGraph,
   type RunGraphNode,
+  type RunGroup,
   type RunState,
   type RunSummary,
   type StepRun,

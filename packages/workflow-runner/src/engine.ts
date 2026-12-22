@@ -6,6 +6,7 @@ import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type ProcedureInfo, checkWorkflow, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
+import { type GroupRun, type JobEnd, type JobUnit, groupRuns, passKey, passOfKey } from "./job-groups.ts";
 import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts";
 import { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
 import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, inSpan, isError, jobSpan, runSpan, stepSpan } from "./telemetry.ts";
@@ -392,7 +393,7 @@ type LeaseEntry = RunEntry & { readonly type: "lease" };
 /** The entry that ends one pass of a repeated step. */
 type PassEntry = RunEntry & { readonly type: "pass" };
 
-/** This function gives the job id of a step instance: `build`, `build[a1b2]` and `build/test#2` all give `build`. */
+/** This function gives the job instance of a step instance: `build`, `build[a1b2]` and `build/test#2` all give `build`. A pass of a group stays: `draft#2/write` gives `draft#2`. */
 function jobOfInstance(instance: string): string {
   return /^[^/[]*/.exec(instance)?.[0] ?? instance;
 }
@@ -899,8 +900,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     private readonly lost = new AbortController();
     private readonly event: unknown;
     private readonly doc: unknown;
-    /** The count of the passes of the repeated steps of the run that started, for the limit `repeatPasses`. */
+    /** The count of the passes of the repeated steps and groups of the run that started, for the limit `repeatPasses`. */
     private passCount: number;
+    /** The groups of jobs that repeat, by the id of each of their jobs. */
+    private readonly groups: ReadonlyMap<string, GroupRun>;
 
     private readonly id: string;
     private readonly first: RunEntry & { readonly type: "start" };
@@ -923,8 +926,9 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       for (const entry of entries) if (entry.type === "transition" && entry.machine === "workflow.run") state = entry.to;
       this.runState = state;
       this.event = eventValueOf(first.trigger);
-      // A job id and a step id have no `#`, thus only the instance of a pass has one.
-      this.passCount = [...prior.states.keys()].filter((instance) => instance.includes("#")).length;
+      // A job id and a step id have no `#`, thus only the instance of a pass has one. A pass of a step has it at its end.
+      this.groups = groupRuns(this.doc, entries);
+      this.passCount = [...prior.states.keys()].filter((instance) => /#\d+$/.test(instance)).length + [...new Set(this.groups.values())].reduce((sum, group) => sum + group.recorded, 0);
       // The status of the run comes from its record too: a job that failed before a stop, and a step that a refusal or a doubt ended.
       this.failed = [...prior.jobs.values()].some((end) => !RESULTS_GOOD.has(end.status));
       for (const end of prior.steps.values()) this.stopBy(end.status, readRecord(end.value)?.["why"]);
@@ -968,7 +972,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
      */
     private async workflowOutputs(done: ReadonlyMap<string, { readonly status: StepStatus; readonly outputs?: unknown }>): Promise<Readonly<Record<string, unknown>> | string> {
       const jobs: Record<string, unknown> = {};
-      for (const [id, end] of done) jobs[id] = { result: end.status, outputs: end.outputs ?? {} };
+      for (const [id, end] of done) if (passOfKey(id) === undefined) jobs[id] = { result: end.status, outputs: end.outputs ?? {} };
       try {
         return fieldsOrEmpty(options.redact(await this.terms(valueOf(this.doc)["outputs"], { inputs: this.first.inputs, jobs })));
       } catch (error) {
@@ -1129,23 +1133,52 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
       const jobs = fieldsOrEmpty(valueOf(this.doc)["jobs"]);
       const order = jobOrder(jobs) ?? [];
-      const done = new Map<string, { status: StepStatus; outputs: unknown }>();
+      const done = new Map<string, JobEnd>();
       const running = new Map<string, Promise<void>>();
-      const waiting = [...order];
+      const waiting: JobUnit[] = order.map((id) => {
+        const group = this.groups.get(id);
+        return group === undefined ? { key: id, job: id } : { key: passKey(id, 1), job: id, group, pass: 1 };
+      });
+      const run = <T>(key: string, work: Promise<T>, after: (value: T) => void): void => {
+        this.tasks += 1;
+        const task = work.then((value) => {
+          after(value);
+          running.delete(key);
+          this.tasks -= 1;
+        });
+        running.set(key, task);
+      };
+      /** The work after a pass of a group: the next pass, or the end of each job of the group. */
+      const turn = (group: GroupRun): void =>
+        run(group.group.id, this.turn(group, done), (again) => {
+          // The order of the needs stays, thus a pass runs its jobs as the first pass did.
+          if (again) waiting.push(...order.filter((id) => group.group.jobs.includes(id)).map((id) => ({ key: passKey(id, group.pass), job: id, group, pass: group.pass })));
+        });
       while (waiting.length > 0 || running.size > 0) {
-        for (const id of [...waiting]) {
+        for (const unit of [...waiting]) {
           if (running.size >= limits.jobs) break;
+          const { key, job: id, group } = unit;
+          if (!waiting.includes(unit)) continue;
+          if (group?.pass === 0) {
+            // A group starts as one unit, after all the needs of its jobs.
+            if (!group.group.needs.every((need) => done.has(need))) continue;
+            if (!this.open(group, done)) {
+              waiting.splice(0, waiting.length, ...waiting.filter((one) => one.group !== group));
+              turn(group);
+              continue;
+            }
+          }
           const needs = listOf(valueOf(jobs[id])["needs"]) as readonly string[];
-          if (!needs.every((need) => done.has(need))) continue;
-          waiting.splice(waiting.indexOf(id), 1);
-          this.tasks += 1;
-          const task = this.job(id, jobs[id], needs, done).then((end) => {
-            done.set(id, end);
-            running.delete(id);
-            this.tasks -= 1;
+          const ends = group === undefined ? done : new Map([...done, ...group.ends]);
+          if (!needs.every((need) => ends.has(need))) continue;
+          waiting.splice(waiting.indexOf(unit), 1);
+          run(key, this.job(unit, jobs[id], needs, ends), (end) => {
+            if (group === undefined) return void done.set(id, end);
+            group.ends.set(id, end);
+            if (group.ends.size === group.group.jobs.length) turn(group);
           });
-          running.set(id, task);
         }
+        if (running.size === 0 && waiting.length > 0) throw new Error(`The jobs ${waiting.map((unit) => unit.key).join(", ")} of the run ${this.id} cannot start.`);
         // A job that ended can leave only long waits: the check of a release comes after the start of the next jobs.
         this.idle();
         if (running.size > 0) await Promise.race(running.values());
@@ -1250,16 +1283,101 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return out;
     }
 
-    /** One job in its span. A job with a recorded end does no work, so it gets no span. */
-    private job(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<{ status: StepStatus; outputs: unknown }> {
-      const recorded = this.prior.jobs.get(id);
-      if (recorded !== undefined) return Promise.resolve({ status: recorded.status, outputs: recorded.outputs ?? {} });
-      const span = jobSpan(this.span, this.id, id);
-      return inSpan(span, () => this.jobBody(id, job, needs, done, span), ({ status }) => ({ status }));
+    /**
+     * This function starts a group of jobs at its first pass. It gives `false` when no pass starts: a need of the group did not succeed,
+     * or the run has no passes left.
+     */
+    private open(group: GroupRun, done: ReadonlyMap<string, JobEnd>): boolean {
+      if (this.halt !== undefined || group.group.needs.some((need) => done.get(need)?.status !== "succeeded")) return false;
+      group.begun ??= wall();
+      if (!this.countPass(group)) return false;
+      group.pass = 1;
+      return true;
     }
 
-    private async jobBody(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>, span: WorkflowSpan): Promise<{ status: StepStatus; outputs: unknown }> {
-      const end = async (status: StepStatus, outputs: unknown = {}): Promise<{ status: StepStatus; outputs: unknown }> => {
+    /** This function counts the next pass of a group. It gives `false` when the run has no passes left. A pass of the record counts already. */
+    private countPass(group: GroupRun): boolean {
+      if (group.pass < group.recorded) return true;
+      if (this.passCount >= limits.repeatPasses) return false;
+      this.passCount += 1;
+      return true;
+    }
+
+    /**
+     * This function ends a pass of a group (D361). It evaluates `until` and `carry` one time, and the entry `pass` with the id of
+     * the group keeps them for a resume. It gives `true` after the wait for the next pass. Else each job of the group gets
+     * its own end: the end of the last pass, or `failed` with the reason of the group. The jobs after the group read these ends.
+     */
+    private async turn(run: GroupRun, done: Map<string, JobEnd>): Promise<boolean> {
+      const { id, jobs, repeat } = run.group;
+      const close = async (endOf: (job: string) => JobEnd): Promise<false> => {
+        for (const job of jobs) {
+          const recorded = this.prior.jobs.get(job);
+          const end = recorded === undefined ? endOf(job) : { status: recorded.status, outputs: recorded.outputs ?? {} };
+          if (recorded === undefined) await this.write({ type: "job-end", instance: job, status: end.status, outputs: end.outputs, time: wall() });
+          done.set(job, end);
+        }
+        return false;
+      };
+      const own = (job: string): JobEnd => run.ends.get(job) ?? { status: "skipped", outputs: {} };
+      const fail = (why: string): Promise<false> => {
+        this.failed = true;
+        this.span.error("group", `The group ${id} failed. ${why}`);
+        return close(() => ({ status: "failed", outputs: { error: why } }));
+      };
+      const spent = `The run has no passes left. The limit repeatPasses is ${String(limits.repeatPasses)} passes for all the loops of one run.`;
+      if (this.halt !== undefined) return close((job) => (run.ends.has(job) ? own(job) : { status: "cancelled", outputs: {} }));
+      if (run.pass === 0) return run.group.needs.some((need) => done.get(need)?.status !== "succeeded") ? close(own) : fail(spent);
+      const n = run.pass;
+      const pass = `the pass ${String(n)}`;
+      let entry = this.prior.passes.get(id)?.get(n);
+      if (entry === undefined) {
+        const end = run.end(wall());
+        if (run.broken.length > 0) return fail(end !== undefined && wall() >= end ? `The time limit within of the group ended during ${pass}.` : `The job ${run.broken.join(", ")} failed in ${pass}.`);
+        const results = Object.fromEntries(jobs.map((job) => [job, { result: own(job).status, outputs: own(job).outputs }]));
+        const names = { inputs: this.first.inputs, jobs: results, pass: { number: n, carry: run.carry } };
+        let until: boolean;
+        let next: unknown = null;
+        try {
+          until = (await this.part(repeat["until"], names)) === true;
+          if (repeat["carry"] !== undefined) next = options.redact(await this.part(repeat["carry"], names)) ?? null;
+        } catch (error) {
+          if (!(error instanceof PartError)) throw error;
+          return fail(`The repeat rule failed after ${pass}: ${error.message}`);
+        }
+        const bytes = JSON.stringify(next).length;
+        if (bytes > CARRY_BYTES) return fail(`The carry of ${pass} has ${String(bytes)} bytes. The limit is ${String(CARRY_BYTES)}.`);
+        const every = run.time("every") ?? 0;
+        const due = !until && n < run.passes && every > 0 ? wall() + every : undefined;
+        entry = { type: "pass", instance: id, pass: n, until, ...(repeat["carry"] === undefined ? {} : { carry: next }), ...(due === undefined ? {} : { due }), time: wall() };
+        await this.write(entry);
+      }
+      if (entry.until) return close(own);
+      if (n >= run.passes) return fail(`The last pass ${String(n)} ended, and until is false.`);
+      run.carry = entry.carry ?? null;
+      const end = run.end(wall());
+      const next = `The time limit within of the group ended before the pass ${String(n + 1)}.`;
+      if (n >= run.recorded && end !== undefined && Math.max(entry.due ?? 0, wall()) >= end) return fail(next);
+      // The durable wait of a retry: a resume waits only the rest of the time.
+      if (entry.due !== undefined) await this.wait(entry.due - wall());
+      if (n >= run.recorded && end !== undefined && wall() >= end) return fail(next);
+      if (!this.countPass(run)) return fail(spent);
+      run.pass = n + 1;
+      run.ends = new Map();
+      return true;
+    }
+
+    /** One job in its span. A job with a recorded end does no work, so it gets no span. */
+    private job(unit: JobUnit, job: unknown, needs: readonly string[], done: ReadonlyMap<string, JobEnd>): Promise<JobEnd> {
+      const recorded = this.prior.jobs.get(unit.key);
+      if (recorded !== undefined) return Promise.resolve({ status: recorded.status, outputs: recorded.outputs ?? {} });
+      const span = jobSpan(this.span, this.id, unit.job, unit.group === undefined ? undefined : { group: unit.group.group.id, pass: unit.pass ?? 1 });
+      return inSpan(span, () => this.jobBody(unit, job, needs, done, span), ({ status }) => ({ status }));
+    }
+
+    private async jobBody(unit: JobUnit, job: unknown, needs: readonly string[], done: ReadonlyMap<string, JobEnd>, span: WorkflowSpan): Promise<JobEnd> {
+      const id = unit.key;
+      const end = async (status: StepStatus, outputs: unknown = {}): Promise<JobEnd> => {
         await this.write({ type: "job-end", instance: id, status, ...(outputs === undefined ? {} : { outputs }), time: wall() });
         return { status, outputs };
       };
@@ -1271,7 +1389,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       const inputs = this.first.inputs;
       try {
         const workflowEnv = await this.terms(valueOf(this.doc)["env"], { inputs });
-        const base = { inputs, needs: needNames };
+        // A job of a group reads the number of the pass and the carry of the pass before.
+        const base = { inputs, needs: needNames, ...(unit.group === undefined ? {} : { pass: { number: unit.pass ?? 1, carry: unit.group.carry } }) };
         if (j["if"] !== undefined && (await this.part(j["if"], { ...base, env: workflowEnv })) !== true) return end("skipped");
         let rows = this.prior.rows.get(id);
         if (rows === undefined && j["matrix"] !== undefined) {
@@ -1296,9 +1415,10 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         // The time limit of the job counts from its recorded start, also across a resume. Each step of the job ends by it.
         // The record keeps wall times, and the deadline is on the clock of the timers: the rest of the limit joins the two.
         const started = this.prior.jobStarts.get(id) ?? wall();
-        const deadline = typeof j["timeout"] === "number" ? options.clock.now() + Math.max(0, started + j["timeout"] * 1000 - wall()) : undefined;
+        const ends = [typeof j["timeout"] === "number" ? started + j["timeout"] * 1000 : undefined, unit.group?.end(wall())].filter((time): time is number => time !== undefined);
+        const deadline = ends.length > 0 ? options.clock.now() + Math.max(0, Math.min(...ends) - wall()) : undefined;
         for (const instance of instances) {
-          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline, { job: id, span });
+          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline, { job: unit.job, span });
           if (ended.status !== "succeeded") status = ended.status;
           outputs = ended.outputs;
         }
@@ -1467,7 +1587,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         }
         const first = { ...names, pass: { number: 1, carry: null } };
         const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], first)) };
-        const go = s["if"] === undefined ? !failedBefore : (await this.part(s["if"], { ...first, env })) === true;
+        // The condition reads the pass of the group of the job, when the job is in one. It reads no pass of the step.
+        const go = s["if"] === undefined ? !failedBefore : (await this.part(s["if"], { ...names, env })) === true;
         if (!go) {
           await this.stepMove(instance, state, "skip");
           return this.stepEnd(instance, "skipped");

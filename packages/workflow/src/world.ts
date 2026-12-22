@@ -85,6 +85,17 @@ const repeat: Shape = {
   closed: true,
 };
 
+/**
+ * One group of jobs that repeats as one unit (D361). `jobs` has the ids of the jobs. In `repeat`, the expressions read `inputs`,
+ * the results of the jobs of the group as `jobs`, and `pass`.
+ */
+const group: Shape = {
+  shape: "record",
+  fields: { name: text, jobs: { shape: "list", item: text }, repeat, layers: data },
+  required: ["jobs", "repeat"],
+  closed: true,
+};
+
 const step: Kind = {
   verbs: { eval: "workflow.step" },
   parts: {
@@ -148,6 +159,7 @@ const workflow: Kind = {
       secrets: data,
       env: terms,
       jobs: { shape: "map", item: node },
+      groups: { shape: "map", item: group },
       outputs: terms,
       layers: data,
       catalogs: data,
@@ -155,7 +167,7 @@ const workflow: Kind = {
     required: ["name", "workspace", "triggers", "jobs"],
     closed: true,
   },
-  summary: "A workflow: its triggers, its inputs, the names of its secrets, and its jobs. It belongs to one workspace.",
+  summary: "A workflow: its triggers, its inputs, the names of its secrets, its jobs, and the groups of jobs that repeat. It belongs to one workspace.",
 };
 
 /**

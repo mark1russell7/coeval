@@ -249,4 +249,10 @@ describe("the repeat of a step (D254)", () => {
     const errors = checkGitHub(doc).filter((issue) => issue.level === "error");
     expect(errors.map((issue) => [issue.code, issue.at.join("/")])).toEqual([["github-repeat", "value/jobs/a/value/steps/0/value/repeat"]]);
   });
+
+  it("refuses a group of jobs that repeats (D361)", () => {
+    const doc = fromGitHub("on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n").doc as any;
+    doc.value.groups = { loop: { jobs: ["a"], repeat: { until: { type: "lit", value: true } } } };
+    expect(checkGitHub(doc).filter((issue) => issue.level === "error").map((issue) => [issue.code, issue.at.join("/")])).toEqual([["github-repeat", "value/groups/loop"]]);
+  });
 });

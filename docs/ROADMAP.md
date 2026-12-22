@@ -445,9 +445,9 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W14 | A general mode of the builder: a step picks a procedure from the live catalog, and its inputs come from its schema. The YAML becomes one view | done (2026-12-05, D226) | W3, W4 |
 | W15 | Vex formulas in steps, conditions and inputs | later | W14 |
 | W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | done (2026-12-07, D243: the starter "Answer from your documents" calls `text.load`, `text.search` and `llm.complete`, and the builder shows it) | W4, W14 |
-| W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | in progress (D254: the field `repeat` of a step, with `until`, `passes`, `every`, `within` and `carry`. A job repeat is W49) | W4 |
+| W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | done (D254: the field `repeat` of a step. D361: the repeat of a group of jobs) | W4 |
 | W48 | The builder edits the field `repeat` of a step and shows the error `github-repeat` during an edit. The run view shows each pass | later | W17 |
-| W49 | A named group of jobs repeats until a condition. The group has no edge to an earlier job, thus the graph keeps no cycle | later | W17 |
+| W49 | A named group of jobs repeats until a condition. The group has no edge to an earlier job, thus the graph keeps no cycle | done (D361: the field `groups`, the check, the runner, the spans and the run graph) | W17 |
 | W50 | A byte limit for the record of each run, with a clear reason when a run meets it | later | W17 |
 | W51 | Bug: the time limit of a job counts from its start in each process, thus a resume gives a new full limit. It counts from the recorded start | done (2026-12-07: the runner reads the start of each job from the record, and a test resumes a job after its limit) | W4 |
 | W52 | The builder shows the reverse pick: each value of another job with its edits, the output nodes in the diagram and a group of the workflows of the workspace. The picker leaves out its own workflow | later | W30 |

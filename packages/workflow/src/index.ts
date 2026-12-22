@@ -53,6 +53,7 @@ export {
   workspaceDefaultOf,
   workspaceInputsOfSchema,
 } from "./catalog.ts";
+export { type WorkflowGroup, groupOfJobs, groupsOf } from "./groups.ts";
 export { type InputCheck, type InputProblem, inputProblems, knownInputs } from "./input-schema.ts";
 export { BASE_STARTS, STARTS_FORMAT, STARTS_LIMIT, type StartEntry, type StartKind, type Starts, startKey, startKeyOf, startsOf } from "./starts.ts";
 export { type CronHome, type CronRead, type NextFires, SCHEDULE_ZONE, type ScheduleProblem, type WorkflowSchedule, nextFires, schedulesOf } from "./schedule.ts";

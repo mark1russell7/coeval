@@ -64,6 +64,17 @@ export function setIn(doc: unknown, at: readonly Key[], value: unknown): unknown
 const jobsOf = (doc: unknown): Rec => recordOr(getIn(doc, ["value", "jobs"]));
 const needsOf = (job: unknown): string[] => listOr(getIn(job, ["value", "needs"])).filter((need): need is string => typeof need === "string");
 
+/** This function changes the job ids of each group of jobs. A group with no job goes, and so does an empty map of groups. */
+function withGroups(doc: unknown, change: (jobs: readonly unknown[]) => readonly unknown[]): unknown {
+  const groups = getIn(doc, ["value", "groups"]);
+  if (!isRecord(groups)) return doc;
+  const kept = Object.entries(groups).flatMap(([id, group]) => {
+    const jobs = change(listOr(getIn(group, ["jobs"])));
+    return jobs.length === 0 ? [] : [[id, setIn(group, ["jobs"], jobs)] as const];
+  });
+  return setIn(doc, ["value", "groups"], kept.length === 0 ? undefined : Object.fromEntries(kept));
+}
+
 /** This function gives a new id from a base that no key of a record has: `base`, `base-2`, `base-3` and on. */
 export function freeId(taken: Iterable<string>, base: string): string {
   const used = new Set(taken);
@@ -111,7 +122,7 @@ export function removeJob(doc: unknown, id: string): unknown {
     const needs = needsOf(job);
     if (needs.includes(id)) out = setIn(out, ["value", "jobs", other, "value", "needs"], needs.length === 1 ? undefined : needs.filter((need) => need !== id));
   }
-  return out;
+  return withGroups(out, (jobs) => jobs.filter((job) => job !== id));
 }
 
 /**
@@ -135,7 +146,8 @@ export function renameJob(doc: unknown, from: string, to: string): EditResult {
     const next = needs.includes(from) ? setIn(job, ["value", "needs"], needs.map((need) => (need === from ? to : need))) : job;
     renamed[id === from ? to : id] = next;
   }
-  return { ok: true, doc: renameRefs(setIn(doc, ["value", "jobs"], renamed), from, to) };
+  const grouped = withGroups(doc, (ids) => ids.map((id) => (id === from ? to : id)));
+  return { ok: true, doc: renameRefs(setIn(grouped, ["value", "jobs"], renamed), from, to) };
 }
 
 /** This function tells if a job reaches another job through the needs. */
@@ -301,7 +313,9 @@ export function refChoices(doc: unknown, at: readonly Key[], host: readonly RefC
   if (scope.names.has("needs") && scope.needs !== undefined) {
     for (const id of scope.needs) for (const name of Object.keys(recordOr(getIn(jobs[id], ["value", "outputs"])))) out.push(typed(outputType(id, name), "needs", "needs", id, "outputs", name));
   }
-  if (scope.names.has("jobs")) for (const [id, job] of Object.entries(jobs)) for (const name of Object.keys(recordOr(getIn(job, ["value", "outputs"])))) out.push(typed(outputType(id, name), "jobs", "jobs", id, "outputs", name));
+  // The rule of a group reads the results of its own jobs only.
+  const read = Object.entries(jobs).filter(([id]) => scope.jobs?.has(id) !== false);
+  if (scope.names.has("jobs")) for (const [id, job] of read) for (const name of Object.keys(recordOr(getIn(job, ["value", "outputs"])))) out.push(typed(outputType(id, name), "jobs", "jobs", id, "outputs", name));
   return [...out, ...host];
 }
 
@@ -372,7 +386,7 @@ export function outputChoices(doc: unknown, at: readonly Key[], catalog?: Catalo
   const outputType = outputTypeTable(doc, outputTypesOfCatalog(catalog));
   const out: OutputChoice[] = [];
   for (const [id, job] of Object.entries(jobs)) {
-    if (id === here || (here !== undefined && reaches(jobs, id, here))) continue;
+    if (id === here || (here !== undefined && reaches(jobs, id, here)) || scope.jobs?.has(id) === false) continue;
     const row: { lastRow?: true } = getIn(job, ["value", "matrix"]) === undefined ? {} : { lastRow: true };
     const need: readonly OutputEdit[] = here === undefined || needsOf(jobs[here]).includes(id) ? [] : [{ kind: "need", job: here, need: id }];
     const refOf = (name: string): string[] => (here === undefined ? ["jobs", id, "outputs", name] : ["needs", id, "outputs", name]);

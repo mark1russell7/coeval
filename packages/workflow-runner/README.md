@@ -150,6 +150,7 @@ workflow.run Build
 
 - A run is a child of the active span at `start`. The host does each call with the span of the step as the active span. Thus a child run is in the trace of its parent.
 - A child run in another process needs the trace context in the call. The transport of the host carries it.
+- Each pass of a group of jobs has its own job spans, with `workflow.group.id` and `workflow.group.pass`.
 - Each pass of a repeated step has a span below the span of the step. Each row of a matrix has its own `workflow.step.instance`.
 - Each error of a step is an event `exception` on its span, with the text after `redact` and the number of the try. The span is an error only when the step ends with an error.
 - The `start` entry keeps the `traceparent` of the first span of the run. A resume continues that trace, with `workflow.run.resumed` and a link to the span of its caller.

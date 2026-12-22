@@ -68,6 +68,29 @@ A job is `{ type: "job", value }`. It has `steps` in order, and `needs`: the ids
 
 A step is `{ type: "step", value }`. Its field `do` holds one call. A step can also have an `id`, a `name`, a condition `if`, `env`, a `retry` rule, a `timeout` and `continue` (the job continues after a failure of the step). A step that calls a workflow can have a `mode`.
 
+### Loops
+
+A step repeats with its field `repeat` (D254). A group of jobs repeats with the field `groups` of the workflow (D361):
+
+```json
+"groups": {
+  "review": {
+    "jobs": ["draft", "critic"],
+    "repeat": {
+      "until": { "type": "ref", "value": ["names", "jobs", "critic", "outputs", "accepted"] },
+      "carry": { "type": "ref", "value": ["names", "jobs", "critic", "outputs", "notes"] },
+      "passes": 5
+    }
+  }
+}
+```
+
+- `until` ends the loop when it gives `true`. `passes`, `every` and `within` are its limits, in passes and in seconds.
+- `carry` gives the value that the next pass reads as `pass.carry`. The first pass reads `null`.
+- A group starts after all the needs of its jobs. The jobs after the group read the outputs of the last pass.
+- The needs have no cycle, also with each group as one part. A job between two jobs of a group is in the group.
+- GitHub Actions has no loop, thus the GitHub mode refuses each repeat.
+
 ### Calls
 
 A call is a document of the namespace `procedure`. The keys after `procedure` are the path of the procedure:
