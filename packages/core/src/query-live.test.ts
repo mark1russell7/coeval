@@ -12,6 +12,7 @@ import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { scaled } from "./corpus.test-support.ts";
 import { documentArb, FIELDS, TABLES, tablesArb, VALUES } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
 import {
@@ -39,8 +40,8 @@ import {
 } from "./query.ts";
 import { SyncContext } from "./telemetry.test-support.ts";
 
-/** The seeds of the properties: `SEED=<n>` gives other seeds, and a failure prints its seed. */
-const SEEDS = seedsFrom(process.env["SEED"], [seedOf("query/1 live") | 0]);
+/** The seeds of the properties: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
+const SEEDS = seedsFrom(process.env["COEVAL_SEED"], [seedOf("query/1 live") | 0]);
 
 type Tables = ReadonlyMap<string, QueryTableData>;
 
@@ -72,7 +73,7 @@ const changeArb: fc.Arbitrary<QueryRowChange> = fc.record({ table: fc.constantFr
 const batchesArb = fc.array(fc.array(changeArb, { minLength: 1, maxLength: 4 }), { minLength: 1, maxLength: 8 });
 
 describe.each(SEEDS)("a live query, seed %i", (seed) => {
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns: number): void => fc.assert(property, { seed, numRuns });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns: number): void => fc.assert(property, { seed, numRuns: scaled(numRuns) });
 
   it("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change, and its patches rebuild it", () => {
     const seen = { incremental: 0, full: 0, stopped: 0 };
