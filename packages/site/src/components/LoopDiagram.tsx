@@ -233,7 +233,7 @@ function LoopDiagram() {
           })}
 
           <g>
-            <rect x="40" y="118" width="160" height="84" rx="6" style={{ fill: phase === "store" ? "var(--color-accent-wash)" : "var(--color-surface)", stroke: "var(--color-ink)" }} strokeWidth={phase === "store" ? 2.5 : 1.5} />
+            <rect x="40" y="118" width="160" height="84" rx="6" style={{ fill: phase === "store" ? "var(--ce-current-wash)" : "var(--color-surface)", stroke: phase === "store" ? "var(--ce-current)" : "var(--color-ink)" }} strokeWidth={phase === "store" ? 2.5 : 1.5} />
             <text x="120" y="146" textAnchor="middle" fontSize="15" fontWeight="700">
               Store
             </text>
@@ -246,7 +246,7 @@ function LoopDiagram() {
           </g>
 
           <g>
-            <rect x="520" y="118" width="160" height="84" rx="6" style={{ fill: phase === "view" ? "var(--color-accent-wash)" : "var(--color-surface)", stroke: "var(--color-ink)" }} strokeWidth={phase === "view" ? 2.5 : 1.5} />
+            <rect x="520" y="118" width="160" height="84" rx="6" style={{ fill: phase === "view" ? "var(--ce-current-wash)" : "var(--color-surface)", stroke: phase === "view" ? "var(--ce-current)" : "var(--color-ink)" }} strokeWidth={phase === "view" ? 2.5 : 1.5} />
             <text x="600" y="146" textAnchor="middle" fontSize="15" fontWeight="700">
               View
             </text>

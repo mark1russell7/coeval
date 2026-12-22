@@ -7827,3 +7827,22 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The server render has no boundary, thus an error there stops the build. That is correct for a static site.
 
 **SemVer.** The site is private. No export of a package changes.
+
+## D281: Four tokens for the states of a picture, and the accent only on controls
+
+**Context.** The accent blue marked eight things. It marked the rung that answers, the reached node, the current step and the computed cell. It also marked the winner of a merge, the replaced row, the selected row and the active card. The blue of the names was near it, at 3.3 units of OKLab in the dark theme. Two pages had a wrong page number in the glyph key, thus the key showed old glyphs as new.
+
+**Decision.** Each state has its own token and its own shape:
+
+- `--ce-answer` is ink with a solid border.
+- `--ce-current` is lime with a double ring or a bar.
+- `--ce-selected` is gray with a dashed outline around the item.
+- `--ce-reached` is the slate of a move, with a dashed border.
+
+The accent stays on links, buttons, the focus ring and the marks of the key. Thus blue in a picture is always a name. The versions diagram shows the author of a version by a shape. `lib/tokens.ts` gives each token one meaning, and the glyph key shows that list as a table. `lib/guide.ts` holds the order of the guide, and the sidebar and the key read it. The gallery has a document for `nearest`, and its text names a kind that has no document.
+
+**Alternatives.** One accent with a label for each state. A reader who looks at the color alone then cannot tell the states apart. A new hue for each state. Twelve hues are in use, and no fifth free hue stays 10 units from each of them in the two themes.
+
+**Limits.** The test keeps the four states and the names 10 units from each other token. It lets one old pair stay: the names and the capabilities in the dark theme, at 8.0. Other old pairs are near too, for example the event and the error in the dark theme, at 4.1. Their labels tell them apart. A card with the focus ring shows that ring in place of the outline of the selection.
+
+**SemVer.** The site is private. No export of a package changes.

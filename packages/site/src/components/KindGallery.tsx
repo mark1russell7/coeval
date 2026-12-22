@@ -15,7 +15,17 @@ const GROUPS: readonly { readonly title: string; readonly kinds: readonly string
   { title: "Kinds", kinds: ["kind"] },
 ];
 
-const EXAMPLES: Readonly<Record<string, Json>> = {
+/** A panel with a box in it. The box reads the width of the nearest panel with a computed step. */
+const NEAREST: Json = {
+  type: "panel",
+  value: {
+    width: 300,
+    children: { type: "list", value: [{ type: "box", value: { width: { type: "ref", value: ["self", { type: "nearest", value: { type: "panel" } }, "width"] } } }] },
+  },
+};
+
+/** One document for each kind of the gallery. A kind with no document gets the text of `noExample`. */
+export const EXAMPLES: Readonly<Record<string, Json>> = {
   number: { type: "number", value: 7 },
   text: { type: "text", value: "Notes" },
   bool: { type: "bool", value: false },
@@ -31,7 +41,16 @@ const EXAMPLES: Readonly<Record<string, Json>> = {
   pure: PURE,
   log: { type: "log", value: ["hello"] },
   write: EFFECTS,
+  nearest: NEAREST,
 };
+
+/** This function tells why the gallery has no document for a kind. The text names the kind. */
+export function noExample(name: string, kind: ReturnType<typeof kindNamed>): string {
+  if (kind === undefined) return `The world has no kind ${name}.`;
+  return kind.verbs["eval"] === undefined
+    ? `The kind ${name} has no evaluator, thus a document of it has no result. The ladder reads it as data.`
+    : `The gallery has no document of the kind ${name}.`;
+}
 
 /**
  * The gallery of kinds. Each kind of the world of the site is a document of type kind, and its view draws it. A
@@ -63,12 +82,9 @@ function KindGallery() {
             {kind !== undefined && <View doc={kindDoc(selected, kind)} />}
           </div>
           <div>
-            <p className="ce-panel-title">{example === undefined ? "A kind of kinds" : "A document of this kind, evaluated"}</p>
+            <p className="ce-panel-title">{example === undefined ? "No document of this kind" : "A document of this kind, evaluated"}</p>
             {example === undefined ? (
-              <p className="cv-small">
-                The kind <span className="ce-mono">kind</span> has a view and no evaluator. A kind is data that the ladder
-                reads.
-              </p>
+              <p className="cv-small">{noExample(selected, kind)}</p>
             ) : (
               <>
                 <div className="cv-picture">

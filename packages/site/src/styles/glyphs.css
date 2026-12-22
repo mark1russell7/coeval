@@ -120,7 +120,7 @@
   width: 1.05rem;
   height: 1.05rem;
   border-radius: 3px;
-  background: var(--color-accent);
+  background: var(--ce-answer);
   color: var(--color-surface);
   font-size: 0.65rem;
   font-style: normal;
@@ -148,10 +148,10 @@
 
 .cv-own {
   padding: 0 0.45rem;
-  border: 1.5px solid var(--color-accent);
+  border: 1.5px solid var(--ce-answer);
   border-radius: 4px;
-  background: var(--color-accent-wash);
-  color: var(--color-accent-strong);
+  background: var(--ce-answer-wash);
+  color: var(--ce-answer);
   font-size: 0.68rem;
   font-weight: 700;
   line-height: 1.2rem;
@@ -187,7 +187,7 @@
   border: 1.5px solid var(--ce-answer);
   border-radius: 999px;
   background: var(--color-surface);
-  color: var(--color-accent-strong);
+  color: var(--ce-answer);
   font-family: var(--font-mono);
   font-size: 0.74rem;
   font-weight: 700;
@@ -230,18 +230,18 @@
 }
 
 .cv-card[data-state="active"] {
-  border-color: var(--ce-answer);
+  border-color: var(--ce-current);
   border-style: dashed;
 }
 
 .cv-card[data-state="current"] {
-  border-color: var(--ce-answer);
-  box-shadow: 0 0 0 3px var(--ce-answer-wash), 0 0 0 4.5px var(--ce-answer);
+  border-color: var(--ce-current);
+  box-shadow: 0 0 0 3px var(--ce-current-wash), 0 0 0 4.5px var(--ce-current);
 }
 
 .cv-card[data-state="current"] > .cv-tab,
 .cv-card[data-state="active"] > .cv-tab {
-  border-color: var(--ce-answer);
+  border-color: var(--ce-current);
 }
 
 .cv-card[data-state="skipped"] {
@@ -249,8 +249,10 @@
   opacity: 0.5;
 }
 
+/* The outline goes around the double ring of the current card, thus a card can show the two states. */
 .cv-card[data-selected="true"] {
-  box-shadow: 0 0 0 3px var(--color-accent-wash), 0 0 0 4.5px var(--color-accent-strong);
+  outline: 2px dashed var(--ce-selected);
+  outline-offset: 6px;
 }
 
 /* The edge of the run side wins over the color of each state. */
@@ -601,7 +603,7 @@
 }
 
 .cv-shelf[data-state="answers"] .cv-shelf-letter {
-  background: var(--color-accent);
+  background: var(--ce-answer);
 }
 
 .cv-shelf-holds {
@@ -798,7 +800,8 @@
 }
 
 .cv-ways tr[data-chosen="true"] {
-  background: var(--color-accent-wash);
+  background: var(--ce-answer-wash);
+  box-shadow: inset 4px 0 0 var(--ce-answer);
 }
 
 .cv-ways td {
@@ -1108,6 +1111,83 @@
   line-height: 1.35;
 }
 
+.cv-key-table-title {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  border-top: 1px solid var(--color-rule);
+  font-weight: 700;
+}
+
+.cv-key-scroll {
+  overflow-x: auto;
+  padding: 0 var(--space-4) var(--space-4);
+}
+
+.cv-key-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.cv-key-scroll th,
+.cv-key-scroll td {
+  padding: 0.35rem 0.6rem 0.35rem 0;
+  border-bottom: 1px solid var(--color-rule);
+  text-align: left;
+  vertical-align: middle;
+}
+
+/* A sample of a token: its color in its shape. The table gives the color in --mark. */
+.cv-mark {
+  display: inline-block;
+  width: 1.9rem;
+  height: 1.1rem;
+  margin: 0.4rem;
+  border: 2px solid var(--mark);
+  border-radius: 4px;
+  background: var(--color-surface);
+}
+
+.cv-mark[data-mark="ring"] {
+  box-shadow: 0 0 0 2px var(--color-surface), 0 0 0 3.5px var(--mark);
+}
+
+.cv-mark[data-mark="outline"] {
+  border-color: var(--color-rule-strong);
+  outline: 2px dashed var(--mark);
+  outline-offset: 2px;
+}
+
+.cv-mark[data-mark="dashed"] {
+  border-style: dashed;
+}
+
+.cv-mark[data-mark="edge"] {
+  border-color: var(--color-rule-strong);
+  border-left: 5px solid var(--mark);
+}
+
+.cv-mark[data-mark="pill"] {
+  border-radius: 999px;
+}
+
+.cv-mark[data-mark="line-solid"],
+.cv-mark[data-mark="line-dotted"],
+.cv-mark[data-mark="line-dashed"] {
+  height: 0;
+  border: 0;
+  border-top: 3px solid var(--mark);
+  border-radius: 0;
+}
+
+.cv-mark[data-mark="line-dotted"] {
+  border-top-style: dotted;
+}
+
+.cv-mark[data-mark="line-dashed"] {
+  border-top-style: dashed;
+}
+
 .cv-key-badge {
   margin-left: 0.4rem;
   padding: 0 0.35rem;
@@ -1386,8 +1466,8 @@
 }
 
 .cv-hop[data-by="own"] .cv-hop-by {
-  background: var(--color-accent-wash);
-  color: var(--color-accent-strong);
+  background: var(--ce-answer-wash);
+  color: var(--ce-answer);
 }
 
 /* The rungs kind, step and default keep the neutral badge. Its text names the rung. */

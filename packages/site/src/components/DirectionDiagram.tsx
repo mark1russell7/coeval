@@ -93,7 +93,7 @@ function MovesTab() {
       </p>
       <ul className="ce-legend">
         <li>A green node with a thick border: the focus. It is self, where the path starts.</li>
-        <li>A blue node with a dashed border: a node that the path reaches.</li>
+        <li>A slate node with a dashed border: a node that the path reaches.</li>
         <li>A solid slate arrow: one hop of the kernel, with the text of its step.</li>
       </ul>
     </>

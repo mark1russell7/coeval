@@ -50,12 +50,12 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
     <svg className="ce-svg" viewBox={`0 0 ${String(WIDTH)} ${String(height)}`} role="group" aria-label={told}>
       <defs>
         <marker id="ce-versions-step" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-          <path d="M0 0 L10 5 L0 10 Z" style={{ fill: "var(--ce-answer)" }} />
+          <path d="M0 0 L10 5 L0 10 Z" style={{ fill: "var(--color-ink-secondary)" }} />
         </marker>
       </defs>
       <line x1={LEFT} y1={LINE_Y} x2={RIGHT} y2={LINE_Y} className="ce-edge" />
       {folded && (
-        <text x={LEFT + step / 2} y={LINE_Y + 5} textAnchor="middle" fontSize="16" style={{ fill: "var(--ce-move)" }}>
+        <text x={LEFT + step / 2} y={LINE_Y + 5} textAnchor="middle" fontSize="16" style={{ fill: "var(--color-ink-muted)" }}>
           …
         </text>
       )}
@@ -66,8 +66,8 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
         const count = state.versions[version - 1]?.changes.length ?? 0;
         return (
           <g key={`step-${String(version)}`} opacity={lit ? 1 : 0.25}>
-            <path d={`M ${String(from + 8)} ${String(LINE_Y - 10)} Q ${String((from + to) / 2)} ${String(LINE_Y - 40)} ${String(to - 8)} ${String(LINE_Y - 10)}`} fill="none" style={{ stroke: "var(--ce-answer)" }} strokeWidth="2" markerEnd="url(#ce-versions-step)" />
-            <text x={(from + to) / 2} y={LINE_Y - 30} textAnchor="middle" fontSize="12" style={{ fill: "var(--ce-answer)", fontFamily: "var(--font-mono)" }}>
+            <path d={`M ${String(from + 8)} ${String(LINE_Y - 10)} Q ${String((from + to) / 2)} ${String(LINE_Y - 40)} ${String(to - 8)} ${String(LINE_Y - 10)}`} fill="none" style={{ stroke: "var(--color-ink-secondary)" }} strokeWidth="2" markerEnd="url(#ce-versions-step)" />
+            <text x={(from + to) / 2} y={LINE_Y - 30} textAnchor="middle" fontSize="12" style={{ fill: "var(--color-ink-secondary)", fontFamily: "var(--font-mono)" }}>
               +{count}
             </text>
           </g>
@@ -75,12 +75,14 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
       })}
       {numbers.map((version) => {
         const x = xOf(version) ?? LEFT;
-        const by = version === 0 ? undefined : state.versions[version - 1]?.by;
-        const color = by === "another person" ? "var(--ce-world)" : by === "you" ? "var(--ce-names)" : "var(--ce-move)";
+        const other = version > 0 && state.versions[version - 1]?.by === "another person";
+        const size = version === chosen ? 9 : 7;
+        const look = { fill: version === 0 ? "var(--color-surface)" : "var(--color-ink-secondary)", stroke: "var(--color-ink-secondary)" };
         return (
           <g key={`dot-${String(version)}`} className="ce-node" role="button" tabIndex={0} aria-pressed={version === chosen} aria-label={`Replay to version ${String(version)}`} onClick={() => onChoose(version)} onKeyDown={key(version)} style={{ cursor: "pointer" }}>
             <circle cx={x} cy={LINE_Y} r="14" fill="transparent" />
-            <circle cx={x} cy={LINE_Y} r={version === chosen ? 9 : 7} style={{ fill: version === 0 ? "var(--color-surface)" : color, stroke: color }} strokeWidth={version === chosen ? 3 : 2} />
+            {other ? <rect x={x - size} y={LINE_Y - size} width={2 * size} height={2 * size} style={look} strokeWidth="2" /> : <circle cx={x} cy={LINE_Y} r={size} style={look} strokeWidth="2" />}
+            {version === chosen && <circle cx={x} cy={LINE_Y} r="13" style={{ fill: "none", stroke: "var(--ce-selected)" }} strokeWidth="2" strokeDasharray="5 3" />}
             <text x={x} y={LINE_Y + 26} textAnchor="middle" fontSize="13" fontWeight={version === head ? 700 : 400} style={{ fontFamily: "var(--font-mono)" }}>
               v{version}
             </text>
@@ -91,8 +93,8 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
         const x = xOf(state.read);
         return x === undefined ? null : (
           <g>
-            <path d={`M ${String(x)} ${String(LINE_Y + 34)} l -6 9 h 12 Z`} style={{ fill: "var(--ce-names)" }} />
-            <text x={x} y={LINE_Y + 58} textAnchor="middle" fontSize="12" style={{ fill: "var(--ce-names)" }}>
+            <path d={`M ${String(x)} ${String(LINE_Y + 34)} l -6 9 h 12 Z`} style={{ fill: "var(--color-ink-secondary)" }} />
+            <text x={x} y={LINE_Y + 58} textAnchor="middle" fontSize="12" style={{ fill: "var(--color-ink-secondary)" }}>
               you read
             </text>
           </g>
@@ -104,8 +106,8 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
           if (x === undefined) return null;
           return (
             <g>
-              <line x1={x} y1={LINE_Y - 12} x2={x} y2={22} style={{ stroke: "var(--ce-caps)" }} strokeWidth="2" strokeDasharray="3 3" />
-              <rect x={x - 16} y={6} width="32" height="18" rx="4" style={{ fill: "var(--ce-caps)" }} />
+              <line x1={x} y1={LINE_Y - 12} x2={x} y2={22} style={{ stroke: "var(--color-ink)" }} strokeWidth="2" strokeDasharray="3 3" />
+              <rect x={x - 16} y={6} width="32" height="18" rx="4" style={{ fill: "var(--color-ink)" }} />
               <text x={x} y={19} textAnchor="middle" fontSize="12" fontWeight="700" style={{ fill: "var(--color-surface)", fontFamily: "var(--font-mono)" }}>
                 p{proposal.number}
               </text>
@@ -281,7 +283,7 @@ function VersionsDiagram() {
         </section>
 
         {proposal !== undefined && (
-          <section aria-labelledby={`${id}-proposal`} style={{ borderInlineStart: "3px solid var(--ce-caps)", paddingInlineStart: "var(--space-3)" }}>
+          <section aria-labelledby={`${id}-proposal`} style={{ borderInlineStart: "3px double var(--color-ink)", paddingInlineStart: "var(--space-3)" }}>
             <h3 id={`${id}-proposal`} className="ce-bar-label" style={{ margin: "0 0 var(--space-2)" }}>
               Proposal {proposal.number}, on version {proposal.base}: keep or drop each change
             </h3>
@@ -310,7 +312,7 @@ function VersionsDiagram() {
       </div>
 
       <figcaption className="ce-caption">
-        Each dot is a version: <strong style={{ color: "var(--ce-names)" }}>yours</strong> or <strong style={{ color: "var(--ce-world)" }}>another person's</strong>. An arc is one apply of the changes of a version, with their count. The triangle marks the version that your draft read. A dashed line that ends at a bar is a <code>CONFLICT</code>: the head moved after the read.
+        A <strong>round dot</strong> is your version. A <strong>square</strong> is the version of another person. The dashed outline marks the version that you replay. An arc is one apply of the changes of a version, with their count. The triangle marks the version that your draft read. A dashed line that ends at a bar is a <code>CONFLICT</code>: the head moved after the read.
       </figcaption>
     </figure>
   );

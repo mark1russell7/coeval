@@ -27,8 +27,8 @@ function RowArrows({ row, index }: { readonly row: JournalRow; readonly index: n
   if (row.state === "not reached") {
     return (
       <g opacity="0.75">
-        <circle cx={LOG_X} cy={y + 11} r="4" style={{ fill: "none", stroke: "var(--ce-move)" }} strokeWidth="1.5" />
-        <text x={LOG_X + 12} y={y + 15} fontSize="13" style={{ fill: "var(--ce-move)" }}>not reached</text>
+        <circle cx={LOG_X} cy={y + 11} r="4" style={{ fill: "none", stroke: "var(--color-ink-muted)" }} strokeWidth="1.5" />
+        <text x={LOG_X + 12} y={y + 15} fontSize="13" style={{ fill: "var(--color-ink-muted)" }}>not reached</text>
       </g>
     );
   }
@@ -82,7 +82,7 @@ function Picture({ out, step, mode }: { readonly out: JournalRun; readonly step:
         );
       })}
       {mode === "replay" && (
-        <text x={HOST_X} y="46" textAnchor="middle" fontSize="13" style={{ fill: "var(--ce-move)" }}>no call</text>
+        <text x={HOST_X} y="46" textAnchor="middle" fontSize="13" style={{ fill: "var(--color-ink-muted)" }}>no call</text>
       )}
       {out.rows.slice(0, step).map((row, index) => (
         <RowArrows key={row.address} row={row} index={index} />

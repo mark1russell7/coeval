@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { STD_CAPS, typed, type Json } from "@mark1russell7/coeval";
 import Evaluated from "../glyphs/Evaluated.tsx";
 import ValueGlyph from "../glyphs/Value.tsx";
@@ -6,10 +6,12 @@ import { View } from "../glyphs/View.tsx";
 import { SealedPart } from "../glyphs/Panels.tsx";
 import { Port } from "../glyphs/Card.tsx";
 import { FlowKey } from "./TreeSvg.tsx";
+import { GUIDE, type GuidePage } from "../lib/guide.ts";
+import { TOKENS } from "../lib/tokens.ts";
 
 interface Entry {
   readonly id: string;
-  readonly page: number;
+  readonly page: GuidePage;
   readonly title: string;
   readonly glyph: () => ReactNode;
 }
@@ -30,37 +32,38 @@ function ArrowGlyph({ move }: { readonly move: boolean }) {
   );
 }
 
-const ENTRIES: readonly Entry[] = [
-  { id: "value", page: 1, title: "Data: a value without a type", glyph: () => <ValueGlyph value={42} size="large" /> },
-  { id: "card", page: 1, title: "A document: the tab is its type", glyph: () => <View doc={typed("number", 42)} /> },
+/** The glyphs of the key, each with the page that introduces it. */
+export const ENTRIES: readonly Entry[] = [
+  { id: "value", page: "documents", title: "Data: a value without a type", glyph: () => <ValueGlyph value={42} size="large" /> },
+  { id: "card", page: "documents", title: "A document: the tab is its type", glyph: () => <View doc={typed("number", 42)} /> },
   {
     id: "declared",
-    page: 1,
+    page: "documents",
     title: "A dashed tab: the container declares the type",
     glyph: () => <View doc={42} declaredType="number" />,
   },
   {
     id: "nested",
-    page: 1,
+    page: "documents",
     title: "Parts: a card inside a card",
     glyph: () => <View doc={typed("add", [1, 2])} />,
   },
-  { id: "kind", page: 2, title: "A kind: a document of type kind", glyph: () => <span className="cv-key-mini">kind</span> },
-  { id: "rung", page: 3, title: "A rung: own, kind or default", glyph: () => <span className="cv-key-rungs"><span>O</span><span>K</span><span>D</span></span> },
-  { id: "port", page: 4, title: "A port: the result of a document", glyph: () => <Port result={{ ok: true, value: 3 }} /> },
-  { id: "sealed", page: 4, title: "A sealed part: an evaluator cannot read it", glyph: () => <SealedPart partKey="0" /> },
+  { id: "kind", page: "kinds", title: "A kind: a document of type kind", glyph: () => <span className="cv-key-mini">kind</span> },
+  { id: "rung", page: "ladder", title: "A rung: own, kind or default", glyph: () => <span className="cv-key-rungs"><span>O</span><span>K</span><span>D</span></span> },
+  { id: "port", page: "evaluation", title: "A port: the result of a document", glyph: () => <Port result={{ ok: true, value: 3 }} /> },
+  { id: "sealed", page: "evaluation", title: "A sealed part: an evaluator cannot read it", glyph: () => <SealedPart partKey="0" /> },
   {
     id: "error",
-    page: 4,
+    page: "evaluation",
     title: "An error value, in a red port",
     glyph: () => <Port result={{ ok: false, error: { code: "#NAME?", reason: "The context has no name price." } }} />,
   },
-  { id: "name", page: 5, title: "A name tag: a binding for later steps", glyph: () => <View doc={typed("number", 3, { name: "a" })} /> },
-  { id: "ref", page: 5, title: "A reference: a path from a root of the context", glyph: () => <View doc={typed("ref", ["names", "a"])} /> },
-  { id: "ref-arrow", page: 5, title: "A dashed blue arrow: from a reference back to the card that gives its name", glyph: () => <ArrowGlyph move={false} /> },
+  { id: "name", page: "names", title: "A name tag: a binding for later steps", glyph: () => <View doc={typed("number", 3, { name: "a" })} /> },
+  { id: "ref", page: "names", title: "A reference: a path from a root of the context", glyph: () => <View doc={typed("ref", ["names", "a"])} /> },
+  { id: "ref-arrow", page: "names", title: "A dashed blue arrow: from a reference back to the card that gives its name", glyph: () => <ArrowGlyph move={false} /> },
   {
     id: "skipped",
-    page: 6,
+    page: "choices",
     title: "Not evaluated: a part that its parent did not need",
     glyph: () => (
       <Evaluated doc={typed("if", { test: typed("bool", true), then: typed("text", "yes"), else: typed("text", "no") })} />
@@ -68,13 +71,13 @@ const ENTRIES: readonly Entry[] = [
   },
   {
     id: "run",
-    page: 7,
+    page: "effects",
     title: "The run side: a magenta edge, and an effect",
     glyph: () => <Evaluated doc={typed("log", ["hi"]) as Json} caps={STD_CAPS} />,
   },
   {
     id: "ticket",
-    page: 7,
+    page: "effects",
     title: "An effect: a numbered ticket in the world",
     glyph: () => (
       <span className="cv-ticket">
@@ -84,10 +87,10 @@ const ENTRIES: readonly Entry[] = [
       </span>
     ),
   },
-  { id: "cap", page: 7, title: "A capability: an effect that a term can cause", glyph: () => <span className="cv-cap-chip">log</span> },
+  { id: "cap", page: "effects", title: "A capability: an effect that a term can cause", glyph: () => <span className="cv-cap-chip">log</span> },
   {
     id: "roots",
-    page: 9,
+    page: "paths",
     title: "The five roots of a context: each path starts at one",
     glyph: () => (
       <span className="cv-roots">
@@ -102,14 +105,14 @@ const ENTRIES: readonly Entry[] = [
   },
   {
     id: "step",
-    page: 9,
+    page: "paths",
     title: "A computed step: a document with its own kind",
     glyph: () => <View doc={typed("ref", ["self", typed("nearest", { type: "panel" }), "width"])} />,
   },
-  { id: "move-arrow", page: 9, title: "A solid slate arrow: one move of a path, with the text of its step", glyph: () => <ArrowGlyph move /> },
+  { id: "move-arrow", page: "paths", title: "A solid slate arrow: one move of a path, with the text of its step", glyph: () => <ArrowGlyph move /> },
   {
     id: "collapse",
-    page: 9,
+    page: "paths",
     title: "A dashed rung: the walk follows a reference to its target (collapse)",
     glyph: () => (
       <span className="cv-hop-by" data-by="collapse">
@@ -117,27 +120,28 @@ const ENTRIES: readonly Entry[] = [
       </span>
     ),
   },
-  { id: "flow-down", page: 10, title: "An orange solid arrow: data and the box go down a tree", glyph: () => <FlowKey flow="down" /> },
-  { id: "flow-up", page: 10, title: "A teal dotted arrow: a size or an event goes up a tree", glyph: () => <FlowKey flow="up" /> },
-  { id: "flow-side", page: 10, title: "A fuchsia dashed arrow: a reference goes sideways, to another branch", glyph: () => <FlowKey flow="side" /> },
+  { id: "flow-down", page: "direction", title: "An orange solid arrow: data and the box go down a tree", glyph: () => <FlowKey flow="down" /> },
+  { id: "flow-up", page: "direction", title: "A teal dotted arrow: a size or an event goes up a tree", glyph: () => <FlowKey flow="up" /> },
+  { id: "flow-side", page: "direction", title: "A fuchsia dashed arrow: a reference goes sideways, to another branch", glyph: () => <FlowKey flow="side" /> },
 ];
 
 /** The props of the glyph key. */
 export interface GlyphKeyProps {
-  /** The number of the page in the order of the guide. The key shows each glyph up to this page. */
-  readonly page: number;
+  /** The page of the guide. The key shows each glyph that this page or a page before it in the sidebar introduces. */
+  readonly page: GuidePage;
 }
 
 /**
  * The key of the visual grammar. Each page of the guide adds glyphs. The key shows each glyph that the guide has
  * introduced, and it marks the glyphs that are new on this page. Each glyph is drawn by the same code as the
- * pictures.
+ * pictures. A table gives the meaning of each color.
  */
 export default function GlyphKey({ page }: GlyphKeyProps) {
-  const shown = ENTRIES.filter((entry) => entry.page <= page);
+  const place = GUIDE.indexOf(page);
+  const shown = ENTRIES.filter((entry) => GUIDE.indexOf(entry.page) <= place);
   const fresh = shown.filter((entry) => entry.page === page).length;
   return (
-    <details className="cv-key not-content" open={page <= 2}>
+    <details className="cv-key not-content" open={place <= GUIDE.indexOf("kinds")}>
       <summary>
         The glyphs so far: {shown.length}
         {fresh > 0 && <span className="cv-key-new-count">, {fresh} new on this page</span>}
@@ -153,6 +157,29 @@ export default function GlyphKey({ page }: GlyphKeyProps) {
           </li>
         ))}
       </ul>
+      <p className="cv-key-table-title">Each color has one meaning</p>
+      <div className="cv-key-scroll" role="region" aria-label="The colors and their meanings" tabIndex={0}>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Mark</th>
+              <th scope="col">Color and shape</th>
+              <th scope="col">Meaning</th>
+            </tr>
+          </thead>
+          <tbody>
+            {TOKENS.map((entry) => (
+              <tr key={entry.token} data-token={entry.token}>
+                <td>
+                  <span className="cv-mark" data-mark={entry.mark} style={{ "--mark": `var(${entry.token})` } as CSSProperties} aria-hidden="true" />
+                </td>
+                <th scope="row">{entry.look}</th>
+                <td>{entry.meaning}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </details>
   );
 }

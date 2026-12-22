@@ -64,7 +64,7 @@ function Operators({ id, used }: { readonly id: ProfileId; readonly used: Readon
           {operators.map((op) => {
             const on = used.has(op.kind);
             return (
-              <tr key={`${op.symbol} ${op.fixity}`} data-used={on ? "true" : undefined} style={on ? { background: "var(--ce-answer-wash)", fontWeight: 700 } : undefined}>
+              <tr key={`${op.symbol} ${op.fixity}`} data-used={on ? "true" : undefined} style={on ? { background: "var(--color-surface-sunken)", fontWeight: 700 } : undefined}>
                 <td className="ce-mono">
                   {on && <span aria-label="used by the text">▸ </span>}
                   {op.symbol}
