@@ -26,7 +26,7 @@ import { applySpan } from "./query-telemetry.ts";
 export type IncrementalFit = { readonly ok: true } | { readonly ok: false; readonly part: string };
 
 /** One change of a row of a table: the new row, or no row for a removed row. */
-export interface QueryRowChange {
+export interface IncrementalRowChange {
   readonly id: string;
   readonly row: QueryRow | undefined;
 }
@@ -44,7 +44,7 @@ export interface IncrementalQuery {
    * The plan keeps the row objects, so do not change a row in place. Give a new row.
    * After a stop at a limit, the next call computes the result again from all the rows of the plan.
    */
-  readonly apply: (changes: ReadonlyMap<string, readonly QueryRowChange[]>, limits?: QueryLimits) => QueryResult;
+  readonly apply: (changes: ReadonlyMap<string, readonly IncrementalRowChange[]>, limits?: QueryLimits) => QueryResult;
 }
 
 /** The answer of `startIncremental`: the plan, the part of the query that does not fit, or the problems of the document. */
@@ -72,7 +72,7 @@ export function incrementalFit(query: QueryDocument): IncrementalFit {
  * This function gives the changes from the kept rows of a table to its current rows. They are the new rows, the changed rows and the removed rows.
  * A row with equal values is not a change. For two rows with one id, the last one applies.
  */
-export function rowChangesOf(before: ReadonlyMap<string, QueryRow>, after: readonly QueryRow[]): QueryRowChange[] {
+export function rowChangesOf(before: ReadonlyMap<string, QueryRow>, after: readonly QueryRow[]): IncrementalRowChange[] {
   const current = new Map(after.map((row) => [row.id, row]));
   const changed = [...current.values()].filter((row) => {
     const old = before.get(row.id);
@@ -270,7 +270,7 @@ class Plan implements IncrementalQuery {
     return this.source.get(table) ?? new Map();
   }
 
-  apply(changes: ReadonlyMap<string, readonly QueryRowChange[]>, limits: QueryLimits = {}): QueryResult {
+  apply(changes: ReadonlyMap<string, readonly IncrementalRowChange[]>, limits: QueryLimits = {}): QueryResult {
     const span = applySpan();
     try {
       const full = this.stale;

@@ -68,6 +68,29 @@ A job is `{ type: "job", value }`. It has `steps` in order, and `needs`: the ids
 
 A step is `{ type: "step", value }`. Its field `do` holds one call. A step can also have an `id`, a `name`, a condition `if`, `env`, a `retry` rule, a `timeout` and `continue` (the job continues after a failure of the step). A step that calls a workflow can have a `mode`.
 
+### Loops
+
+A step repeats with its field `repeat` (D254). A group of jobs repeats with the field `groups` of the workflow (D361):
+
+```json
+"groups": {
+  "review": {
+    "jobs": ["draft", "critic"],
+    "repeat": {
+      "until": { "type": "ref", "value": ["names", "jobs", "critic", "outputs", "accepted"] },
+      "carry": { "type": "ref", "value": ["names", "jobs", "critic", "outputs", "notes"] },
+      "passes": 5
+    }
+  }
+}
+```
+
+- `until` ends the loop when it gives `true`. `passes`, `every` and `within` are its limits, in passes and in seconds.
+- `carry` gives the value that the next pass reads as `pass.carry`. The first pass reads `null`.
+- A group starts after all the needs of its jobs. The jobs after the group read the outputs of the last pass.
+- The needs have no cycle, also with each group as one part. A job between two jobs of a group is in the group.
+- GitHub Actions has no loop, thus the GitHub mode refuses each repeat.
+
 ### Calls
 
 A call is a document of the namespace `procedure`. The keys after `procedure` are the path of the procedure:
@@ -191,8 +214,11 @@ The page holds only its view. The rules are in the packages (D224):
 - The picker groups the procedures by package. Its search reads all the entries and shows the first 8 matches.
 - An entry of a manifest can name its package and its host. With the prop `hosts`, a step of a procedure of another host gets the warning `procedure-host`.
 - A start shows the fields of its kind. A schedule has a cron line and a time zone. An event has its types. An event or a feed has a condition `when`. A click or a call has a summary.
-- The builder does not check a cron line. The schedule model of the home of schedules gives that check and the next times (W21).
-- The run rules of a job or a step are in a folded part: the time limit, the matrix, the retry rule and `continue`.
+- With the prop `nextFires`, a schedule shows its next three starts in its own zone, or the reason that it has none (D360). Without the prop, the builder does not check a cron line.
+- The run rules of a job or a step are in a folded part. It has the time limit, the matrix, the retry rule, the repeat rule and `continue`.
+- The tray of a value offers the values of the other jobs and of the workflows of the workspace. Each one tells what the pick adds before a person takes it.
+- The part "Loops of jobs" makes a group of jobs that repeats. Its buttons put a job in the group or take it out.
+- The run view shows each pass of a loop with its status, its time and the answer of its condition.
 
 ### Script injection
 

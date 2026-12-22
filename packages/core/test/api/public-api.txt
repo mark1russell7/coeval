@@ -513,6 +513,13 @@ JOIN_KINDS: build/query.d.ts#JOIN_KINDS
 type JoinKind: build/query.d.ts#JoinKind
 LINK_SIDES: build/query.d.ts#LINK_SIDES
 type LinkSide: build/query.d.ts#LinkSide
+type LiveChange: build/query.d.ts#LiveChange
+type LiveMode: build/query.d.ts#LiveMode
+type LivePatch: build/query.d.ts#LivePatch
+type LiveQuery: build/query.d.ts#LiveQuery
+type LiveQueryOptions: build/query.d.ts#LiveQueryOptions
+type LiveQueryStart: build/query.d.ts#LiveQueryStart
+type LiveRow: build/query.d.ts#LiveRow
 MAX_QUERY_DEPTH: build/query.d.ts#MAX_QUERY_DEPTH
 MAX_QUERY_PARTS: build/query.d.ts#MAX_QUERY_PARTS
 MAX_QUERY_ROWS: build/query.d.ts#MAX_QUERY_ROWS
@@ -530,8 +537,14 @@ QUERY_APPLY_SPAN: build/query.d.ts#QUERY_APPLY_SPAN
 QUERY_ATTRIBUTES: build/query.d.ts#QUERY_ATTRIBUTES
 QUERY_COLUMN_TYPES: build/query.d.ts#QUERY_COLUMN_TYPES
 QUERY_COMPILE_SPAN: build/query.d.ts#QUERY_COMPILE_SPAN
+QUERY_EXPLAIN_DURATION: build/query.d.ts#QUERY_EXPLAIN_DURATION
+QUERY_EXPLAIN_FAILURE_EVENT: build/query.d.ts#QUERY_EXPLAIN_FAILURE_EVENT
+QUERY_EXPLAIN_SPAN: build/query.d.ts#QUERY_EXPLAIN_SPAN
 QUERY_FORMAT: build/query.d.ts#QUERY_FORMAT
 QUERY_LIST_TYPE: build/query.d.ts#QUERY_LIST_TYPE
+QUERY_LIVE_DURATION: build/query.d.ts#QUERY_LIVE_DURATION
+QUERY_LIVE_FAILURE_EVENT: build/query.d.ts#QUERY_LIVE_FAILURE_EVENT
+QUERY_LIVE_SPAN: build/query.d.ts#QUERY_LIVE_SPAN
 QUERY_NAMES_DURATION: build/query.d.ts#QUERY_NAMES_DURATION
 QUERY_NAMES_FAILURE_EVENT: build/query.d.ts#QUERY_NAMES_FAILURE_EVENT
 QUERY_SCHEMA: build/query.d.ts#QUERY_SCHEMA
@@ -552,6 +565,7 @@ type QueryExpression: build/query.d.ts#QueryExpression
 type QueryField: build/query.d.ts#QueryField
 type QueryFilter: build/query.d.ts#QueryFilter
 type QueryGroup: build/query.d.ts#QueryGroup
+type QueryIndex: build/query.d.ts#QueryIndex
 type QueryJoin: build/query.d.ts#QueryJoin
 type QueryLimits: build/query.d.ts#QueryLimits
 type QueryLink: build/query.d.ts#QueryLink
@@ -588,9 +602,15 @@ SET_OPERATIONS: build/query.d.ts#SET_OPERATIONS
 STORED_QUERY_SCHEMA: build/query.d.ts#STORED_QUERY_SCHEMA
 type SetOperation: build/query.d.ts#SetOperation
 type SqliteLimits: build/query.d.ts#SqliteLimits
+type SqliteExplanation: build/query.d.ts#SqliteExplanation
 type SqliteNames: build/query.d.ts#SqliteNames
 type SqliteParameter: build/query.d.ts#SqliteParameter
+type SqlitePlanFacts: build/query.d.ts#SqlitePlanFacts
+type SqlitePlanRow: build/query.d.ts#SqlitePlanRow
 type SqliteQuery: build/query.d.ts#SqliteQuery
+type SqliteSource: build/query.d.ts#SqliteSource
+type SqliteStep: build/query.d.ts#SqliteStep
+type SqliteStepKind: build/query.d.ts#SqliteStepKind
 type SqliteTableNames: build/query.d.ts#SqliteTableNames
 type StoredQuery: build/query.d.ts#StoredQuery
 type StoredQueryBody: build/query.d.ts#StoredQueryBody
@@ -600,17 +620,21 @@ type TextPlace: build/query.d.ts#TextPlace
 type TotalFunction: build/query.d.ts#TotalFunction
 WINDOW_FUNCTIONS: build/query.d.ts#WINDOW_FUNCTIONS
 type WindowFunction: build/query.d.ts#WindowFunction
+applyLivePatch: build/query.d.ts#applyLivePatch
 bindProgram: build/query.d.ts#bindProgram
 bindQuery: build/query.d.ts#bindQuery
 checkCypher: build/query.d.ts#checkCypher
 checkQuery: build/query.d.ts#checkQuery
 compileSqlite: build/query.d.ts#compileSqlite
+crossingsOf: build/query.d.ts#crossingsOf
 evaluateQuery: build/query.d.ts#evaluateQuery
 expandQuery: build/query.d.ts#expandQuery
 incrementalFit: build/query.d.ts#incrementalFit
+explainSqlite: build/query.d.ts#explainSqlite
 isCellOf: build/query.d.ts#isCellOf
 joinOfLink: build/query.d.ts#joinOfLink
 linksOfQuery: build/query.d.ts#linksOfQuery
+liveQuery: build/query.d.ts#liveQuery
 nameProgram: build/query.d.ts#nameProgram
 nameQuery: build/query.d.ts#nameQuery
 nearNames: build/query.d.ts#nearNames
@@ -629,6 +653,9 @@ sqliteCellOf: build/query.d.ts#sqliteCellOf
 sqliteListOf: build/query.d.ts#sqliteListOf
 sqliteStopOf: build/query.d.ts#sqliteStopOf
 startIncremental: build/query.d.ts#startIncremental
+sqliteIndexName: build/query.d.ts#sqliteIndexName
+sqliteIndexText: build/query.d.ts#sqliteIndexText
+sqlitePlanText: build/query.d.ts#sqlitePlanText
 tablesOfCatalog: build/query.d.ts#tablesOfCatalog
 tablesOfQuery: build/query.d.ts#tablesOfQuery
 
@@ -2194,6 +2221,69 @@ export declare const LINK_SIDES: readonly ["left", "right"];
 ### build/query.d.ts#LinkSide
 type LinkSide = (typeof LINK_SIDES)[number];
 
+### build/query.d.ts#LiveChange
+type LiveChange = ({
+  readonly ok: true;
+  readonly mode: LiveMode;
+} & LivePatch) | {
+  readonly ok: false;
+  readonly mode: "full";
+  readonly problems: readonly QueryProblem[];
+  readonly stopped?: QueryStop | undefined;
+};
+
+### build/query.d.ts#LiveMode
+type LiveMode = "incremental" | "full" | "skipped";
+
+### build/query.d.ts#LivePatch
+interface LivePatch {
+  readonly removed: readonly {
+    readonly key: string;
+    readonly at: number;
+  }[];
+  readonly inserted: readonly (LiveRow & {
+    readonly at: number;
+  })[];
+}
+
+### build/query.d.ts#LiveQuery
+declare class LiveQuery {
+  readonly columns: readonly QueryColumn[];
+  readonly fullPart: "distinct" | "sets" | undefined;
+  constructor(checked: {
+    readonly query: QueryDocument;
+    readonly columns: readonly QueryColumn[];
+    readonly sources: readonly (readonly string[])[];
+  }, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, options: LiveQueryOptions);
+  get position(): number | undefined;
+  rows(): readonly LiveRow[];
+  result(): QueryResult;
+  apply(changes: readonly QueryRowChange[], position?: number): LiveChange;
+  start(): LiveChange;
+}
+
+### build/query.d.ts#LiveQueryOptions
+interface LiveQueryOptions {
+  readonly limits?: QueryLimits | undefined;
+  readonly rowOrder?: "arrival" | "id" | undefined;
+  readonly position?: number | undefined;
+}
+
+### build/query.d.ts#LiveQueryStart
+type LiveQueryStart = {
+  readonly ok: true;
+  readonly live: LiveQuery;
+} | {
+  readonly ok: false;
+  readonly problems: readonly QueryProblem[];
+};
+
+### build/query.d.ts#LiveRow
+interface LiveRow {
+  readonly key: string;
+  readonly row: Readonly<Record<string, QueryCell | null>>;
+}
+
 ### build/query.d.ts#MAX_QUERY_DEPTH
 export declare const MAX_QUERY_DEPTH: number;
 
@@ -2279,6 +2369,8 @@ export declare const QUERY_ATTRIBUTES: {
   readonly full: "coeval.query.full";
   readonly operation: "coeval.query.operation";
   readonly steps: "coeval.query.steps";
+  readonly mode: "coeval.query.mode";
+  readonly rowsChanged: "coeval.query.rows_changed";
   readonly parameters: "coeval.query.parameters";
   readonly system: "db.system.name";
   readonly error: "error.type";
@@ -2290,11 +2382,28 @@ export declare const QUERY_COLUMN_TYPES: readonly ["text", "number", "date", "ye
 ### build/query.d.ts#QUERY_COMPILE_SPAN
 export declare const QUERY_COMPILE_SPAN = "coeval.query.compile";
 
+### build/query.d.ts#QUERY_EXPLAIN_DURATION
+export declare const QUERY_EXPLAIN_DURATION = "coeval.query.explain.duration";
+
+### build/query.d.ts#QUERY_EXPLAIN_FAILURE_EVENT
+export declare const QUERY_EXPLAIN_FAILURE_EVENT = "coeval.query.explain.failure";
+
+### build/query.d.ts#QUERY_EXPLAIN_SPAN
+export declare const QUERY_EXPLAIN_SPAN = "coeval.query.explain";
+
 ### build/query.d.ts#QUERY_FORMAT
 export declare const QUERY_FORMAT = "query/1";
 
 ### build/query.d.ts#QUERY_LIST_TYPE
 export declare const QUERY_LIST_TYPE = "list";
+### build/query.d.ts#QUERY_LIVE_DURATION
+export declare const QUERY_LIVE_DURATION = "coeval.query.live.duration";
+
+### build/query.d.ts#QUERY_LIVE_FAILURE_EVENT
+export declare const QUERY_LIVE_FAILURE_EVENT = "coeval.query.live.failure";
+
+### build/query.d.ts#QUERY_LIVE_SPAN
+export declare const QUERY_LIVE_SPAN = "coeval.query.live";
 
 ### build/query.d.ts#QUERY_NAMES_DURATION
 export declare const QUERY_NAMES_DURATION = "coeval.query.names.duration";
@@ -2426,6 +2535,12 @@ interface QueryGroup {
   readonly having?: QueryFilter | undefined;
 }
 
+### build/query.d.ts#QueryIndex
+interface QueryIndex {
+  readonly table: string;
+  readonly columns: readonly string[];
+}
+
 ### build/query.d.ts#QueryJoin
 interface QueryJoin extends QueryTable {
   readonly kind?: JoinKind | undefined;
@@ -2506,6 +2621,9 @@ interface QueryRow {
 interface QueryRowChange {
   readonly id: string;
   readonly row: QueryRow | undefined;
+  readonly table: string;
+  readonly id: string;
+  readonly values?: Readonly<Record<string, unknown>> | undefined;
 }
 
 ### build/query.d.ts#QuerySelect
@@ -2628,6 +2746,11 @@ type SetOperation = (typeof SET_OPERATIONS)[number];
 ### build/query.d.ts#SqliteLimits
 interface SqliteLimits {
   readonly rows?: number | undefined;
+### build/query.d.ts#SqliteExplanation
+interface SqliteExplanation {
+  readonly steps: readonly SqliteStep[];
+  readonly whole: readonly string[];
+  readonly proposals: readonly QueryIndex[];
 }
 
 ### build/query.d.ts#SqliteNames
@@ -2636,12 +2759,45 @@ type SqliteNames = ReadonlyMap<string, SqliteTableNames>;
 ### build/query.d.ts#SqliteParameter
 type SqliteParameter = string | number;
 
+### build/query.d.ts#SqlitePlanFacts
+interface SqlitePlanFacts {
+  readonly indexes?: readonly QueryIndex[];
+  readonly rows?: ReadonlyMap<string, number>;
+  readonly statistics?: ReadonlyMap<string, string>;
+}
+
+### build/query.d.ts#SqlitePlanRow
+interface SqlitePlanRow {
+  readonly detail: string;
+}
+
 ### build/query.d.ts#SqliteQuery
 interface SqliteQuery {
   readonly text: string;
   readonly parameters: readonly SqliteParameter[];
   readonly columns: readonly QueryColumn[];
+  readonly sources: readonly SqliteSource[];
 }
+
+### build/query.d.ts#SqliteSource
+interface SqliteSource {
+  readonly name: string;
+  readonly table: string;
+  readonly filter: readonly string[];
+  readonly join: readonly string[];
+}
+
+### build/query.d.ts#SqliteStep
+interface SqliteStep {
+  readonly kind: SqliteStepKind;
+  readonly table?: string;
+  readonly index?: QueryIndex;
+  readonly rows?: number;
+  readonly text: string;
+}
+
+### build/query.d.ts#SqliteStepKind
+type SqliteStepKind = "scan" | "index-scan" | "search" | "own-index" | "sort";
 
 ### build/query.d.ts#SqliteTableNames
 interface SqliteTableNames {
@@ -2688,6 +2844,8 @@ export declare const WINDOW_FUNCTIONS: readonly ["rank", "sum", "lag"];
 
 ### build/query.d.ts#WindowFunction
 type WindowFunction = (typeof WINDOW_FUNCTIONS)[number];
+### build/query.d.ts#applyLivePatch
+export declare function applyLivePatch(rows: readonly LiveRow[], { removed, inserted }: LivePatch): LiveRow[];
 
 ### build/query.d.ts#bindProgram
 export declare function bindProgram(program: unknown, table: string, catalog: QueryCatalog): RespelledProgram;
@@ -2704,6 +2862,12 @@ export declare function checkQuery(value: unknown, tables: QueryTables, filters:
 ### build/query.d.ts#compileSqlite
 export declare function compileSqlite(value: unknown, tables: QueryTables, names: SqliteNames, filters: FilterLanguage, limits?: SqliteLimits): CompiledSqlite;
 
+### build/query.d.ts#crossingsOf
+export declare function crossingsOf({ removed, inserted }: LivePatch): {
+  readonly entered: readonly string[];
+  readonly left: readonly string[];
+};
+
 ### build/query.d.ts#evaluateQuery
 export declare function evaluateQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits?: QueryLimits): QueryResult;
 
@@ -2712,6 +2876,8 @@ export declare function expandQuery(value: unknown, catalog: QueryCatalog): Resp
 
 ### build/query.d.ts#incrementalFit
 export declare function incrementalFit(query: QueryDocument): IncrementalFit;
+### build/query.d.ts#explainSqlite
+export declare function explainSqlite(sql: SqliteQuery, plan: readonly SqlitePlanRow[], names: SqliteNames, facts?: SqlitePlanFacts): SqliteExplanation;
 
 ### build/query.d.ts#isCellOf
 export declare function isCellOf(type: QueryColumnType, value: unknown): value is QueryCell;
@@ -2721,6 +2887,9 @@ export declare function joinOfLink(link: QueryLink, as: string, kind?: JoinKind)
 
 ### build/query.d.ts#linksOfQuery
 export declare function linksOfQuery(query: QueryDocument, tables: QueryTables): QueryLink[];
+
+### build/query.d.ts#liveQuery
+export declare function liveQuery(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, options?: LiveQueryOptions): LiveQueryStart;
 
 ### build/query.d.ts#nameProgram
 export declare function nameProgram(program: unknown, table: string, catalog: QueryCatalog): RespelledProgram;
@@ -2775,6 +2944,14 @@ export declare function sqliteStopOf(error: unknown): QueryStop | undefined;
 
 ### build/query.d.ts#startIncremental
 export declare function startIncremental(value: unknown, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, limits?: QueryLimits): IncrementalStart;
+### build/query.d.ts#sqliteIndexName
+export declare function sqliteIndexName(index: QueryIndex, names: SqliteNames): string;
+
+### build/query.d.ts#sqliteIndexText
+export declare function sqliteIndexText(index: QueryIndex, names: SqliteNames): string;
+
+### build/query.d.ts#sqlitePlanText
+export declare function sqlitePlanText(sql: SqliteQuery): string;
 
 ### build/query.d.ts#tablesOfCatalog
 export declare function tablesOfCatalog(catalog: QueryCatalog, spelling: QuerySpelling): QueryTables;

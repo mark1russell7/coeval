@@ -10,10 +10,20 @@ type AccessAnswer: build/engine.chunk.d.ts#AccessAnswer
 type AccessRequest: build/engine.chunk.d.ts#AccessRequest
 BLOB_FIELDS: build/index.d.ts#BLOB_FIELDS
 BLOB_INLINE_BYTES: build/index.d.ts#BLOB_INLINE_BYTES
+BLOB_SWEEP_ATTRIBUTES: build/index.d.ts#BLOB_SWEEP_ATTRIBUTES
+BLOB_SWEEP_FAILURE_EVENT: build/index.d.ts#BLOB_SWEEP_FAILURE_EVENT
+BLOB_SWEEP_GRACE: build/index.d.ts#BLOB_SWEEP_GRACE
+BLOB_SWEEP_MAX: build/index.d.ts#BLOB_SWEEP_MAX
+BLOB_SWEEP_METRICS: build/index.d.ts#BLOB_SWEEP_METRICS
+BLOB_SWEEP_SPAN: build/index.d.ts#BLOB_SWEEP_SPAN
 BlobMissing: build/index.d.ts#BlobMissing
 type BlobRecordOptions: build/index.d.ts#BlobRecordOptions
 type BlobRef: build/index.d.ts#BlobRef
 type BlobRunStore: build/index.d.ts#BlobRunStore
+type BlobSweepOptions: build/index.d.ts#BlobSweepOptions
+type BlobSweepOutcome: build/index.d.ts#BlobSweepOutcome
+type BlobSweepReport: build/index.d.ts#BlobSweepReport
+type BlobSweepState: build/index.d.ts#BlobSweepState
 type CloseOptions: build/engine.chunk.d.ts#CloseOptions
 type CloseReport: build/engine.chunk.d.ts#CloseReport
 type EndEntry: build/record.chunk.d.ts#EndEntry
@@ -22,6 +32,7 @@ LEASE_ATTRIBUTES: build/index.d.ts#LEASE_ATTRIBUTES
 LEASE_EVENTS: build/index.d.ts#LEASE_EVENTS
 type LeaseEvent: build/index.d.ts#LeaseEvent
 type Outcome: build/record.chunk.d.ts#Outcome
+type PassRun: build/graph.d.ts#PassRun
 type ProcedureCall: build/engine.chunk.d.ts#ProcedureCall
 RECONCILE_ANSWERS: build/engine.chunk.d.ts#RECONCILE_ANSWERS
 RECONCILE_ATTRIBUTES: build/engine.chunk.d.ts#RECONCILE_ATTRIBUTES
@@ -46,6 +57,7 @@ type RunFacts: build/index.d.ts#RunFacts
 type RunFold: build/graph.d.ts#RunFold
 type RunGraph: build/graph.d.ts#RunGraph
 type RunGraphNode: build/graph.d.ts#RunGraphNode
+type RunGroup: build/graph.d.ts#RunGroup
 RunHeld: build/record.chunk.d.ts#RunHeld
 RunMoved: build/record.chunk.d.ts#RunMoved
 type RunOrigin: build/record.chunk.d.ts#RunOrigin
@@ -65,6 +77,9 @@ type SettleRequest: build/engine.chunk.d.ts#SettleRequest
 type StartRequest: build/engine.chunk.d.ts#StartRequest
 type StepRun: build/graph.d.ts#StepRun
 type StepStatus: build/record.chunk.d.ts#StepStatus
+type SweepBytes: build/index.d.ts#SweepBytes
+type SweepKeys: build/index.d.ts#SweepKeys
+type SweepRecords: build/index.d.ts#SweepRecords
 type TriggerEvent: build/record.chunk.d.ts#TriggerEvent
 type TriggerInputs: build/engine.chunk.d.ts#TriggerInputs
 WORKFLOW_ATTRIBUTES: build/engine.chunk.d.ts#WORKFLOW_ATTRIBUTES
@@ -91,22 +106,38 @@ runFactsOf: build/index.d.ts#runFactsOf
 runFold: build/graph.d.ts#runFold
 runGraph: build/graph.d.ts#runGraph
 runGraphOf: build/graph.d.ts#runGraphOf
+sweepBlobs: build/index.d.ts#sweepBlobs
 triggerInputs: build/engine.chunk.d.ts#triggerInputs
 workflowRunner: build/engine.chunk.d.ts#workflowRunner
 
 ## ./service (build/service.d.ts): names
 
+type MissedRule: build/service.d.ts#MissedRule
 OfferAnswer: build/service.d.ts#OfferAnswer
 RunQueue: build/service.d.ts#RunQueue
+SCHEDULE_ATTRIBUTES: build/service.d.ts#SCHEDULE_ATTRIBUTES
+SCHEDULE_FAILURE_EVENT: build/service.d.ts#SCHEDULE_FAILURE_EVENT
+SCHEDULE_LOOKBACK: build/service.d.ts#SCHEDULE_LOOKBACK
+SCHEDULE_METRICS: build/service.d.ts#SCHEDULE_METRICS
+SCHEDULE_SPAN: build/service.d.ts#SCHEDULE_SPAN
+type ScheduleOutcome: build/service.d.ts#ScheduleOutcome
+type ScheduledWorkflow: build/service.d.ts#ScheduledWorkflow
+type Scheduler: build/service.d.ts#Scheduler
+type SchedulerOptions: build/service.d.ts#SchedulerOptions
+type TickReport: build/service.d.ts#TickReport
 runQueue: build/service.d.ts#runQueue
+scheduleEvent: build/service.d.ts#scheduleEvent
+scheduler: build/service.d.ts#scheduler
 
 ## ./graph (build/graph.d.ts): names
 
 JobFacts: build/graph.d.ts#JobFacts
+PassRun: build/graph.d.ts#PassRun
 RunEffect: build/graph.d.ts#RunEffect
 RunFold: build/graph.d.ts#RunFold
 RunGraph: build/graph.d.ts#RunGraph
 RunGraphNode: build/graph.d.ts#RunGraphNode
+RunGroup: build/graph.d.ts#RunGroup
 RunState: build/graph.d.ts#RunState
 RunSummary: build/graph.d.ts#RunSummary
 StepRun: build/graph.d.ts#StepRun
@@ -285,6 +316,7 @@ interface RunnerLimits {
   readonly reconcileGrace?: number;
   readonly releaseWait?: number;
   readonly repeatPasses?: number;
+  readonly recordBytes?: number;
 }
 
 ### build/engine.chunk.d.ts#RunnerOptions
@@ -365,10 +397,13 @@ declare const WORKFLOW_ATTRIBUTES: {
   readonly instance: "workflow.step.instance";
   readonly tries: "workflow.step.tries";
   readonly pass: "workflow.step.pass";
+  readonly group: "workflow.group.id";
+  readonly groupPass: "workflow.group.pass";
   readonly doubts: "workflow.settle.doubts";
   readonly released: "workflow.close.released";
   readonly kept: "workflow.close.kept";
   readonly attempt: "workflow.step.try";
+  readonly recordBytes: "workflow.record.bytes";
   readonly error: "error.type";
 };
 
@@ -420,6 +455,18 @@ export interface JobFacts {
   readonly rows?: number;
 }
 
+### build/graph.d.ts#PassRun
+export interface PassRun {
+  readonly pass: number;
+  readonly state: RunState;
+  readonly status?: StepStatus;
+  readonly started?: number;
+  readonly ended?: number;
+  readonly value?: unknown;
+  readonly until?: boolean;
+  readonly due?: number;
+}
+
 ### build/graph.d.ts#RunEffect
 export interface RunEffect {
   readonly at: string;
@@ -447,6 +494,7 @@ export interface RunFold {
   };
   readonly steps: Readonly<Record<string, StepRun>>;
   readonly jobs: Readonly<Record<string, JobFacts>>;
+  readonly groups?: Readonly<Record<string, readonly PassRun[]>>;
 }
 
 ### build/graph.d.ts#RunGraph
@@ -455,6 +503,7 @@ export interface RunGraph {
   readonly nodes: readonly RunGraphNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly layers: readonly (readonly string[])[];
+  readonly groups?: readonly RunGroup[];
   readonly entries: number;
 }
 
@@ -467,6 +516,16 @@ export interface RunGraphNode extends WorkflowNode {
   readonly runs: readonly StepRun[];
   readonly outputs?: unknown;
   readonly rows?: number;
+  readonly passes?: readonly PassRun[];
+}
+
+### build/graph.d.ts#RunGroup
+export interface RunGroup {
+  readonly id: string;
+  readonly name?: string;
+  readonly jobs: readonly string[];
+  readonly state: RunState;
+  readonly passes: readonly PassRun[];
 }
 
 ### build/graph.d.ts#RunState
@@ -499,6 +558,8 @@ export interface StepRun {
   readonly effects: readonly RunEffect[];
   readonly value?: unknown;
   readonly pass?: number;
+  readonly passes?: readonly PassRun[];
+  readonly groupPass?: number;
 }
 
 ### build/graph.d.ts#foldRunEntry
@@ -522,6 +583,35 @@ export declare const BLOB_FIELDS: Readonly<Partial<Record<RunEntry["type"], read
 ### build/index.d.ts#BLOB_INLINE_BYTES
 export declare const BLOB_INLINE_BYTES: number;
 
+### build/index.d.ts#BLOB_SWEEP_ATTRIBUTES
+export declare const BLOB_SWEEP_ATTRIBUTES: {
+  readonly outcome: "coeval.workflow.blobs.sweep.outcome";
+  readonly blobs: "coeval.workflow.blobs.count";
+  readonly waiting: "coeval.workflow.blobs.waiting_count";
+  readonly removed: "coeval.workflow.blobs.removed_count";
+  readonly bytes: "coeval.workflow.blobs.removed_bytes";
+  readonly restored: "coeval.workflow.blobs.restored_count";
+  readonly missing: "coeval.workflow.blobs.missing_count";
+};
+
+### build/index.d.ts#BLOB_SWEEP_FAILURE_EVENT
+export declare const BLOB_SWEEP_FAILURE_EVENT = "coeval.workflow.blobs.sweep.failure";
+
+### build/index.d.ts#BLOB_SWEEP_GRACE
+export declare const BLOB_SWEEP_GRACE: number;
+
+### build/index.d.ts#BLOB_SWEEP_MAX
+export declare const BLOB_SWEEP_MAX = 100;
+
+### build/index.d.ts#BLOB_SWEEP_METRICS
+export declare const BLOB_SWEEP_METRICS: {
+  readonly duration: "coeval.workflow.blobs.sweep.duration";
+  readonly removed: "coeval.workflow.blobs.removed";
+};
+
+### build/index.d.ts#BLOB_SWEEP_SPAN
+export declare const BLOB_SWEEP_SPAN = "coeval.workflow.blobs.sweep";
+
 ### build/index.d.ts#BlobMissing
 export declare class BlobMissing extends Error {
   readonly run: string;
@@ -544,6 +634,35 @@ interface BlobRef {
 ### build/index.d.ts#BlobRunStore
 interface BlobRunStore extends RunStore {
   readonly stored: (run: string) => Promise<readonly RunEntry[]>;
+}
+
+### build/index.d.ts#BlobSweepOptions
+interface BlobSweepOptions {
+  readonly blobs: SweepKeys;
+  readonly bytes: SweepBytes;
+  readonly records: SweepRecords;
+  readonly state?: BlobSweepState;
+  readonly now: number;
+  readonly grace?: number;
+  readonly max?: number;
+}
+
+### build/index.d.ts#BlobSweepOutcome
+type BlobSweepOutcome = "ok" | "missing" | "error";
+
+### build/index.d.ts#BlobSweepReport
+interface BlobSweepReport {
+  readonly state: BlobSweepState;
+  readonly blobs: number;
+  readonly removed: readonly string[];
+  readonly bytes: number;
+  readonly restored: readonly string[];
+  readonly missing: readonly string[];
+}
+
+### build/index.d.ts#BlobSweepState
+interface BlobSweepState {
+  readonly orphans: Readonly<Record<string, number>>;
 }
 
 ### build/index.d.ts#LEASE_ATTRIBUTES
@@ -588,6 +707,7 @@ interface RunBlobs {
     readonly id: string;
   }>;
   readonly get: (id: string) => Promise<Uint8Array | undefined>;
+  readonly has?: (id: string) => Promise<boolean>;
 }
 
 ### build/index.d.ts#RunFacts
@@ -602,6 +722,25 @@ interface RunFacts {
 
 ### build/index.d.ts#STEP_MACHINE
 export declare const STEP_MACHINE: Machine;
+
+### build/index.d.ts#SweepBytes
+interface SweepBytes {
+  readonly get: (key: string) => Promise<Uint8Array | undefined>;
+  readonly put: (key: string, bytes: Uint8Array) => Promise<void>;
+  readonly delete: (key: string) => Promise<boolean>;
+}
+
+### build/index.d.ts#SweepKeys
+interface SweepKeys {
+  readonly blobKeys: () => AsyncIterable<string>;
+  readonly keyOf: (id: string) => Promise<string>;
+}
+
+### build/index.d.ts#SweepRecords
+interface SweepRecords {
+  readonly runs: () => Promise<Iterable<string>> | Iterable<string>;
+  readonly stored: (run: string) => Promise<readonly RunEntry[]>;
+}
 
 ### build/index.d.ts#WORKFLOW_CALL_ATTRIBUTES
 export declare const WORKFLOW_CALL_ATTRIBUTES: {
@@ -639,6 +778,9 @@ export declare function retentionProblems(value: unknown): string[];
 
 ### build/index.d.ts#runFactsOf
 export declare function runFactsOf(entries: readonly RunEntry[]): RunFacts | undefined;
+
+### build/index.d.ts#sweepBlobs
+export declare function sweepBlobs(options: BlobSweepOptions): Promise<BlobSweepReport>;
 
 ### build/record.chunk.d.ts#EndEntry
 type EndEntry = RunEntry & {
@@ -834,6 +976,9 @@ declare function memoryStore(): RunStore & {
   readonly runs: () => readonly string[];
 };
 
+### build/service.d.ts#MissedRule
+type MissedRule = "newest" | "all";
+
 ### build/service.d.ts#OfferAnswer
 export type OfferAnswer = {
   readonly accepted: true;
@@ -852,5 +997,76 @@ export interface RunQueue {
   readonly size: () => number;
 }
 
+### build/service.d.ts#SCHEDULE_ATTRIBUTES
+export declare const SCHEDULE_ATTRIBUTES: {
+  readonly outcome: "coeval.workflow.schedule.outcome";
+  readonly due: "coeval.workflow.schedule.due";
+  readonly zone: "coeval.workflow.schedule.zone";
+  readonly missed: "coeval.workflow.schedule.missed_count";
+  readonly run: "coeval.workflow.run.id";
+};
+
+### build/service.d.ts#SCHEDULE_FAILURE_EVENT
+export declare const SCHEDULE_FAILURE_EVENT = "coeval.workflow.schedule.failure";
+
+### build/service.d.ts#SCHEDULE_LOOKBACK
+export declare const SCHEDULE_LOOKBACK: number;
+
+### build/service.d.ts#SCHEDULE_METRICS
+export declare const SCHEDULE_METRICS: {
+  readonly lateness: "coeval.workflow.schedule.lateness";
+  readonly missed: "coeval.workflow.schedule.missed";
+};
+
+### build/service.d.ts#SCHEDULE_SPAN
+export declare const SCHEDULE_SPAN = "coeval.workflow.schedule";
+
+### build/service.d.ts#ScheduleOutcome
+type ScheduleOutcome = "accepted" | "duplicate" | "deferred" | "error";
+
+### build/service.d.ts#ScheduledWorkflow
+interface ScheduledWorkflow {
+  readonly doc: unknown;
+  readonly owner: string;
+  readonly document?: string;
+  readonly since?: number;
+}
+
+### build/service.d.ts#Scheduler
+interface Scheduler {
+  readonly tick: () => Promise<TickReport>;
+  readonly round: () => Promise<void>;
+  readonly next: () => number | undefined;
+}
+
+### build/service.d.ts#SchedulerOptions
+interface SchedulerOptions<C> {
+  readonly cron: CronHome<C>;
+  readonly workflows: () => readonly ScheduledWorkflow[] | Promise<readonly ScheduledWorkflow[]>;
+  readonly offer: (request: StartRequest) => OfferAnswer | Promise<OfferAnswer>;
+  readonly missed?: MissedRule;
+  readonly lookback?: number;
+  readonly wall?: () => number;
+  readonly machine?: Machine;
+}
+
+### build/service.d.ts#TickReport
+interface TickReport {
+  readonly accepted: readonly string[];
+  readonly duplicate: readonly string[];
+  readonly deferred: number;
+  readonly problems: readonly {
+    readonly owner: string;
+    readonly trigger: string;
+    readonly why: string;
+  }[];
+}
+
 ### build/service.d.ts#runQueue
 export declare function runQueue(runner: WorkflowRunner, capacity: number): RunQueue;
+
+### build/service.d.ts#scheduleEvent
+export declare function scheduleEvent(schedule: WorkflowSchedule, due: number, missed: number): TriggerEvent;
+
+### build/service.d.ts#scheduler
+export declare function scheduler<C>(options: SchedulerOptions<C>): Scheduler;

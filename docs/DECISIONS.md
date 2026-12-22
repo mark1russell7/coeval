@@ -8796,3 +8796,192 @@ The tests compare each result, error, read and host call with the closures. Six 
 **Limits.** The plan has no `with`, no `sets`, no query in a query, no right or full join and no `unwind`. It needs a `group`. The plan keeps all the rows of its tables and all the joined rows in memory. A sum with fractions reads all the rows of the changed group. The limits of the ratio come from one local run (0.02 and 0.0002), and the first runs in CI confirm or change them.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new exports of the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D360 (2026-12-22): the scheduler of the runner takes the cron functions as a port, and the run id makes each start exactly one run
+
+**Context.** A workflow can have a schedule trigger, but no part of the runner reads the clock. Each host found the due times and started the runs itself. The parser of a cron line has its home in `@mark1russell7/algebra/cron`. That entry is not on npm yet.
+
+**The decision.**
+
+- `@mark1russell7/workflow` has the type `CronHome` with `parseCron` and `nextFire`. The module `@mark1russell7/algebra/cron` fits it as it is. The package parses no cron line.
+- `schedulesOf` gives the schedules of a document and the reason of each bad one. `nextFires` gives the next times of one line.
+- The entry `/service` of the runner has `scheduler`. Its `tick` offers one run for each due time, and its `round` goes to `loop` of `@mark1russell7/service/loop`.
+- Each schedule has a mark: the last due time that the port took. The mark moves only after the port took the run, so a full queue loses no due time.
+- The id of the event is the id of the trigger with the due time. It makes the run id, so a second offer gives the same run.
+- The marks are in memory. The host gives the field `since` of a workflow, and the scheduler then takes the due times of the time when no process ran.
+- For missed due times, the rule `newest` starts one run with the count of the others in its event. The rule `all` starts each one. The lookback is 7 days.
+- Each due time has a span, and a point of a histogram of its lateness. A schedule that starts no run gives one log record.
+- The builder has the prop `nextFires`. A schedule then shows its next three starts in its own zone, or the reason that it has none.
+
+**Limits.**
+
+- The run id holds the hash of the document. A person can change a document between the offer of a due time and a stop of the host. The host then writes `since` before the next start, or the due time starts a second run.
+- The builder and the scheduler need the port. Until the entry `/cron` is on npm, a host gives its own functions.
+
+**Alternatives.**
+
+- A dependency on the entry `/cron` before its release. Rejected: the package manager cannot install it.
+- A copy of the parser. Rejected. The rules of a clock change then live in two places.
+- A timer for each schedule. Rejected. A period loop needs no plan after a change of a document, and a late tick loses nothing.
+
+**SemVer.** `@mark1russell7/workflow`, `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: new exports and one optional prop. Before 1.0.0, a feature is a PATCH.
+
+## D361 (2026-12-22): a named group of jobs repeats as one unit, each pass has its own job instances, and the needs keep no cycle
+
+**Context.** D254 gave the repeat of a step and rejected an edge back to an earlier job. Row W49 asks for the loop over several jobs, for example a writer and a critic that repeat until the critic accepts.
+
+**The decision.**
+
+- A workflow gets the optional field `groups`: a map from the id of a group to `{ jobs, repeat, name }`. The rule `repeat` has the fields of D254.
+- The group runs as one unit. It starts after each need of its jobs that is outside the group. Each pass runs each job one time, in the order of the needs.
+- The expressions `until` and `carry` read `inputs`, the results of the jobs of the group as `jobs`, and `pass`. A job of the group reads `pass.number` and `pass.carry`.
+- A job after the group reads the outputs of the last pass. When the group fails, each of its jobs fails with the reason, thus no job after it runs.
+- A job that fails in a pass ends the group. A job that its condition skips does not.
+- The repeat of one job is a group with one job.
+- The check gives `group-cycle` when the parts need each other in a cycle, with each group as one part. Thus a job between two jobs of a group is in the group too.
+- The check also gives `group-id`, `group-empty`, `group-job`, `group-job-twice` and `ref-group`.
+- The record: a job in a pass is the instance `job#n`, and its steps are `job#n/step`. The entry `pass` has the id of the group. At the end, each job gets its `job-end` with its plain id. Thus the outputs, the needs and a replay read a job as before.
+- A resume reads each recorded pass and does not evaluate its rule again. The limits `repeatPasses` and 10,000 bytes of carry are the limits of D254.
+- A doubt in a pass stops the group, and an answer of `settle` opens it again (D323). The group then goes on with the same pass. The time in doubt does not count for `within`.
+- Each pass of a job has its own span, with the id of the group and the number of the pass. The failure of a group is an event of the span of the run.
+- The run graph has `groups`, and `passes` for each repeated step and each job of a group.
+- The GitHub mode refuses a group with `github-repeat`.
+
+**Limits.** A group has no condition of its own: the conditions of its jobs do that work. A group is not in a group.
+
+**Alternatives.**
+
+- A field `group` in each job, and the rule at one of them. Rejected. The rule then has no clear place, and a rename of a job can lose it.
+- A new entry kind for the end of a group. Rejected. The end of each job and the last entry `pass` tell the same facts, and an old reader stays correct.
+- A run of its own for each pass. Rejected. The run budget then counts each pass, and one record no longer holds the whole run.
+
+**SemVer.** The three packages `workflow`, `workflow-runner` and `workflow-github` get PATCH: an optional field, new exports and optional fields of the graph. The kinds of the record entries do not change.
+
+## D362 (2026-12-22): a live query keeps its result by change, each total has a derivative, and the reference evaluator is its oracle
+
+**Context.** S3c, from R4 P8, waits for a language over positions. `query/1` is that language: a page shows a query, and its rows change all day. A full evaluation for each changed row reads each table again.
+
+**The decision.**
+
+- `liveQuery` of the entry `/query` starts a query over the rows of its tables. `apply` takes changed rows, and gives the rows of the result that leave a place and those that get one.
+- The result is always that of `evaluateQuery` over the same rows, in the same order, in each bit. A property test compares the two after each change of a seeded sequence.
+- Each total has a state with an operation for one more row and one for one row less. `count` keeps a count, and `min`, `max`, `median` and `percentile` keep the sorted cells of their column.
+- `sum` and `mean` keep an exact sum of whole numbers. A sum with a fraction depends on the order of the additions, thus such a group adds its cells again.
+- Each kind of a join keeps the rows of its two sides by the values of its columns. A changed row meets only the rows with its values.
+- The sorted lists are the summary tree of `@mark1russell7/collections`. An old list stays after an edit, so the patch has the places before and after the change.
+- `distinct`, `sets`, `with`, `unwind`, `windows` and a query in a query evaluate in full for each change (D341, D342). A limit on rows or time also gives a full evaluation, and the next change goes back to the plan.
+- A host gives the position of each batch of its log. A batch at the position of the query or before it does nothing, thus each change counts one time.
+- `crossingsOf` gives the keys that enter and leave the shown rows. A host sends an event for them, for example for a new row in a list with a limit.
+- Each start and each change has a span, a point of a histogram and, for a thrown error, a log record.
+
+**Limits.** The state is in memory, and a new process reads the tables again. The state of a join holds its rows two times.
+
+**Alternatives.**
+
+- A derivative for each operation of a profile of the kernel. Rejected for this row. No profile has a value over a collection, so no document can use it.
+- `sum` as a tree of part sums. Rejected. Its last bits differ from the evaluator, which adds from left to right.
+- The full new result for each change. Rejected. A page then draws each row again, and the host cannot tell which row is new.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports. Before 1.0.0, a feature is a PATCH.
+
+## D363 (2026-12-22): a query of SQLite finds its rows in an index, and its plan is a list of steps in plain words
+
+**Context.** A host keeps its tables in SQLite and runs the text of `compileSqlite`. A table with many rows needs indexes, and a person asks why a query is slow.
+
+A first look at the plans showed a fault. SQLite found the rows of an equality in an index, but it read each row for a range. The text put each comparison in a `COALESCE`, and SQLite has no index for the result of a function.
+
+**The decision.**
+
+- A comparison is in a `COALESCE` only below `$not` or `$nor`. Elsewhere it can be `NULL`, and `WHERE` drops the row then too. A list of values is one `IN`.
+- Each table of a text has its own short name, also in the queries of `sets`. The compile gives these names in `sources`.
+- `sqliteIndexText` gives the SQL of an index. The name of the index is a hash of the stored names, so a rename of a field keeps it.
+- `explainSqlite` reads the rows of `EXPLAIN QUERY PLAN`. Each step has its kind, its table, its index, its count of rows and one sentence.
+- The result names the tables that a step reads as a whole. It proposes one index for each of them, from the filter, the join or the order of the query.
+- The columns with an equality come first in a proposal, and one column with a range is the last. SQLite reads an index from left to right.
+- Each reading of a plan has a span and a point of a histogram. The attribute `mode` tells if a step reads a whole table.
+
+**Limits.** SQLite for Node.js does not give the time of a step. The count of the rows is the measure. A proposal has no column of an `$or`.
+
+**Alternatives.**
+
+- An index on each column. Rejected. Each write then changes each index.
+- A model of the cost in our code. Rejected. SQLite has one, and a host can make the index and read the plan again.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, one new field of `SqliteQuery`, and the same rows. Before 1.0.0, a feature is a PATCH.
+
+## D364 (2026-12-22): the record of a run has a byte limit, and a run at the limit ends with the two numbers
+
+**Context.** A run can write a large record with no single large value: a matrix, a loop and the calls of a step each add entries. The runner keeps the entries in memory, and a resume reads all of them.
+
+**The decision.**
+
+- The limit `recordBytes` of the runner is a count of bytes: the length of the JSON text of the entries. The default is 100,000,000.
+- A run at the limit starts no more work. A job, a row, a step, a pass, a try and a call with an effect are work.
+- The run ends as `failed`. Its reason gives the bytes of the record and the limit.
+- An effect that started still writes its outcome. A stop there makes an unknown state of the world, which is worse than some more bytes.
+- A call at the limit throws `#SIZE!` and writes no entry. A record only grows, so a resume of the run gets the same answer.
+- The span of the run has the bytes in `workflow.record.bytes`. A run at the limit also has the error event `record-bytes`.
+
+**The probe.** Tests run a loop, a matrix, a chain of jobs, tries and the calls of one step at a small limit. A second group stops the runner after each append. The resume gives the same status and the same reason, with no call two times.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| The record can pass the limit by the outcomes that are open. | The bound is the count of open effects times `outcomeBytes`. The limit is a guard, not a quota. |
+| A blob store makes the entries small, and the limit then counts values that are not in the record. | The runner holds the values in memory, so it counts them. A host with a blob store can raise the limit. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: a run with a record above the default limit ended as `succeeded` before, and it ends as `failed` with this version.
+
+## D365 (2026-12-22): a sweep removes the blobs that no run record names, also with a runner in another process
+
+**Context.** An append writes the blob first and the entry last (D249). A stop between the two leaves a blob that no record names. `blobsToRelease` reads the records only, so it does not see that blob.
+
+**The decision.**
+
+- `sweepBlobs` reads the keys of a blob store of the runs, then the records. A key that no record names is an orphan.
+- The first sweep that sees an orphan notes the time and removes nothing. A later sweep removes it after the grace time, one day by default.
+- The notes are JSON data. The host keeps them between two sweeps. With no notes, each grace time starts again.
+- After the removal, the sweep reads the records again. It puts a blob back when a record names it at that time.
+- An append looks for its blobs after its entry, and it puts a blob again when it is gone. The port `has` of the blob store does this.
+- An error during the removal puts each blob back, and the error goes to the host.
+- The report has each blob that a record names and the store does not have.
+- The sweep works on keys, so it also works on a store with sealed blobs. The blob store of the home of backups fits the ports.
+- Each sweep gives a span, a point of a histogram and the count of the removed blobs. An error or a missing blob gives a log record.
+
+**The probe.** A test runs an append and a sweep in each order of their port calls, on an old orphan with the bytes of the append. No order loses the blob. Without the look of the append, or without the second read, some orders lose it.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| The time of the blob in the store is simpler than notes. | A second put of the same bytes writes nothing, so it does not change the time. The byte store of the home gives no time. |
+| The process of the append or of the sweep can stop between its two steps. | It loses a blob only when the other one acts on the same old orphan at that moment. The report of the next sweep then names the missing blob. |
+| A lock between the runners and the sweep is easier to prove. | It stops each append during a sweep, and the blob store port has no lock. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new exports and an optional method of a port. Before 1.0.0, a feature is a PATCH.
+
+## D366 (2026-12-22): a workspace keeps its own starters in a store of the host, and a person makes one from the open workflow
+
+**Context.** The gallery has the starters of the builder (D242). A team has workflows of its own that it starts again and again with other values.
+
+**The decision.**
+
+- The builder gets a second store port, `starters`: `list`, `save` and `remove`. With no port, the builder has no save of a starter.
+- "Save as a starter" opens a form with a title, a summary and the blanks. The open workflow does not change.
+- Each mark that the workflow holds is a blank. A person also selects texts of the inputs of the steps, and each one becomes a mark at all its places.
+- The gallery shows the starters of the workspace first. Their blanks work as the blanks of the other starters.
+- A save with the title of a saved starter replaces it, and the form tells it first. A remove asks one time, because it is for each person.
+- A secret in the document or in the words of the form stops the save. The check is the check of a saved workflow.
+- A starter does not keep the hashes of the catalogs. They are facts of one workflow at its save.
+- Each save and each remove gives a span `workflow.builder.starter` with the operation, the mode and the count of the blanks. The span has no title and no value.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| A flag on a saved workflow needs no second port. | Rejected. The document of a starter holds marks and does not pass the check, so a host can start it by mistake. A host can keep the two in one table. |
+| The form does not offer a script or a prompt as a blank. | Accepted. A person writes a mark in the text, for example `<question>`, and the form then has it. |
+| A starter of a workspace has no task. | Accepted. Its group is the workspace. A task field can come with a real need. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: a new optional prop and new types. Before 1.0.0, a feature is a PATCH.

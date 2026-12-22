@@ -1,6 +1,7 @@
 /**
  * The telemetry of the entry `/query`: one span for each evaluation, each change of an incremental plan, and each compile to SQL for SQLite.
  * Each change between names and ids (query-names.ts) has one span and one point of a histogram, and a log record for a thrown error.
+ * Each start and each change of a live query (query-live.ts) has the same three.
  *
  * - The tracer comes from the global provider of `@opentelemetry/api`. A host starts the provider, for example with `@mark1russell7/otel-ts`.
  *   With no provider, the span does nothing. This module registers nothing.
@@ -41,6 +42,10 @@ export const QUERY_ATTRIBUTES = {
   operation: "coeval.query.operation",
   /** The count of the steps along links of a document. */
   steps: "coeval.query.steps",
+  /** How a live query got its result, a `LiveMode`. */
+  mode: "coeval.query.mode",
+  /** The count of the shown rows that a change of a live query removed or inserted. */
+  rowsChanged: "coeval.query.rows_changed",
   /** The count of the parameters of the SQL text of a compile. */
   parameters: "coeval.query.parameters",
   /** The database of a compile, as in the semantic conventions of OpenTelemetry. Its value is `sqlite`. */
@@ -169,20 +174,22 @@ export function compileSpan(): CompileSpan {
   };
 }
 
-/** The histogram of each meter provider. A host or a test can replace the global provider. */
-const histograms = /* @__PURE__ */ new WeakMap<MeterProvider, Histogram>();
+/** The histograms of each meter provider, by their name. A host or a test can replace the global provider. */
+const histograms = /* @__PURE__ */ new WeakMap<MeterProvider, Map<string, Histogram>>();
 
-/** This function gives the histogram of the durations from the global meter provider. */
-function namesDuration(): Histogram {
+/** This function gives the histogram of some durations from the global meter provider. */
+function durations(name: string, description: string): Histogram {
   const provider = metrics.getMeterProvider();
-  let histogram = histograms.get(provider);
+  const own = histograms.get(provider) ?? new Map<string, Histogram>();
+  histograms.set(provider, own);
+  let histogram = own.get(name);
   if (histogram === undefined) {
-    histogram = provider.getMeter(SCOPE).createHistogram(QUERY_NAMES_DURATION, {
+    histogram = provider.getMeter(SCOPE).createHistogram(name, {
       unit: "s",
-      description: "The duration of each operation between the names and the ids of a query. The points with error.type give the errors.",
+      description: `${description} The points with error.type give the errors.`,
       advice: { explicitBucketBoundaries: [0.00001, 0.00005, 0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1] },
     });
-    histograms.set(provider, histogram);
+    own.set(name, histogram);
   }
   return histogram;
 }
@@ -194,31 +201,116 @@ interface NamesFacts {
   readonly steps: number;
 }
 
+/** What one observed operation is: its span, its histogram and its log record. */
+interface Observed {
+  readonly span: string;
+  readonly duration: readonly [name: string, description: string];
+  readonly failure: string;
+  /** The words of the operation in the log record. */
+  readonly words: string;
+  /** The attributes that the span, the point and the log record have from the start. */
+  readonly point: Attributes;
+}
+
 /**
- * This function observes one operation between names and ids: a span, a point of the histogram, and a log record for a thrown error.
+ * This function observes one operation: a span, a point of the histogram, and a log record for a thrown error.
  * The point and the record have the context of the span, so each one has its trace. The error goes to the caller.
+ * `factsOf` gives the attributes of the point and the span, and those of the span only.
  */
-export function observeNames<T>(operation: QueryNameOperation, run: () => T, factsOf: (value: T) => NamesFacts): T {
+function observe<T>(one: Observed, run: () => T, factsOf: (value: T) => { readonly point: Attributes; readonly span: Attributes }): T {
   const started = now();
-  const span = trace.getTracer(SCOPE).startSpan(`coeval.query.${operation}`);
+  const span = trace.getTracer(SCOPE).startSpan(one.span);
   const active = trace.setSpan(context.active(), span);
-  let point: Attributes = { [QUERY_ATTRIBUTES.operation]: operation };
+  let point = one.point;
   try {
     // The span of an operation in the run, for example the expand of a check, is a child of this span.
     const value = context.with(active, run);
-    const { outcome, tables, steps } = factsOf(value);
-    point = { ...point, [QUERY_ATTRIBUTES.outcome]: outcome };
-    span.setAttributes({ ...point, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.steps]: steps });
+    const facts = factsOf(value);
+    point = { ...point, ...facts.point };
+    span.setAttributes({ ...point, ...facts.span });
     return value;
   } catch (error) {
     const type = errorType(error);
     point = { ...point, [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: type };
     span.setAttributes(point);
     span.setStatus({ code: SpanStatusCode.ERROR });
-    logs.getLogger(SCOPE).emit({ eventName: QUERY_NAMES_FAILURE_EVENT, severityNumber: SeverityNumber.ERROR, severityText: "ERROR", body: `The operation ${operation} of a query failed: ${type}`, attributes: point, context: active });
+    logs.getLogger(SCOPE).emit({ eventName: one.failure, severityNumber: SeverityNumber.ERROR, severityText: "ERROR", body: `${one.words} failed: ${type}`, attributes: point, context: active });
     throw error;
   } finally {
     span.end();
-    namesDuration().record((now() - started) / 1000, point, active);
+    durations(...one.duration).record((now() - started) / 1000, point, active);
   }
+}
+
+/** This function observes one operation between names and ids. */
+export function observeNames<T>(operation: QueryNameOperation, run: () => T, factsOf: (value: T) => NamesFacts): T {
+  const observed: Observed = {
+    span: `coeval.query.${operation}`,
+    duration: [QUERY_NAMES_DURATION, "The duration of each operation between the names and the ids of a query."],
+    failure: QUERY_NAMES_FAILURE_EVENT,
+    words: `The operation ${operation} of a query`,
+    point: { [QUERY_ATTRIBUTES.operation]: operation },
+  };
+  return observe(observed, run, (value) => {
+    const { outcome, tables, steps } = factsOf(value);
+    return { point: { [QUERY_ATTRIBUTES.outcome]: outcome }, span: { [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.steps]: steps } };
+  });
+}
+
+/** The name of the span of each reading of a plan of SQLite. The attribute `mode` is `whole` when a step reads each row of a table, and else `index`. */
+export const QUERY_EXPLAIN_SPAN = "coeval.query.explain";
+
+/** The name of the histogram of the durations of the readings of a plan, in seconds. The points with the mode `whole` give the rate of the slow plans. */
+export const QUERY_EXPLAIN_DURATION = "coeval.query.explain.duration";
+
+/** The event name of the log record of a reading of a plan that threw. */
+export const QUERY_EXPLAIN_FAILURE_EVENT = "coeval.query.explain.failure";
+
+/** This function observes one reading of a plan of SQLite. */
+export function observeExplain<T extends { readonly steps: readonly unknown[]; readonly whole: readonly unknown[] }>(run: () => T): T {
+  const observed: Observed = {
+    span: QUERY_EXPLAIN_SPAN,
+    duration: [QUERY_EXPLAIN_DURATION, "The duration of each reading of a plan of SQLite."],
+    failure: QUERY_EXPLAIN_FAILURE_EVENT,
+    words: "The reading of a plan of SQLite",
+    point: { [QUERY_ATTRIBUTES.system]: "sqlite" },
+  };
+  return observe(observed, run, ({ steps, whole }) => ({
+    point: { [QUERY_ATTRIBUTES.outcome]: "done", [QUERY_ATTRIBUTES.mode]: whole.length > 0 ? "whole" : "index" },
+    span: { [QUERY_ATTRIBUTES.steps]: steps.length, [QUERY_ATTRIBUTES.tables]: whole.length },
+  }));
+}
+
+/** The name of the span of the start of a live query and of each of its changes. The attribute `operation` is `start` or `change`. */
+export const QUERY_LIVE_SPAN = "coeval.query.live";
+
+/** The name of the histogram of the durations of the starts and changes of the live queries, in seconds. The count of its points gives the rate. */
+export const QUERY_LIVE_DURATION = "coeval.query.live.duration";
+
+/** The event name of the log record of a start or a change of a live query that threw. */
+export const QUERY_LIVE_FAILURE_EVENT = "coeval.query.live.failure";
+
+/** The counts of one change of a live query. */
+export interface LiveFacts {
+  readonly tables: number;
+  readonly rowsRead: number;
+  readonly rows: number;
+}
+
+/** The parts of the result of a change that the telemetry reads. */
+type ObservedChange = { readonly ok: true; readonly mode: string; readonly removed: readonly unknown[]; readonly inserted: readonly unknown[] } | { readonly ok: false; readonly mode: string };
+
+/** This function observes the start or one change of a live query, and gives its change. */
+export function observeLive<C extends ObservedChange>(operation: "start" | "change", run: () => LiveFacts & { readonly change: C }): C {
+  const observed: Observed = {
+    span: QUERY_LIVE_SPAN,
+    duration: [QUERY_LIVE_DURATION, "The duration of each start and each change of a live query."],
+    failure: QUERY_LIVE_FAILURE_EVENT,
+    words: `The ${operation} of a live query`,
+    point: { [QUERY_ATTRIBUTES.operation]: operation },
+  };
+  return observe(observed, run, ({ change, tables, rowsRead, rows }) => ({
+    point: { [QUERY_ATTRIBUTES.outcome]: change.ok ? "done" : "stopped", [QUERY_ATTRIBUTES.mode]: change.mode },
+    span: { [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.rowsRead]: rowsRead, [QUERY_ATTRIBUTES.rows]: rows, [QUERY_ATTRIBUTES.rowsChanged]: change.ok ? change.removed.length + change.inserted.length : 0 },
+  })).change;
 }

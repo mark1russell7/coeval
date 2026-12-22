@@ -966,6 +966,10 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.SQLITE-EMPTY | A total of no cell is `null`, and `count` of no cell is 0, as in the evaluator. |
 | QUERY.SQLITE-CELLS | SQLite reads a stored cell of a wrong type, and the evaluator drops it. `sqliteCellOf` gives the stored form of each cell. |
 | QUERY.SQLITE-LIMITS | The text has a limit only on the rows of each recursive part, and no limit on time. The host sets its limits on the connection. |
+| QUERY.INDEX-READ | A query with an equality, a list of values, a range or a join on an indexed column does not read each row of its table. The plan of SQLite shows it. The rows are those of the query with no index. |
+| QUERY.INDEX-NAME | The name of an index comes from the stored names of its table and columns. A rename does not change it, and other columns give another name. |
+| QUERY.EXPLAIN | Each step of a plan has a plain sentence with the names of the query, and no stored name. A table that a step reads as a whole is in `whole`. |
+| QUERY.EXPLAIN-SPAN | Each reading of a plan has one span and one point of a histogram, with the mode and the counts only. A thrown error also has a log record. |
 | QUERY.REF-JOIN | A join of a `ref` column with the `_id` of its table gives the rows of a nested loop over the rows, no more and no less. A ref to a row that does not exist has no match. SQLite gives the same rows for the text of `compileSqlite`. The checks refuse a ref join to another table, and a ref with no table. |
 | QUERY.IDS-ROUND | A change of a query to ids and back gives the same query. Each reference of the stored form to a table, a column or a link is an id. |
 | QUERY.IDS-RENAME | After a rename of tables, columns and links, a stored query gives the same rows, with its new names and with its ids. Its text of `compileSqlite` does not change. |
@@ -982,6 +986,10 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.CYPHER-REFUSE | A part of openCypher that the form does not have gives one problem with its place, and the problem names the part. A pattern has 8 steps at most. |
 | QUERY.CYPHER-NAMES | `checkCypher` gives a link, a column or a label that the catalog does not have, with its place in the text. A name that does not exist gets the near names. |
 | QUERY.CYPHER-TELEMETRY | Each check of a Cypher text makes one span and one point of the histogram of the names, with counts only. The span of its expand is a child of its span. |
+| QUERY.LIVE-SAME | After each change of the rows, a live query has the result of `evaluateQuery` over the same rows. This holds at a limit on rows too. |
+| QUERY.LIVE-PATCH | The patches of a live query rebuild its shown rows. A replay of a log with positions gives the same rows, and each change counts one time. |
+| QUERY.LIVE-WORK | One changed row of a query with a plan reads that row and its matches in the joins. The count of comparisons grows with the logarithm of the count of rows. |
+| QUERY.LIVE-SPAN | Each start and each change of a live query has a span with its mode and counts, and one point of a histogram. A thrown error also has a log record. None has a name of a table or a column, or a value. |
 | QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. A query with a recursive part also has the count of its steps. A query with `unwind` has the count of the unwound rows, and a query with `windows` has the count of its windows. Each change of an incremental plan also makes one span, with the counts of the joined rows and of the groups that changed. The span has no name of a table or a column, and no value. |
 
 ## The package

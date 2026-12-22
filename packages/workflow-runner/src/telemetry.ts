@@ -52,6 +52,10 @@ export const WORKFLOW_ATTRIBUTES = {
   tries: "workflow.step.tries",
   /** The number of the pass of a repeated step, from 1. */
   pass: "workflow.step.pass",
+  /** The id of the group of a job that repeats with a group. The span of each pass of the job has it. */
+  group: "workflow.group.id",
+  /** The number of the pass of the group, from 1. */
+  groupPass: "workflow.group.pass",
   /** The count of the calls in doubt at a call of `settle`. Only its span has it. */
   doubts: "workflow.settle.doubts",
   /** The count of the runs whose lease `close` released. Only its span has it. */
@@ -60,6 +64,8 @@ export const WORKFLOW_ATTRIBUTES = {
   kept: "workflow.close.kept",
   /** On an error event: the number of the try that gave the error. */
   attempt: "workflow.step.try",
+  /** The bytes of the record of the run at its end. Only the span of the run has it. */
+  recordBytes: "workflow.record.bytes",
   /** The class of the error: the code of the runner, for example `#CALL!`, or the final status. */
   error: "error.type",
 } as const;
@@ -215,9 +221,10 @@ export function closeSpan(): WorkflowSpan {
   return open(WORKFLOW_SPANS.close, {}, { parent: context.active() }, errorText((value) => value));
 }
 
-/** This function starts the span of a job below the span of its run. */
-export function jobSpan(parent: WorkflowSpan, run: string, job: string): WorkflowSpan {
-  return parent.child(`${WORKFLOW_SPANS.job} ${job}`, { [WORKFLOW_ATTRIBUTES.run]: run, [WORKFLOW_ATTRIBUTES.job]: job }, WORKFLOW_ATTRIBUTES.jobResult);
+/** This function starts the span of a job below the span of its run. A job of a group has one span for each pass. */
+export function jobSpan(parent: WorkflowSpan, run: string, job: string, pass?: { readonly group: string; readonly pass: number }): WorkflowSpan {
+  const grouped = pass === undefined ? {} : { [WORKFLOW_ATTRIBUTES.group]: pass.group, [WORKFLOW_ATTRIBUTES.groupPass]: pass.pass };
+  return parent.child(`${WORKFLOW_SPANS.job} ${job}`, { [WORKFLOW_ATTRIBUTES.run]: run, [WORKFLOW_ATTRIBUTES.job]: job, ...grouped }, WORKFLOW_ATTRIBUTES.jobResult);
 }
 
 /** The facts of a step for its span. */

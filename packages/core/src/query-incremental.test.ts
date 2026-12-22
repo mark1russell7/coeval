@@ -15,7 +15,7 @@ import { filters } from "./query-filters.test-support.ts";
 
 type Parts = Record<string, unknown>;
 type Rows = ReadonlyMap<string, readonly query1.QueryRow[]>;
-type Changes = ReadonlyMap<string, readonly query1.QueryRowChange[]>;
+type Changes = ReadonlyMap<string, readonly query1.IncrementalRowChange[]>;
 
 /** The seeds of the property: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
 const SEEDS = seedsFrom(process.env["COEVAL_SEED"], [seedOf("query/1 incremental") | 0]);

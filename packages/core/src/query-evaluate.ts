@@ -96,7 +96,8 @@ export interface QueryLimits {
 /** The cells of one row during the query: a record for each table, and a cell for each computed column and total. A cell with no value has no key. */
 export type Cells = Readonly<Record<string, unknown>>;
 
-class Stopped extends Error {
+/** The error that stops the steps of a query at a limit. It does not leave the entry: the result has `stopped`. */
+export class Stopped extends Error {
   readonly limit: QueryStop;
 
   constructor(limit: QueryStop) {
@@ -106,7 +107,7 @@ class Stopped extends Error {
 }
 
 /** The cells of one row of a result, in the order of its columns. */
-type Tuple = readonly (QueryCell | undefined)[];
+export type Tuple = readonly (QueryCell | undefined)[];
 
 /** The rows of a named part or of a query in a query, with the names of the columns. */
 interface NamedRows {
@@ -115,7 +116,7 @@ interface NamedRows {
 }
 
 /** This function gives one text for equal rows of a result. */
-const tupleKey = (row: Tuple): string => JSON.stringify(row.map((cell) => cell ?? null));
+export const tupleKey = (row: Tuple): string => JSON.stringify(row.map((cell) => cell ?? null));
 
 /** This function gives the first of each group of equal rows, in the order of those rows. */
 function unique(rows: readonly Tuple[]): Tuple[] {
@@ -189,6 +190,25 @@ export function totalOf(total: QueryTotal, rows: readonly Cells[], compare: Filt
     case "max":
       return cells.reduce((a, b) => (compare(b, a) > 0 ? b : a));
   }
+}
+
+/**
+ * This function gives the cells of one row of a table, below the short name of the table. A cell of a wrong type has no key.
+ * `lists` has the names of the list fields. Only `unwind` reads their cells, and it examines each element.
+ */
+export function cellsOfRow(alias: string, columns: readonly QueryColumn[], row: QueryRow, lists: readonly string[] = []): Cells {
+  const cells = columns.map((column) => [column.name, fieldOf(row.values, column.name)] as const).filter(([, cell], i) => isCellOf(columns[i]!.type, cell));
+  return { [alias]: { ...Object.fromEntries([...cells, ...lists.map((name) => [name, fieldOf(row.values, name)] as const)]), [ROW_ID_COLUMN]: row.id } };
+}
+
+/** This function gives a row with its computed columns. A column can read the columns before it. */
+export function computed(row: Cells, columns: readonly QueryCompute[]): Cells {
+  return columns.reduce<Cells>((cells, column) => withCell(cells, column.as, valueOf(column.value, cells)), row);
+}
+
+/** This function gives the object of one row of a result. A cell with no value is `null`. */
+export function rowOfTuple(columns: readonly QueryColumn[], tuple: Tuple): Readonly<Record<string, QueryCell | null>> {
+  return Object.fromEntries(columns.map((column, i) => [column.name, tuple[i] ?? null]));
 }
 
 /**
@@ -293,13 +313,13 @@ export class Evaluation {
 
   /** This function gives the read of one row of a table of the store. */
   readerOf(ref: QueryTable, fields: readonly QueryField[]): (row: QueryRow) => Cells {
+    const alias = aliasOf(ref);
     const columns = columnsOfTable(fields);
     const lists = fields.filter((field) => field.type === QUERY_LIST_TYPE).map((field) => field.name);
     return (row) => {
       this.guard();
       this.rowsRead += 1;
-      const cells = columns.map((column) => [column.name, fieldOf(row.values, column.name)] as const).filter(([, cell], i) => isCellOf(columns[i]!.type, cell));
-      return { [aliasOf(ref)]: { ...Object.fromEntries([...cells, ...lists.map((name) => [name, fieldOf(row.values, name)] as const)]), [ROW_ID_COLUMN]: row.id } };
+      return cellsOfRow(alias, columns, row, lists);
     };
   }
 
@@ -344,7 +364,7 @@ export class Evaluation {
   compute(rows: readonly Cells[], columns: readonly QueryCompute[]): Cells[] {
     return rows.map((row) => {
       this.guard();
-      return columns.reduce<Cells>((cells, column) => withCell(cells, column.as, valueOf(column.value, cells)), row);
+      return computed(row, columns);
     });
   }
 
@@ -507,7 +527,7 @@ function tuplesOf(query: QueryDocument, own: readonly string[], steps: Evaluatio
 export function resultOf(query: QueryDocument, columns: readonly QueryColumn[], sources: readonly string[], steps: Evaluation, limits: QueryLimits, rowsOf: () => readonly Cells[]): QueryResult {
   try {
     const rows = tuplesOf(query, sources, steps, rowsOf());
-    return { ok: true, columns, rows: rows.map((row) => Object.fromEntries(columns.map((column, i) => [column.name, row[i] ?? null]))) };
+    return { ok: true, columns, rows: rows.map((row) => rowOfTuple(columns, row)) };
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;
     const problem = {

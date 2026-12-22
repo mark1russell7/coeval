@@ -32,6 +32,7 @@ import { canRedo, canUndo, type EditHistory, historyOf, isDirty, mapHistory, mar
 import { GITHUB_OPERATIONS, checkGitHub, fromGitHub, readText, toGitHub } from "../index.ts";
 import {
   GITHUB_STARTS,
+  NEW_REPEAT,
   NEW_RETRY,
   PALETTE,
   TIME_UNITS,
@@ -40,7 +41,10 @@ import {
   blockOf,
   matrixAxes,
   matrixRuns,
+  jobGroups,
+  repeatText,
   retryText,
+  withGroupJobs,
   timeText,
   unitOf,
   type AxisValue,
@@ -62,14 +66,19 @@ import {
   triggerText,
   type Path,
   choicesAt,
+  editsText,
+  reverseChoicesAt,
   modeOfDoc,
   type BuilderMode,
 } from "./model.ts";
-import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
+import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, withoutSelf, WORKFLOWS_GROUP, loadCatalog, loadHostCatalog, type CatalogGroup } from "./catalog.ts";
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
+import { NextStarts, type NextFiresPort } from "./NextStarts.tsx";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
-import { blankPlaces, STARTERS, startersByTask, type WorkflowStarter } from "../starters.ts";
-import { starterDoc, starterMode } from "./starters.ts";
+import { blankPlaces, STARTERS, startersByTask } from "../starters.ts";
+import { type OpenStarter, starterDoc, starterMode } from "./starters.ts";
+import { StarterFormCard, WorkspaceStarterGroup, useWorkspaceStarters } from "./WorkspaceStarters.tsx";
+import { type StarterForm, starterOf } from "./workspace-starters.ts";
 import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type SimpleBlock, blockOutputs, hiddenParts, jobIds, newBlockStep, outputText, simpleBlocks } from "./simple.ts";
 import {
   BUILDER_SPANS,
@@ -121,6 +130,10 @@ interface Builder {
   readonly hosts: readonly string[] | undefined;
   /** The keys of the procedures that change data in workspaces that the catalog does not name. The check cannot check their grants. */
   readonly unchecked: ReadonlySet<string>;
+  /** The port of the next fire times of a cron line, from the props. */
+  readonly nextFires: NextFiresPort | undefined;
+  /** The id of the open workflow in its store. The builder offers no call of the workflow itself. */
+  readonly self: string | undefined;
 }
 
 const BuilderContext = createContext<Builder | undefined>(undefined);
@@ -325,7 +338,7 @@ function Place({ at, label, onRemove }: { readonly at: Path; readonly label: str
  * only while a value is selected, in the place of that value. It has its own space in the form, thus it covers no row.
  */
 function Tray({ selected }: { readonly selected: Selection }) {
-  const { doc, select, put, mode, catalog } = useBuilder();
+  const { doc, select, put, apply, mode, catalog, self } = useBuilder();
   const tray = useRef<HTMLElement>(null);
   // A value at the bottom of the screen opens its tray below the edge. The smallest scroll that shows the tray follows.
   useEffect(() => tray.current?.scrollIntoView({ block: "nearest" }), []);
@@ -334,6 +347,8 @@ function Tray({ selected }: { readonly selected: Selection }) {
   const groups = [...new Set(PALETTE.map((item) => item.group))];
   const valueGroups = [...new Set(choices.map((choice) => choice.group))];
   const pick = (value: unknown) => put(selected.at, value);
+  const reverse = useMemo(() => reverseChoicesAt(doc, selected.at, mode, mode === "general" ? catalog : undefined, self), [doc, selected.at, mode, catalog, self]);
+  const jobs = [...new Set(reverse.jobs.map((choice) => choice.job))];
   return (
     <section ref={tray} className="wfb-tray" data-open="" aria-label="Blocks and values">
       <div className="wfb-tray-head">
@@ -363,10 +378,50 @@ function Tray({ selected }: { readonly selected: Selection }) {
                 <button key={choice.label} type="button" className="wfb-chip" data-kind="ref" draggable onDragStart={dragOf(choice.doc)} onClick={() => pick(choice.doc)}>
                   {choice.label}
                   {choice.type === undefined ? null : <span className="wfb-chip-type">{typeLabel(choice.type)}</span>}
+                  {reverse.lastRow.has(choice.label) ? <LastRow /> : null}
                 </button>
               ))}
           </div>
         ))}
+        {jobs.map((job) => (
+          <div key={`j-${job}`} className="wfb-tray-group">
+            <span className="wfb-bar-label">From the job {job}</span>
+            {reverse.jobs
+              .filter((choice) => choice.job === job)
+              .map((choice) => (
+                <button key={choice.label} type="button" className="wfb-chip" data-kind="ref" data-adds="" onClick={() => apply({ op: "takeOutput", at: selected.at, label: choice.label })}>
+                  {choice.source ?? choice.label}
+                  {choice.type === undefined ? null : <span className="wfb-chip-type">{typeLabel(choice.type)}</span>}
+                  {choice.lastRow === true ? <LastRow /> : null}
+                  <span className="wfb-chip-adds">{editsText(choice.edits)}</span>
+                </button>
+              ))}
+          </div>
+        ))}
+        {reverse.workflows.length === 0 ? null : (
+          <div className="wfb-tray-group">
+            <span className="wfb-bar-label">{WORKFLOWS_GROUP}</span>
+            {reverse.workflows.map((choice) => (
+              <button
+                key={`${choice.procedure} ${choice.output}`}
+                type="button"
+                className="wfb-chip"
+                data-kind="ref"
+                data-adds={choice.adds === undefined ? undefined : ""}
+                onClick={() => {
+                  const taken = apply({ op: "takeWorkflowValue", at: selected.at, procedure: choice.procedure, output: choice.output, ...(self === undefined ? {} : { self }) });
+                  // A new call goes before the step of the position, thus the position moves down by one step.
+                  const index = selected.at[5];
+                  if (taken.ok && choice.adds !== undefined && selected.at[4] === "steps" && typeof index === "number") select({ ...selected, at: [...selected.at.slice(0, 5), index + 1, ...selected.at.slice(6)] });
+                }}
+              >
+                {choice.workflow.id}: {choice.output}
+                {choice.type === undefined ? null : <span className="wfb-chip-type">{typeLabel(choice.type)}</span>}
+                {choice.adds === undefined ? null : <span className="wfb-chip-adds">adds a step that calls {choice.procedure}</span>}
+              </button>
+            ))}
+          </div>
+        )}
         {groups.map((group) => (
           <div key={group} className="wfb-tray-group">
             <span className="wfb-bar-label">{group}</span>
@@ -387,6 +442,15 @@ function Tray({ selected }: { readonly selected: Selection }) {
         ))}
       </div>
     </section>
+  );
+}
+
+/** The mark of a value of a job with a matrix. The runner keeps one value for the job, from the last row. */
+function LastRow() {
+  return (
+    <span className="wfb-chip-row" title="The job has a matrix. The value comes from its last row only.">
+      last row
+    </span>
   );
 }
 
@@ -764,6 +828,130 @@ function RetryEditor({ at }: { readonly at: Path }) {
   );
 }
 
+/**
+ * The repeat rule of a step (D254) or of a group of jobs (D361). It has the condition, the limits, the wait between two
+ * passes and the value for the next pass. A workflow of GitHub Actions cannot repeat. The part tells it before and during the edit.
+ */
+function RepeatEditor({ at, what, name }: { readonly at: Path; readonly what: string; readonly name: string }) {
+  const { doc, put, select, mode } = useBuilder();
+  const repeat = getIn(doc, at);
+  const until = `End the loop of ${name} when`;
+  if (repeat === undefined) {
+    return (
+      <button
+        type="button"
+        className="wfb-add"
+        onClick={() => {
+          put(at, { ...NEW_REPEAT });
+          select({ at: [...at, "until"], label: until });
+        }}
+      >
+        + Repeat until a condition
+      </button>
+    );
+  }
+  const passes = getIn(repeat, ["passes"]);
+  const carry = [...at, "carry"];
+  const carryLabel = `The value of ${name} for the next pass`;
+  return (
+    <div className="wfb-retry wfb-repeat" role="group" aria-label={`Repeat ${name}`}>
+      <div className="wfb-row">
+        <span className="wfb-place-label">Repeat</span>
+        <label className="wfb-time">
+          <span className="wfb-place-label">Most passes</span>
+          <input
+            className="wfb-lit wfb-amount"
+            type="number"
+            min={1}
+            step={1}
+            placeholder="none"
+            value={typeof passes === "number" ? passes : ""}
+            onChange={(event) => put([...at, "passes"], event.target.value === "" ? undefined : Number(event.target.value))}
+          />
+        </label>
+        <button type="button" className="wfb-mini" aria-label={`Do not repeat ${name}`} onClick={() => put(at, undefined)}>
+          ×
+        </button>
+      </div>
+      <Place at={[...at, "until"]} label={until} />
+      <TimeLimit at={[...at, "every"]} label="Time between two passes" />
+      <TimeLimit at={[...at, "within"]} label="Time limit of all the passes" />
+      {getIn(repeat, ["carry"]) === undefined ? (
+        <button
+          type="button"
+          className="wfb-add"
+          onClick={() => {
+            put(carry, { type: "ref", value: ["names", "pass", "number"] });
+            select({ at: carry, label: carryLabel });
+          }}
+        >
+          + Give a value to the next pass
+        </button>
+      ) : (
+        <Place at={carry} label={carryLabel} onRemove={() => put(carry, undefined)} />
+      )}
+      <p className="wfb-note">{repeatText(repeat, what)}</p>
+      {mode === "general" ? <p className="wfb-note">A workflow of GitHub Actions cannot have this rule, because GitHub Actions has no loop.</p> : null}
+      <Problems at={at} exact />
+      <Problems at={[...at, "passes"]} />
+    </div>
+  );
+}
+
+/** The groups of jobs that repeat as one unit (D361). Each group has its jobs as buttons, and its repeat rule. */
+function JobGroups({ jobs }: { readonly jobs: readonly string[] }) {
+  const { doc, put, select } = useBuilder();
+  const groups = jobGroups(doc);
+  const at: Path = ["value", "groups"];
+  const grouped = new Map(groups.flatMap((group) => group.jobs.map((job) => [job, group.id] as const)));
+  const add = (): void => {
+    let count = 1;
+    while (groups.some((group) => group.id === `loop${String(count)}`)) count += 1;
+    const id = `loop${String(count)}`;
+    const free = jobs.find((job) => !grouped.has(job));
+    if (free === undefined) return;
+    put(at, withGroupJobs(doc, id, [free]));
+    select({ at: [...at, id, "repeat", "until"], label: `End the loop of the group ${id} when` });
+  };
+  return (
+    <>
+      {groups.map((group) => (
+        <div key={group.id} className="wfb-values wfb-group" role="group" aria-label={`The group ${group.id}`}>
+          <div className="wfb-row wfb-needs">
+            <span className="wfb-place-label">The group {group.id} repeats</span>
+            {jobs.map((job) => {
+              const on = group.jobs.includes(job);
+              const other = grouped.get(job);
+              return (
+                <button
+                  key={job}
+                  type="button"
+                  className="wfb-need"
+                  aria-pressed={on}
+                  disabled={!on && other !== undefined}
+                  title={!on && other !== undefined ? `The job ${job} is in the group ${other}.` : undefined}
+                  onClick={() => put(at, withGroupJobs(doc, group.id, on ? group.jobs.filter((one) => one !== job) : [...group.jobs, job]))}
+                >
+                  {job}
+                </button>
+              );
+            })}
+            <button type="button" className="wfb-mini" aria-label={`Remove the group ${group.id}`} onClick={() => put(at, withGroupJobs(doc, group.id, undefined))}>
+              ×
+            </button>
+          </div>
+          <Problems at={[...at, group.id, "jobs"]} />
+          <Problems at={[...at, group.id]} exact />
+          <RepeatEditor at={[...at, group.id, "repeat"]} what="The group" name={`the group ${group.id}`} />
+        </div>
+      ))}
+      <button type="button" className="wfb-add" disabled={jobs.every((job) => grouped.has(job))} onClick={add}>
+        + Repeat a group of jobs
+      </button>
+    </>
+  );
+}
+
 /** The words of the run rules of a job or a step that are set, for the summary of their part. */
 function rulesText(rules: readonly (string | undefined)[]): string {
   const set = rules.filter((rule): rule is string => rule !== undefined);
@@ -778,14 +966,17 @@ function StepRules({ at, step, mode }: { readonly at: Path; readonly step: unkno
   const { put, issues } = useBuilder();
   const timeout = getIn(step, ["value", "timeout"]);
   const retry = getIn(step, ["value", "retry"]);
+  const repeat = getIn(step, ["value", "repeat"]);
+  const passes = getIn(repeat, ["passes"]);
   const goOn = getIn(step, ["value", "continue"]) === true;
   const tries = getIn(retry, ["tries"]);
   const summary = rulesText([
     typeof timeout === "number" ? `time limit ${timeText(timeout)}` : undefined,
     retry === undefined ? undefined : `${typeof tries === "number" ? String(tries) : "?"} tries`,
+    repeat === undefined ? undefined : typeof passes === "number" ? `repeats, at most ${String(passes)} ${passes === 1 ? "pass" : "passes"}` : "repeats",
     goOn ? "the job continues after a failure" : undefined,
   ]);
-  const problem = (["timeout", "retry", "continue"] as const).some((key) => issuesUnder(issues, [...at, "value", key]).length > 0);
+  const problem = (["timeout", "retry", "repeat", "continue"] as const).some((key) => issuesUnder(issues, [...at, "value", key]).length > 0);
   return (
     <details className="wfb-rules" open={problem || undefined}>
       <summary>
@@ -793,6 +984,7 @@ function StepRules({ at, step, mode }: { readonly at: Path; readonly step: unkno
       </summary>
       <TimeLimit at={[...at, "value", "timeout"]} label="Time limit" units={mode === "github" ? MINUTES_ONLY : TIME_UNITS} />
       {mode === "general" || retry !== undefined ? <RetryEditor at={[...at, "value", "retry"]} /> : null}
+      {mode === "general" || repeat !== undefined ? <RepeatEditor at={[...at, "value", "repeat"]} what="The step" name={`the step ${workflowStepTitle(step)}`} /> : null}
       <label className="wfb-check">
         <input type="checkbox" checked={goOn} onChange={(event) => put([...at, "value", "continue"], event.target.checked ? true : undefined)} />
         The job continues after a failure of this step
@@ -1080,9 +1272,9 @@ function PickerGroup({ group, onPick }: { readonly group: CatalogGroup; readonly
   return (
     <>
       <button type="button" className="wfb-picker-group" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <code>{group.name}</code>
+        {group.name === WORKFLOWS_GROUP ? <span>{group.name}</span> : <code>{group.name}</code>}
         <span className="wfb-tag">
-          {group.entries.length} {group.entries.length === 1 ? "procedure" : "procedures"}
+          {group.entries.length} {group.name === WORKFLOWS_GROUP ? (group.entries.length === 1 ? "workflow" : "workflows") : group.entries.length === 1 ? "procedure" : "procedures"}
         </span>
       </button>
       {open ? (
@@ -1103,10 +1295,13 @@ function PickerGroup({ group, onPick }: { readonly group: CatalogGroup; readonly
  * procedures. A search reads all the entries and shows the first matches. A click adds a step that calls the procedure.
  */
 function ProcedurePicker({ job, onPick, startOpen = false, large = false }: { readonly job: string; readonly onPick: (entry: CatalogEntry) => void; readonly startOpen?: boolean; readonly large?: boolean }) {
-  const { catalog } = useBuilder();
+  const { doc, catalog: whole, self } = useBuilder();
+  const home = getIn(doc, ["value", "workspace"]);
+  const workspace = typeof home === "string" ? home : undefined;
+  const catalog = useMemo(() => ({ ...whole, entries: withoutSelf(whole.entries, self, workspace) }), [whole, self, workspace]);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(startOpen);
-  const groups = useMemo(() => groupCatalog(catalog.entries), [catalog]);
+  const groups = useMemo(() => groupCatalog(catalog.entries, workspace), [catalog, workspace]);
   const searching = search.trim() !== "";
   const matches = searching ? filterCatalog(catalog, search) : catalog.entries;
   const shown = matches.slice(0, PICKER_MATCHES);
@@ -1294,17 +1489,19 @@ function Views({ doc }: { readonly doc: unknown }) {
 /** The diagram of the jobs. A click on a job goes to its card. */
 function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: readonly WorkflowIssue[] }) {
   const [side, setSide] = useState<"right" | "bottom">("right");
-  const shown = useJobDiagram(doc, issues, side);
+  const [outputs, setOutputs] = useState(true);
+  const shown = useJobDiagram(doc, issues, side, outputs);
   const diagram = shown.state === "ready" ? shown.diagram : NO_JOBS;
-  const board = shown.state === "ready" ? shown.module?.jobsBoard : undefined;
+  const module = shown.state === "ready" ? shown.module : undefined;
   const go = (id: string) => {
     const card = document.getElementById(`wfb-job-${id}`);
     card?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
     card?.querySelector<HTMLInputElement>(".wfb-job-id")?.focus({ preventScroll: true });
   };
   const download = () => {
-    if (board === undefined) return;
-    const text = JSON.stringify(board(String(getIn(doc, ["value", "name"]) ?? "Workflow"), diagram), null, 2);
+    if (module === undefined) return;
+    // The board has the jobs and their needs, with no box for an output.
+    const text = JSON.stringify(module.jobsBoard(String(getIn(doc, ["value", "name"]) ?? "Workflow"), module.jobDiagram(doc, issues, side)), null, 2);
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
@@ -1324,6 +1521,9 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
             Down
           </button>
         </div>
+        <button type="button" className="wfb-btn" aria-pressed={outputs} onClick={() => setOutputs(!outputs)}>
+          Outputs
+        </button>
       </div>
       {shown.state === "loading" ? (
         <p className="wfb-hint" role="status">The diagram loads.</p>
@@ -1338,7 +1538,7 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
         <p className="wfb-hint">The workflow has no job.</p>
       ) : (
         <div className="wfb-diagram">
-          <svg viewBox={`0 0 ${String(diagram.width)} ${String(diagram.height)}`} width={diagram.width} height={diagram.height} role="group" aria-label={`${String(diagram.boxes.length)} jobs and ${String(diagram.routes.length)} needs`}>
+          <svg viewBox={`0 0 ${String(diagram.width)} ${String(diagram.height)}`} width={diagram.width} height={diagram.height} role="group" aria-label={diagram.outputs === undefined ? `${String(diagram.boxes.length)} jobs and ${String(diagram.routes.length)} needs` : `${String(diagram.boxes.length)} jobs, ${String(diagram.outputs.length)} outputs and ${String(diagram.routes.length)} lines`}>
             {diagram.routes.map((route) => (
               <g key={route.id} className="wfb-need-line">
                 <path d={route.d} fill="none" />
@@ -1369,11 +1569,30 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
                 </text>
               </g>
             ))}
+            {(diagram.outputs ?? []).map((box) => (
+              <g
+                key={box.id}
+                className="wfb-box wfb-output-box"
+                role="button"
+                tabIndex={0}
+                aria-label={`Output ${box.name} of ${box.job === undefined ? "the workflow" : `the job ${box.job}`}. Go to the output.`}
+                onClick={() => goToPath(box.at)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    goToPath(box.at);
+                  }
+                }}
+              >
+                <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={box.h / 2} />
+                <text x={box.x + 12} y={box.y + 18} className="wfb-box-meta">{box.name}</text>
+              </g>
+            ))}
           </svg>
         </div>
       )}
       <div className="wfb-row">
-        <button type="button" className="wfb-btn" disabled={diagram.boxes.length === 0 || board === undefined} onClick={download}>
+        <button type="button" className="wfb-btn" disabled={diagram.boxes.length === 0 || module === undefined} onClick={download}>
           Download as a board
         </button>
       </div>
@@ -1433,11 +1652,12 @@ function goToPath(path: Path): void {
   place?.querySelector<HTMLElement>("button, input, textarea")?.focus({ preventScroll: true });
 }
 
-/** The gallery of starters: a card for each starter, in a group for each task. */
-function StarterGallery({ onUse }: { readonly onUse: (starter: WorkflowStarter) => void }) {
+/** The gallery of starters: the starters of the workspace first, then a card for each starter of the builder, in a group for each task. */
+function StarterGallery({ onUse, first }: { readonly onUse: (starter: OpenStarter) => void; readonly first: ReactNode }) {
   return (
     <section className="wfb-gallery" aria-label="The starters">
       <p className="wfb-hint">A starter is a workflow for a task, with blanks. Use a starter, then fill each blank.</p>
+      {first}
       {startersByTask().map((group) => (
         <div key={group.task} className="wfb-gallery-group" role="group" aria-label={group.task}>
           <h3 className="wfb-panel-title">{group.task}</h3>
@@ -1465,7 +1685,7 @@ function StarterGallery({ onUse }: { readonly onUse: (starter: WorkflowStarter) 
 }
 
 /** The blanks of the open starter: each blank with its places that still hold its mark. A click goes to the first place. */
-function StarterBlanks({ starter, doc }: { readonly starter: WorkflowStarter; readonly doc: unknown }) {
+function StarterBlanks({ starter, doc }: { readonly starter: OpenStarter; readonly doc: unknown }) {
   const places = blankPlaces(doc, starter.blanks);
   const open = places.filter((item) => item.paths.length > 0).length;
   return (
@@ -1543,9 +1763,9 @@ function Verdict({ issues, calm, live = false }: { readonly issues: readonly Wor
   );
 }
 
-/** The cron line of a schedule, and its time zone in the general mode. The runner reads the line. The builder does not check it. */
+/** The cron line of a schedule, and its time zone in the general mode. With the port `nextFires`, the next starts show below the line. */
 function ScheduleFields({ at, zones }: { readonly at: Path; readonly zones: string }) {
-  const { doc, put, mode } = useBuilder();
+  const { doc, put, mode, nextFires } = useBuilder();
   const cron = getIn(doc, [...at, "value", "cron"]);
   const zone = getIn(doc, [...at, "value", "zone"]);
   return (
@@ -1575,6 +1795,7 @@ function ScheduleFields({ at, zones }: { readonly at: Path; readonly zones: stri
         </label>
       ) : null}
       <span className="wfb-note">Five fields: minute, hour, day of the month, month, day of the week.</span>
+      {nextFires === undefined || typeof cron !== "string" ? null : <NextStarts cron={cron} zone={typeof zone === "string" ? zone : undefined} port={nextFires} />}
     </div>
   );
 }
@@ -2160,7 +2381,7 @@ function editGroup(operation: Operation): string | undefined {
 type Replacement = { readonly name: string } & (
   | { readonly source: "open"; readonly saved: SavedWorkflow }
   | { readonly source: "open"; readonly saved: undefined; readonly start: string }
-  | { readonly source: "starter"; readonly starter: WorkflowStarter }
+  | { readonly source: "starter"; readonly starter: OpenStarter }
   | { readonly source: "yaml"; readonly doc: unknown; readonly problems: readonly string[] }
 );
 
@@ -2210,7 +2431,7 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, workspace, starts: hostStarts, manifest, manifestUrl, hosts, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, starters, workspace, starts: hostStarts, manifest, manifestUrl, hosts, nextFires, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, workflowId, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
   // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
   const [view, setView] = useState<BuilderView>(firstView);
@@ -2255,6 +2476,8 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const [loadedMode, setMode] = useState<Mode>("general");
   const mode: Mode = useMemo(() => modeOfDoc(doc) ?? loadedMode, [doc, loadedMode]);
   const [savedId, setSavedId] = useState<string | undefined>(undefined);
+  // The id that the host gives for the first document. A load of another workflow clears it.
+  const [firstId, setFirstId] = useState(workflowId);
   // A host can give another workspace with the open workflow (the update of mountBuilder). The workflow moves to it, and the next Save makes a new saved workflow there.
   const [placed, setPlaced] = useState(workspace);
   // The load that waits for the answer of the person, because it replaces unsaved edits.
@@ -2293,8 +2516,9 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const [message, setMessage] = useState<{ readonly text: string; readonly tone: MessageTone }>({ text: "", tone: "problem" });
   const [pasting, setPasting] = useState(false);
   const [gallery, setGallery] = useState(false);
+  const [templating, setTemplating] = useState(false);
   // The starter of the open workflow. A load of another workflow clears it, and a use of a starter sets it after the load.
-  const [starter, setStarter] = useState<WorkflowStarter | undefined>(undefined);
+  const [starter, setStarter] = useState<OpenStarter | undefined>(undefined);
   const [pasted, setPasted] = useState("");
   const [opened, setOpened] = useState<string | undefined>(undefined);
   const [version, setVersion] = useState(0);
@@ -2323,6 +2547,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   const load = (next: unknown, problems: readonly string[]) => {
     // A load mounts a new simple view, thus it stops a live run.
     leaving.current = "load";
+    setFirstId(undefined);
     setHistory(historyOf(next));
     told({ change: LOAD_CHANGE, doc: next });
     setImportProblems(problems);
@@ -2412,6 +2637,36 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
       .catch((error: unknown) => say(`Not removed: ${error instanceof Error ? error.message : String(error)}`))
       .finally(() => setBusy(false));
   };
+  // The starters of the workspace: the save of the open workflow as a starter, and the remove of a starter.
+  const own = useWorkspaceStarters(starters, workspace);
+  /** This function does one change of the starters in a span of the tracer of the host. The span has no title and no value of the workflow. */
+  const changeStarters = (change: "save" | "remove", facts: Readonly<Record<string, string | number>>, work: () => Promise<void>, done: string): void => {
+    const span = startSpan(tracer, BUILDER_SPANS.starter, { "workflow.builder.starter.op": change, ...facts });
+    setBusy(true);
+    // A port that throws before its promise is the same as a promise that rejects.
+    Promise.resolve()
+      .then(work)
+      .then(() => {
+        endSpan(span, undefined);
+        if (change === "save") setTemplating(false);
+        say(done, "done");
+        return own.refresh();
+      })
+      .catch((error: unknown) => {
+        endSpan(span, `The port of the starters failed at ${change}.`);
+        say(`${change === "save" ? "Not saved" : "Not removed"}: ${error instanceof Error ? error.message : String(error)}`);
+      })
+      .finally(() => setBusy(false));
+  };
+  const saveStarter = (form: StarterForm): void => {
+    if (starters === undefined) return;
+    const made = starterOf(doc, form, { mode, workspace: workspace ?? "default", now: new Date(), saved: own.items ?? [] });
+    if (!made.ok) {
+      say(`Not saved: ${made.why}`);
+      return;
+    }
+    changeStarters("save", { "workflow.builder.starter.mode": mode, "workflow.builder.starter.blanks": made.starter.blanks.length }, () => starters.save(made.starter), `Saved the starter “${made.starter.title}”. It is in the gallery.`);
+  };
   // A workflow with a store has a save. Its changes after the last save or load get a mark, and a warning before the page goes.
   const dirty = store !== undefined && isDirty(history);
   useEffect(() => {
@@ -2426,7 +2681,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
   // The run of the bar: it opens the simple view, and the simple view starts the run when it has no problem.
   const runAsk = useRef(false);
   const [runs, setRuns] = useState(0);
-  const openStarter = (chosen: WorkflowStarter) => {
+  const openStarter = (chosen: OpenStarter) => {
     const next = starterDoc(chosen);
     const general = starterMode(chosen) === "general";
     setStart(`starter:${chosen.id}`);
@@ -2435,7 +2690,7 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     load(general && workspace !== undefined ? inWorkspace(next.doc, workspace) : next.doc, next.problems);
     setStarter(chosen);
     setGallery(false);
-    say(`The starter ${chosen.title} is open. Fill each blank.`, "done");
+    say(`The starter ${chosen.title} is open.${chosen.blanks.length === 0 ? "" : " Fill each blank."}`, "done");
   };
   /** This function opens a workflow in place of the open one. Only `replace` and the answer to its question call it. */
   const open = (next: Replacement): void => {
@@ -2507,6 +2762,8 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
     catalog,
     hosts,
     unchecked,
+    nextFires,
+    self: savedId ?? firstId,
   };
   /** Ctrl+Z gives undo, and Ctrl+Shift+Z or Ctrl+Y gives redo. Escape keeps the edits of an open question, or closes the blocks. The pasted YAML and the search keep the undo of the browser. */
   const onKey = (event: KeyboardEvent<HTMLElement>): void => {
@@ -2588,8 +2845,13 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             </optgroup>
           </select>
           <button type="button" className="wfb-btn" aria-expanded={gallery} onClick={() => setGallery(!gallery)}>
-            {`Starters (${String(STARTERS.length)})`}
+            {`Starters (${String(STARTERS.length + (own.items?.length ?? 0))})`}
           </button>
+          {starters === undefined ? null : (
+            <button type="button" className="wfb-btn" aria-expanded={templating} disabled={calm} onClick={() => setTemplating(!templating)}>
+              Save as a starter
+            </button>
+          )}
           <button type="button" className="wfb-btn" aria-expanded={pasting} onClick={() => setPasting(!pasting)}>
             Paste YAML
           </button>
@@ -2657,7 +2919,25 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
           </span>
         </div>
         {asked === undefined ? null : <ReplaceQuestion next={asked} canSave={store !== undefined} onAnswer={answer} />}
-        {gallery ? <StarterGallery onUse={(chosen) => replace({ source: "starter", name: chosen.title, starter: chosen })} /> : null}
+        {templating && starters !== undefined ? (
+          <StarterFormCard key={`starter-form-${String(version)}`} doc={doc} name={starter?.title ?? nameOf(doc)} mode={mode} workspace={workspace ?? "default"} known={starter?.blanks ?? []} saved={own.items ?? []} busy={busy} onSave={saveStarter} onClose={() => setTemplating(false)} />
+        ) : null}
+        {gallery ? (
+          <StarterGallery
+            onUse={(chosen) => replace({ source: "starter", name: chosen.title, starter: chosen })}
+            first={
+              starters === undefined ? null : (
+                <WorkspaceStarterGroup
+                  starters={own}
+                  workspace={workspace ?? "default"}
+                  busy={busy}
+                  onUse={(chosen) => replace({ source: "starter", name: chosen.title, starter: chosen })}
+                  onRemove={(one) => changeStarters("remove", { "workflow.builder.starter.mode": one.mode }, () => starters.remove(one.id), `Removed the starter “${one.title}”.`)}
+                />
+              )
+            }
+          />
+        ) : null}
         {pasting ? (
           <form
             className="wfb-paste"
@@ -2748,6 +3028,11 @@ export default function WorkflowBuilder({ store, workspace, starts: hostStarts, 
             >
               + Add a job
             </button>
+            {(mode === "general" && jobs.length > 0) || jobGroups(doc).length > 0 ? (
+              <Fold title="Loops of jobs" count={jobGroups(doc).length} start={jobGroups(doc).length > 0}>
+                <JobGroups jobs={jobs} />
+              </Fold>
+            ) : null}
             {mode === "general" ? (
               <Fold title="Inputs and outputs" count={ioCount} start={ioCount + ioProblems > 0}>
                 <WorkflowInputs />

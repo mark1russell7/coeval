@@ -63,8 +63,11 @@ MountedBuilder: build/builder.d.ts#MountedBuilder
 MountedRunGraph: build/builder.d.ts#MountedRunGraph
 type RunGraphProps: build/builder.d.ts#RunGraphProps
 type SavedMode: build/builder.d.ts#SavedMode
+type SavedStarter: build/builder.d.ts#SavedStarter
 type SavedWorkflow: build/builder.d.ts#SavedWorkflow
 type SpanValue: build/builder.d.ts#SpanValue
+type StarterBlank: build/builder.d.ts#StarterBlank
+type StarterStore: build/builder.d.ts#StarterStore
 type WorkflowBuilderProps: build/builder.d.ts#WorkflowBuilderProps
 type WorkflowStore: build/builder.d.ts#WorkflowStore
 mountBuilder: build/builder.d.ts#mountBuilder
@@ -152,6 +155,7 @@ export declare const BUILDER_SPANS: {
   readonly edit: "workflow.builder.edit";
   readonly run: "workflow.builder.run";
   readonly replace: "workflow.builder.replace";
+  readonly starter: "workflow.builder.starter";
 };
 
 ### build/builder.d.ts#BuilderChange
@@ -230,6 +234,18 @@ interface RunGraphProps {
 ### build/builder.d.ts#SavedMode
 type SavedMode = "general" | "github";
 
+### build/builder.d.ts#SavedStarter
+interface SavedStarter {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly mode: SavedMode;
+  readonly workspace: string;
+  readonly updated: string;
+  readonly doc: unknown;
+  readonly blanks: readonly StarterBlank[];
+}
+
 ### build/builder.d.ts#SavedWorkflow
 interface SavedWorkflow {
   readonly id: string;
@@ -243,16 +259,33 @@ interface SavedWorkflow {
 ### build/builder.d.ts#SpanValue
 type SpanValue = string | number | boolean;
 
+### build/builder.d.ts#StarterBlank
+interface StarterBlank {
+  readonly mark: string;
+  readonly label: string;
+  readonly hint: string;
+}
+
+### build/builder.d.ts#StarterStore
+interface StarterStore {
+  readonly list: () => Promise<readonly SavedStarter[]>;
+  readonly save: (starter: SavedStarter) => Promise<void>;
+  readonly remove: (id: string) => Promise<void>;
+}
+
 ### build/builder.d.ts#WorkflowBuilderProps
 interface WorkflowBuilderProps {
   readonly store?: WorkflowStore;
+  readonly starters?: StarterStore;
   readonly workspace?: string;
   readonly starts?: unknown;
   readonly manifest?: unknown;
   readonly manifestUrl?: string;
   readonly hosts?: readonly string[];
+  readonly nextFires?: NextFiresPort;
   readonly view?: BuilderView;
   readonly doc?: unknown;
+  readonly workflowId?: string;
   readonly onEdit?: (edit: BuilderEdit) => void;
   readonly run?: (request: BuilderRunRequest) => Promise<BuilderRunResult>;
   readonly tracer?: BuilderTracer;
