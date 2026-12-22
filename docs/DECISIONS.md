@@ -7811,3 +7811,36 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** An effect that only the code of a runner causes, without a declaration in `effects`, gets no clause of its own kind.
 
 **SemVer.** PATCH: `generate` gives other documents for a world with a handler. The signature does not change.
+
+## D278 (2026-12-22): The property gates of trees use generated tree contracts
+
+**Context.** From a review. The gates TREE.ORDER-FREE, TREE.GRAPH-AGREES and PLAN.AGREES generated trees of the standard kinds `panel` and `box`. These kinds have no tree contract. Thus only written examples covered the circular attributes, the collections, the attributes with parameters, the generated subtrees and `forwards`. No test counted the evaluations in an open fixed point.
+
+**Decision.**
+
+- **One generator makes the kinds.** `generateTreeKinds` gives kinds with random contracts and the options of `generate` for their documents (GEN.TREES). The attributes have levels. An equation reads a lower level, an ancestor or an earlier sibling, thus the equations alone have no cycle of plain attributes.
+- **The circular equations are monotone.** They use `or`, `and`, a sum, the larger of two numbers and a comparison with a constant. Each of them has a finite number of values. One circular attribute counts to a small number with its own value, thus the plain attributes that read it change from round to round.
+- **A document prefers useful paths.** The new option `paths` of `generate` gives the full paths that the references of a part prefer. The parts `x` and `y` read each attribute. The other parts read only the ancestors, because an equation reads them.
+- **The three gates use four contracts.** Their seeds together use each table of a contract. A gate compares nodes by their places. A node of the reference has no place, thus its label compares it.
+- **Two metamorphic tests examine the rounds.** The first test puts a counter around each equation. An equation evaluates at most one time in a round, and the plan and the reference evaluate the same attributes in the same order. The second test gives the circular attributes the limits 1, 2, 3, 4, 100 and 1000. A larger limit changes no value.
+- **The rule TREE.ORDER-FREE is more exact.** An attribute can hold a tree of its own. An equation that reads the value of that tree gets the first error of its root, and the order of the fields decides that error. The generated contracts found this case.
+
+**Proof.** Three changes of the round memo of D213 each make the first test fail:
+
+- A memo that keeps nothing.
+- A memo that keeps the result of an earlier round.
+- A kept approximation that counts as final.
+
+The seeds 4, 5 and 13 are in the set because they find these changes.
+
+**Alternatives.**
+
+- *Contracts in the test files.* Each host that writes its own evaluators can use the generator, as it uses `generate` for its corpus.
+- *Random equations without levels.* Most documents then give `#CYCLE!`, and the gates compare few values.
+
+**Limits.**
+
+- An item of `children` can read a circular attribute that reads `children`. Then each round makes new nodes for the list, and a new node starts again. The fixed point does not become stable and gives `#CYCLE!`, also with equal values in each round. The generator makes no such document.
+- The error of an inner tree also ends the rounds of an open fixed point. Then the trace holds an approximation of a document that did not evaluate again. The gate compares no inner document of such a run.
+
+**SemVer.** PATCH: a new function and a new option of `generate`. The documents without the option stay the same.

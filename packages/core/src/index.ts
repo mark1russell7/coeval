@@ -352,7 +352,18 @@ export {
   recorder,
   replayer,
 } from "./replay.ts";
-export { type GenerateOptions, type Random, generate, random, typesOf } from "./generate.ts";
+export {
+  type GenerateOptions,
+  type GeneratedEquation,
+  type GeneratedRung,
+  type GeneratedTreeKinds,
+  type Random,
+  type TreeKindOptions,
+  generate,
+  generateTreeKinds,
+  random,
+  typesOf,
+} from "./generate.ts";
 export { type Domain, type DomainCodec, type Proof, type TypeIssue, type ValueType, STD_DOMAINS, fits, join, member, typeIssues, typeText } from "./types.ts";
 export { type Boundary, type Declared, type PartType, type Proven, type RootTypes, type TypeInput, type TypeProblem, type TypeRule, type Typed, CAPS_TYPE, boundariesOf } from "./typing.ts";
 export { type SampleOptions, type TypeReading, typeFromSamples, typeFromSchema } from "./providers.ts";

@@ -80,6 +80,7 @@ import {
   walk,
 } from "./index.ts";
 import { corpus } from "./corpus.test-support.ts";
+import { TREE_SEEDS, generatedTrees, sameNode, treeDocument } from "./trees.test-support.ts";
 
 /** The number of documents for each configuration. CI and a nightly run can raise it with COEVAL_AGREE_COUNT. */
 const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
@@ -489,6 +490,8 @@ interface Config {
   readonly machine: Machine;
   readonly options: Omit<GenerateOptions, "seed">;
   readonly agree: AgreeOptions;
+  /** This function gives the document of a seed. The default is `generate` with the options. */
+  readonly document?: (seed: number) => unknown;
   /** The contexts of the documents, in turn. The default is `CONTEXTS`. */
   readonly contexts?: readonly Context[];
 }
@@ -548,12 +551,25 @@ function hostMock(effect: Effect): unknown {
   return effect.kind === "write" ? { stored: effect.address } : [effect.address, effect.payload];
 }
 
+/** Trees whose kinds have generated tree contracts (GEN.TREES). Each tier makes its own nodes, thus a value with nodes compares their places. */
+const TREE_CONFIGS: readonly Config[] = TREE_SEEDS.map((contracts) => {
+  const trees = generatedTrees({ seed: contracts });
+  return {
+    name: `trees, generated contracts ${contracts}`,
+    ...trees,
+    // One half of the documents has malformed choices, and the root of the other half is a node with children.
+    document: (seed) => (seed % 2 === 0 ? generate(trees.machine.world, { ...trees.options, seed }) : treeDocument(trees, seed)),
+    agree: { strict: true, equal: sameNode },
+  };
+});
+
 const CONFIGS: readonly Config[] = [
   { name: "standard", machine: waiting, options: STD_OPTIONS, agree: { strict: true } },
   { name: "standard, a mock of the host", machine: waiting, options: STD_OPTIONS, agree: { strict: true, perform: hostMock } },
   { name: "standard, compiled code that widens", machine: widening, options: WIDENING_OPTIONS, agree: { strict: true, definitions: WIDENING_DEFINITIONS } },
   { name: "standard, handlers of effects", machine: handlers, options: HANDLER_OPTIONS, agree: { strict: true } },
   { name: "trees", machine: STD_MACHINE, options: TREE_OPTIONS, agree: { strict: true } },
+  ...TREE_CONFIGS,
   {
     name: "standard, depth 3 and a rule of the host",
     machine: { ...STD_MACHINE, maxDepth: 3, permits: (caps, kind) => kind[0] !== "write" && caps.length > 0 },
@@ -690,7 +706,7 @@ function harness(config: Config, total: number): Outcome {
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < total; index += 1) {
     const seed = SEED * 1_000_003 + index;
-    const doc = generate(config.machine.world, { ...config.options, seed });
+    const doc = config.document?.(seed) ?? generate(config.machine.world, { ...config.options, seed });
     walk(config.machine.world, doc, (visit) => count(kinds, typeName(visit.doc.type)), declared);
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const outcome = agree(config.machine, doc, ctx, config.agree);
@@ -999,6 +1015,15 @@ describe("one meaning", () => {
     });
   }
 
+  for (const config of TREE_CONFIGS) {
+    it("[TREE.GRAPH-AGREES] each read of a reference and of an equation along a static edge is an edge of the graph: " + config.name, () => {
+      const outcome = graphHarness(config, 0, COUNT);
+      expect(outcome.misses.slice(0, 5)).toEqual([]);
+      const { misses: _none, ...counts } = outcome;
+      for (const [name, total] of Object.entries(counts)) expect(total, `${name}: ${show(counts)}`).toBeGreaterThan(name === "cycles" ? 0 : COUNT / 10);
+    });
+  }
+
   it("[TREE.GRAPH-AGREES] the parts are not empty: reads along static edges, runs with a value, and cycles that check finds before the run", () => {
     expect(graph.parts, "parts that finished").toBe(graphParts);
     expect(graph.reads, show(graph)).toBeGreaterThan(COUNT / 10);
@@ -1016,17 +1041,8 @@ interface GraphOutcome {
   readonly values: number;
   /** The runs with #CYCLE! for which `check` found a cycle before the run. */
   readonly cycles: number;
-}
-
-/**
- * This function compares two nodes of a tree by their places. The spy machine and the plain machine have separate plans,
- * thus each one gives its own node things, and identity cannot compare them.
- */
-function sameNode(a: unknown, b: unknown): boolean | undefined {
-  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return undefined;
-  const from = placeOf(a as Thing);
-  const to = placeOf(b as Thing);
-  return from === undefined || to === undefined ? undefined : docEquals(from, to);
+  /** The reads of the equations of the kinds, each along an edge of the graph. */
+  readonly equations: number;
 }
 
 /**
@@ -1037,16 +1053,19 @@ function sameNode(a: unknown, b: unknown): boolean | undefined {
  */
 function graphHarness(config: Config, from: number, to: number): GraphOutcome {
   const plain = STD_DEFINITIONS.evaluators?.["ref.resolve"] as EvalFn;
-  const seen: { readonly place: readonly Key[]; readonly from: string }[] = [];
+  /** A read. The reads of an equation have the node of the equation, because the document has no place for them. */
+  const seen: { readonly place: readonly Key[]; readonly from: string; readonly node?: readonly Key[] }[] = [];
+  /** The documents of the document under test, by their places. */
+  const written = new Map<string, unknown>();
   const targets = new WeakMap<object, object>();
   /** This function wraps a thing that a static step reaches. A node is static when its place is the place that the step expects. */
-  const wrap = (thing: unknown, expect: readonly Key[] | undefined, place: readonly Key[]): unknown => {
+  const wrap = (thing: unknown, expect: readonly Key[] | undefined, reader: { readonly place: readonly Key[]; readonly node?: readonly Key[] }): unknown => {
     if (typeof thing !== "object" || thing === null) return thing;
     if (Array.isArray(thing)) {
       const proxy = new Proxy(thing, {
         get: (target, key, receiver) => {
           const item: unknown = Reflect.get(target, key, receiver);
-          return typeof key === "string" && /^\d+$/.test(key) ? wrap(item, expect === undefined ? undefined : [...expect, Number(key)], place) : item;
+          return typeof key === "string" && /^\d+$/.test(key) ? wrap(item, expect === undefined ? undefined : [...expect, Number(key)], reader) : item;
         },
       });
       targets.set(proxy, thing);
@@ -1060,16 +1079,16 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
         if (key === "deref") {
           return (step: Key): unknown => {
             const name = String(step);
-            if (name === "parent") return wrap(target.deref(step), undefined, place);
+            if (name === "parent") return wrap(target.deref(step), undefined, reader);
             if (name === "type") return target.deref(step);
-            seen.push({ place, from: attributeVertexId(at, name) });
-            return wrap(target.deref(step), [...at, name], place);
+            seen.push({ ...reader, from: attributeVertexId(at, name) });
+            return wrap(target.deref(step), [...at, name], reader);
           };
         }
         if (key === "toJson") {
           return (): unknown => {
             const json = target.toJson();
-            for (const name of Object.keys(json as object)) seen.push({ place, from: attributeVertexId(at, name) });
+            for (const name of Object.keys(json as object)) seen.push({ ...reader, from: attributeVertexId(at, name) });
             return json;
           };
         }
@@ -1081,8 +1100,14 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
     plain({
       ...input,
       resolve: (path, given) => {
-        const ctx = { ...input.context, self: wrap(input.context.self, undefined, input.place) as Thing };
-        const found = resolve(STD_MACHINE, ctx, path, given);
+        // The place of an equation starts at the equation, thus the document has another document there or none. An
+        // equal document there is not the reader when it is outside the node of the self, or when the self is generated.
+        const self = placeOf(input.context.self);
+        const generated = (input.context.self as { readonly type?: unknown } | undefined)?.type === "treeLeaf";
+        const inside = self === undefined || self.every((key, index) => key === input.place[index]);
+        const node = inside && !generated && docEquals(written.get(JSON.stringify(input.place)), input.doc) ? undefined : self;
+        const ctx = { ...input.context, self: wrap(input.context.self, undefined, { place: input.place, ...(node === undefined ? {} : { node }) }) as Thing };
+        const found = resolve(config.machine, ctx, path, given);
         if (!found.ok || typeof found.thing !== "object" || found.thing === null) return found;
         return { ...found, thing: (targets.get(found.thing) ?? found.thing) as Thing };
       },
@@ -1092,16 +1117,19 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
   let reads = 0;
   let values = 0;
   let cycles = 0;
+  let equations = 0;
   for (let index = from; index < to; index += 1) {
     const seed = SEED * 1_000_003 + index;
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
-    const generated = generate(config.machine.world, { ...config.options, seed });
+    const generated = config.document?.(seed) ?? generate(config.machine.world, { ...config.options, seed });
     // A tree around three generated documents gives their references a tree to read. Few of these runs give a value.
     const part = (offset: number): Json => generate(config.machine.world, { ...config.options, seed: seed * 3 + offset }) as Json;
     const box = (width: Json): Json => ({ type: "box", value: { width, height: 2 } });
     const tree = { type: "panel", value: { children: { type: "list", value: [box(part(0)), box(part(1))] }, width: part(2), height: 3 } };
-    for (const doc of [generated, tree]) {
+    for (const doc of config.document === undefined ? [generated, tree] : [generated]) {
       seen.length = 0;
+      written.clear();
+      walk(config.machine.world, doc, (visit) => void written.set(JSON.stringify(visit.place), visit.doc));
       const result = evaluate(machine, doc, ctx).result;
       const expected = evaluate(config.machine, doc, ctx).result;
       if (!sameResult(result, expected, sameNode)) {
@@ -1113,7 +1141,17 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
       const reach = jsonReach(graph);
       const edges = new Set(graph.edges.flatMap((e) => (reach.get(e.from ?? "") ?? [e.from ?? "?"]).map((from) => `${from} ${JSON.stringify(e.place)}`)));
       const unknown = new Set(graph.unknown.map((e) => JSON.stringify(e.place)));
+      const froms = new Set(graph.edges.flatMap((e) => reach.get(e.from ?? "") ?? [e.from ?? "?"]));
+      const nodes = new Set([...graph.vertices.values()].map((vertex) => JSON.stringify(vertex.place)));
       for (const read of seen) {
+        if (read.node !== undefined) {
+          // The graph has no node of a generated subtree (TREE.HIGHER-CHECK). An unknown edge can demand an attribute
+          // that no known edge demands, thus the graph has no reads of its equation.
+          if (unknown.size > 0 || !nodes.has(JSON.stringify(read.node))) continue;
+          if (froms.has(read.from)) equations += 1;
+          else misses.push(`seed ${seed}: an equation of the node at [${read.node.join(", ")}] reads ${read.from}, and the graph has no such edge.`);
+          continue;
+        }
         if (unknown.has(JSON.stringify(read.place))) continue;
         if (edges.has(`${read.from} ${JSON.stringify(read.place)}`)) reads += 1;
         else misses.push(`seed ${seed}: the reference at [${read.place.join(", ")}] reads ${read.from}, and the graph has no such edge.`);
@@ -1127,7 +1165,7 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
       }
     }
   }
-  return { misses, reads, values, cycles };
+  return { misses, reads, values, cycles, equations };
 }
 
 /** This function gives the attributes that each JSON vertex of a graph reads, through the JSON vertices in their values. */

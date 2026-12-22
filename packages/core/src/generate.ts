@@ -1,5 +1,5 @@
 import { type Json, type Key, docEquals, isEnvelope, typePath } from "./doc.ts";
-import { type CapsRule, type Kind, type ScopeRule, type Shape, type World, type WorldEntry, isAlias, isKind, isNamespace, lookupKind } from "./world.ts";
+import { type AttributeDeclaration, type CapsRule, type Kind, type ScopeRule, type Shape, type World, type WorldEntry, isAlias, isKind, isNamespace, lookupKind } from "./world.ts";
 import { pathMatches } from "./parts.ts";
 import { capKeys } from "./evaluate.ts";
 import { mulberry32 } from "@mark1russell7/rigor-generators";
@@ -70,6 +70,16 @@ export interface GenerateOptions {
   readonly roots?: readonly Root[];
   /** The most steps of a path after its root and its name. The default is 2. */
   readonly steps?: number;
+  /**
+   * This function gives the full paths that a reference in a part prefers, for example `["self", "parent", "width"]`
+   * (GEN.TREES). A reference takes one of them with a chance of 0.9. The paths also hold for the documents in the
+   * part, until a part in it gives its own paths.
+   *
+   * @param type - The keys of the type of the parent.
+   * @param path - The path of the part in the value of the parent.
+   * @returns The paths, or `undefined` for the paths of the parent.
+   */
+  readonly paths?: (type: readonly Key[], path: readonly Key[]) => readonly (readonly Json[])[] | undefined;
 }
 
 /**
@@ -109,6 +119,8 @@ interface Position {
   readonly names: readonly string[];
   readonly depth: number;
   readonly hint: readonly (readonly Key[])[] | undefined;
+  /** The paths that a reference prefers. */
+  readonly paths: readonly (readonly Json[])[] | undefined;
 }
 
 /** A capability rule that gives the parts the kinds of the clauses of its document (CAP.GRANT). */
@@ -241,6 +253,7 @@ export function generate(world: World, options: GenerateOptions): unknown {
    */
   const pathFor = (pos: Position, refKind: Kind | undefined): Json => {
     if (rng.chance(malformed)) return rng.pick<Json>(["names", [], { names: "a" }, ["nowhere", "a"]]);
+    if (pos.paths !== undefined && pos.paths.length > 0 && rng.chance(0.9)) return [...rng.pick(pos.paths)];
     const others = roots.filter((name) => name !== "names");
     const named = roots.includes("names") && pos.names.length > 0 && (others.length === 0 || rng.chance(0.75));
     const root = named || others.length === 0 ? "names" : rng.pick(others);
@@ -337,6 +350,7 @@ export function generate(world: World, options: GenerateOptions): unknown {
         names: seen.names.length === 0 ? pos.names : [...pos.names, ...seen.names],
         depth: pos.depth + 1,
         hint: (parentType === undefined ? undefined : options.hints?.(parentType, path)) ?? (handled ? effectTypes : undefined),
+        paths: (parentType === undefined ? undefined : options.paths?.(parentType, path)) ?? pos.paths,
       },
       header,
     );
@@ -450,5 +464,199 @@ export function generate(world: World, options: GenerateOptions): unknown {
     return envelope(type, value, header);
   };
 
-  return docAt({ declared: options.declaredType, kinds: undefined, names: options.names ?? [], depth: 0, hint: undefined });
+  return docAt({ declared: options.declaredType, kinds: undefined, names: options.names ?? [], depth: 0, hint: undefined, paths: undefined });
+}
+
+/** The rung that an equation of a generated tree contract answers (GEN.TREES). */
+export type GeneratedRung = "equations" | "down" | "at" | "default" | "higher";
+
+/** The place of an equation in a generated tree contract: its attribute and its rung. */
+export interface GeneratedEquation {
+  readonly attribute: string;
+  readonly rung: GeneratedRung;
+  /** This value is true when the attribute declares `circular`. */
+  readonly circular: boolean;
+}
+
+/** The options of `generateTreeKinds`. */
+export interface TreeKindOptions {
+  /** The seed. The same seed and the same options give the same kinds. */
+  readonly seed: number;
+  /** The number of kinds, without the kind of the generated subtrees. The default is 3. */
+  readonly count?: number;
+  /** The `limit` of each circular attribute. The default is no limit in the declaration. */
+  readonly limit?: number;
+  /**
+   * This function changes each equation, for example to a document that counts its evaluations.
+   *
+   * @param term - The equation.
+   * @param at - The attribute and the rung of the equation.
+   * @returns The new equation.
+   */
+  readonly wrap?: (term: Json, at: GeneratedEquation) => Json;
+}
+
+/** The kinds of `generateTreeKinds`, and the options of `generate` for documents of them. */
+export interface GeneratedTreeKinds {
+  /** The kinds, by their names. A world with the standard kinds takes them (`STD_WORLD`). */
+  readonly kinds: Readonly<Record<string, Kind>>;
+  /** The options of `generate` for a world with these kinds. */
+  readonly options: Omit<GenerateOptions, "seed">;
+}
+
+const numberTerm = (value: number): Json => ({ type: "number", value });
+const boolTerm = (value: boolean): Json => ({ type: "bool", value });
+const refTerm = (...path: readonly Json[]): Json => ({ type: "ref", value: [...path] });
+const addTerm = (...items: readonly Json[]): Json => ({ type: "add", value: [...items] });
+const greaterTerm = (a: Json, b: Json): Json => ({ type: "greater", value: [a, b] });
+const ifTerm = (test: Json, then: Json, otherwise: Json): Json => ({ type: "if", value: { test, then, else: otherwise } });
+const orTerm = (a: Json, b: Json): Json => ifTerm(a, boolTerm(true), b);
+const andTerm = (a: Json, b: Json): Json => ifTerm(a, b, boolTerm(false));
+const largerTerm = (a: Json, b: Json): Json => ifTerm(greaterTerm(a, b), a, b);
+
+/** The name of the kind of the subtrees that the rung `higher` generates. */
+const GENERATED_LEAF = "treeLeaf";
+
+/**
+ * This function makes random kinds of the decorated tree with tree contracts (GEN.TREES). Each kind gives the same
+ * attributes, and the seed picks the rung and the equation of each of them. The contracts use each table of
+ * `TreeContract`, and each field of `AttributeDeclaration`.
+ *
+ * The attributes have levels, and an equation reads only lower levels, its ancestors or an earlier sibling. Thus the
+ * equations alone have no cycle of plain attributes:
+ *
+ * 1. `a` and `b` are own parts with a default, and `e` is an equation over them.
+ * 2. `d` comes from `down` of the parent, and `c` is a copy of the parent.
+ * 3. `f` is a fold over the children, and `t` is a collection of the subtree.
+ * 4. `k` is circular. It reads no circular attribute, or it counts to a small number with its own value. `h` is a
+ *    generated subtree, and the attribute `z` can come from it. The attribute `w` has a parameter, and `p` is a plain
+ *    attribute that reads `w` or `k`. Both become larger with `k`.
+ * 5. `r`, `s` and `m` are circular. They read each other in the node, its parent and its children. Each equation is
+ *    monotone in them, and each of them has a finite number of values. Thus they always have a least fixed point.
+ * 6. `q` is a plain attribute that reads the circular attributes. The parts `x` and `y` of a document read each of these
+ *    attributes, and no equation reads them.
+ *
+ * @param options - The seed, the number of kinds, the limit of the circular attributes and a change of each equation.
+ * @returns The kinds, and the options of `generate` for them.
+ */
+export function generateTreeKinds(options: TreeKindOptions): GeneratedTreeKinds {
+  const rng = random(options.seed);
+  const names = Array.from({ length: options.count ?? 3 }, (_, index) => `tree${index}`);
+  const small = (): Json => numberTerm(rng.int(4));
+  const own = (name: string): Json => refTerm("self", name);
+  const step = (): Json => ({ type: ["tree", "at"], value: { attr: "w", args: { n: rng.int(3) } } });
+  /** This function reads one of the attributes, or it gives a small number. */
+  const oneOf = (attributes: readonly string[]): Json => (rng.chance(0.15) ? small() : own(rng.pick(attributes)));
+  /** This function gives a number that does not become smaller when one of the attributes becomes larger. */
+  const risingOf = (attributes: readonly string[]): Json => {
+    const roll = rng.int(3);
+    if (roll === 0) return oneOf(attributes);
+    return (roll === 1 ? addTerm : largerTerm)(oneOf(attributes), oneOf(attributes));
+  };
+  /** This function gives a random number of numbers of the attributes. */
+  const numberOf = (attributes: readonly string[]): Json => {
+    if (rng.chance(0.25)) return ifTerm(greaterTerm(oneOf(attributes), small()), oneOf(attributes), oneOf(attributes));
+    return risingOf(attributes);
+  };
+  const LOW = ["a", "b", "e"] as const;
+  const MIDDLE = [...LOW, "d", "c"] as const;
+  const HIGH = [...MIDDLE, "f", "t"] as const;
+
+  const kindOf = (leaf: boolean): Kind => {
+    const equations: Record<string, Json> = {};
+    const down: Record<string, Json> = {};
+    const attributes: Record<string, AttributeDeclaration> = {};
+    const circular = (start: Json): Pick<AttributeDeclaration, "circular"> => ({ circular: options.limit === undefined ? { start } : { start, limit: options.limit } });
+    const put = (term: Json, attribute: string, rung: GeneratedRung): Json => options.wrap?.(term, { attribute, rung, circular: "krsm".includes(attribute) }) ?? term;
+    const equation = (name: string, term: Json): void => {
+      equations[name] = put(term, name, "equations");
+    };
+    const otherwise = (name: string, term: Json): Json => put(term, name, "default");
+
+    // Level 1. A bare number in a contract gets the type of the parts of the kind.
+    attributes["a"] = { default: rng.int(4) };
+    attributes["b"] = { default: otherwise("b", small()) };
+    equation("e", numberOf(["a", "b"]));
+    // Level 2. A first child has no earlier sibling. A generated node has no index, thus its kind has an equation.
+    const index = refTerm("names", "index");
+    const before = rng.chance(0.5) ? addTerm(refTerm("names", "prev", "d"), small()) : numberOf(LOW);
+    down["d"] = put(rng.chance(0.3) ? addTerm(refTerm("names", "child", "a"), numberOf(LOW)) : ifTerm(greaterTerm(index, numberTerm(0)), before, numberOf([...LOW, "d"])), "d", "down");
+    attributes["d"] = { default: otherwise("d", small()) };
+    if (leaf) equation("d", numberOf(LOW));
+    attributes["c"] = { copy: true, default: otherwise("c", small()) };
+    if (rng.chance(0.4)) equation("c", numberOf(LOW));
+    // Level 3. A collection adds the numbers of the subtree, or it takes the largest one.
+    const combine = (): Json => (rng.chance(0.5) ? addTerm(refTerm("names", "acc"), refTerm("names", "item")) : largerTerm(refTerm("names", "acc"), refTerm("names", "item")));
+    attributes["f"] = { fold: { unit: numberTerm(0), combine: combine() } };
+    if (rng.chance(0.4)) equation("f", numberOf(MIDDLE));
+    attributes["t"] = { collect: { unit: numberTerm(0), combine: combine() } };
+    const contributes = rng.chance(0.8) ? { t: numberOf(MIDDLE) } : {};
+    // Level 4.
+    attributes["k"] = circular(0);
+    // One form counts one step in each round. Thus the plain attributes that read it change from round to round.
+    equation("k", rng.chance(0.5) ? numberOf(HIGH) : ifTerm(greaterTerm(own("k"), small()), own("k"), addTerm(own("k"), numberTerm(1))));
+    const inner = [...HIGH, "k"] as const;
+    const again = refTerm("self", { type: ["tree", "at"], value: { attr: "w", args: { n: 0 } } });
+    const at = { w: { params: ["n"], equation: put(ifTerm(greaterTerm(refTerm("names", "n"), numberTerm(1)), addTerm(again, small()), addTerm(refTerm("names", "n"), own("k"), risingOf(HIGH))), "w", "at") } };
+    const forwards = !leaf && rng.chance(0.6);
+    if (!leaf) {
+      const value = { a: refTerm("self", "parent", rng.pick(HIGH)), ...(rng.chance(0.5) ? { b: rng.int(4) } : {}) };
+      attributes["h"] = { higher: put({ type: ["tree", "quote"], value: { type: GENERATED_LEAF, value } }, "h", "higher") };
+    }
+    if (!forwards) equation("z", numberOf(HIGH));
+    equation("p", addTerm(rng.chance(0.5) ? refTerm("self", step()) : own("k"), oneOf(HIGH)));
+    // Level 5. A test prefers the plain attributes p and w, thus the equations of one round read them more than one time.
+    const test = (): Json => greaterTerm(rng.chance(0.4) ? own("p") : rng.chance(0.4) ? refTerm("self", step()) : oneOf([...inner, "z"]), small());
+    const truth = (): Json => rng.pick([own("r"), own("s"), greaterTerm(own("m"), small()), test(), test()]);
+    const join = (): Json => {
+      const parts = [truth(), truth(), truth()] as const;
+      return rng.chance(0.5) ? orTerm(parts[0], rng.chance(0.5) ? andTerm(parts[1], parts[2]) : orTerm(parts[1], parts[2])) : andTerm(parts[0], orTerm(parts[1], parts[2]));
+    };
+    attributes["r"] = { copy: true, default: otherwise("r", rng.chance(0.5) ? own("s") : boolTerm(false)), ...circular(false) };
+    if (rng.chance(0.5)) equation("r", join());
+    else if (rng.chance(0.5)) down["r"] = put(orTerm(own("r"), join()), "r", "down");
+    attributes["s"] = { fold: { unit: boolTerm(false), combine: orTerm(refTerm("names", "acc"), refTerm("names", "item")) }, ...circular(false) };
+    if (rng.chance(0.6)) equation("s", join());
+    const low = rng.int(3);
+    attributes["m"] = circular(0);
+    equation("m", ifTerm(rng.pick([own("r"), own("s"), join()]), numberTerm(low + rng.int(3)), numberTerm(low)));
+    // Level 6.
+    equation("q", ifTerm(rng.pick([own("r"), own("s")]), addTerm(own("m"), oneOf([...inner, "p", "z"])), oneOf([...inner, "m", "p"])));
+    // A part with the name of an attribute hides its other rungs.
+    const hidden = rng.pick(["c", "d", "f"]);
+    const term: Shape = { shape: "term", of: "number" };
+    return {
+      verbs: { eval: "tree.node" },
+      parts: { shape: "record", fields: { a: term, b: term, ...(rng.chance(0.5) ? { [hidden]: term } : {}), x: term, y: term, children: { shape: "term", kinds: [["list"]] } }, rest: term },
+      caps: [{ rule: "mask" }],
+      pure: true,
+      lazy: [{}],
+      reads: ["self"],
+      tree: { equations, down, attributes, contributes, at, ...(forwards ? { forwards: "h" } : {}) },
+    };
+  };
+
+  const kinds: Record<string, Kind> = Object.fromEntries(names.map((name) => [name, kindOf(false)]));
+  kinds[GENERATED_LEAF] = kindOf(true);
+  const nodes = names.map((name) => [name]);
+  // The parts x and y read each attribute, and no equation reads them. Each other part reads only its ancestors.
+  const each = [...HIGH, "k", "z", "p", "r", "s", "m", "q", step()] as const;
+  const free = each.flatMap((name): (readonly Json[])[] => [["self", name], ["self", name], ["self", name], ["self", "parent", name], ["self", "children", 0, name], ["self", "h", name]]);
+  const above = MIDDLE.map((name): readonly Json[] => ["self", "parent", name]);
+  // An item of the list children that is not a node has the node of the list as its self.
+  const inList = LOW.map((name): readonly Json[] => ["self", name]);
+  const isTree = (type: readonly Key[]): boolean => type.length === 1 && Object.hasOwn(kinds, String(type[0]));
+  return {
+    kinds,
+    options: {
+      types: [...nodes, ...nodes, ["list"], ["ref"], ["ref"], ["ref"], ["add"], ["number"], ["number"]],
+      roots: ["self"],
+      keys: ["a", "b", "children", "parent", 0],
+      data: (type, draw) => (type[0] === "number" ? draw.int(4) : undefined),
+      hints: (type, path) => (type[0] === "list" ? nodes : !isTree(type) || path[0] === "children" ? undefined : path[0] === "x" || path[0] === "y" ? [["ref"]] : [["number"], ["ref"]]),
+      paths: (type, path) => (!isTree(type) ? undefined : path[0] === "x" || path[0] === "y" ? free : path[0] === "b" ? [...above, ["self", "a"]] : path[0] === "children" ? inList : above),
+      maxDepth: 6,
+      maxSize: 30,
+    },
+  };
 }
