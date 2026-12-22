@@ -76,6 +76,7 @@ import {
   walk,
 } from "./index.ts";
 import { corpus } from "./corpus.test-support.ts";
+import { CALL_DEPTH_REASON } from "./formula.ts";
 
 /** The number of documents for each configuration. CI and a nightly run can raise it with COEVAL_AGREE_COUNT. */
 const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
@@ -564,6 +565,10 @@ interface Outcome {
   readonly findings: readonly Finding[];
   /** The documents that `check` passed, and that gave an error that `check` finds (STATIC.AGREES). */
   readonly unchecked: readonly Finding[];
+  /** The errors of runs that `check` gives with the same code and place. */
+  readonly checked: number;
+  /** The tiers that compared nothing, for each document (AGREE.COMPLETE). */
+  readonly waived: number;
   readonly kinds: ReadonlyMap<string, number>;
   readonly codes: ReadonlyMap<string, number>;
 }
@@ -573,9 +578,6 @@ let unknownReads = 0;
 
 /** The codes that `check` finds before a run. A document that `check` passes does not give them (STATIC.AGREES). */
 const STATIC_CODES = new Set(["#KIND?", "#PART?", "#NOEVAL", "#CAP!", "#DEPTH!"]);
-
-/** The reason of the clock of `call`. A run finds it, and `check` does not (FORMULA.CALL-DEPTH, D125). */
-const CALL_DEPTH = /^The applications of functions nest deeper than d+ levels.$/;
 
 /**
  * This function tells if `check` must give the error of a run at the same place (STATIC.AGREES). An unknown
@@ -652,6 +654,8 @@ function count(map: Map<string, number>, key: string): void {
 function harness(config: Config, total: number): Outcome {
   const findings: Finding[] = [];
   const unchecked: Finding[] = [];
+  let checked = 0;
+  let waived = 0;
   const kinds = new Map<string, number>();
   const codes = new Map<string, number>();
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
@@ -666,24 +670,23 @@ function harness(config: Config, total: number): Outcome {
       continue;
     }
     const result = outcome.result;
+    waived += outcome.waived.length;
     count(codes, result.ok ? "value" : result.error.code);
     // check asks the rule of the host for effects too (CAP.PERMITS), thus a machine with the hook permits takes this test.
     if (result.ok) continue;
     const error = result.error;
     const same = sameInCheck(config.machine, doc, error, declared);
     // An overflow of the stack of the host and the clock of call give #DEPTH! too, but check finds only a nesting deeper than the limit.
-    const staticCode = STATIC_CODES.has(error.code) && !(error.code === "#DEPTH!" && (isStackOverflow(error.cause) || CALL_DEPTH.test(error.reason)));
+    // A run finds the clock of call, and check does not (FORMULA.CALL-DEPTH, D125).
+    const staticCode = STATIC_CODES.has(error.code) && !(error.code === "#DEPTH!" && (isStackOverflow(error.cause) || error.reason.startsWith(CALL_DEPTH_REASON)));
     if (!staticCode && same === undefined) continue;
     const issues = check(config.machine, doc, { ...declared, names: Object.keys(ctx.names), caps: ctx.caps });
-    if (staticCode && issues.length === 0) {
-      unchecked.push({ seed, reason: `check passed the document, and the plan gives ${error.code}.`, doc, plan: result, tier: "check" });
-    }
+    // Each static code of a run has an issue of check with the same code at the same place, and not only some issue.
     const place = error.place ?? [];
-    if (same !== undefined && !issues.some((issue) => issue.code === error.code && docEquals(issue.place, place) && (same === "place" || issue.reason === error.reason))) {
-      unchecked.push({ seed, reason: `the plan gives ${error.code} at [${place.join(", ")}] ("${error.reason}"), and check does not give it there.`, doc, plan: result, tier: "check" });
-    }
+    if (issues.some((issue) => issue.code === error.code && docEquals(issue.place, place) && (same !== "reason" || issue.reason === error.reason))) checked += 1;
+    else unchecked.push({ seed, reason: `the plan gives ${error.code} at [${place.join(", ")}] ("${error.reason}"), and check does not give it there.`, doc, plan: result, tier: "check" });
   }
-  return { findings, unchecked, kinds, codes };
+  return { findings, unchecked, checked, waived, kinds, codes };
 }
 
 /**
@@ -827,6 +830,8 @@ describe("one meaning", () => {
     it("[PLAN.AGREES] the plan, the traced plan, a second evaluation and the reference agree on generated documents: " + config.name, () => {
       const outcome = outcomeOf(config);
       expect(report(outcome.findings), `results ${show(Object.fromEntries(outcome.codes))}`).toEqual([]);
+      // Each tier compared each document, thus the agreement is not empty (AGREE.COMPLETE).
+      expect(outcome.waived).toBe(0);
     }, 300_000);
   }
 
@@ -869,7 +874,12 @@ describe("one meaning", () => {
   });
 
   it("[STATIC.AGREES] a generated document that check passes gives none of the errors that check finds", () => {
-    for (const config of CONFIGS) expect(report(outcomeOf(config).unchecked), config.name).toEqual([]);
+    for (const config of CONFIGS) {
+      const outcome = outcomeOf(config);
+      expect(report(outcome.unchecked), config.name).toEqual([]);
+      // The rule is not empty: check gives the error of enough runs at its place.
+      expect(outcome.checked, config.name).toBeGreaterThan(COUNT / 20);
+    }
     // The trees read unknown attributes, and check finds each such read at its place (D106).
     expect(unknownReads).toBeGreaterThan(0);
   });
@@ -1999,7 +2009,43 @@ describe("agree", () => {
     expect(agree(machine, doc, context(), { ...base, other: tier(fail("#NAME?", "x", { place: [0] })) })).toMatchObject({ ok: false, tier: "other" });
     expect(agree(machine, doc, context(), { ...base, other: tier(fail("#N/A", "x")) })).toMatchObject({ ok: false, tier: "other" });
     const overflow = new RangeError("Maximum call stack size exceeded");
-    expect(agree(machine, doc, context(), { ...base, other: tier(fail("#DEPTH!", "The stack overflowed.", { cause: overflow })) })).toMatchObject({ ok: true });
+    expect(agree(machine, doc, context(), { ...base, other: tier(fail("#DEPTH!", "The stack overflowed.", { cause: overflow })) })).toMatchObject({ ok: true, compared: [], waived: ["other"] });
+  });
+
+  it("[AGREE.COMPLETE] the outcome names the tiers that compared, waived and skipped, and the option complete refuses a tier that compares nothing", async () => {
+    const overflow = (): Result => fail("#DEPTH!", "The stack overflowed.", { cause: new RangeError("Maximum call stack size exceeded") });
+    const doc = { type: "log", value: ["a"] };
+    const ctx = context({ caps: ["log"] });
+    const all = ["reference", "traced", "again", "folds", "fixed"] as const;
+    expect(agree(STD_MACHINE, doc, ctx, { other: () => overflow() })).toMatchObject({ ok: true, compared: all, waived: ["other"], skipped: [] });
+    expect(agree(STD_MACHINE, doc, ctx, { complete: true })).toMatchObject({ ok: true, compared: all, waived: [], skipped: [] });
+    expect(agree(STD_MACHINE, doc, ctx, { complete: true, other: () => overflow() })).toMatchObject({ ok: false, tier: "other", reason: "The plan or the tier fills the stack of the host, thus the tier compares nothing." });
+    expect(await agreeRun(STD_MACHINE, doc, ctx)).toMatchObject({ ok: true, compared: ["reference", "traced", "again", "folds"], waived: [], skipped: [] });
+    expect(await agreeRun(STD_MACHINE, doc, ctx, { tiers: ["again", "fixed", "stepper"] })).toMatchObject({ ok: true, compared: ["again"], waived: [], skipped: ["fixed", "stepper"] });
+    expect(await agreeRun(STD_MACHINE, doc, ctx, { tiers: ["again", "stepper"], complete: true })).toMatchObject({ ok: false, tier: "stepper", reason: "A run does not have the tier stepper." });
+    // A plan that fills the stack compares no tier, also not the plan with fixed names.
+    const full: Machine = { world: { defaults: {}, kinds: { full: { verbs: { eval: "full" } } } }, evaluators: { full: overflow }, runners: { full: function* (): Steps { return overflow(); } } };
+    expect(agree(full, { type: "full", value: null })).toMatchObject({ ok: true, compared: [], waived: all });
+    expect(await agreeRun(full, { type: "full", value: null })).toMatchObject({ ok: true, compared: [], waived: ["reference", "traced", "again", "folds"] });
+    expect(agree(full, { type: "full", value: null }, context(), { tiers: ["fixed"], complete: true })).toMatchObject({ ok: false, tier: "fixed" });
+    expect(await agreeRun(full, { type: "full", value: null }, context(), { complete: true })).toMatchObject({ ok: false, tier: "reference" });
+  });
+
+  it("[AGREE.COMPLETE] a tier that compares nothing takes its own calls from the host, thus the next tier does not get them", () => {
+    let runs = 0;
+    const saw: string[] = [];
+    const machine: Machine = {
+      world: { defaults: {}, kinds: { once: { verbs: { eval: "once" } } } },
+      evaluators: {
+        once: () => {
+          runs += 1;
+          saw.push("call");
+          return runs === 2 ? fail("#DEPTH!", "The stack overflowed.", { cause: new RangeError("Maximum call stack size exceeded") }) : ok(1);
+        },
+      },
+    };
+    const outcome = agree(machine, { type: "once", value: null }, context(), { tiers: ["reference", "again"], observe: () => saw.splice(0) });
+    expect(outcome).toMatchObject({ ok: true, waived: ["reference"], compared: ["again"] });
   });
 
   it("[AGREE.EFFECTS] the effects must have the same kinds, places and payloads in the same order, and the host must see the same calls", () => {

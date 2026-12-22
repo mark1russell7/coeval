@@ -170,7 +170,7 @@ describe("the boundary kind lang", () => {
     const outer = makeContext({ x: 5 }, ["log"]);
     const name = { type: "ref", value: ["names", "x"] };
     expect(prepare(machine, add(name, 1)).evaluate(outer)).toEqual(ok(6));
-    expect(prepare(machine, lang("formula", add(name, 1))).evaluate(outer)).toMatchObject({ ok: false });
+    expect(prepare(machine, lang("formula", add(name, 1))).evaluate(outer)).toMatchObject({ ok: false, error: { code: "#NAME?", place: [0], reason: "The context has no name x." } });
     expect(prepare(machine, lang("say", { type: "say", value: null })).evaluate(outer)).toMatchObject({ ok: false, error: { code: "#CAP!" } });
     // The inner machine evaluates the effect with the capability, thus only the boundary refuses it.
     expect(prepare(saying, { type: "say", value: null }).evaluate(outer)).toEqual(ok("hello"));

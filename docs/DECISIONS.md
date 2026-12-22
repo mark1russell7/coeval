@@ -7811,3 +7811,21 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** A text with more than 255 steps of one left chain gave a document before. The default limit gives an issue. A host with such texts sets `maxDepth` up to the limit of its machine. The offsets and the messages of the generated bad texts did not change, only some lengths.
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR: the default limit refuses a text that it read before.
+
+## D288 (2026-12-22): `agree` tells which tiers it compared
+
+**Context.** `agree` permits one difference: a tier that overflows the stack of the host. It stopped at that tier and left the calls of the host observer in place. Thus the next tier disagreed for no reason. A result with `ok: true` did not tell that a tier was waived or skipped. One pattern in the tests waived each `#DEPTH!`, because it had `d+` in the place of `\d+`. Approximately 70 tests of an error examined only `ok: false`.
+
+**The decision.**
+
+- The ok result of `agree` has the lists `compared`, `waived` and `skipped`. The option `complete` makes a waived or a skipped tier a disagreement.
+- `agree` reads the observer after each tier, also after a waived tier.
+- The generated comparisons count the documents that they compared, and a floor holds the number.
+- Each static finding is compared by its code and its place.
+- One test reads each test file of the repository, and it refuses an assertion that examines only `ok: false`.
+
+**Alternatives.**
+
+- `complete` as the default. Rejected. A deep document on a small stack is a permitted difference, and a caller with such documents then gets a failure.
+- A rule of the linter. Rejected for one test, because the rule needs the lines that follow an assertion, and the linter has no local rules here.
+- A helper function for the assertions. Rejected. `toMatchObject` with the error is as short, and it shows the code, the place and the reason in the test.

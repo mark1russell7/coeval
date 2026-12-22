@@ -115,7 +115,7 @@ describe("documents", () => {
   });
 
   it("[DOC.RECORD] only a plain object is a record", () => {
-    expect(splitParts({ shape: "map" }, new Date(0) as never)).toMatchObject({ ok: false });
+    expect(splitParts({ shape: "map" }, new Date(0) as never)).toMatchObject({ ok: false, reason: "The value must be a record." });
   });
 
   it("[DOC.HOST-EQUALS] a value that is not plain JSON is equal only to itself, and a cycle does not stop the comparison", () => {

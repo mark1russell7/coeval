@@ -54,7 +54,7 @@ describe("GitHub expressions", () => {
   });
 
   it("gives the offset of a problem", () => {
-    expect(parseExpression("a &&")).toMatchObject({ ok: false });
+    expect(parseExpression("a &&")).toMatchObject({ ok: false, issue: { offset: 4, message: "A term is missing at the end of the text." } });
     expect(parseExpression("nope(1)")).toMatchObject({ ok: false, issue: { offset: 0 } });
     expect(parseExpression("'open")).toMatchObject({ ok: false, issue: { offset: 0 } });
   });
@@ -135,9 +135,9 @@ describe("the import", () => {
   });
 
   it("refuses anchors and a text that is not a map", () => {
-    expect(fromGitHub("a: &x 1\nb: *x\n").ok).toBe(false);
-    expect(fromGitHub("- 1\n").ok).toBe(false);
-    expect(fromGitHub("a: [\n").ok).toBe(false);
+    expect(fromGitHub("a: &x 1\nb: *x\n")).toMatchObject({ ok: false, issues: [{ level: "error", at: [], message: "The workflow has YAML anchors or aliases. Version 1 of the add-on does not read them." }] });
+    expect(fromGitHub("- 1\n")).toMatchObject({ ok: false, issues: [{ level: "error", at: [], message: "A workflow is a map at the top." }] });
+    expect(fromGitHub("a: [\n")).toMatchObject({ ok: false, issues: [{ level: "error", at: [], message: "Flow sequence in block collection must be sufficiently indented and end with a ]" }] });
   });
 
   it("keeps the comments and the form of the other values after an edit", () => {

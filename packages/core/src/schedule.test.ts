@@ -1340,7 +1340,7 @@ describe("one meaning across schedules", () => {
     }
     // A host that changes its data in place gets stale values, and the harness finds them.
     const first = CONFIGS[0] as Config;
-    expect(agreeSchedule(inPlace, { ...first.options, count: COUNT / 2, equal }).ok).toBe(false);
+    expect(agreeSchedule(inPlace, { ...first.options, count: COUNT / 2, equal })).toMatchObject({ ok: false, reason: "The engine and the evaluation from scratch give two different errors #NAME? and #N/A for the node r." });
   }, 120_000);
 
   it("[SCHED.AGREES] agreeSchedule examines each schedule order of the kernel against an evaluation from scratch, and it finds a wrong engine", () => {
@@ -1398,7 +1398,7 @@ describe("one meaning across schedules", () => {
         read: (id) => s.read(id),
       };
     };
-    expect(agreeSchedule(noEdits, { count: 20 }).ok).toBe(false);
+    expect(agreeSchedule(noEdits, { count: 20 })).toMatchObject({ ok: false, reason: "The engine gives a value for the node r, and the evaluation from scratch gives #VALUE!." });
 
     // An engine without changeMachine gets no new machine, and it still agrees.
     const one: ScheduleEngineFactory = (machine, start) => {
@@ -1873,7 +1873,7 @@ describe("a context for each node", () => {
     expect(engines.reduce((sum, s) => sum + s.counts.reuses, 0)).toBeGreaterThan(COUNT / 4);
     // An engine that ignores selfOf gives the self of the host to each node, and the harness finds it.
     const ignores: ScheduleEngineFactory = (machine, start) => schedule(machine, { ...LIT, context: start.context });
-    expect(agreeSchedule(ignores, { ...options, count: 20 }).ok).toBe(false);
+    expect(agreeSchedule(ignores, { ...options, count: 20 })).toMatchObject({ ok: false, reason: "The engine gives #N/A for the node r, and the evaluation from scratch gives a value." });
     // An engine that keeps the first self of each node misses a change, and the harness finds it.
     const keeps: ScheduleEngineFactory = (machine, start) => {
       const seen = new Map<string, unknown>();
@@ -1883,7 +1883,7 @@ describe("a context for each node", () => {
       };
       return schedule(machine, { ...start, selfOf: first });
     };
-    expect(agreeSchedule(keeps, { ...options, count: 40 }).ok).toBe(false);
+    expect(agreeSchedule(keeps, { ...options, count: 40 })).toMatchObject({ ok: false, reason: "The engine gives #N/A for the node p, and the evaluation from scratch gives a value." });
     // A harness without the option gives no node its own self.
     expect(agreeSchedule(schedule, { count: 5 }).counts).toMatchObject({ selves: 0, shared: 0 });
   }, 120_000);

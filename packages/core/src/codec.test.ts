@@ -251,8 +251,8 @@ describe("the text of a domain value (K143, D141)", () => {
     const parsed = parse(profile, `date(${text})`);
     expect(parsed).toEqual({ ok: true, doc });
     expect(print(profile, doc)).toEqual({ ok: true, value: `date(${text})` });
-    expect(parse(profile, `date(${text}, 1)`).ok).toBe(false);
-    expect(parse(profile, "big(self.a)").ok).toBe(false);
+    expect(parse(profile, `date(${text}, 1)`)).toMatchObject({ ok: false, issues: [{ offset: 0, length: 35, message: "The form date takes one literal that JSON writes." }] });
+    expect(parse(profile, "big(self.a)")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 11, message: "The form big takes one literal that JSON writes." }] });
   });
 
   it("[SYNTAX.FORM-DOMAIN-VALUE] the codec of the machine reads the data of a parsed text", () => {
@@ -260,7 +260,7 @@ describe("the text of a domain value (K143, D141)", () => {
     expect(parsed.ok && decodeValue(machine, parsed.doc)).toEqual(ok(12345678901234567890n));
     const wrong = parse(profile, 'big("no")');
     expect(wrong.ok).toBe(true);
-    expect(wrong.ok && decodeValue(machine, wrong.doc).ok).toBe(false);
+    expect(wrong.ok && decodeValue(machine, wrong.doc)).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "The codec of the domain big cannot read the data: SyntaxError: Cannot convert no to a BigInt" } });
   });
 
   it("[SYNTAX.FORM-DOMAIN-ROUND] parse of print gives the same document for each data of each domain", () => {
@@ -276,12 +276,12 @@ describe("the text of a domain value (K143, D141)", () => {
   });
 
   it("[SYNTAX.FORM-DOMAIN-NONE] a domain without its form and data without a literal have no text", () => {
-    expect(print(profile, domainDoc("color", "#fff")).ok).toBe(false);
-    expect(print(profile, domainDoc("date", { y: 2026 })).ok).toBe(false);
-    expect(print(profile, domainDoc("date", [2026])).ok).toBe(false);
-    expect(print(profile, { type: ["ext", "domain"], value: { domain: "date", data: "a", more: 1 } }).ok).toBe(false);
-    expect(print(profile, { type: ["ext", "domain"], value: { domain: "date" } }).ok).toBe(false);
-    expect(print(profile, { type: ["ext", "domain"], value: "date" }).ok).toBe(false);
+    expect(print(profile, domainDoc("color", "#fff"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, domainDoc("date", { y: 2026 }))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, domainDoc("date", [2026]))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, { type: ["ext", "domain"], value: { domain: "date", data: "a", more: 1 } })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, { type: ["ext", "domain"], value: { domain: "date" } })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, { type: ["ext", "domain"], value: "date" })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
   });
 
   it("[SYNTAX.FORM-DOMAIN-CHECK] the field domain goes only on a form literal of ext.domain, and such a form needs it", () => {

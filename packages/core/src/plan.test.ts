@@ -641,6 +641,6 @@ describe("the run side", () => {
     const result = prepare(STD_MACHINE, { type: "log", value: ["x"] }).evaluate(makeContext({}, STD_CAPS), { effects });
     expect(result).toEqual({ ok: true, value: "x" });
     expect(effects.map((effect) => effect.kind)).toEqual(["log"]);
-    expect(fail("#CAP!", "x").ok).toBe(false);
+    expect(fail("#CAP!", "x")).toMatchObject({ ok: false, error: { code: "#CAP!", reason: "x" } });
   });
 });

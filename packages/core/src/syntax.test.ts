@@ -150,9 +150,9 @@ describe("the syntax kit", () => {
   it("[SYNTAX.CALL-DOTTED] without field steps, print gives no dotted call, and a plain call still comes back", () => {
     const profile: SyntaxProfile = { refs: { fields: false } };
     const doc = (...keys: readonly string[]): Json => ({ type: ["ops", ...keys], value: [1] });
-    expect(print(profile, doc("m", "p")).ok).toBe(false);
-    expect(print({ refs: { fields: false }, calls: { ops: ["m.p"] } }, doc("m", "p")).ok).toBe(false);
-    expect(parse(profile, "m.p(1)").ok).toBe(false);
+    expect(print(profile, doc("m", "p"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ops.m.p." } });
+    expect(print({ refs: { fields: false }, calls: { ops: ["m.p"] } }, doc("m", "p"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ops.m.p." } });
+    expect(parse(profile, "m.p(1)")).toMatchObject({ ok: false, issues: [{ offset: 1, length: 1, message: "The text continues after the expression." }] });
     expect(print(profile, doc("m"))).toEqual({ ok: true, value: "m(1)" });
     expect(parse(profile, "m(1)")).toEqual({ ok: true, doc: doc("m") });
     expect(print({}, doc("m", "p"))).toEqual({ ok: true, value: "m.p(1)" });
@@ -307,7 +307,7 @@ describe("the syntax kit", () => {
       op("sub", op("max", ref("world", "gap"), op("floor", op("div", ref("world", "width"), 3))), op("neg", ref("world", "pad"))),
     );
     expect(text(ALGEBRA, op("mul", op("add", ref("world", "a"), 1), op("min", 2, ref("world", "min"))))).toBe("(a + 1) * min(2, min)");
-    expect(print(ALGEBRA, ref("world", "a", "b"))).toMatchObject({ ok: false });
+    expect(print(ALGEBRA, ref("world", "a", "b"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no field steps." } });
     // A profile that two readings can confuse throws when a function first uses it.
     expect(() => parse({ operators: [{ symbol: "!", fixity: "infix", prec: 1, kind: "a" }, { symbol: "!", fixity: "postfix", prec: 2, kind: "b" }] }, "1")).toThrow(TypeError);
     expect(() => parse({ operators: [{ symbol: "+", fixity: "infix", prec: 1, kind: "a" }, { symbol: "-", fixity: "infix", prec: 1, assoc: "right", kind: "b" }] }, "1")).toThrow(TypeError);
@@ -393,7 +393,7 @@ describe("the syntax kit", () => {
       expect(print(RECORDS, { type: "number", value }), String(value)).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "This syntax has no text for the kind number." } });
     }
     const noStrings: SyntaxProfile = { ...ALGEBRA, calls: { forms: [{ name: "text", kind: "text", args: "literal" }] } };
-    expect(print(noStrings, { type: "text", value: "a" })).toMatchObject({ ok: false });
+    expect(print(noStrings, { type: "text", value: "a" })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind text." } });
     expect(text(noStrings, { type: "text", value: 4 })).toBe("text(4)");
     // A literal form takes no fields and no min.
     expect(() => parse({ calls: { forms: [{ name: "t", kind: "t", args: "literal", fields: ["a"] }] } }, "1")).toThrow(TypeError);
@@ -431,7 +431,7 @@ describe("the syntax kit", () => {
     // A value that is not a record, or a record with another key, has no text.
     expect(print(RECORDS, { type: "panel", value: [1] })).toMatchObject({ ok: false, error: { reason: "This syntax has no text for the kind panel." } });
     expect(print(RECORDS, { type: "panel", value: { depth: 1 } })).toMatchObject({ ok: false, error: { reason: "This syntax has no text for the kind panel." } });
-    expect(print(RECORDS, { type: "panel" })).toMatchObject({ ok: false });
+    expect(print(RECORDS, { type: "panel" })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for a list or a record literal." } });
     expect(print(RECORDS, { type: "panel", value: { width: [1] } })).toMatchObject({ ok: false, error: { place: ["width"] } });
     // A named form takes no min. A profile with the operator ":" reads a named form, because each argument has a key.
     expect(() => parse({ calls: { forms: [{ name: "p", kind: "p", args: "named", min: 1 }] } }, "1")).toThrow(TypeError);
@@ -500,7 +500,7 @@ describe("the syntax kit", () => {
     };
     expect(doc(host, 'card(title: text("a"))')).toEqual({ type: "card", value: { title: { type: "text", value: "a" } } });
     expect(doc(host, "2 + 3")).toEqual({ type: "add", value: [2, 3] });
-    expect(parse(WORLD_SYNTAX, 'card(title: text("a"))').ok).toBe(false);
+    expect(parse(WORLD_SYNTAX, 'card(title: text("a"))')).toMatchObject({ ok: false, issues: [{ offset: 10, length: 1, message: "A \",\" or a closing parenthesis is missing." }] });
     expect(issue(host, "max(1, 2)")).toMatchObject({ offset: 0 });
   });
 
@@ -743,8 +743,19 @@ describe("the syntax kit", () => {
   it("[SYNTAX.CONSTRUCTS] the field constructs turns each form on, and each text of before reads as before", () => {
     const { constructs: _constructs, ...before } = STD_SYNTAX;
     // Without the field, each form stays an issue.
-    for (const source of ["{a: 1}", "{}", "let {} in 1", "(x) => x", "() => 1", "(f)(1)", "(f) (1)"]) {
-      expect(parse(before, source).ok, source).toBe(false);
+    const start = 'The text "{" cannot start a term.';
+    const after = "The text continues after the expression.";
+    const forms: readonly (readonly [string, number, number, string])[] = [
+      ["{a: 1}", 0, 1, start],
+      ["{}", 0, 1, start],
+      ["let {} in 1", 4, 1, after],
+      ["(x) => x", 4, 1, after],
+      ["() => 1", 1, 0, "A term is missing."],
+      ["(f)(1)", 3, 1, after],
+      ["(f) (1)", 4, 1, after],
+    ];
+    for (const [source, offset, length, message] of forms) {
+      expect(parse(before, source), source).toMatchObject({ ok: false, issues: [{ offset, length, message }] });
       expect(parse(STD_SYNTAX, source).ok, source).toBe(true);
     }
     expect(print(before, { type: "record", value: {} })).toMatchObject({ ok: false, error: { reason: "This syntax has no text for the kind record." } });
@@ -768,12 +779,12 @@ describe("the syntax kit", () => {
     const records: SyntaxProfile = { constructs: { record: "my.record" } };
     expect(doc(records, "{a: 1}")).toEqual({ type: ["my", "record"], value: { a: 1 } });
     expect(text(records, { type: ["my", "record"], value: { a: 1 } })).toBe("{a: 1}");
-    expect(print(records, { type: "record", value: { a: 1 } })).toMatchObject({ ok: false });
-    for (const source of ["let {} in 1", "(x) => x", "(f)(1)"]) expect(parse(records, source).ok, source).toBe(false);
+    expect(print(records, { type: "record", value: { a: 1 } })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind record." } });
+    for (const [source, offset] of [["let {} in 1", 4], ["(x) => x", 4], ["(f)(1)", 3]] as const) expect(parse(records, source), source).toMatchObject({ ok: false, issues: [{ offset, length: 1, message: after }] });
     expect(doc({ constructs: { fn: "fn" } }, "(x)")).toEqual(x);
-    expect(parse({ constructs: { fn: "fn" } }, "(f)(1)").ok).toBe(false);
+    expect(parse({ constructs: { fn: "fn" } }, "(f)(1)")).toMatchObject({ ok: false, issues: [{ offset: 3, length: 1, message: "The text continues after the expression." }] });
     expect(doc({ constructs: { call: "call" } }, "(f)(1)")).toEqual({ type: "call", value: { fn: ref("names", "f"), args: [1] } });
-    expect(parse({ constructs: { call: "call" } }, "(x) => x").ok).toBe(false);
+    expect(parse({ constructs: { call: "call" } }, "(x) => x")).toMatchObject({ ok: false, issues: [{ offset: 4, length: 1, message: "The text continues after the expression." }] });
     // An operator that reads the text of a form throws, and an operator beside the forms stays.
     const withOp = (symbol: string, fixity: "prefix" | "infix", constructs: SyntaxProfile["constructs"] = STD_SYNTAX.constructs): (() => unknown) => () =>
       parse({ operators: [{ symbol, fixity, prec: 1, kind: "k" }], ...(constructs === undefined ? {} : { constructs }) }, "1");
@@ -1325,7 +1336,7 @@ describe("the index and filter steps of a profile", () => {
     expect(issue(STEPS, "a[*]")).toMatchObject({ offset: 2 });
     expect(issue(STEPS, "a[0")).toMatchObject({ offset: 1, message: "A closing bracket is missing." });
     expect(issue(STEPS, "a.")).toMatchObject({ offset: 2, message: "A name or * is missing after the dot." });
-    expect(parse(STD_SYNTAX, "a[0]").ok).toBe(false);
+    expect(parse(STD_SYNTAX, "a[0]")).toMatchObject({ ok: false, issues: [{ offset: 1, length: 1, message: "The text continues after the expression." }] });
   });
 
   it("[SYNTAX.FILTER] reads a filter step with its later name steps, and an index step ends the filter", () => {
@@ -1334,7 +1345,7 @@ describe("the index and filter steps of a profile", () => {
     expect(doc(STEPS, "a.*.b[0]")).toEqual(at(pluck(a, "b"), 0));
     expect(doc(STEPS, "a.*.b.*")).toEqual(pluck(pluck(a, "b")));
     expect(doc(STEPS, "a.* == 1")).toEqual(op("eq", pluck(a), 1));
-    expect(parse(STD_SYNTAX, "a.*").ok).toBe(false);
+    expect(parse(STD_SYNTAX, "a.*")).toMatchObject({ ok: false, issues: [{ offset: 2, length: 0, message: "A name is missing after the dot." }] });
   });
 
   it("[SYNTAX.DASH] puts a dash into a name after its first character", () => {
@@ -1350,13 +1361,13 @@ describe("the index and filter steps of a profile", () => {
     expect(doc(STEPS, "STARTSWITH(a, 'b')")).toEqual(op("startsWith", a, "b"));
     expect(text(STEPS, doc(STEPS, "FromJson(x).items"))).toBe("fromJSON(x).items");
     expect(issue(STEPS, "nope(1)")).toMatchObject({ offset: 0, message: "This syntax has no function nope." });
-    expect(parse({ calls: { ops: ["fromJSON"] } }, "fromjson(x)").ok).toBe(false);
+    expect(parse({ calls: { ops: ["fromJSON"] } }, "fromjson(x)")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 8, message: "This syntax has no function fromjson." }] });
   });
 
   it("[SYNTAX.HEX] reads a hexadecimal number only when the profile has them", () => {
     expect(doc(STEPS, "a == 0xff")).toEqual(op("eq", a, 255));
     expect(doc(STEPS, "a == 0X1F")).toEqual(op("eq", a, 31));
-    expect(parse(STD_SYNTAX, "0xff").ok).toBe(false);
+    expect(parse(STD_SYNTAX, "0xff")).toMatchObject({ ok: false, issues: [{ offset: 1, length: 3, message: "The text continues after the expression." }] });
   });
 
   it("[SYNTAX.STEP-PRINT] writes each step so that parse reads the same document", () => {
@@ -1366,8 +1377,8 @@ describe("the index and filter steps of a profile", () => {
     expect(text(STEPS, at(pluck(a, "b"), "c"))).toBe("a.*.b['c']");
     expect(text(STEPS, at({ type: "and", value: [a, x] }, 0))).toBe("(a && x)[0]");
     expect(text(STEPS, op("not", at(x, y)))).toBe("!x[y]");
-    expect(print(STEPS, at(a, "b")).ok).toBe(false);
-    expect(print(STEPS, pluck(a, "b c")).ok).toBe(false);
+    expect(print(STEPS, at(a, "b"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax reads a literal key of a reference as a step of the reference." } });
+    expect(print(STEPS, pluck(a, "b c"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "Each key of a filter step is a name." } });
     for (const source of ["a && (b || c)", "x[inputs.key].y", "format-x.*.message", "fromJSON(a.b)[0].c", "a.*[0].*.b", "'it''s'[0]", "!(a == b)"]) {
       const first = doc(STEPS, source);
       expect(doc(STEPS, text(STEPS, first)), source).toEqual(first);

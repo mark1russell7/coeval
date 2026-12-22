@@ -151,7 +151,7 @@ describe("the language", () => {
     const ok = prepare(machine, { type: "template", value: ["v", { type: ["ops", "add"], value: [1, 2] }, "-x"] }).evaluate(context({}));
     expect(ok).toEqual({ ok: true, value: "v3-x" });
     const bad = prepare(machine, { type: "template", value: ["t", { type: "secret", value: "A" }] }).evaluate(context({}));
-    expect(bad.ok).toBe(false);
+    expect(bad).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "A secret cannot be part of a text. Give it to a call as an input." } });
   });
   it("runs a call as one effect named by its path, with the secret as a reference", async () => {
     const machine = workflowMachine();
@@ -171,7 +171,7 @@ describe("the language", () => {
     let calls = 0;
     const doc = { type: ["procedure", "npm", "publish"], value: { tag: "next" } };
     const { result } = await run(machine, doc, context({ caps: ["procedure.git"] }), { perform: () => ++calls });
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, error: { code: "#CAP!", place: [], reason: "The context has no capability for the effect procedure.npm.publish." } });
     expect(calls).toBe(0);
   });
   it("gives no operation a secret, thus no text holds its value", () => {

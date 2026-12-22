@@ -125,6 +125,19 @@ const CLOSURE: unique symbol = /* @__PURE__ */ Symbol.for("coeval.closure") as n
 /** A function that the construct `fn` made. It throws a `Failure` when its body fails. */
 export type Closure = ((...args: readonly unknown[]) => unknown) & { readonly [CLOSURE]: { readonly params: readonly string[] } };
 
+/** The start of the reason of the clock of `call` (FORMULA.CALL-DEPTH). A test finds the errors of the clock by it. */
+export const CALL_DEPTH_REASON = "The applications of functions nest deeper than";
+
+/**
+ * This function gives the error of the clock of `call` (FORMULA.CALL-DEPTH). Each tier uses it, thus the reasons agree.
+ *
+ * @param limit - The number of nested applications that the machine permits.
+ * @returns The error `#DEPTH!`, without a place.
+ */
+export function callTooDeep(limit: number): Failed {
+  return fail("#DEPTH!", `${CALL_DEPTH_REASON} ${limit} levels.`);
+}
+
 /**
  * This function tells if a value is a function that the construct `fn` made.
  *
@@ -1044,7 +1057,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
         const closure = (...args: readonly unknown[]): unknown => {
           // Each application counts one level on the runtime of its evaluation, and the count goes down after it (FORMULA.CALL-DEPTH).
           const level = (clock.applying ?? 0) + 1;
-          if (level > limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
+          if (level > limit) throw new Failure(callTooDeep(limit).error);
           // WORK.LIMIT: an application is a place where work can multiply, thus each one counts one point (D134).
           rt.spend?.(1);
           // WORK.AFTER: the runtime of the root counts the applications of each runtime of the evaluation. An equation of

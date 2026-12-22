@@ -837,7 +837,7 @@ describe("the reads of an evaluation", () => {
     expect(printReads(readsOf(1)).prints).toEqual([undefined]);
     const missing: Read[] = [];
     plan.evaluate(names({}), { reads: missing });
-    expect(missing[0]?.reached.ok).toBe(false);
+    expect(missing[0]?.reached).toMatchObject({ ok: false, error: { code: "#NAME?", reason: "The context has no name v." } });
     expect(printReads(missing).prints).toEqual([undefined]);
 
     // A cycle ends, and a change inside the cycle is found.

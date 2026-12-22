@@ -201,15 +201,15 @@ describe("the pick of a value of another workflow of the workspace", () => {
   it("is an operation of the table, and it refuses with no catalog or with an unknown output", () => {
     const result = applyOperation(SAMPLE_WORKFLOW, { op: "takeWorkflowValue", at, procedure: "wf.technical.backup", output: "size" }, { catalog: workflows });
     expect(result.ok && getIn(result.doc, ["value", "jobs", "release", "value", "steps", 1, "value", "do", "value", "cwd"])).toEqual(ref("steps", "backup", "size"));
-    expect(applyOperation(SAMPLE_WORKFLOW, { op: "takeWorkflowValue", at, procedure: "wf.technical.backup", output: "size" })).toMatchObject({ ok: false });
-    expect(applyOperation(SAMPLE_WORKFLOW, { op: "takeWorkflowValue", at, procedure: "wf.technical.backup", output: "nope" }, { catalog: workflows })).toMatchObject({ ok: false });
-    expect(applyOperation(SAMPLE_WORKFLOW, { op: "takeWorkflowValue", at, procedure: "wf.technical.self", output: "x", self: "self" }, { catalog: workflows })).toMatchObject({ ok: false });
+    expect(applyOperation(SAMPLE_WORKFLOW, { op: "takeWorkflowValue", at, procedure: "wf.technical.backup", output: "size" })).toMatchObject({ ok: false, why: "The operation takeWorkflowValue needs the catalog of procedures." });
+    expect(applyOperation(SAMPLE_WORKFLOW, { op: "takeWorkflowValue", at, procedure: "wf.technical.backup", output: "nope" }, { catalog: workflows })).toMatchObject({ ok: false, why: "The path cannot read the output nope of the workflow wf.technical.backup." });
+    expect(applyOperation(SAMPLE_WORKFLOW, { op: "takeWorkflowValue", at, procedure: "wf.technical.self", output: "x", self: "self" }, { catalog: workflows })).toMatchObject({ ok: false, why: "The path cannot read the output x of the workflow wf.technical.self." });
   });
 
   it("refuses a new call whose step id the job has already", () => {
     const picked = workflowValueChoices(SAMPLE_WORKFLOW, at, workflows)[0];
     if (picked === undefined) throw new Error("no choice");
-    expect(takeWorkflowValue(SAMPLE_WORKFLOW, at, { ...picked, step: "publish" })).toMatchObject({ ok: false });
+    expect(takeWorkflowValue(SAMPLE_WORKFLOW, at, { ...picked, step: "publish" })).toMatchObject({ ok: false, why: "The job release already has a step publish." });
   });
 
   it("each pick of each set of outputs gives a document with no problem of a reference", () => {

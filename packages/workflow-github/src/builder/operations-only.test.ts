@@ -36,6 +36,6 @@ describe("the builder changes a document only through the operations", () => {
 
   it("has each operation of the core, and the fix of a script injection", () => {
     expect(Object.keys(GITHUB_OPERATIONS)).toEqual([...Object.keys(OPERATIONS), "moveToEnv"]);
-    expect(applyOperation({ type: "workflow", value: {} }, { op: "moveToEnv", at: "a text" }, {}, GITHUB_OPERATIONS)).toMatchObject({ ok: false });
+    expect(applyOperation({ type: "workflow", value: {} }, { op: "moveToEnv", at: "a text" }, {}, GITHUB_OPERATIONS)).toMatchObject({ ok: false, why: "The field at is not a JSON path into the document." });
   });
 });

@@ -251,6 +251,7 @@ THING: build/index.d.ts#THING
 type Thing: build/index.d.ts#Thing
 type Tier: build/index.d.ts#Tier
 type TierInput: build/index.d.ts#TierInput
+type TierReport: build/index.d.ts#TierReport
 type TierResult: build/index.d.ts#TierResult
 type TraceNode: build/index.d.ts#TraceNode
 type TreeContract: build/index.d.ts#TreeContract
@@ -660,6 +661,7 @@ interface AgreeOptions {
   readonly perform?: Perform;
   readonly equal?: (a: unknown, b: unknown) => boolean | undefined;
   readonly strict?: boolean;
+  readonly complete?: boolean;
   readonly observe?: () => unknown;
 }
 
@@ -694,12 +696,12 @@ interface AgreeTypesOptions extends CheckOptions {
 }
 
 ### build/index.d.ts#Agreement
-type Agreement = {
+type Agreement = (TierReport & {
   readonly ok: true;
   readonly result: Result;
   readonly effects: readonly Effect[];
   readonly reads?: readonly Read[];
-} | {
+}) | {
   readonly ok: false;
   readonly tier: Tier;
   readonly plan: Result;
@@ -2478,6 +2480,13 @@ type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "stepper" | "
 interface TierInput {
   readonly perform?: Perform;
   readonly verb?: string;
+}
+
+### build/index.d.ts#TierReport
+interface TierReport {
+  readonly compared: readonly Tier[];
+  readonly waived: readonly Tier[];
+  readonly skipped: readonly Tier[];
 }
 
 ### build/index.d.ts#TierResult

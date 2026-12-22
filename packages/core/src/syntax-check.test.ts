@@ -15,11 +15,11 @@ const pattern = (shape: RegExp): NonNullable<NonNullable<SyntaxProfile["refs"]>[
 
 /**
  * This function plants a fault. It shows the real failure of `parse(print(doc))` without `checkSyntax`, then it asks
- * for the finding. `text` is the printed text, and `undefined` stands for a document that `print` refuses.
+ * for the finding. `text` is the printed text, and `refused` is the reason of `print` for a document that it refuses.
  */
-function planted(profile: SyntaxProfile, made: Json, text: string | undefined, code: SyntaxFindingCode, place: readonly (string | number)[]): void {
+function planted(profile: SyntaxProfile, made: Json, text: string | { readonly refused: string }, code: SyntaxFindingCode, place: readonly (string | number)[]): void {
   const printed = print(profile, made);
-  if (text === undefined) expect(printed.ok).toBe(false);
+  if (typeof text !== "string") expect(printed).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: text.refused } });
   else {
     expect(printed).toEqual({ ok: true, value: text });
     const back = parse(profile, text);
@@ -81,7 +81,7 @@ describe("the check of a syntax profile", () => {
 
   it("[SYNTAX.PROFILE-CHECK-OPERATOR] finds an operator with its own document lost", () => {
     planted({ operators: [infix("+", -1, "k.add")] }, call("k.add", a, a), "a + a", "operator", ["operators", 0]);
-    planted({ operators: [prefix("~", 1, "ref")] }, { type: "ref", value: [a] }, undefined, "operator", ["operators", 0]);
+    planted({ operators: [prefix("~", 1, "ref")] }, { type: "ref", value: [a] }, { refused: "This syntax has no text for the path of the reference." }, "operator", ["operators", 0]);
     const flat: SyntaxProfile = { operators: [infix("+", 1, "k.add"), infix("%", -1, "k.add", "flat")] };
     planted(flat, call("k.add", a, a, a), "a % a % a", "operator", ["operators", 1]);
   });
@@ -138,7 +138,7 @@ describe("the check of a syntax profile", () => {
     planted({ literals: { words: { TRUE: true } }, refs: { patterns: [pattern(/[A-Z]+/)] } }, true, "TRUE", "pattern", place);
     planted({ refs: { patterns: [pattern(/[0-9]+/)] } }, 1, "1", "pattern", place);
     planted({ refs: { patterns: [pattern(/[A-Z][0-9]/)] }, calls: { forms: [{ name: "A1.x", kind: "cell" }] } }, { type: "cell", value: [a] }, "A1.x(a)", "pattern", place);
-    planted({ refs: { roots: ["abc"], patterns: [pattern(/[a-z]+/)] } }, ref("abc"), undefined, "pattern", place);
+    planted({ refs: { roots: ["abc"], patterns: [pattern(/[a-z]+/)] } }, ref("abc"), { refused: "This syntax has no text for the path of the reference." }, "pattern", place);
     planted({ refs: { patterns: [pattern(/[a-z]+/)] } }, call("ops.m.p", a), "m.p(`a`)", "pattern", place);
   });
 
@@ -148,13 +148,13 @@ describe("the check of a syntax profile", () => {
     const twice: SyntaxProfile = { calls: { forms: [{ name: "f", kind: "one" }, { name: "f", kind: "two" }] } };
     planted(twice, { type: "one", value: [a] }, "f(a)", "form", ["calls", "forms", 0]);
     expect(parse(twice, "f(a)")).toEqual({ ok: true, doc: { type: "two", value: [a] } });
-    planted({ calls: { forms: [{ name: "f", kind: "k", fields: ["p"], min: 2 }] } }, { type: "k", value: { p: a } }, undefined, "form", ["calls", "forms", 0]);
+    planted({ calls: { forms: [{ name: "f", kind: "k", fields: ["p"], min: 2 }] } }, { type: "k", value: { p: a } }, { refused: "This syntax has no text for the kind k." }, "form", ["calls", "forms", 0]);
   });
 
   it("[SYNTAX.PROFILE-CHECK-CALL] finds a name of the calls that does not come back", () => {
-    planted({ calls: { ops: ["if"], forms: [{ name: "if", kind: "k" }] } }, call("ops.if", a), undefined, "call", ["calls", "ops", 0]);
-    planted({ operators: [infix("and", 1, "k.and")], calls: { ops: ["and"] } }, call("ops.and", a), undefined, "call", ["calls", "ops", 0]);
-    planted({ refs: { fields: false }, calls: { ops: ["m.p"] } }, call("ops.m.p", a), undefined, "call", ["calls", "ops", 0]);
+    planted({ calls: { ops: ["if"], forms: [{ name: "if", kind: "k" }] } }, call("ops.if", a), { refused: "This syntax has no text for the kind ops.if." }, "call", ["calls", "ops", 0]);
+    planted({ operators: [infix("and", 1, "k.and")], calls: { ops: ["and"] } }, call("ops.and", a), { refused: "This syntax has no text for the kind ops.and." }, "call", ["calls", "ops", 0]);
+    planted({ refs: { fields: false }, calls: { ops: ["m.p"] } }, call("ops.m.p", a), { refused: "This syntax has no text for the kind ops.m.p." }, "call", ["calls", "ops", 0]);
   });
 
   it("[SYNTAX.PROFILE-CHECK-SEPARATOR] finds a separator that does not end an argument", () => {
@@ -173,8 +173,8 @@ describe("the check of a syntax profile", () => {
 
   it("[SYNTAX.PROFILE-CHECK-CONSTRUCT] finds a construct form that does not come back", () => {
     const twice: SyntaxProfile = { constructs: { record: "k", let: "k" } };
-    planted(twice, { type: "k", value: { x: a } }, undefined, "construct", ["constructs", "record"]);
-    planted({ constructs: { fn: "ref" } }, { type: "ref", value: { params: ["x"], body: a } }, undefined, "construct", ["constructs", "fn"]);
+    planted(twice, { type: "k", value: { x: a } }, { refused: "This syntax has no text for the kind k." }, "construct", ["constructs", "record"]);
+    planted({ constructs: { fn: "ref" } }, { type: "ref", value: { params: ["x"], body: a } }, { refused: "The path of the reference is empty." }, "construct", ["constructs", "fn"]);
   });
 
   it("[SYNTAX.PROFILE-CHECK-LAW] keeps the law over generated profiles with no finding", () => {

@@ -100,7 +100,7 @@ describe("the telemetry of the names and the ids of a query", () => {
   it("[QUERY.CYPHER-TELEMETRY] has one span for a check of a Cypher text, with the span of its expand as a child, and no name or value", async () => {
     const text = "MATCH (p:`secret-people`)-[:`secret beds`]->(b) WHERE p.secretName = 'secret value' RETURN p.secretName";
     expect(checkCypher(text, CATALOG).ok).toBe(true);
-    expect(checkCypher(text.replace("secret beds", "secret bedz"), CATALOG).ok).toBe(false);
+    expect(checkCypher(text.replace("secret beds", "secret bedz"), CATALOG)).toMatchObject({ ok: false, problems: [{ kind: "document", problem: "the table \"secret-people\" has no link \"secret bedz\". The near names are: secret beds. Use one of: secret beds.", place: { start: 28, end: 41, line: 1, column: 29 } }] });
     const spans = await capture.spans();
     const checks = spans.filter((span) => span.name === "coeval.query.check_cypher");
     expect(checks.map((span) => span.attributes)).toEqual([
