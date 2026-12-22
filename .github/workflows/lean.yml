@@ -1,4 +1,5 @@
-# The Lean model of the formula kit (K96, D159): each night, by hand, and on a pull request that changes the model.
+# The Lean model of the formula kit (K96, D159): each night, by hand, and on a pull request that changes the model or the
+# formula kit (K290, D277). The test `lean-filter.test.ts` compares the list of paths with the imports of the comparison.
 # The job builds the model and runs AGREE.LEAN. A failure names the document, the result of the model and the plan.
 name: Lean model
 
@@ -42,7 +43,25 @@ jobs:
         with:
           paths: |
             .github/workflows/lean.yml
+            packages/core/src/codec.ts
+            packages/core/src/deref.ts
+            packages/core/src/doc.ts
+            packages/core/src/errors.ts
+            packages/core/src/evaluate.ts
+            packages/core/src/facts.ts
+            packages/core/src/formula.ts
+            packages/core/src/generate.ts
+            packages/core/src/graph.ts
+            packages/core/src/instances.ts
+            packages/core/src/ladder.ts
             packages/core/src/lean.test.ts
+            packages/core/src/merge.ts
+            packages/core/src/parts.ts
+            packages/core/src/static.ts
+            packages/core/src/stdlib.ts
+            packages/core/src/types.ts
+            packages/core/src/typing.ts
+            packages/core/src/world.ts
             proofs/**
 
   lean:

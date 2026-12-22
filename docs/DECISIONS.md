@@ -5396,7 +5396,7 @@ The verdict job merges only the runs 1 and 2. Thus the jobs 3 and 4 of the contr
 
 **Alternatives.** A tier of `agree`. A tier runs in the process of the test, and the model is another process. One process for each batch keeps the run fast. Elan to install Lean. The workflow then runs a script from the network, and a pinned hash is simpler. Theorems in this slice. Determinism and the monotonicity of the clock need the model first, and K223 holds them.
 
-**Limits.** This slice proves one small theorem only: a clock of zero stops an evaluation. The model has no `ext`, no field `own` and no `maxDepth` for documents. A generated document stays far under that limit. The test skips a document with `ext` or `own`. A number that is not a safe integer becomes 7 before the comparison, because `V` holds integers. The model has one operation, `add`. A walk into a held error gives another result, because the model does not hold the fields of that error. The clock counts the nesting of an evaluation, not its steps.
+**Limits.** This slice proves one small theorem only: a clock of zero stops an evaluation. The model has no `ext`, no field `own` and no `maxDepth` for documents. A generated document stays far under that limit. The test skips a document with `ext` or `own`. A number that is not a safe integer becomes 7 before the comparison, because `V` holds integers. The model has one operation, `add`. A walk into a held error gives another result, because the model does not hold the fields of that error. A closure compares by the names of its parameters only, so a different body or scope of a closure is not found. The model prints the keys of a record in sorted order, and `docEquals` ignores that order. So a different order of the keys in a result is not found. The clock counts the nesting of an evaluation, not its steps.
 
 ## D158 (2026-11-04): the stepper is a third tier, and its stack is data
 
@@ -7773,3 +7773,20 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** An earlier log has the old words, `Accepted (K239)` and `Not accepted (K239)`. A search of old logs needs both forms.
 
 **SemVer.** No export of the package changes. The dependency is a development dependency.
+
+## D277 (2026-12-22): the Speed and Lean gates state their limits and their triggers
+
+**Context.** K290. The README said that no code line fails `Speed OK` on a slower case, against D173. The limits of the Speed verdict count 6 jobs against a minimum of 5, and a reader can expect 5 workflow runs. The workflow `lean.yml` started only for a change of the model, so the night run found a drift of the formula kit after the merge.
+
+**Decision.**
+
+- The README gives the three results of a slower case: held, accepted by a record, or report only on equal arms.
+- The unit of the limits is a job. An A/A pair compares two processes of one runner, and each job has its own runner, install and build. Two jobs of one run share only the commit and the hour (D179). `limits.ts` states this.
+- `lean.yml` starts for each file that the comparison imports: 18 files of `packages/core/src`. The test `lean-filter.test.ts` calculates these files from the names that `lean.test.ts` imports, and it compares them with the filter.
+- D159 lists two more limits of the comparison: the body of a closure and the order of the keys of a result.
+
+**Alternatives.** The filter `packages/core/src/**`. It starts the Lean job for each change of the query and lens modules, which the model does not read. A count of workflow runs for the limits. It throws away half of the records, and the two jobs of a run have different runners.
+
+**Limits.** The Lean job adds about 2 minutes to a pull request that changes the kernel. The noise caps of the plan and tree families stay near 30 %, because one noisy job gives each of them (D117). A lower cap and a rule for more runs are decisions of the owner of the gate.
+
+**SemVer.** No export of the package changes.

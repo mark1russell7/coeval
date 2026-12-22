@@ -14,6 +14,9 @@
  *   noiseCap(F) = S + (S - s), with S and s the largest and the smallest spread(j) of the jobs
  *
  * This is the rule of the gate limits: the worst of 5 or more CI jobs plus their spread (max - min), with no factor.
+ * The unit is a job, not a workflow run (D277). An A/A pair compares two processes of one runner. Each job has its own
+ * runner, its own install and its own build. Two jobs of one run share only the commit and the hour (D179). The record
+ * has 6 jobs of 3 runs.
  * Each limit goes up to the next 0.0001. The fallback limits use the same formula over all cases of all families.
  */
 import { readFileSync } from "node:fs";
@@ -45,7 +48,7 @@ export type Family = keyof typeof FAMILIES;
 /** The floor of the margin: the old bound of 1.5 % (D50, D70, D114), on a log scale. */
 export const MARGIN_FLOOR = Math.log(1.015);
 
-/** The fewest CI jobs that give the limits of a family. With fewer jobs, the family uses the fallback limits. */
+/** The fewest CI jobs that give the limits of a family (D277). With fewer jobs, the family uses the fallback limits. */
 export const MINIMUM_JOBS = 5;
 
 /** The A/A statistics of one case in one job, on a log scale: the median of the rounds and the spread `aaSpread`. */
