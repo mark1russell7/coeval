@@ -7755,3 +7755,24 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D320 (2026-12-22): the starters are an entry of plain data, and the source text of an import holds no blank
+
+**Context.** The starters of D242 were a part of the builder. No entry of the package gave them. A host with a canvas of its own thus kept a copy of the data and of the mark search.
+
+**The decision.**
+
+- The entry `/starters` of `@mark1russell7/workflow-github` gives `STARTERS`, `marksIn`, `blankPlaces`, `openBlanks` and `startersByTask`. The builder reads the same module.
+- The module imports nothing. A test holds this. The YAML of the GitHub starters is text in the module, so no build needs a loader for it.
+- The functions that need the YAML parser or the sample catalog stay in the builder.
+- `marksIn` leaves out the keys `source` and `texts` of the GitHub layer of the workflow. They hold the source text of an import, and a person edits neither. A mark there left a blank open after its fill.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A YAML file is easier to edit than lines of text in a module. | Accepted as a cost. A test reads each starter and writes it again, byte for byte. |
+| A host can lack the event or the procedure of a starter. | Accepted. The host leaves out that starter by its id, and the check marks a step that calls no known procedure. |
+| The starters are data, so they can be a package of their own. | Rejected. They change with the format of the add-on, and the entry already loads nothing else. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. Nothing is removed, because no entry gave the starters before.
