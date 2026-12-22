@@ -7844,3 +7844,28 @@ The seeds 4, 5 and 13 are in the set because they find these changes.
 - The error of an inner tree also ends the rounds of an open fixed point. Then the trace holds an approximation of a document that did not evaluate again. The gate compares no inner document of such a run.
 
 **SemVer.** PATCH: a new function and a new option of `generate`. The documents without the option stay the same.
+
+## D279 (2026-12-22): A walk of a host value keeps its own stack
+
+**Context.** From a review. D216 gave the walks of a fold their own stack. Other walks still called themselves for each level of a value. They were `encodeValue`, the JSON of a tree in each tier, the values of the stepper for host code, and the data of a language. A deep value of a host gave a `RangeError`, or a tier gave an error with the text of that exception.
+
+**Decision.**
+
+- **Each of these walks keeps a list of open containers.** The order of the visits, the result and the errors stay the same. A container of the result is new only where it was new before.
+- **Three more walks have the same change.** They are the codec of a configuration, the keys `argsKey` and `documentKey`, and the comparison of a merge. A search for functions that call themselves found them.
+- **A cycle has an answer.** The data half of a language gives the error of a value that is not JSON, with its path. Host code of the stepper gets a container that holds itself as it is. A merge compares two cycles as `docEquals` does. Each of them gave a `RangeError` before.
+- **The work count stays.** A second visit of a shared container still counts one point (WORK.SHARED).
+
+**Proof.** One test file gives each entry a value of 100,000 levels of lists and records. On the code before this change, 13 of its 16 tests fail. The other three compare small random values with a recursive walk, and they pass on both.
+
+**Alternatives.**
+
+- *A limit of the depth with a clear error.* The kernel already accepts a deep value in a `lit` (PLAN.DEEP). Then the same value fails only in some functions.
+- *One shared walk with functions for each case.* The walks differ in their errors, their work count and the time at which a copy starts. A general walk adds a call for each item of a hot path.
+
+**Limits.**
+
+- The walks of a document, for example the printer of a syntax and `check`, still use the stack. A document has the limit `maxDepth` (PLAN.DEPTH).
+- A deep value with a leaf that is not JSON becomes a term with one document for each level. Thus `decodeValue` gives `#DEPTH!` for it. A deep JSON value goes back.
+
+**SemVer.** PATCH: a call that gave a `RangeError` gives its result.

@@ -58,22 +58,67 @@ function compatible(version: string, lowest: string): boolean {
   return true;
 }
 
-/** This function gives the JSON text of a value with its keys in order. A value that is not JSON is an error. */
-function canonical(value: unknown, path: readonly Key[]): string {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return JSON.stringify(value);
-  if (typeof value === "number" && Number.isFinite(value)) return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((item, index) => canonical(item, [...path, index])).join(",")}]`;
-  if (!isRecord(value)) throw new TypeError(`The data half of a language is JSON. The value at ${JSON.stringify(path)} is not.`);
-  const keys = Object.keys(value)
-    .filter((key) => value[key] !== undefined)
-    .sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key], [...path, key])}`).join(",")}}`;
+/** A list or a record in the walk of `canonical`: its keys in order, and the index of the item that the walk writes. */
+interface TextFrame {
+  readonly source: object;
+  /** The keys of a record. A list has `undefined`, and the walk reads its indexes. */
+  readonly keys: readonly string[] | undefined;
+  readonly size: number;
+  at: number;
 }
 
+/**
+ * This function gives the JSON text of a value with its keys in order. A value that is not JSON is an error, and so is
+ * a cycle. The walk keeps its own stack, thus a value of any depth gets its text.
+ */
+function canonical(value: unknown): string {
+  // The walk reads the value as the one item of a list, and the text of that list does not go out.
+  const stack: TextFrame[] = [{ source: [value], keys: undefined, size: 1, at: 0 }];
+  const open = new Set<unknown>();
+  const texts: string[] = [];
+  for (;;) {
+    const top = stack[stack.length - 1] as TextFrame;
+    if (top.at === top.size) {
+      if (stack.length === 1) return texts.join("");
+      texts.push(top.keys === undefined ? "]" : "}");
+      open.delete(top.source);
+      stack.pop();
+      (stack[stack.length - 1] as TextFrame).at += 1;
+      continue;
+    }
+    if (top.at > 0) texts.push(",");
+    const key = top.keys?.[top.at];
+    if (key !== undefined) texts.push(JSON.stringify(key), ":");
+    const item = key === undefined ? (top.source as readonly unknown[])[top.at] : (top.source as Readonly<Record<string, unknown>>)[key];
+    if (item === null || typeof item === "string" || typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))) {
+      texts.push(JSON.stringify(item));
+      top.at += 1;
+    } else if (open.has(item) || (!Array.isArray(item) && !isRecord(item))) {
+      const path: readonly Key[] = stack.slice(1).map((frame) => frame.keys?.[frame.at] ?? frame.at);
+      throw new TypeError(`The data half of a language is JSON. The value at ${JSON.stringify(path)} is not.`);
+    } else {
+      const keys = Array.isArray(item)
+        ? undefined
+        : Object.keys(item)
+            .filter((name) => (item as Readonly<Record<string, unknown>>)[name] !== undefined)
+            .sort();
+      open.add(item);
+      texts.push(keys === undefined ? "[" : "{");
+      stack.push({ source: item, keys, size: keys === undefined ? (item as readonly unknown[]).length : keys.length, at: 0 });
+    }
+  }
+}
+
+/** This function freezes a value from `JSON.parse` and each object in it. The walk keeps its own stack. */
 function frozen<T>(value: T): T {
-  if (typeof value !== "object" || value === null) return value;
-  for (const item of Object.values(value)) frozen(item);
-  return Object.freeze(value);
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const here = stack.pop();
+    if (typeof here !== "object" || here === null) continue;
+    for (const item of Object.values(here)) stack.push(item);
+    Object.freeze(here);
+  }
+  return value;
 }
 
 /**
@@ -92,7 +137,7 @@ export function defineLanguage(definition: LanguageDefinition): Language {
   numbers(definition.version);
   const requires = definition.requires ?? {};
   for (const name of Object.keys(requires)) numbers(requires[name] as string);
-  const data = canonical({ requires, world: definition.world ?? {} }, []);
+  const data = canonical({ requires, world: definition.world ?? {} });
   const copy = frozen(JSON.parse(data) as { readonly requires: Readonly<Record<string, string>>; readonly world: WorldPart });
   const language = { name: definition.name, version: definition.version, world: copy.world, requires: copy.requires, data };
   return Object.freeze(definition.code === undefined ? language : { ...language, code: definition.code });

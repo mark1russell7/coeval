@@ -1344,56 +1344,57 @@ function instanceOf(node: RefNode, attr: string, args: unknown): Result | undefi
   return result;
 }
 
-/** TREE.RESULT: the JSON of a node. `open` holds the nodes and the containers whose JSON is in progress. */
-function jsonOfNode(node: RefNode, self: HostThing, open: readonly object[], seen: Set<object>): Result {
-  try {
-    const record: Record<string, unknown> = {};
-    for (const part of node.parts) {
-      const result = attributeOf(node, part.key) as Result;
-      if (!result.ok) return result;
-      const value = plainValue(node, result.value, [...open, self], seen);
-      if (!value.ok) return value;
-      setField(record, part.key, value.value);
-    }
-    return ok(record);
-  } finally {
-    seen.add(self);
-  }
+/** A node, a list or a record in the walk of `jsonOfNode`. The copy `out` gets the JSON of each item in turn. */
+interface RefJson {
+  readonly source: object;
+  readonly keys: readonly Key[];
+  readonly out: Record<string, unknown> | unknown[];
+  /** The node whose attribute holds the source, or the source itself when it is a node. */
+  readonly owner: RefNode;
+  readonly node: boolean;
+  next: number;
+}
+
+function refJson(source: object, node: RefNode | undefined, owner: RefNode): RefJson {
+  const keys = node !== undefined ? node.parts.map((part) => part.key) : Array.isArray(source) ? Array.from(source, (_, index) => index) : Object.keys(source);
+  return { source, keys, out: Array.isArray(source) ? [] : {}, owner: node ?? owner, node: node !== undefined, next: 0 };
 }
 
 /**
- * This function gives a copy of a value with the JSON of each node in it. The set `seen` holds each node, list and
- * record that the walk left. A second visit of one of them counts one point on the evaluation of `owner` (WORK.SHARED).
+ * TREE.RESULT: the JSON of a node, with a copy of each list and record in its attributes. The walk keeps its own stack
+ * (TREE.DEEP). The set `open` holds the nodes and the containers whose JSON is in progress. The set `seen` holds each
+ * node, list and record that the walk left. A second visit of one of them counts one point (WORK.SHARED).
  */
-function plainValue(owner: RefNode, value: unknown, open: readonly object[], seen: Set<object>): Result {
-  const node = refNodeOf(value);
-  if (node !== undefined) {
-    if (open.includes(value as object)) return fail("#CYCLE!", `The JSON of the node ${node.kind} at [${node.place.join(", ")}] holds the node itself.`);
-    if (seen.has(value as object) && owner.env !== undefined) spend(owner.env, 1);
-    return jsonOfNode(node, value as HostThing, open, seen);
-  }
-  if (typeof value !== "object" || value === null || isHostThing(value) || open.includes(value)) return ok(value);
-  if (!Array.isArray(value) && !isRecord(value)) return ok(value);
-  if (seen.has(value) && owner.env !== undefined) spend(owner.env, 1);
-  try {
-    if (Array.isArray(value)) {
-      const items: unknown[] = [];
-      for (const item of value) {
-        const plain = plainValue(owner, item, [...open, value], seen);
-        if (!plain.ok) return plain;
-        items.push(plain.value);
-      }
-      return ok(items);
+function jsonOfNode(root: RefNode, self: HostThing): Result {
+  const stack = [refJson(self, root, root)];
+  const open = new Set<unknown>([self]);
+  const seen = new Set<unknown>();
+  for (;;) {
+    const top = stack[stack.length - 1] as RefJson;
+    if (top.next === top.keys.length) {
+      stack.pop();
+      open.delete(top.source);
+      seen.add(top.source);
+      const parent = stack[stack.length - 1];
+      if (parent === undefined) return ok(top.out);
+      setField(parent.out as Record<string, unknown>, String(parent.keys[parent.next]), top.out);
+      parent.next += 1;
+      continue;
     }
-    const copy: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) {
-      const plain = plainValue(owner, value[key], [...open, value], seen);
-      if (!plain.ok) return plain;
-      setField(copy, key, plain.value);
+    const key = top.keys[top.next] as Key;
+    const read = top.node ? (attributeOf(top.owner, key as string) as Result) : ok((top.source as Readonly<Record<Key, unknown>>)[key]);
+    if (!read.ok) return read;
+    const item = read.value;
+    const node = refNodeOf(item);
+    if (node !== undefined && open.has(item)) return fail("#CYCLE!", `The JSON of the node ${node.kind} at [${node.place.join(", ")}] holds the node itself.`);
+    if (node === undefined && (isHostThing(item) || open.has(item) || (!Array.isArray(item) && !isRecord(item)))) {
+      setField(top.out as Record<string, unknown>, String(key), item);
+      top.next += 1;
+      continue;
     }
-    return ok(copy);
-  } finally {
-    seen.add(value);
+    if (seen.has(item) && top.owner.env !== undefined) spend(top.owner.env, 1);
+    open.add(item);
+    stack.push(refJson(item as object, node, top.owner));
   }
 }
 
@@ -1441,7 +1442,7 @@ const treeDefinition: EvalFn = ({ parts, context, kind, place, machine, typePath
     },
     has: (key) => key === "parent" || key === "type" || parts.some((part) => part.key === String(key)) || node.values.has(String(key)),
     toJson: () => {
-      const result = jsonOfNode(node, self, [], new Set());
+      const result = jsonOfNode(node, self);
       if (result.ok) return result.value;
       throw new Failure(result.error);
     },
@@ -1451,7 +1452,7 @@ const treeDefinition: EvalFn = ({ parts, context, kind, place, machine, typePath
   AT_READERS.set(self, (attr, args) => instanceOf(node, attr, args));
   if (nested) return ok(self);
   try {
-    return jsonOfNode(node, self, [], new Set());
+    return jsonOfNode(node, self);
   } finally {
     node.tree.open = false;
   }
