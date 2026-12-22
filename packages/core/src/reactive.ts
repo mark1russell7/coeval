@@ -6,10 +6,11 @@ import { type Machine, rootContext } from "./evaluate.ts";
 import { type ReactiveStrategy, observeSchedule } from "./reactive-telemetry.ts";
 import { type ReadableSignal, type SignalLibrary, type WritableSignal, versionedSignals } from "./reactive-signals.ts";
 import { sameResult } from "./same.ts";
+import { heights, necessary } from "./graph.ts";
 import { type Schedule, type ScheduleOptions, cycleOf, factsGraph, missing, runSide } from "./schedule.ts";
 
 /*
- * The reactive schedules (S3, S3d, D295). They give the meaning of the demand schedule (D31) with other work. A change
+ * The reactive schedules (S3, S3d, S3e, D295, D296). They give the meaning of the demand schedule (D31) with other work. A change
  * pushes dirty marks to the readers. A demand of a clean node costs one lookup, and a demand of a dirty node visits only
  * dirty nodes.
  *
@@ -97,6 +98,8 @@ interface Engine {
   find(id: string): Cell | undefined;
   /** This function runs an operation with its telemetry, outside the active computed of the host. */
   observed<T>(operation: "read" | "flush", run: () => T): T;
+  /** This function throws in an evaluation, because a change there breaks the reads of the evaluation. */
+  outside(): void;
 }
 
 /** One step of the walk ahead of a demand: a node, and the nodes that its evaluation probably reads. */
@@ -476,6 +479,10 @@ function engineOf(strategy: ReactiveStrategy, machine: Machine, options: Reactiv
     if (cell.dirty) observed("read", () => settle(cell));
   };
 
+  const outside = (): void => {
+    if (top !== undefined) throw new Error("An evaluation cannot change its schedule.");
+  };
+
   /** This function ends each change. A result after an overflow depends on the stack of its demand, thus it does not stay (D15). */
   const changed = (): void => {
     for (const cell of unsteady) drop(cell);
@@ -514,6 +521,7 @@ function engineOf(strategy: ReactiveStrategy, machine: Machine, options: Reactiv
       return cell === undefined ? missing(id) : take(cell);
     },
     set(id, doc) {
+      outside();
       cache.changeStructure();
       const cell = cellOf(id);
       docs.set(id, doc);
@@ -531,6 +539,7 @@ function engineOf(strategy: ReactiveStrategy, machine: Machine, options: Reactiv
       changed();
     },
     remove(id) {
+      outside();
       if (!docs.delete(id)) return false;
       cache.changeStructure();
       const cell = cellOf(id);
@@ -551,6 +560,7 @@ function engineOf(strategy: ReactiveStrategy, machine: Machine, options: Reactiv
       return true;
     },
     changeData(next) {
+      outside();
       cache.changeData();
       const before = base;
       if (next !== undefined) base = next;
@@ -562,11 +572,13 @@ function engineOf(strategy: ReactiveStrategy, machine: Machine, options: Reactiv
       changed();
     },
     changeSignals() {
+      outside();
       cache.changeData();
       for (const cell of cells.values()) mark(cell);
       changed();
     },
     changeMachine(next) {
+      outside();
       cache.changeStructure(next);
       dropAll();
       changed();
@@ -583,7 +595,7 @@ function engineOf(strategy: ReactiveStrategy, machine: Machine, options: Reactiv
     },
   };
 
-  return { schedule, dirty, settle, find: (id) => cells.get(id), observed };
+  return { schedule, dirty, settle, find: (id) => cells.get(id), observed, outside };
 }
 
 /** This function tells if two contexts of the host give the same capabilities. A context of the kernel has a hidden grant. Only the same object then agrees. */
@@ -605,7 +617,7 @@ function sameGrant(a: Context, b: Context): boolean {
  * The option `signals` puts the schedule on an outside library (SCHED.ADAPTER). Signals of that library inside the
  * values of the host are then reads of the nodes. After a change of such signals, the host uses `changeSignals`.
  *
- * Do not change the schedule in an evaluation. The host keeps the promises of `durable`, as for `schedule`.
+ * A change of the schedule in an evaluation throws. The host keeps the promises of `durable`, as for `schedule`.
  *
  * @param machine - The machine of the first structure epoch.
  * @param options - The options of `schedule` and the library of signals.
@@ -613,4 +625,157 @@ function sameGrant(a: Context, b: Context): boolean {
  */
 export function pushPullSchedule(machine: Machine, options: ReactiveOptions = {}): ReactiveSchedule {
   return engineOf("push-pull", machine, options).schedule;
+}
+
+/** The function of an observer of a node. It gets the new result and the name of the node. */
+export type NodeListener = (result: Result, id: string) => void;
+
+/** A push schedule: the host observes nodes, and each flush brings them up to date. */
+export interface PushSchedule extends ReactiveSchedule {
+  /**
+   * This function observes a node (SCHED.PUSH-OBSERVE). The next flush gives the listener the first result. A node that
+   * the schedule does not have gives `#N/A`, and its result when it comes.
+   *
+   * @param id - The name of the node.
+   * @param listener - The function that gets each changed result.
+   * @returns The function that ends the observation.
+   */
+  observe(id: string, listener: NodeListener): () => void;
+  /**
+   * This function evaluates the dirty nodes that the observed nodes need, from the lowest height up (SCHED.PUSH-HEIGHT).
+   * Then it gives each listener its new result. Many changes before one flush cost one evaluation of a node.
+   *
+   * - A listener gets a result only when `sameResult` finds a change.
+   * - All the nodes are up to date before the first listener starts, thus no listener sees an old value of another node.
+   * - When a listener throws, each other listener still gets its result, and the flush then throws the first error.
+   *
+   * @returns The names of the observed nodes whose listeners got a new result.
+   */
+  flush(): readonly string[];
+}
+
+/** One observer, with the last result that a flush planned for it. */
+interface Observer {
+  readonly id: string;
+  readonly listener: NodeListener;
+  due: Result | undefined;
+}
+
+/**
+ * This function makes a push schedule by height of a graph of named nodes (SCHED.PUSH-HEIGHT, S3e, D296). It is the
+ * push-pull schedule with observers. After changes, `flush` evaluates the dirty nodes in the order of `heights`.
+ *
+ * - Each node evaluates after each node that its static reads name, thus one time in a flush.
+ * - An equal result, by `sameResult`, stops there: the nodes above it keep their results.
+ * - A dirty node that no observed node needs does not evaluate (GRAPH.NECESSARY). A read of it still gives its value.
+ * - A read of a node that no edge shows demands that node first, as in the push-pull schedule.
+ *
+ * The order comes from the graph of one structure epoch. Thus a flush after a change of data computes no order.
+ *
+ * @param machine - The machine of the first structure epoch.
+ * @param options - The options of `schedule` and the library of signals.
+ * @returns The schedule.
+ */
+export function pushSchedule(machine: Machine, options: ReactiveOptions = {}): PushSchedule {
+  const { schedule, dirty, settle, find, observed, outside } = engineOf("push-height", machine, options);
+  const observers = new Map<string, Set<Observer>>();
+  // The place of each necessary node in the order by height, for one structure epoch and one set of observed nodes.
+  let order: { readonly structure: number; readonly places: ReadonlyMap<string, number> } | undefined;
+  // The data epoch of the last flush. A new observer clears it.
+  let flushed = -1;
+
+  const placesOf = (): ReadonlyMap<string, number> => {
+    const { structure } = schedule.epochs;
+    if (order?.structure === structure) return order.places;
+    const graph = schedule.graph();
+    const levels = heights(graph);
+    const needed = [...necessary(graph, observers.keys(), { eager: true })];
+    needed.sort((a, b) => (levels.get(a) as number) - (levels.get(b) as number));
+    order = { structure, places: new Map(needed.map((id, place) => [id, place])) };
+    return order.places;
+  };
+
+  /** This function brings each necessary node up to date, lowest first. */
+  const evaluate = (): void => {
+    const places = placesOf();
+    const work: (readonly [number, Cell])[] = [];
+    for (const cell of dirty) {
+      const place = places.get(cell.id);
+      if (place !== undefined) work.push([place, cell]);
+    }
+    work.sort((a, b) => a[0] - b[0]);
+    for (const [, cell] of work) settle(cell);
+  };
+
+  /** This function gives the observers with a changed result, each with that result. */
+  const planned = (): (readonly [Observer, Result])[] => {
+    const out: (readonly [Observer, Result])[] = [];
+    for (const [id, group] of observers) {
+      const result = find(id)?.last ?? missing(id);
+      for (const observer of group) {
+        if (observer.due !== undefined && (observer.due === result || sameResult(observer.due, result, options.equal))) continue;
+        observer.due = result;
+        out.push([observer, result]);
+      }
+    }
+    return out;
+  };
+
+  return {
+    get epochs() {
+      return schedule.epochs;
+    },
+    get counts() {
+      return schedule.counts;
+    },
+    get context() {
+      return schedule.context;
+    },
+    graph: schedule.graph,
+    read: schedule.read,
+    set: schedule.set,
+    remove: schedule.remove,
+    changeData: schedule.changeData,
+    changeSignals: schedule.changeSignals,
+    changeMachine: schedule.changeMachine,
+    run: schedule.run,
+    observe(id, listener) {
+      const observer: Observer = { id, listener, due: undefined };
+      const group = observers.get(id);
+      if (group === undefined) {
+        observers.set(id, new Set([observer]));
+        order = undefined;
+      } else group.add(observer);
+      flushed = -1;
+      return () => {
+        const held = observers.get(id);
+        if (held?.delete(observer) !== true || held.size > 0) return;
+        observers.delete(id);
+        order = undefined;
+      };
+    },
+    flush() {
+      outside();
+      if (flushed === schedule.epochs.data) return [];
+      const work = observed("flush", () => {
+        evaluate();
+        return planned();
+      });
+      flushed = schedule.epochs.data;
+      const told = new Set<string>();
+      const errors: unknown[] = [];
+      for (const [observer, result] of work) {
+        // A listener can flush again or end an observation. Then this result is old, or nobody waits for it.
+        if (observer.due !== result || observers.get(observer.id)?.has(observer) !== true) continue;
+        told.add(observer.id);
+        try {
+          observer.listener(result, observer.id);
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      if (errors.length > 0) throw errors[0];
+      return [...told];
+    },
+  };
 }

@@ -7783,6 +7783,29 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A node that returns to an earlier value between two demands of its reader changes the reader. `schedule` compares the values, thus it keeps that result.
 - The option `inPlace` of `durable` is not in the options, because a reactive schedule keeps no list of reads.
 - A first read of the whole root `world` through a lazy part evaluates its reader one time for each dirty node.
-- A document or a host value must not change the schedule during an evaluation.
+- A document or a host value cannot change the schedule during an evaluation. The change throws an error.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a new entry, and nothing changes in the other entries. Before 1.0.0, a feature is a PATCH.
+
+## D296 (2026-12-22): the push schedule evaluates the dirty nodes by height, at a flush
+
+**Context.** A host that shows many nodes wants each new value after a change, and it asks for none of them. The graph analysis of D33 gives the heights and the necessary nodes, but no schedule of the kernel used them.
+
+**The decision.**
+
+- `pushSchedule` of the entry `/reactive` is the push-pull schedule of D295 with `observe` and `flush`. `agreeSchedule` examines the results of the listeners.
+- A change only marks. `flush` takes the dirty nodes that the observed nodes need, and evaluates them from the lowest height up. Thus many changes cost one evaluation of each node.
+- Each node goes through the demand of D295. A read that no edge shows demands its node first, thus the order is only a plan. A wrong order cannot give a wrong value.
+- The listeners start after all the nodes are up to date. A listener gets a result only when `sameResult` finds a change.
+- The order stays for one structure epoch and one set of observed nodes. A flush after a change of data computes no order.
+- A change or a flush in an evaluation throws an error. In a document, that error is `#CALC!`.
+
+**Alternatives.**
+
+- A flush after each change. Rejected. A host that sets ten nodes then evaluates the nodes above them ten times.
+- A heap of heights that change during the push, as some libraries have. Rejected. The static edges give the order before the push, and a demand serves the other reads.
+- An option of `pushPullSchedule`. Rejected. A schedule with no observer has no use for the two functions.
+
+**Limits.** After a new document, the next flush computes the heights of the whole graph again, in linear time. The schedule has no timer: the host decides when to flush.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new export of the new entry `/reactive`. Before 1.0.0, a feature is a PATCH.
