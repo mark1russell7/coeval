@@ -4,6 +4,7 @@ import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { View, SITE_WORLD, WorldContext } from "../glyphs/View.tsx";
 import ValueGlyph from "../glyphs/Value.tsx";
 import { fourSchedules, type FourSchedules, type ScheduleId, type ScheduleView } from "../lib/schedules.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const input = (key: string): Json => ({ type: "ref", value: ["names", key] });
 const cell = (key: string): Json => ({ type: "ref", value: ["world", key] });
@@ -46,7 +47,7 @@ function start(): State {
  * schedules compute different cells at different times, and each read gives the same value under each schedule.
  * The column Demand shows the function `schedule` of the kernel, with its own counts.
  */
-export default function ScheduleDiagram() {
+function ScheduleDiagram() {
   const [state, setState] = useState<State>(start);
   const { schedules, view } = state;
   const { a = 0, b = 0 } = view.inputs;
@@ -136,3 +137,5 @@ export default function ScheduleDiagram() {
     </figure>
   );
 }
+
+export default island(ScheduleDiagram);

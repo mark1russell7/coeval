@@ -4,7 +4,9 @@ import Picture from "../glyphs/Picture.tsx";
 import { SITE_WORLD } from "../glyphs/View.tsx";
 import TreeSvg, { FLOW_COLOR, FLOW_DASH, FlowKey, type TreeArrow } from "./TreeSvg.tsx";
 import { stepNames } from "../lib/contract.ts";
+import { pathKey } from "../lib/path-key.ts";
 import { MOVES, TREE, resolveMove } from "../lib/tree.ts";
+import { island } from "../glyphs/Island.tsx";
 
 type Tab = "sequence" | "moves" | "tree";
 
@@ -26,7 +28,7 @@ function SequenceTab() {
   const { before, after } = useMemo(() => stepNames(SITE_WORLD, SEQUENCE.value, step), [step]);
   return (
     <div className="ce-two">
-      <Picture doc={SEQUENCE} selected={selected.slice(0, 1).join("/")} onSelect={(path) => setSelected(path.slice(0, 1))} />
+      <Picture doc={SEQUENCE} selected={pathKey(selected.slice(0, 1))} onSelect={(path) => setSelected(path.slice(0, 1))} />
       <div>
         <p className="ce-panel-title">What step {step + 1} can name</p>
         <p style={{ margin: 0 }}>
@@ -91,7 +93,7 @@ function MovesTab() {
       </p>
       <ul className="ce-legend">
         <li>A green node with a thick border: the focus. It is self, where the path starts.</li>
-        <li>A blue node with a dashed border: a node that the path reaches.</li>
+        <li>A slate node with a dashed border: a node that the path reaches.</li>
         <li>A solid slate arrow: one hop of the kernel, with the text of its step.</li>
       </ul>
     </>
@@ -143,7 +145,7 @@ function TreeTab() {
  * The direction diagram. It shows three shapes of scope. A step reads back to earlier steps. A move goes from a
  * focus in a tree. Data goes down, up and sideways in a tree.
  */
-export default function DirectionDiagram() {
+function DirectionDiagram() {
   const [tab, setTab] = useState<Tab>("sequence");
   return (
     <figure className="ce-figure not-content" aria-label="The directions of data">
@@ -176,3 +178,5 @@ export default function DirectionDiagram() {
     </figure>
   );
 }
+
+export default island(DirectionDiagram);

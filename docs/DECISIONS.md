@@ -5396,7 +5396,7 @@ The verdict job merges only the runs 1 and 2. Thus the jobs 3 and 4 of the contr
 
 **Alternatives.** A tier of `agree`. A tier runs in the process of the test, and the model is another process. One process for each batch keeps the run fast. Elan to install Lean. The workflow then runs a script from the network, and a pinned hash is simpler. Theorems in this slice. Determinism and the monotonicity of the clock need the model first, and K223 holds them.
 
-**Limits.** This slice proves one small theorem only: a clock of zero stops an evaluation. The model has no `ext`, no field `own` and no `maxDepth` for documents. A generated document stays far under that limit. The test skips a document with `ext` or `own`. A number that is not a safe integer becomes 7 before the comparison, because `V` holds integers. The model has one operation, `add`. A walk into a held error gives another result, because the model does not hold the fields of that error. The clock counts the nesting of an evaluation, not its steps.
+**Limits.** This slice proves one small theorem only: a clock of zero stops an evaluation. The model has no `ext`, no field `own` and no `maxDepth` for documents. A generated document stays far under that limit. The test skips a document with `ext` or `own`. A number that is not a safe integer becomes 7 before the comparison, because `V` holds integers. The model has one operation, `add`. A walk into a held error gives another result, because the model does not hold the fields of that error. A closure compares by the names of its parameters only, so a different body or scope of a closure is not found. The model prints the keys of a record in sorted order, and `docEquals` ignores that order. So a different order of the keys in a result is not found. The clock counts the nesting of an evaluation, not its steps.
 
 ## D158 (2026-11-04): the stepper is a third tier, and its stack is data
 
@@ -8245,3 +8245,167 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 - The float and its shortest text. Rejected. A number with more than 17 digits is then not exact.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a new option, and the behavior without it stays. Before 1.0.0, a feature is a PATCH.
+
+## D325 (2026-12-22): the shared bench core decides the hold of Speed and reads its records
+
+**Context.** K240. D173 put the records of an accepted slower case in this repository: `bench/accepted.ts` read the folder and decided the hold. The bench core `@mark1russell7/rigor-bench` has the same gate since 0.3.8: `readHoldAcceptances`, `holdGate` and `holdPasses`. Two copies of one rule can change at different times.
+
+**Decision.**
+
+- `merge.ts` takes the hold from the bench core, and `bench/accepted.ts` goes away. The folder `bench/accepted` and the format of its files do not change.
+- The rule of D173 does not change. A record accepts one case on the head arm whose hash starts with the hash of the record, in each run.
+- The hold starts only for a slower case on different arms (D166). `heldCases` gives each slower case to `holdGate` as a block.
+- The lines of a hold have the words of the bench core: `Accepted: <case>, <cost>, by <owner>: <reason> (<file>)` and `Held: <case> is slower, and no record accepts its cost on the head <hash>`.
+- A test reads each committed record of `bench/accepted` with the bench core. Thus a record that is not correct fails before a hold needs it.
+
+**Alternatives.** Keep the local file and compare it with the bench core in a test. That keeps the second copy, and a test then holds two rules equal that one import makes one rule.
+
+**Limits.** An earlier log has the old words, `Accepted (K239)` and `Not accepted (K239)`. A search of old logs needs both forms.
+
+**SemVer.** No export of the package changes. The dependency is a development dependency.
+
+## D326 (2026-12-22): the Speed and Lean gates state their limits and their triggers
+
+**Context.** K290. The README said that no code line fails `Speed OK` on a slower case, against D173. The limits of the Speed verdict count 6 jobs against a minimum of 5, and a reader can expect 5 workflow runs. The workflow `lean.yml` started only for a change of the model, so the night run found a drift of the formula kit after the merge.
+
+**Decision.**
+
+- The README gives the three results of a slower case: held, accepted by a record, or report only on equal arms.
+- The unit of the limits is a job. An A/A pair compares two processes of one runner, and each job has its own runner, install and build. Two jobs of one run share only the commit and the hour (D179). `limits.ts` states this.
+- `lean.yml` starts for each file that the comparison imports: 18 files of `packages/core/src`. The test `lean-filter.test.ts` calculates these files from the names that `lean.test.ts` imports, and it compares them with the filter.
+- D159 lists two more limits of the comparison: the body of a closure and the order of the keys of a result.
+
+**Alternatives.** The filter `packages/core/src/**`. It starts the Lean job for each change of the query and lens modules, which the model does not read. A count of workflow runs for the limits. It throws away half of the records, and the two jobs of a run have different runners.
+
+**Limits.** The Lean job adds approximately 2 minutes to a pull request that changes the kernel. The noise caps of the plan and tree families stay near 30 %, because one noisy job gives each of them (D117). A lower cap and a rule for more runs are decisions of the owner of the gate.
+
+**SemVer.** No export of the package changes.
+
+## D327 (2026-12-22): the series of the Speed gate, a state for unread cases, and a mode that blocks
+
+**Context.** K225. The owner of the gate set three bars for a rule that turns `Speed OK` red. The first bar is 73 A/A units or more. The upper end of the Wilson interval of their false blocks is then 5 % or less. The second bar is a seeded slowdown that the rule finds in 90 % of the units. The third bar is the fewest rounds that meet the two. No count existed. `Speed OK` also said "same" when no case had a read, against D203.
+
+**Decision.**
+
+- The script `bench/series.ts` reads the records of the Speed runs with equal arms. A unit is one pair of jobs, as a pull request gets it. The file `series.json` keeps the counts, and a test reads the bars from them.
+- The series has 157 units from 121 runs. The control run at 48 rounds gives 37 units. The runs with an update of a dependency give 120 units.
+- `Speed OK` has two new states, and each of them is green. The state "no decision" has a case with no read. In the state "no case read", all cases have no read, and the check gives a warning.
+- The variable `GATE_MODE` of `bench.yml` tells if the gate "not slower" can turn `Speed OK` red. The mode is `report`. The mode `block` makes a slower case red. The mode `strict` makes a case with no read red too.
+- A test slows the head by 10 %, and `Speed OK` goes red in the mode `block`.
+
+The bars, for each rule and each count of rounds:
+
+| Rule | Rounds | Units | False blocks | Upper end | A slowdown of 1 margin in all cases | A slowdown of 2 margins in all cases |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hold (D117) | 12 | 157 | 2 | 4.5 % | 156 of 157 | 156 of 157 |
+| Gate (D163) | 12 | 157 | 0 | 2.4 % | 0 of 157 | 32 of 157 |
+| Hold (D117) | 24 | 37 | 0 | 9.4 % | 37 of 37 | 37 of 37 |
+| Gate (D163) | 24 | 37 | 0 | 9.4 % | 0 of 37 | 31 of 37 |
+| Hold (D117) | 48 | 37 | 0 | 9.4 % | 37 of 37 | 37 of 37 |
+| Gate (D163) | 48 | 37 | 0 | 9.4 % | 0 of 37 | 36 of 37 |
+
+Thus the hold, which is the rule that turns `Speed OK` red today, meets the bars at 12 rounds for a slowdown in all cases. The gate "not slower" does not find a slowdown at 12 rounds, thus its mode stays `report`.
+
+**Alternatives.** Turn on the mode `block` with this change. It has no false block, but at 12 rounds it finds 20 % of the slowdowns of 2 margins. The mode `strict` at 12 rounds. It turns almost each pull request red, because 117 of 157 units have no read at all.
+
+**Limits.**
+
+- A slowdown in one case only is more difficult. At 12 rounds the hold finds 48 % of the slowed cases at 1 margin and 84 % at 2 margins. At 48 rounds it finds 86 % and 96 %.
+- At 12 rounds the hold reads no case in 37 of 157 units. Such a run gives the warning "no case read".
+- The counts at 24 and 48 rounds need 73 units, and one control run gave 37. These 37 units share one commit and one hour.
+- The slowdown is a factor on the measured times. No program ran slower for this table.
+- The owner of the gate decides the mode and the number of rounds.
+
+**SemVer.** No export of the package changes.
+
+## D328 (2026-12-22): a reference knows the place of its binding
+
+**Context.** K295. The site found the binding of a reference with its own walk, which knew only `seq`. A reference to `payload` in a clause of `handle` had no arrow, or it had an arrow to an earlier step with the name `payload`. A kind of a host with its own scope rule had no arrow.
+
+**Decision.**
+
+- `RefUse` of `refsOf` has the field `binding`: the place of the document that binds the first name (STATIC.BINDING). A free reference has none.
+- In a sequence, the binding is the nearest earlier step that gives the name. The name `last` comes from the step before.
+- A name with a part of its own, for example a binding of `let`, has the place of that part. Each other name has the place of the document whose kind has the scope rule. An example is `payload`.
+- The layer of the scope rules finds the binding with a binary search, and only when a reader asks for it. Thus the walk stays linear (D201).
+- The explorer, the picture and the playground draw their arrows from `refsOf`. The site has no scope rule of its own.
+
+**Alternatives.** A second function `bindingOf(world, doc, place)`. It makes a walk for each reference. A path into the data of the value, for example to the text in `params` of `fn`. A place is always the place of a document, thus a path to data needs a second form.
+
+**Limits.** The binding of a parameter of `fn` is the document of the `fn`, not the item of its list. Host code that binds a name without a scope rule gives no binding, as `check` finds no such name.
+
+**SemVer.** PATCH before 1.0.0: a new field of a result.
+
+## D280 (2026-12-22): a link of the playground carries the context, and an island has a boundary
+
+**Context.** K275. A link had only the document. Thus a figure with names opened with `#NAME?`, and the playground had no input for names. The reader of the link parsed each JSON with no limit. An error in one component left an empty page.
+
+**Decision.**
+
+- The hash is `link=` and one record with `doc`, `names` and `caps`. The older form `doc=` opens too, with no names and the standard capabilities.
+- The reader `readLink` permits 50,000 characters, 100 levels and 5,000 values. It measures the value with a list, thus a deep value does not overflow the stack. The JSON pane uses the same reader.
+- A refused link shows a message with the reason, and the playground keeps its document.
+- The playground has an input for each name and a check box for each capability.
+- The function `island` puts a component inside an error boundary with a message and the button **Start again**. A test finds each component that a page starts in the browser, and it fails when one is not an island.
+- A new start of the playground removes the link from the address, because the link can be the cause of the error.
+
+**Alternatives.** Three fields in the hash. Each field then needs its own reader and its own limit. A compressed hash. It is shorter, but a person cannot read it.
+
+**Limits.** The server render has no boundary, thus an error there stops the build. That is correct for a static site.
+
+**SemVer.** The site is private. No export of a package changes.
+
+## D281 (2026-12-22): four tokens for the states of a picture, and the accent only on controls
+
+**Context.** The accent blue marked eight things. It marked the rung that answers, the reached node, the current step and the computed cell. It also marked the winner of a merge, the replaced row, the selected row and the active card. The blue of the names was near it, at 3.3 units of OKLab in the dark theme. Two pages had a wrong page number in the glyph key, thus the key showed old glyphs as new.
+
+**Decision.** Each state has its own token and its own shape:
+
+- `--ce-answer` is ink with a solid border.
+- `--ce-current` is lime with a double ring or a bar.
+- `--ce-selected` is gray with a dashed outline around the item.
+- `--ce-reached` is the slate of a move, with a dashed border.
+
+The accent stays on links, buttons, the focus ring and the marks of the key. Thus blue in a picture is always a name. The versions diagram shows the author of a version by a shape. `lib/tokens.ts` gives each token one meaning, and the glyph key shows that list as a table. `lib/guide.ts` holds the order of the guide, and the sidebar and the key read it. The gallery has a document for `nearest`, and its text names a kind that has no document.
+
+**Alternatives.** One accent with a label for each state. A reader who looks at the color alone then cannot tell the states apart. A new hue for each state. Twelve hues are in use, and no fifth free hue stays 10 units from each of them in the two themes.
+
+**Limits.** The test keeps the four states and the names 10 units from each other token. It lets one old pair stay: the names and the capabilities in the dark theme, at 8.0. Other old pairs are near too, for example the event and the error in the dark theme, at 4.1. Their labels tell them apart. A card with the focus ring shows that ring in place of the outline of the selection.
+
+**SemVer.** The site is private. No export of a package changes.
+
+## D282 (2026-12-22): the cards are a tree with one tab stop, and each scroll box takes the focus
+
+**Context.** K293. The tables and pictures of 12 components scroll sideways, and no key scrolled them. Each card was a button inside the button of its parent, thus a screen reader read one long name. Play moved step by step with reduced motion too. A card that the evaluation did not reach showed the panel of the current card.
+
+**Decision.**
+
+- The component `ScrollBox` makes each box that scrolls: a region with a name that takes the focus. A test reads the source of the site, and it fails on a box of another component that has no focus.
+- The component `CardTree` gives the cards the role `tree`. One card takes the tab key. The arrow keys, Home and End move the focus, and Enter and Space select.
+- The selected card has `aria-selected`, and the current card has `aria-current="step"`. A toggle button has `aria-pressed`.
+- With reduced motion, Play goes to the end at once.
+- The panel of a card with no evaluation tells that the evaluation did not reach the card.
+
+**Alternatives.** Each card in the tab order. The reader then selects the tab key 20 times to pass one picture. The keys of a tree that opens and closes. No card closes, thus the right arrow only goes to the first child.
+
+**Limits.** In a picture with no selection, the cards are a list and the box takes the focus. No screen reader read the pages for this decision.
+
+**SemVer.** The site is private. No export of a package changes.
+
+## D283 (2026-12-22): one probe selects each button of each guide page
+
+**Context.** K276. The site check opened 3 of the 16 pages of the guide, and it opened no figure on them. No unit test rendered a component. Thus a figure that stops after one button reached the readers.
+
+**Decision.**
+
+- `guide-probe.ts` runs on each page of the guide, at two widths. For each figure it waits for the start, and it selects each button one time.
+- The probe fails when a figure is not there, stops after an error, or shows `undefined`, `NaN` or `[object Object]`.
+- The probe also fails on a control with no name, a control inside a button, and a box that no key can scroll.
+- `guide-probe.test.tsx` runs the same probe on each component in a DOM with no browser. It also gives the probe four bad figures, and the probe finds each one.
+- `guide.test.ts` compares the pages of the guide with the site config, thus a new page cannot miss the check.
+
+**Alternatives.** A probe for each page, with the text of each figure. The tests of `GUIDE` read those texts with no browser. A browser test of our own. The site check has a browser, the widths and the themes.
+
+**Limits.** The probe is not a full accessibility check: the rules of `axe-core` are not in it, and it does not measure contrast. The probe runs in one theme at each width. The site check opens the pages in the two themes, and it fails on an error in the console.
+
+**SemVer.** The site is private. No export of a package changes.

@@ -388,6 +388,7 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | --- | --- |
 | STATIC.WALK | A walk visits each document with its place and the names that it sees. |
 | STATIC.REFS | `refsOf` finds the references of a document. A reference is free when no kind around it binds its name. |
+| STATIC.BINDING | Each reference that is not free has the place of the document that binds its name. The scope rules of the kinds give it. In a sequence, it is the nearest earlier step with the name. |
 | STATIC.MAP | `mapRefs` changes the free references. It shares each part that does not change. |
 | STATIC.MAPDOCS | `mapDocs` changes the documents of a document from the root to the parts. The function reads only the original documents and can stop at a node. A document without a change stays the same object. |
 | STATIC.MAP-NESTED | `mapRefs` does not go into the steps of a reference that got a change, because the new document takes the place of those steps. |

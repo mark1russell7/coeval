@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { CONSTRUCTS, PART_INFO, type ContextPart as Part, type Give, type Use } from "@mark1russell7/coeval";
 import { prettyJson } from "../lib/motion.ts";
+import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const GIVE_WORDS: Readonly<Record<Give, string>> = {
   same: "same",
@@ -84,7 +86,7 @@ function GiveGlyph({ use }: { readonly use: Use }) {
  * The context diagram. A reader picks a construct. Five channels show how it uses each part of the context:
  * what it reads, and what the parts of its body get.
  */
-export default function ContextDiagram() {
+function ContextDiagram() {
   const [id, setId] = useState("sequence");
   const construct = CONSTRUCTS.find((item) => item.id === id) ?? CONSTRUCTS[0];
   if (construct === undefined) throw new Error("The context diagram has no constructs.");
@@ -133,7 +135,7 @@ export default function ContextDiagram() {
 
       <div className="ce-stage" style={{ borderTop: "1px solid var(--color-rule)" }}>
         <p className="ce-panel-title">All six constructs. Select a row to see it above.</p>
-        <div className="ce-scroll scroll-cue">
+        <ScrollBox label="The six constructs and the parts of the context that they use">
           <table className="ce-matrix">
             <thead>
               <tr>
@@ -184,7 +186,7 @@ export default function ContextDiagram() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       </div>
 
       <figcaption className="ce-caption">
@@ -194,3 +196,5 @@ export default function ContextDiagram() {
     </figure>
   );
 }
+
+export default island(ContextDiagram);

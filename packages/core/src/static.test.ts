@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   type HostThing,
   type Json,
+  type Kind,
   type Machine,
   type Result,
   type Runner,
+  type World,
   STD_CAPS,
   STD_MACHINE,
   STD_WORLD,
@@ -325,6 +327,43 @@ describe("the static kit", () => {
     const refs = refsOf(world, doc);
     expect(refs.map((use) => `${use.path.join(".")}:${use.free ? "free" : "bound"}`)).toEqual(["names.x:free", "names.a:bound", "world.n1:free"]);
     expect(refs[2]?.at).toEqual(["value", "body", "value", 1]);
+  });
+
+  describe("the binding of a reference", () => {
+    const named = (value: number, name: string): Json => ({ type: "number", value, name });
+    const read = (name: string): Json => ({ type: "ref", value: ["names", name] });
+    const bindings = (at: World, value: unknown): readonly (string | undefined)[] => refsOf(at, value).map((use) => use.binding?.join("."));
+
+    it("[STATIC.BINDING] a binding of let is the part with its value, and a free reference has no binding", () => {
+      expect(bindings(world, doc)).toEqual([undefined, "bind.a", undefined]);
+    });
+
+    it("[STATIC.BINDING] in a sequence, the nearest earlier step gives the name, and last is the step before", () => {
+      const source = { type: "seq", value: [named(1, "a"), named(2, "a"), read("a"), read("last"), read("b"), named(3, "b")] };
+      expect(bindings(STD_WORLD, source)).toEqual(["1", "2", undefined]);
+    });
+
+    it("[STATIC.BINDING] a step with the name last binds it only for the step after it, as in a run", () => {
+      const source = { type: "seq", value: [named(1, "last"), read("last"), read("last")] };
+      expect(bindings(STD_WORLD, source)).toEqual(["0", "1"]);
+    });
+
+    it("[STATIC.BINDING] a clause of handle binds payload and result, not an earlier step with the name payload", () => {
+      const handle = { type: "handle", value: { with: [{ op: "log", do: read("payload") }], return: read("result"), body: read("payload") } };
+      const source = { type: "seq", value: [named(1, "payload"), handle] };
+      expect(refsOf(STD_WORLD, source).map((use) => [use.place.join("."), use.binding?.join(".")])).toEqual([
+        ["1.with.0.do", "1"],
+        ["1.return", "1"],
+        ["1.body", "0"],
+      ]);
+    });
+
+    it("[STATIC.BINDING] a kind of a host with its own scope rule binds its names", () => {
+      const each: Kind = { verbs: {}, parts: { shape: "record", fields: { list: { shape: "term" }, body: { shape: "term" } } }, scope: [{ names: { textAt: ["as"], otherwise: "item" }, in: [["body"]] }] };
+      const host: World = { ...STD_WORLD, kinds: { ...STD_WORLD.kinds, each } };
+      const source = { type: "list", value: [{ type: "each", value: { list: read("item"), body: read("item") } }] };
+      expect(bindings(host, source)).toEqual([undefined, "0"]);
+    });
   });
 
   it("[STATIC.MAP] mapRefs changes the free references and shares the rest", () => {

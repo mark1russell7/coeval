@@ -1846,6 +1846,7 @@ interface RefUse {
   readonly path: readonly Json[];
   readonly root: string;
   readonly free: boolean;
+  readonly binding?: readonly Key[] | undefined;
   readonly address: boolean;
 }
 

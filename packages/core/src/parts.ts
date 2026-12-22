@@ -433,6 +433,8 @@ type Mode = "all" | "after" | "headers";
 /** One scope rule of a layer, read one time for all the parts of the document. */
 interface LayerRule {
   readonly mode: Mode;
+  /** The source of the names. */
+  readonly source: NamesSource;
   /** The position of each part among the parts that the rule covers, or -1 for a part that the rule does not cover. */
   readonly at: Int32Array;
   /** The names of the modes `all` and `after`, in their order. */
@@ -459,6 +461,19 @@ function positionOf(rule: LayerRule, index: number): number {
   return index < 0 || index >= rule.at.length ? -1 : (rule.at[index] as number);
 }
 
+/** This function gives the last number of a sorted list that is less than a limit, or -1. */
+function lastBelow(list: readonly number[] | undefined, limit: number): number {
+  if (list === undefined) return -1;
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((list[middle] as number) < limit) low = middle + 1;
+    else high = middle;
+  }
+  return list[low - 1] ?? -1;
+}
+
 /**
  * The names that the scope rules of a kind give the parts of one document (STATIC.LINEAR). `check`, `conforms` and
  * the plan read the scope rules with it. A layer reads each rule one time. Then it answers for each part without a
@@ -467,9 +482,13 @@ function positionOf(rule: LayerRule, index: number): number {
  */
 export class ScopeLayer {
   readonly #rules: readonly LayerRule[];
+  readonly #slots: readonly PartSlot[];
+  /** The indexes of the parts that hold each name of a rule. The first search of a binding makes them. */
+  readonly #holders: Map<LayerRule, ReadonlyMap<string, readonly number[]>> = new Map();
 
-  private constructor(rules: readonly LayerRule[]) {
+  private constructor(rules: readonly LayerRule[], slots: readonly PartSlot[]) {
     this.#rules = rules;
+    this.#slots = slots;
   }
 
   /**
@@ -503,13 +522,13 @@ export class ScopeLayer {
           if (!first.has(name)) first.set(name, position);
           last.set(name, position);
         });
-        out.push({ mode: "headers", at, names: [], set: NO_STRINGS, headers, before, first, last });
+        out.push({ mode: "headers", source: rule.names, at, names: [], set: NO_STRINGS, headers, before, first, last });
         continue;
       }
       const names = namesOf(rule.names, value, covered);
-      out.push({ mode: rule.sequential === true ? "after" : "all", at, names, set: new Set(names), headers: [], before: NO_COUNTS, first: NO_POSITIONS, last: NO_POSITIONS });
+      out.push({ mode: rule.sequential === true ? "after" : "all", source: rule.names, at, names, set: new Set(names), headers: [], before: NO_COUNTS, first: NO_POSITIONS, last: NO_POSITIONS });
     }
-    return new ScopeLayer(out);
+    return new ScopeLayer(out, slots);
   }
 
   /**
@@ -556,6 +575,58 @@ export class ScopeLayer {
       if (rule.mode === "headers" ? (rule.first.get(name) ?? position) < position : rule.set.has(name) && (rule.mode === "all" || position > 0)) return true;
     }
     return false;
+  }
+
+  /**
+   * This function finds what binds a name for a part (STATIC.BINDING). When two rules give the name, the nearest part
+   * before the part binds it, as in a run of a sequence. The time is the logarithm of the count of the parts.
+   *
+   * @param index - The index of the part.
+   * @param name - The name.
+   * @returns The path of the part that binds the name, or `[]` when the document itself binds it. A part that does not
+   * see the name gives `undefined`.
+   */
+  binder(index: number, name: string): readonly Key[] | undefined {
+    let nearest = -1;
+    let own: readonly Key[] | undefined;
+    for (const rule of this.#rules) {
+      const position = positionOf(rule, index);
+      if (position < 0) continue;
+      if (rule.mode === "headers") {
+        nearest = Math.max(nearest, lastBelow(this.#holdersOf(rule).get(name), index));
+        continue;
+      }
+      if (!rule.set.has(name) || (rule.mode === "after" && position === 0)) continue;
+      const holder = this.#holdersOf(rule).get(name)?.[0];
+      if (holder !== undefined) own ??= (this.#slots[holder] as PartSlot).path;
+      else if (rule.mode === "all") own ??= [];
+      else {
+        // A name with no part of its own, for example `last`, comes from the covered part before this part.
+        let before = index - 1;
+        while (positionOf(rule, before) < 0) before -= 1;
+        nearest = Math.max(nearest, before);
+      }
+    }
+    return nearest < 0 ? own : (this.#slots[nearest] as PartSlot).path;
+  }
+
+  /** This function gives the indexes of the parts that hold each name of a rule: by a header, or by a key of a record. */
+  #holdersOf(rule: LayerRule): ReadonlyMap<string, readonly number[]> {
+    const made = this.#holders.get(rule);
+    if (made !== undefined) return made;
+    const out = new Map<string, number[]>();
+    const { source } = rule;
+    this.#slots.forEach((slot, index) => {
+      let name: string | undefined;
+      if ("headers" in source) name = positionOf(rule, index) < 0 ? undefined : headerName(slot.item);
+      else if ("keysAt" in source && slot.path.length === source.keysAt.length + 1 && source.keysAt.every((key, at) => String(key) === String(slot.path[at]))) name = String(slot.path.at(-1));
+      if (name === undefined) return;
+      const list = out.get(name);
+      if (list === undefined) out.set(name, [index]);
+      else list.push(index);
+    });
+    this.#holders.set(rule, out);
+    return out;
   }
 
   /**

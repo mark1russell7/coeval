@@ -20,6 +20,8 @@ import {
   type Result,
   type WorldEntry,
 } from "@mark1russell7/coeval";
+import { median as medianOf } from "@mark1russell7/rigor-statistics";
+import { pathKey } from "./path-key.ts";
 
 /*
  * The small languages of the composition page. They follow the languages of `docs/COMPOSITION.md` and of
@@ -66,11 +68,9 @@ const mean = ofValues("mean", (values) =>
   values.length > 0 && values.every(isNumber) ? ok(values.reduce((a, b) => a + b, 0) / values.length) : fail("#VALUE!", "mean needs one number or more."),
 );
 const twice = ofValues("twice", ([value]) => (isNumber(value) ? ok(value * 2) : fail("#VALUE!", "twice needs a number.")));
-const median = ofValues("median", (values) => {
-  if (values.length === 0 || !values.every(isNumber)) return fail("#VALUE!", "median needs one number or more.");
-  const sorted = [...values].sort((a, b) => a - b);
-  return ok(sorted[Math.floor(sorted.length / 2)]);
-});
+const median = ofValues("median", (values) =>
+  values.length > 0 && values.every(isNumber) ? ok(medianOf(values)) : fail("#VALUE!", "median needs one number or more."),
+);
 const thrice = ofValues("thrice", ([value]) => (isNumber(value) ? ok(value * 3) : fail("#VALUE!", "thrice needs a number.")));
 const upper = ofValues("upper", ([value]) => (typeof value === "string" ? ok(value.toUpperCase()) : fail("#VALUE!", "upper needs a text.")));
 const join = ofValues("join", (values) =>
@@ -141,11 +141,6 @@ export const PROBES: readonly { readonly id: string; readonly doc: Json }[] = [
   { id: "twice", doc: { type: ["ops", "twice"], value: [2] } },
   { id: "join", doc: { type: ["ops", "join"], value: [{ type: "upper", value: "ab" }, "=", { type: "avg", value: [1, 5] }] } },
 ];
-
-/** This function gives the key of a path, as the merge compares paths. */
-export function pathKey(path: MergePath): string {
-  return JSON.stringify(path.map(String));
-}
 
 function child(table: unknown, key: string): unknown {
   return typeof table === "object" && table !== null && Object.hasOwn(table, key) ? (table as Record<string, unknown>)[key] : undefined;

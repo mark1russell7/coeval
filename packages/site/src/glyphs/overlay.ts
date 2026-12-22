@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { Result, Run, TraceNode } from "@mark1russell7/coeval";
+import { pathKey } from "../lib/path-key.ts";
 
 /**
  * The state of a card at one moment of an evaluation.
@@ -46,16 +47,6 @@ export const OverlayContext = createContext<Overlay>(STATIC_OVERLAY);
  */
 export function useOverlay(): Overlay {
   return useContext(OverlayContext);
-}
-
-/**
- * This function gives the key of a path: its keys joined with a slash. The root has the empty key.
- *
- * @param path - The keys from the root.
- * @returns The key.
- */
-export function pathKey(path: readonly string[]): string {
-  return path.join("/");
 }
 
 /**

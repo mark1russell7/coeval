@@ -18,7 +18,7 @@ import {
 } from "@mark1russell7/coeval";
 import { HOLE_KIND } from "../lib/contract.ts";
 import Card from "./Card.tsx";
-import { OverlayContext, STATIC_OVERLAY } from "./overlay.ts";
+import { OverlayContext, STATIC_OVERLAY, useOverlay } from "./overlay.ts";
 import ValueGlyph from "./Value.tsx";
 
 /** This function gives a kind of the standard world with the contract of its value, for the editor of the playground. */
@@ -213,11 +213,13 @@ export function PathChips({ steps }: { readonly steps: readonly Json[] }) {
 /** The view of a sequence: its steps in their written order, with a number for each step. */
 function SeqView({ doc, declared, path, rung, unknown }: ViewProps) {
   const items: readonly Json[] = Array.isArray(doc.value) ? doc.value : [];
+  // In a tree of cards, a list between two cards hides the inner card from a screen reader.
+  const role = useOverlay().onSelect === undefined ? undefined : "none";
   return (
     <Card doc={doc} declared={declared} path={path} unknown={unknown} {...(rung === undefined ? {} : { rung })}>
-      <ol className="cv-steps">
+      <ol className="cv-steps" role={role}>
         {items.map((item, index) => (
-          <li key={index} className="cv-step">
+          <li key={index} className="cv-step" role={role}>
             <span className="cv-step-number">{index + 1}</span>
             <View doc={item} path={[...path, String(index)]} />
           </li>
