@@ -995,6 +995,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | COMPOSE.EXTEND, COMPOSE.RESTRICT, COMPOSE.UNIFY, COMPOSE.EXTEND-UNIFY, COMPOSE.INCREMENTAL, COMPOSE.CONFLICT, COMPOSE.EXTEND-VERB, COMPOSE.PIRACY, FORMULA.EXTEND | They are recipes and conflicts of the merge (D35). |
 | COMPOSE.BOUNDARY, CAP.PURE-ONE, RUN.IF-TRUTH, STDOPS.* | They tell what one evaluator or one runner of a language does. That code is host code, the function F or G of the rules. |
 | TREE.NEAREST-SELF, TREE.NEAREST-MATCH | They are options of one walker. R-WALKER gives the call of each walker. |
+| REACT.* | They tell when a host starts a run. Each run is a run of this page. |
 | CLASSIFY.*, GEN.*, CODEC.*, SYNTAX.*, STEPS.*, LAYERS.*, VER.*, QUERY.*, PKG.* | They are tools beside the evaluation: they make, read, write or compare documents. |
 | STATIC.*, TYPE.*, FACTS.*, ORDER.*, GRAPH.*, EXT.TYPE | They are the static kit. Each one is an abstract version of a rule of this page. |
 | VERB.CHECK, VERB.EFFECTS, RUN.DRIVES, RUN.CAN-WAIT, CAP.DECLARED, CAP.PERMITS, CAP.EFFECTS-OF, CAP.EFFECTS-SOUND, CAP.OWN-EFFECTS | They tell what `check` finds about effects and waits before a run. |

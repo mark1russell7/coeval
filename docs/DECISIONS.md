@@ -7834,3 +7834,34 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A second pass for a cycle of parts. Rejected. A cycle that is not circular is `#CYCLE!` in a run.
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR. A check with `types: true` can give an issue in a node that it accepted before. Before 1.0.0, such a change is a MINOR.
+
+## D288 (2026-12-22): the reaction kit starts a run at an event, and one event starts each reaction at most one time
+
+**Context.** D31 keeps a node on the run side as a sink, and only the host starts its run. Each host then writes its own table from events to nodes, and its own rule for an event that comes two times. A signal library runs an effect again after each change of its reads, and that repeats the effects.
+
+**The decision.**
+
+- The kit is the new entry `/reactions`. A reaction is data: the kind of an event (`on`) and a node of the schedule (`run`).
+- `emit` is the only function that starts a run. The kit does not watch the schedule, thus a change of data cannot start or repeat a run.
+- The whole event is the root `event` of the run. A document reads `["event", "kind"]` and `["event", "data", "total"]`.
+- An event with an `id` is one event for each kind and `id`. The kit keeps the promise of each run before the run starts. Thus a second `emit` gets the same answer, also from an effect of the run.
+- A failed run also is an answer. Some of its effects can be done, thus only the host decides to run it again, with `forget`.
+- The runs of one event do not wait for each other. Each one reads the values of the nodes at the time of its reads.
+- The harness `agreeReactions` uses the session of `agreeSchedule` (D58). The model is a new plan with the values of a graph from scratch at the root `world`.
+- The entry has the telemetry. The root entry keeps no import of `@opentelemetry/api`.
+
+**Limits.**
+
+- The kit keeps the answers in memory. A host that needs the rule after a restart keeps the `id` of each event in its own store.
+- An effect that waits for the answer to its own event waits without an end.
+- Without the option `keep` and without `forget`, the answers stay for the life of the kit.
+- The harness does not compare the order of the effects of two runs of one event.
+
+**Alternatives.**
+
+- A run again after each change of its reads, as an effect of a signal library. Rejected. It repeats the effects.
+- A kind of the standard world for a reaction. Rejected. Each document has the same meaning without an event, and the table of the events belongs to the host.
+- A condition in the reaction. Rejected. An `if` in the document of the node gives it, with the data of the event.
+- A new run after a failure. Rejected. The effects before the failure then occur two times.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new entry. Before 1.0.0, a feature is a PATCH.

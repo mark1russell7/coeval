@@ -511,6 +511,21 @@ A host gives named documents to `schedule`. Each document is a node, and the roo
 | GRAPH.CYCLE | `cycles` gives each component with two or more nodes, and each node that reads itself. A cycle of eager edges with a target is certain, and each other cycle is possible. The demand of D31 still gives the value of each node. |
 | GRAPH.UNKNOWN | An edge without a target reads each node that is not a sink. An edge to a sink, or to a name that is not a node, is no edge of the analysis. The option `eager` keeps only the eager edges with a target. |
 
+### Reactions
+
+The entry `/reactions` connects the events of a host to the runs of a schedule (D288).
+
+| ID | Rule |
+| --- | --- |
+| REACT.EVENT | `emit` starts one run of the document of each reaction to the kind of the event, in the order of the first `set`. The whole event is the root `event` of the run. The part of each run before its first wait happens in the call. A reaction to a missing node gives `#N/A`. An event without an `id` is a new event at each call. |
+| REACT.DATA | A change of data, an edit of a node, a new machine and a demand start no run. The next event reads the new data. |
+| REACT.ONCE | Two events with the same kind and the same `id` are one event, and it starts each reaction at most one time. A second `emit` gives the kept answer with `repeated: true`. This is true during the run, after a change of data and after a failed run. An effect that emits its own event starts no second run. |
+| REACT.EDIT | A new reaction runs for an earlier event only when that event comes again. An edit of a reaction keeps its answers. `remove` drops them. |
+| REACT.KEEP | `forget` drops the answers to an event, and the event then starts its runs again. With the option `keep`, the kit forgets the oldest events whose runs ended. An event with a run in progress keeps its place, and an event without a reaction takes none. |
+| REACT.STOP | The signal of a call stops the runs that the call starts. The answer `#ABORT` stays the answer to the event. |
+| REACT.AGREES | `agreeReactions` examines an engine with reactions in the session of `agreeSchedule` (SCHED.AGREES). The first answer to an event is the result of a fresh run, with the same effects. A later answer is the first answer, with no effect. No other command does an effect. The kit agrees. The harness finds an engine that runs again at a change of data, one that repeats an event and one that runs with old data. |
+| REACT.TELEMETRY | Each run has one span and one point of a histogram, with the outcome and the code of the error. The span is active while the run starts. A failed run also has one log record, and each kept answer adds one to a counter. No name, no kind, no `id` and no value of the host is in the telemetry. |
+
 ## Types
 
 A value type is a set of values that a result can have (R5 P2, D22). It is a JSON term that only a check reads. It is not a kind, and it does not go into an envelope. A check of types gives each part a type in two directions (R5 P3, D25). The host gives the types of the roots, and a reference gets the type that its path reaches (R5 P4, D28).

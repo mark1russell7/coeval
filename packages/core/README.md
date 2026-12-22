@@ -207,6 +207,36 @@ A join with a finding gives no layers. Each finding has the field `from`, with t
 | `RecordsJoin`, `RecordTwice`, `SettingJoin` | The results of the two tools |
 | `RecordsJoinOptions` | The options `equal` and `text` of `joinRecords`: a record that is equal to the first record of its key joins it, and the message of a fault gives the records |
 
+## Reactions
+
+The entry `@mark1russell7/coeval/reactions` connects the events of a host to the runs of a schedule (D288).
+
+- An event starts one run of the document of each reaction to its kind. The document reads the event from the root `event`.
+- A change of data starts no run and repeats no run.
+- An event with an `id` starts each reaction at most one time. The same event again gives the kept answers.
+- The kit keeps the answers in memory. Give the option `keep`, or call `forget`, in a program that runs for a long time.
+
+```ts
+import { STD_MACHINE, context, schedule } from "@mark1russell7/coeval";
+import { reactions } from "@mark1russell7/coeval/reactions";
+
+const nodes = schedule(STD_MACHINE, { context: context({ caps: ["log"] }) });
+nodes.set("total", { type: "number", value: 12 });
+nodes.set("report", { type: "log", value: [{ type: "ref", value: ["world", "total"] }] });
+
+const kit = reactions(nodes, { perform: (effect) => send(effect.payload) });
+kit.set("report orders", { on: "order.saved", run: "report" });
+await kit.emit({ kind: "order.saved", id: "order 7" }); // it sends 12
+await kit.emit({ kind: "order.saved", id: "order 7" }); // it sends nothing, and it gives the same answer
+```
+
+| Name | What it does |
+| --- | --- |
+| `reactions`, `Reactions`, `ReactionsOptions`, `ReactionTarget` | The kit of a schedule: `set`, `remove`, `emit`, `forget` and the counts of its work |
+| `Reaction`, `ReactionEvent`, `ReactionRun`, `EmitOptions`, `ReactionCounts` | A reaction and an event as data, and the answer of a reaction |
+| `agreeReactions`, `ReactionEngine`, `AgreeReactionsOptions`, `ReactionAgreement` | A harness that compares the reactions of an engine with fresh runs |
+| `REACTION_SPAN`, `REACTION_DURATION`, `REACTION_REPEATS`, `REACTION_FAILURE_EVENT`, `REACTION_ATTRIBUTES` | The names of the telemetry of a run |
+
 ## Versions and proposals
 
 The entry `@mark1russell7/coeval/versions` keeps the versions of a document and the proposals against a version (D257). It has no I/O and no store.
