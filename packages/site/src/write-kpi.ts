@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseRoadmap, writeKpi } from "@mark1russell7/site-pages";
 import { commitTime } from "@mark1russell7/site-pages/vite";
+import { createPrinter } from "@mark1russell7/text/print";
 import { coevalMeasures } from "./lib/kpi.ts";
 
 const site = fileURLToPath(new URL("..", import.meta.url));
@@ -31,4 +32,4 @@ const file = writeKpi(join(site, "dist"), {
     lean,
   }),
 });
-console.info(`kpi: wrote ${file}`);
+createPrinter({ out: process.stdout }).line(`kpi: wrote ${file}`);

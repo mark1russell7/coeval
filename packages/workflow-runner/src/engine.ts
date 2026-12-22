@@ -1,6 +1,7 @@
 import { transitionOn } from "@mark1russell7/algebra";
 import type { Clock } from "@mark1russell7/algebra/clock";
 import { readRecord } from "@mark1russell7/optional/read";
+import { diagnostics } from "@mark1russell7/otel-ts/log";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
@@ -252,7 +253,7 @@ export interface RunnerOptions {
   readonly holder?: string;
   /**
    * The warning port. The runner calls it when a live lease has the id of this runner and another nonce. A throw of the
-   * port changes nothing. The default is `console.warn`.
+   * port changes nothing. The default gives a log record with the severity WARN to the global logger provider.
    */
   readonly warn?: (warning: RunnerWarning) => void;
 }
@@ -636,6 +637,14 @@ interface RunWait {
   readonly children?: readonly string[];
 }
 
+/** The logger of the warnings of a runner with no port `warn`. Its records go to the global logger provider, in the active context. */
+const log = /* @__PURE__ */ diagnostics("@mark1russell7/workflow-runner");
+
+/** This function gives a warning as a log record. The run id is in an attribute, so a query finds the warnings of a run. */
+function logWarning(warning: RunnerWarning): void {
+  log.warn(warning.message, { "coeval.workflow.warning.kind": warning.kind, "coeval.workflow.run.id": warning.run });
+}
+
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
 
@@ -668,7 +677,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
   function warn(run: string, until: number): void {
     const message = `A live lease of the run ${run} has the holder id ${holder} and another nonce. A second process uses this id, or this process started again before the end of its old lease. This runner does not take the run before ${new Date(until).toISOString()}.`;
     try {
-      (options.warn ?? ((warning: RunnerWarning) => console.warn(warning.message)))({ kind: "holder-in-use", run, holder, until, message });
+      (options.warn ?? logWarning)({ kind: "holder-in-use", run, holder, until, message });
     } catch {
       // A throw of the warning port changes nothing.
     }

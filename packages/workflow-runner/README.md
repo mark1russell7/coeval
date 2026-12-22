@@ -32,7 +32,7 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 | `store` | The store of the records. An append at a wrong place gives `RecordConflict`. |
 | `reconcile` | Optional. The host tells if a call in doubt happened, and its outcome. |
 | `clock` | The clock of the time limits and the retry waits. |
-| `warn` | Optional. The runner tells the host that a second process uses its `holder` id. The default is `console.warn`. |
+| `warn` | Optional. The runner tells the host that a second process uses its `holder` id. The default is a log record with the severity WARN. |
 
 ## The schedules
 
