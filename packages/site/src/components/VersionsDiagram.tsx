@@ -1,5 +1,6 @@
 import { useId, useState, type KeyboardEvent } from "react";
 import { decideProposal, docAt, dropProposal, editDraft, headOf, isFieldKey, loadHead, otherSave, proposeDraft, saveDraft, startState, toggleKeep, type Fields, type VersionsEvent, type VersionsState } from "../lib/versions.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const WIDTH = 372;
 const LINE_Y = 92;
@@ -170,7 +171,7 @@ function FieldTable({ doc }: { readonly doc: Fields }) {
 }
 
 /** This component edits a small document, saves versions, replays them and decides a proposal change by change. */
-export default function VersionsDiagram() {
+function VersionsDiagram() {
   const id = useId();
   const [state, setState] = useState<VersionsState>(startState);
   const [chosen, setChosen] = useState<number | undefined>(undefined);
@@ -314,3 +315,5 @@ export default function VersionsDiagram() {
     </figure>
   );
 }
+
+export default island(VersionsDiagram);

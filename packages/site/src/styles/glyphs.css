@@ -1413,3 +1413,64 @@
   font-size: 0.78rem;
   overflow-wrap: anywhere;
 }
+
+/* The message of a figure that stopped, and of a link that the playground refuses (D280). */
+.cv-stopped,
+.cv-refused {
+  padding: var(--space-3);
+  border: 1px solid var(--ce-stop);
+  border-radius: var(--radius-small);
+  background: var(--color-surface);
+}
+
+.cv-refused {
+  margin-block: var(--space-3);
+}
+
+.cv-stopped p,
+.cv-refused p {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+/* The context of the playground: its names and its capabilities (D280). */
+.cv-context-edit {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+@media (min-width: 48rem) {
+  .cv-context-edit {
+    grid-template-columns: 2fr 1fr;
+  }
+}
+
+.cv-name-rows {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.cv-name-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.cv-name-row .cv-problem {
+  grid-column: 1 / -1;
+}
+
+.cv-names-edit .cv-field-edit {
+  grid-template-columns: minmax(4rem, auto) minmax(0, 1fr);
+}
+
+.cv-caps-edit {
+  margin: 0;
+  padding: 0;
+  border: none;
+}

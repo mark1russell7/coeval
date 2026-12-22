@@ -11,6 +11,7 @@ import {
   makeContext,
   splitParts,
   typeName,
+  type Cap,
   type Json,
   type Machine,
   type TraceNode,
@@ -23,22 +24,13 @@ import { View, SITE_WORLD, WorldContext } from "./View.tsx";
 import { OverlayContext, type Overlay } from "./overlay.ts";
 import { useReducedMotion, prettyJson } from "../lib/motion.ts";
 import { links } from "../lib/scope.ts";
+import { playgroundHref } from "../lib/link.ts";
+import { island } from "./Island.tsx";
 import { moveLinks } from "../lib/moves.ts";
 import { placeTypes } from "../lib/types.ts";
 import { TYPED_EVALUATORS } from "../lib/typedStd.ts";
 import RefArrows from "./RefArrows.tsx";
 import { pathKey } from "../lib/path-key.ts";
-
-/**
- * This function gives the address of the playground with a document in the hash.
- *
- * @param doc - The document.
- * @returns The address.
- */
-export function playgroundHref(doc: Json): string {
-  const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
-  return `${base}/playground/#doc=${encodeURIComponent(JSON.stringify(doc))}`;
-}
 
 /** No names. One constant, so that a default does not change the props at each render. */
 const NO_NAMES: Readonly<Record<string, Json>> = {};
@@ -53,7 +45,7 @@ export interface ExplorerProps {
   /** The names of the context at the root, with their values. */
   readonly names?: Readonly<Record<string, Json>>;
   /** The capabilities at the root. The default is the effects of the standard world. */
-  readonly caps?: readonly string[];
+  readonly caps?: readonly Cap[];
   /** The label of the figure. */
   readonly label: string;
   /** The caption under the figure. */
@@ -93,7 +85,7 @@ function describe(node: TraceNode | undefined, ended: boolean): string {
  * at a time: each start and each end. A panel shows the card of the current event. It shows the ladder that
  * chose its evaluator, its context, its sealed parts and its result.
  */
-export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, initial = "end", panel = true }: ExplorerProps) {
+function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, initial = "end", panel = true }: ExplorerProps) {
   const run = useMemo(() => evaluate(SITE_MACHINE, doc, makeContext(names, caps)), [doc, names, caps]);
   const ordered = useMemo(() => flatten(run.trace), [run]);
   const nodes = useMemo(() => {
@@ -213,7 +205,7 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
               Show the references
             </label>
           )}
-          <a className="cv-link" href={playgroundHref(doc)}>
+          <a className="cv-link" href={playgroundHref({ doc, names, caps })}>
             Open in the playground
           </a>
         </div>
@@ -309,3 +301,5 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
     </figure>
   );
 }
+
+export default island(Explorer);

@@ -4,7 +4,7 @@ import { followHash } from "@mark1russell7/site-pages/chrome";
 import RefArrows from "../glyphs/RefArrows.tsx";
 import { links } from "../lib/scope.ts";
 import { moveLinks } from "../lib/moves.ts";
-import { STD_CAPS, evaluate, flatten, fromJson, kindNamed, makeContext, typeName, typed, type Json, type TraceNode } from "@mark1russell7/coeval";
+import { STD_CAPS, evaluate, flatten, fromJson, kindNamed, makeContext, typeName, typed, type Cap, type Json, type TraceNode } from "@mark1russell7/coeval";
 import Explorer, { SITE_MACHINE, pathText } from "../glyphs/Explorer.tsx";
 import { Port } from "../glyphs/Card.tsx";
 import { EffectsLog, TypeIssues } from "../glyphs/Panels.tsx";
@@ -18,30 +18,30 @@ import { placeTypes } from "../lib/types.ts";
 import { PROGRAMS } from "../lib/programs.ts";
 import { SITE_SYNTAX, docText, markIssue, readText } from "../lib/syntax.ts";
 import { pathKey } from "../lib/path-key.ts";
+import { dropLink, playgroundHref, readJson, readLink } from "../lib/link.ts";
+import NamesEditor from "./NamesEditor.tsx";
+import { island } from "../glyphs/Island.tsx";
 
 /** The wait after the last key, in milliseconds, before the text pane reads its text. */
 const TEXT_WAIT = 300;
 
-/** This function reads a document from the decoded text of the hash, so that a link can open the playground with it. */
-function docOfHash(text: string): Json | undefined {
-  if (!text.startsWith("doc=")) return undefined;
-  try {
-    return JSON.parse(text.slice("doc=".length)) as Json;
-  } catch {
-    return undefined;
-  }
-}
+/** This function gives the key of a capability, for a list and for a comparison. */
+const capKey = (cap: Cap): string => JSON.stringify(cap);
+/** This function gives the text of a capability for a reader. */
+const capText = (cap: Cap): string => (typeof cap === "string" ? cap : cap.join("."));
 
 /**
  * The playground. A reader builds a document from the kinds of the world: select a card, then change its kind, its
  * value, its name or its parts. The picture evaluates at each change. Each card is the same glyph as on the other
  * pages, thus each larger document is drawn from the same parts.
  */
-export default function Playground() {
+function Playground() {
   const [programId, setProgramId] = useState("names");
   const program = PROGRAMS.find((item) => item.id === programId) ?? PROGRAMS[0];
   const [doc, setDoc] = useState<Json>(program?.doc ?? newHole());
   const [names, setNames] = useState<Readonly<Record<string, Json>>>(program?.names ?? {});
+  const [caps, setCaps] = useState<readonly Cap[]>(STD_CAPS);
+  const [refused, setRefused] = useState<string | undefined>(undefined);
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [jsonText, setJsonText] = useState(prettyJson(doc));
   const [jsonError, setJsonError] = useState<string | undefined>(undefined);
@@ -56,11 +56,17 @@ export default function Playground() {
   useEffect(
     () =>
       followHash((text) => {
-        const linked = docOfHash(text);
-        if (linked === undefined) return;
-        setDoc(linked);
-        setNames({});
-        setJsonText(prettyJson(linked));
+        const link = readLink(text);
+        if (link === undefined) return;
+        setRefused(link.ok ? undefined : link.reason);
+        if (!link.ok) return;
+        setProgramId("");
+        setDoc(link.value.doc);
+        setNames(link.value.names);
+        setCaps(link.value.caps);
+        setSelected([]);
+        setJsonText(prettyJson(link.value.doc));
+        setJsonError(undefined);
         setDraft(undefined);
         setIssue(undefined);
       }),
@@ -91,6 +97,8 @@ export default function Playground() {
     setProgramId(id);
     setDoc(next.doc);
     setNames(next.names ?? {});
+    setCaps(STD_CAPS);
+    setRefused(undefined);
     setSelected([]);
     setJsonText(prettyJson(next.doc));
     setJsonError(undefined);
@@ -116,7 +124,7 @@ export default function Playground() {
     box.setSelectionRange(issue.offset, issue.offset + issue.length);
   };
 
-  const run = useMemo(() => evaluate(SITE_MACHINE, doc, makeContext(names, STD_CAPS)), [doc, names]);
+  const run = useMemo(() => evaluate(SITE_MACHINE, doc, makeContext(names, caps)), [doc, names, caps]);
   const nodes = useMemo(() => {
     const map = new Map<string, TraceNode>();
     for (const node of flatten(run.trace)) if (!map.has(pathKey(node.path))) map.set(pathKey(node.path), node);
@@ -169,6 +177,24 @@ export default function Playground() {
           ))}
         </div>
       </div>
+
+      {refused !== undefined && (
+        <div className="cv-refused" role="alert">
+          <p>
+            <strong>The link does not open.</strong> {refused} The playground keeps the document that it has.
+          </p>
+          <button
+            type="button"
+            className="ce-btn"
+            onClick={() => {
+              dropLink();
+              setRefused(undefined);
+            }}
+          >
+            Close the message
+          </button>
+        </div>
+      )}
 
       <div className="cv-stage" data-panel="true">
         <div className="cv-picture" ref={picture}>
@@ -289,6 +315,24 @@ export default function Playground() {
         </aside>
       </div>
 
+      <div className="cv-context-edit">
+        <NamesEditor names={names} onChange={setNames} />
+        <fieldset className="cv-caps-edit">
+          <legend className="cv-panel-head">The capabilities of the context</legend>
+          <p className="cv-small cv-muted">An effect without its capability gives the error #CAP!.</p>
+          {[...new Set([...STD_CAPS, ...caps].map(capKey))].map((key) => (
+            <label key={key} className="ce-check">
+              <input
+                type="checkbox"
+                checked={caps.some((cap) => capKey(cap) === key)}
+                onChange={(event) => setCaps(event.target.checked ? [...caps, JSON.parse(key) as Cap] : caps.filter((cap) => capKey(cap) !== key))}
+              />
+              {capText(JSON.parse(key) as Cap)}
+            </label>
+          ))}
+        </fieldset>
+      </div>
+
       <section className="cv-syntax" aria-labelledby="cv-syntax-title">
         <h3 id="cv-syntax-title" className="cv-panel-head">
           The text
@@ -344,11 +388,14 @@ export default function Playground() {
         <button type="button" className="ce-btn" aria-pressed={stepping} onClick={() => setStepping((value_) => !value_)}>
           {stepping ? "Hide the steps" : "Step through it"}
         </button>
+        <a className="cv-link" href={playgroundHref({ doc, names, caps })}>
+          Link to this document
+        </a>
       </div>
 
       {stepping && (
         <div className="cv-stepping">
-          <Explorer doc={doc} names={names} label="The steps of the document of the playground" initial="start" />
+          <Explorer doc={doc} names={names} caps={caps} label="The steps of the document of the playground" initial="start" />
         </div>
       )}
 
@@ -365,16 +412,13 @@ export default function Playground() {
             type="button"
             className="ce-btn"
             onClick={() => {
-              try {
-                const parsed = JSON.parse(jsonText) as Json;
-                setDoc(parsed);
-                setSelected([]);
-                setJsonError(undefined);
-                setDraft(undefined);
-                setIssue(undefined);
-              } catch (error) {
-                setJsonError(String(error));
-              }
+              const read = readJson(jsonText);
+              setJsonError(read.ok ? undefined : read.reason);
+              if (!read.ok) return;
+              setDoc(read.value);
+              setSelected([]);
+              setDraft(undefined);
+              setIssue(undefined);
             }}
           >
             Use this JSON
@@ -385,3 +429,5 @@ export default function Playground() {
     </figure>
   );
 }
+
+export default island(Playground, dropLink);

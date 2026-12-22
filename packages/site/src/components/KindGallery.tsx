@@ -4,6 +4,7 @@ import Evaluated from "../glyphs/Evaluated.tsx";
 import { View, SITE_WORLD, kindDoc } from "../glyphs/View.tsx";
 import { prettyJson } from "../lib/motion.ts";
 import { ADD, CHOICE, EFFECTS, NAMES, PURE, TREE } from "../lib/programs.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const GROUPS: readonly { readonly title: string; readonly kinds: readonly string[] }[] = [
   { title: "Data", kinds: ["number", "text", "bool"] },
@@ -36,7 +37,7 @@ const EXAMPLES: Readonly<Record<string, Json>> = {
  * The gallery of kinds. Each kind of the world of the site is a document of type kind, and its view draws it. A
  * reader selects a kind to see a document of that kind, evaluated.
  */
-export default function KindGallery() {
+function KindGallery() {
   const [selected, setSelected] = useState("add");
   const kind = kindNamed(SITE_WORLD, selected);
   const example = EXAMPLES[selected];
@@ -89,3 +90,5 @@ export default function KindGallery() {
     </figure>
   );
 }
+
+export default island(KindGallery);

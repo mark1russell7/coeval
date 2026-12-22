@@ -7808,3 +7808,22 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The binding of a parameter of `fn` is the document of the `fn`, not the item of its list. Host code that binds a name without a scope rule gives no binding, as `check` finds no such name.
 
 **SemVer.** PATCH before 1.0.0: a new field of a result.
+
+## D280 (2026-12-22): a link of the playground carries the context, and an island has a boundary
+
+**Context.** K275. A link had only the document. Thus a figure with names opened with `#NAME?`, and the playground had no input for names. The reader of the link parsed each JSON with no limit. An error in one component left an empty page.
+
+**Decision.**
+
+- The hash is `link=` and one record with `doc`, `names` and `caps`. The older form `doc=` opens too, with no names and the standard capabilities.
+- The reader `readLink` permits 50,000 characters, 100 levels and 5,000 values. It measures the value with a list, thus a deep value does not overflow the stack. The JSON pane uses the same reader.
+- A refused link shows a message with the reason, and the playground keeps its document.
+- The playground has an input for each name and a check box for each capability.
+- The function `island` puts a component inside an error boundary with a message and the button **Start again**. A test finds each component that a page starts in the browser, and it fails when one is not an island.
+- A new start of the playground removes the link from the address, because the link can be the cause of the error.
+
+**Alternatives.** Three fields in the hash. Each field then needs its own reader and its own limit. A compressed hash. It is shorter, but a person cannot read it.
+
+**Limits.** The server render has no boundary, thus an error there stops the build. That is correct for a static site.
+
+**SemVer.** The site is private. No export of a package changes.

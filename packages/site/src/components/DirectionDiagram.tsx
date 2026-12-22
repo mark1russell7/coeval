@@ -4,6 +4,7 @@ import Picture from "../glyphs/Picture.tsx";
 import TreeSvg, { FLOW_COLOR, FLOW_DASH, FlowKey, type TreeArrow } from "./TreeSvg.tsx";
 import { pathKey } from "../lib/path-key.ts";
 import { MOVES, TREE, resolveMove } from "../lib/tree.ts";
+import { island } from "../glyphs/Island.tsx";
 
 type Tab = "sequence" | "moves" | "tree";
 
@@ -144,7 +145,7 @@ function TreeTab() {
  * The direction diagram. It shows three shapes of scope. A step reads back to earlier steps. A move goes from a
  * focus in a tree. Data goes down, up and sideways in a tree.
  */
-export default function DirectionDiagram() {
+function DirectionDiagram() {
   const [tab, setTab] = useState<Tab>("sequence");
   return (
     <figure className="ce-figure not-content" aria-label="The directions of data">
@@ -177,3 +178,5 @@ export default function DirectionDiagram() {
     </figure>
   );
 }
+
+export default island(DirectionDiagram);

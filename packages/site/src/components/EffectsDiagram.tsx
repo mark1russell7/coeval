@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { EFFECT_HOSTS, EFFECT_PROGRAMS, HOST_ANSWER, isRunner, resultText, runWithHost, type EffectProgram, type EffectRow, type HostKind, type HostRun } from "../lib/effects.ts";
 import { pathKey } from "../lib/path-key.ts";
+import { island } from "../glyphs/Island.tsx";
 
 /** A node of the picture of a program: a kind with its place, or a plain value. */
 interface Spot {
@@ -162,7 +163,7 @@ function Picture({ program, host, out }: { readonly program: EffectProgram; read
  * of `perform`. The diagram shows the calls, the outcome of each effect and the result. An effect under a parent that
  * cannot wait does not reach the host (RUN.HELD).
  */
-export default function EffectsDiagram() {
+function EffectsDiagram() {
   const [programId, setProgramId] = useState("under-add");
   const [host, setHost] = useState<HostKind>("waits");
   const [out, setOut] = useState<HostRun | undefined>(undefined);
@@ -274,3 +275,5 @@ export default function EffectsDiagram() {
     </figure>
   );
 }
+
+export default island(EffectsDiagram);

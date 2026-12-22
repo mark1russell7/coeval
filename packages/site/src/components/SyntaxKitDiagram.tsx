@@ -1,5 +1,6 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { EXAMPLES, PROFILES, fixityText, kitRead, profileOf, textPieces, treeRows, usedKinds, type ProfileId, type TreeRow } from "../lib/syntax-kit.ts";
+import { island } from "../glyphs/Island.tsx";
 
 /** This function writes a text with code spans in backticks as code elements. */
 function withCode(text: string): ReactNode[] {
@@ -84,7 +85,7 @@ function Operators({ id, used }: { readonly id: ProfileId; readonly used: Readon
  * This component reads a text with a profile of the syntax kit. It shows each issue at its span, the document, the
  * printed text with its round trip, and the operators of the profile.
  */
-export default function SyntaxKitDiagram() {
+function SyntaxKitDiagram() {
   const [id, setId] = useState<ProfileId>("standard");
   const [text, setText] = useState<string>(EXAMPLES[0]?.text ?? "");
   const inputId = useId();
@@ -190,3 +191,5 @@ export default function SyntaxKitDiagram() {
     </figure>
   );
 }
+
+export default island(SyntaxKitDiagram);

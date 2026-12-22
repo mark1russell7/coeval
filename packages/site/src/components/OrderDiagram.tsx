@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { dataEdges, effectEdges, isAllowedOrder, layers, type Edge, type StepSpec } from "@mark1russell7/coeval";
 import { permutations, trialOrder } from "../lib/orders.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const BASE = [
   { id: "a", text: "Load the prices", reads: [] },
@@ -17,7 +18,7 @@ const NODE_H = 36;
  * The order diagram. Five steps, as written and as a graph. A reader marks the steps that have an effect. The diagram
  * counts the orders that give the same result, and tests a random order.
  */
-export default function OrderDiagram() {
+function OrderDiagram() {
   const [effects, setEffects] = useState<Readonly<Record<string, boolean>>>({ d: true, e: true });
   const [trials, setTrials] = useState(0);
   const [trial, setTrial] = useState<readonly string[] | undefined>(undefined);
@@ -206,3 +207,5 @@ export default function OrderDiagram() {
     </figure>
   );
 }
+
+export default island(OrderDiagram);

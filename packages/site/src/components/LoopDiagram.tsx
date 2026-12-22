@@ -3,6 +3,7 @@ import { durable, evaluate, makeContext, type Durable, type DurableCounts, type 
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { useReducedMotion } from "../lib/motion.ts";
 import { createSequence, type Sequence, type Step } from "../lib/sequence.ts";
+import { island } from "../glyphs/Island.tsx";
 
 type Phase = "idle" | "event" | "run1" | "run2" | "run3" | "store" | "derive" | "view";
 
@@ -95,7 +96,7 @@ function rotated(pass: number): readonly DeriveKey[] {
  * store. The store change makes the derive side compute again through a durable cache, in any order, and the view shows
  * the new values. A write from another tab skips the run.
  */
-export default function LoopDiagram() {
+function LoopDiagram() {
   const reduced = useReducedMotion();
   const [cache] = useState(() => durable(SITE_MACHINE));
   const [initial] = useState(() => {
@@ -273,3 +274,5 @@ export default function LoopDiagram() {
     </figure>
   );
 }
+
+export default island(LoopDiagram);

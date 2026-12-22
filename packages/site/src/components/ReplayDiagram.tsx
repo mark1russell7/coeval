@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { resultText } from "../lib/effects.ts";
 import { DOCUMENT_CHANGES, RECORDED_TEXT, countingHost, logJson, recordRun, replayRun, shownReplay, type JournalRow, type JournalRun, type KeptReplay } from "../lib/replay.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const WIDTH = 372;
 const ROW_H = 74;
@@ -98,7 +99,7 @@ function stateText(row: JournalRow): string {
 }
 
 /** This component records a run, replays its log against a document, and steps through each effect. */
-export default function ReplayDiagram() {
+function ReplayDiagram() {
   const host = useRef(countingHost());
   const [recorded, setRecorded] = useState<JournalRun | undefined>(undefined);
   const [kept, setKept] = useState<KeptReplay | undefined>(undefined);
@@ -247,3 +248,5 @@ export default function ReplayDiagram() {
     </figure>
   );
 }
+
+export default island(ReplayDiagram);

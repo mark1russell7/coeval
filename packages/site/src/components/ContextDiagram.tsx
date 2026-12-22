@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { CONSTRUCTS, PART_INFO, type ContextPart as Part, type Give, type Use } from "@mark1russell7/coeval";
 import { prettyJson } from "../lib/motion.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const GIVE_WORDS: Readonly<Record<Give, string>> = {
   same: "same",
@@ -84,7 +85,7 @@ function GiveGlyph({ use }: { readonly use: Use }) {
  * The context diagram. A reader picks a construct. Five channels show how it uses each part of the context:
  * what it reads, and what the parts of its body get.
  */
-export default function ContextDiagram() {
+function ContextDiagram() {
   const [id, setId] = useState("sequence");
   const construct = CONSTRUCTS.find((item) => item.id === id) ?? CONSTRUCTS[0];
   if (construct === undefined) throw new Error("The context diagram has no constructs.");
@@ -194,3 +195,5 @@ export default function ContextDiagram() {
     </figure>
   );
 }
+
+export default island(ContextDiagram);

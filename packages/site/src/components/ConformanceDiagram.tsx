@@ -2,6 +2,7 @@ import { useMemo, useState, type CSSProperties, type KeyboardEvent } from "react
 import type { Obligation } from "@mark1russell7/coeval";
 import { resultText } from "../lib/effects.ts";
 import { BREAKS, KIND, START_CONTRACT, codeLines, dutiesOf, examine, labelY, probeText, type BreakId, type Contract, type DutyRead, type DutyState } from "../lib/conformance.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const WIDTH = 372;
 const HEIGHT = 300;
@@ -151,7 +152,7 @@ function Detail({ read }: { readonly read: DutyRead }) {
 }
 
 /** This component lets the reader break an evaluator, and it shows each duty that `conforms` of the core finds broken. */
-export default function ConformanceDiagram() {
+function ConformanceDiagram() {
   const [breaks, setBreaks] = useState<ReadonlySet<BreakId>>(() => new Set<BreakId>(["widen"]));
   const [contract, setContract] = useState<Contract>(START_CONTRACT);
   const [chosen, setChosen] = useState<Obligation | undefined>(undefined);
@@ -225,3 +226,5 @@ export default function ConformanceDiagram() {
     </figure>
   );
 }
+
+export default island(ConformanceDiagram);

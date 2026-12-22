@@ -122,4 +122,12 @@ check("the steps start at the first event", await until(() => /^Event 0 of [1-9]
 click(`${PLAYGROUND} .cv-stepping .ce-btn[data-variant="primary"]`);
 check("the button Next moves one event", await until(() => /^Event 1 of /.test(events())), events());
 
+// A second link in the same tab opens its document with its names (D280). A bad link gives a message.
+const link = { doc: { type: "ref", value: ["names", "size"] }, names: { size: 12 }, caps: [] };
+location.hash = `link=${encodeURIComponent(JSON.stringify(link))}`;
+check("a link opens its document with its names", await until(() => result() === "12"), result());
+location.hash = `link=${"[".repeat(200)}`;
+check("a bad link gives a message", await until(() => $(`${PLAYGROUND} .cv-refused`) !== null), $(`${PLAYGROUND} .cv-refused`)?.textContent);
+check("a bad link keeps the document", result() === "12", result());
+
 export {};

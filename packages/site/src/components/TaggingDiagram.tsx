@@ -2,6 +2,7 @@ import { useState } from "react";
 import { typed, type Json } from "@mark1russell7/coeval";
 import { View, WorldContext } from "../glyphs/View.tsx";
 import type { World } from "@mark1russell7/coeval";
+import { island } from "../glyphs/Island.tsx";
 
 const THINGS = [
   { id: "rule", label: "A rule (a record)", type: "rule", value: { use: "stack", gap: 8 } as Json },
@@ -93,7 +94,7 @@ function Mark({ verdict }: { readonly verdict: Verdict }) {
  * The tagging diagram. It writes one thing with a type in four ways. A reader picks the thing. The table shows
  * which way can tag it and keep its value. It also shows the room for a header, and the type without a guess.
  */
-export default function TaggingDiagram() {
+function TaggingDiagram() {
   const [id, setId] = useState<string>("alert");
   const thing = THINGS.find((item) => item.id === id) ?? THINGS[0];
   const rows = ways(thing.type, thing.value);
@@ -160,3 +161,5 @@ export default function TaggingDiagram() {
     </figure>
   );
 }
+
+export default island(TaggingDiagram);

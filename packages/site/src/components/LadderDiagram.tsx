@@ -3,6 +3,7 @@ import { RUNGS, ask, fromJson, kindNamed, typeName, typed, type Answer, type Env
 import { LADDER_EXAMPLES, LADDER_WORLD, VERBS, ladderExample } from "../lib/examples.ts";
 import { prettyJson, useStepper } from "../lib/motion.ts";
 import { View, WorldContext } from "../glyphs/View.tsx";
+import { island } from "../glyphs/Island.tsx";
 
 const TITLES: Readonly<Record<Rung, string>> = { own: "Own entry", kind: "Kind", default: "Default" };
 
@@ -55,7 +56,7 @@ export interface LadderDiagramProps {
  * The ladder diagram. A reader picks a document and a verb. The question goes up the ladder one rung at a time,
  * and the first rung with an entry answers.
  */
-export default function LadderDiagram({ initial = "rule" }: LadderDiagramProps) {
+function LadderDiagram({ initial = "rule" }: LadderDiagramProps) {
   const [exampleId, setExampleId] = useState(initial);
   const [verb, setVerb] = useState<string>("view");
   const [ownOn, setOwnOn] = useState(false);
@@ -188,3 +189,5 @@ export default function LadderDiagram({ initial = "rule" }: LadderDiagramProps) 
     </figure>
   );
 }
+
+export default island(LadderDiagram);
