@@ -2000,7 +2000,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   const parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
+    const own = compileNode(c, item, slot.path.length === 0 ? place : place.concat(slot.path), slot.of, depth + 1, slot.address === true);
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
     const compiled = rules.length === 0 ? own : gated(rules, own);
