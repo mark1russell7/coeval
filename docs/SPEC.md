@@ -49,7 +49,7 @@ This file gives each rule of the kernel one requirement ID. Each ID has at least
 | WORLD.MERGE | `mergeWorlds` merges worlds in the order of the parts. Two entries that are equal by `docEquals` give one entry. Two namespaces merge key by key at each depth, and their fallbacks merge too. The defaults merge verb by verb. A merge does not change its parts. |
 | WORLD.CONFLICT | Two different entries at one path are a conflict. Examples are two different kinds, a kind and a namespace, and two different fallbacks or defaults. The merge throws one `MergeError` with each conflict, its path and its two parts. |
 | WORLD.REPLACE | A part names in `replaces` the paths of the entries that it replaces. At such a path, the later entry wins, with no merge below it. The path of a conflict is the path that `replaces` names. A part can be a function of the merge before it (`prev`). |
-| WORLD.LAWS | Without `replaces`, a merge of worlds or of machines is commutative, associative and idempotent. Parts in another order give an equal result, or a conflict in each order. |
+| WORLD.LAWS | Without `replaces`, one merge of worlds or of machines is commutative and idempotent. Parts in another order give an equal result, or a conflict in each order. A merge of merges is associative too, with three limits for `verbs` and `extends`, because a merged world keeps neither of them. (1) A group with an extension needs the part that gives the extended kind, else the inner merge is a conflict. (2) A nested merge does not see two owners of one verb in two groups. (3) An added entry is a part of the kind after the inner merge. An outer part that gives that kind then compares with the extended kind. When a flat merge and a nested merge both succeed, the results are equal. |
 | MACHINE.MERGE | `mergeMachines` merges the worlds, and the tables of the code name by name: evaluators, runners, derefs and walkers. A function is equal only to itself. Each other field, for example `permits`, `roots` or `maxDepth`, is one value, or a conflict. |
 | MACHINE.RUNNER | A runner hides the evaluator of its name. Thus a name with a runner and an evaluator needs one part that gives both. A replacement of a name replaces its evaluator and its runner. |
 | MACHINE.KNOWN | The hooks `known` compose in the order of the parts. The first answer that is not `true` wins. A hook does not answer for a name whose code a later part replaces. |
@@ -820,6 +820,7 @@ A document can have many fragments, for example one file for each owner. Each fr
 | ID | Rule |
 | --- | --- |
 | SEM.RULES | Each inference rule of `SEMANTICS.md` names the IDs of this file that it covers. Each of these IDs is in this file and has a test. |
+| SEM.ROWS | A rule of `SEMANTICS.md` names each row of this file, or the table of the rows without a rule names it with the reason. The table has no entry that a rule names, and none that this file does not have. |
 
 ## Versions and proposals
 

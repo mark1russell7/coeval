@@ -54,8 +54,8 @@ interface Rule {
 
 /**
  * This function reads the rules of the page. In a fenced block, a line that starts with a rule name, for example
- * `E-KIND`, starts a rule. The line must end with the list of its IDs in brackets. Each other line of a rule starts
- * with a space.
+ * `E-KIND`, starts a rule. The line must end with the list of its IDs in brackets. A name without a hyphen, for
+ * example `DRIVE`, starts a rule when the line has the list. Each other line of a rule starts with a space.
  */
 function rulesOf(text: string): { readonly rules: readonly Rule[]; readonly bad: readonly string[] } {
   const rules: Rule[] = [];
@@ -66,8 +66,8 @@ function rulesOf(text: string): { readonly rules: readonly Rule[]; readonly bad:
       fenced = !fenced;
       return;
     }
-    if (!fenced || !/^[A-Z][A-Z0-9]*-[A-Z0-9]/.test(line)) return;
-    const match = /^([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+) +\[([^\]]*)\]$/.exec(line.trimEnd());
+    if (!fenced || !/^[A-Z][A-Z0-9]*(?:-[A-Z0-9]| +\[)/.test(line)) return;
+    const match = /^([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*) +\[([^\]]*)\]$/.exec(line.trimEnd());
     if (match === null) {
       bad.push(`${index + 1}: ${line}`);
       return;
@@ -76,6 +76,50 @@ function rulesOf(text: string): { readonly rules: readonly Rule[]; readonly bad:
     rules.push({ name: match[1] as string, ids, line: index + 1 });
   });
   return { rules, bad };
+}
+
+/** The part of an ID before the dot, for example `TREE`. */
+function prefixOf(id: string): string {
+  return id.slice(0, id.indexOf("."));
+}
+
+/** The heading of the table of the rows that no rule names. */
+const LEFT_OUT = "### The rows without a rule";
+
+/**
+ * This function reads the table of the rows that no rule names. The first cell of each line holds IDs, or a prefix with
+ * a star for each row of the prefix, for example `GRAPH.*`. The last cell gives the reason.
+ */
+function leftOutOf(text: string): readonly string[] {
+  const lines = text.split(/\r?\n/);
+  const start = lines.indexOf(LEFT_OUT);
+  const out: string[] = [];
+  if (start < 0) return out;
+  for (const line of lines.slice(start + 1)) {
+    if (line.startsWith("#")) break;
+    const cells = /^\| ([A-Z]+\.[^|]*) \| [^|]*[^| ] \|$/.exec(line);
+    for (const id of (cells?.[1] ?? "").matchAll(/[A-Z]+\.(?:\*|[A-Z0-9-]+)/g)) out.push(id[0]);
+  }
+  return out;
+}
+
+/**
+ * This function compares the rows of SPEC.md with the rules and with the table of the rows without a rule. It gives
+ * each row that neither one names, and each entry of the table that is not true.
+ */
+function coverageOf(spec: Iterable<string>, rules: readonly Rule[], leftOut: readonly string[]): { readonly missing: readonly string[]; readonly stale: readonly string[] } {
+  const rows = [...spec];
+  const named = new Set(rules.flatMap((rule) => rule.ids));
+  const covered = new Set([...named].map(prefixOf));
+  const listed = new Set(leftOut);
+  return {
+    missing: rows.filter((id) => !named.has(id) && !listed.has(id) && !(listed.has(`${prefixOf(id)}.*`) && !covered.has(prefixOf(id)))),
+    stale: leftOut.filter((entry, index) => {
+      if (leftOut.indexOf(entry) !== index) return true;
+      if (entry.endsWith(".*")) return covered.has(prefixOf(entry)) || !rows.some((id) => prefixOf(id) === prefixOf(entry));
+      return named.has(entry) || !rows.includes(entry) || listed.has(`${prefixOf(entry)}.*`);
+    }),
+  };
 }
 
 describe("the core calculus", () => {
@@ -116,9 +160,33 @@ describe("the core calculus", () => {
     expect(readFileSync(join(docs, "SPEC.md"), "utf8")).toContain("(SEMANTICS.md)");
   });
 
+  it("[SEM.ROWS] a rule or the table of the rows without a rule names each row of SPEC.md", () => {
+    const { missing, stale } = coverageOf(specIds(), rules, leftOutOf(page));
+    expect(missing, "rows of SPEC.md that neither a rule nor the table names").toEqual([]);
+    expect(stale, "entries of the table that a rule names, that repeat, or that SPEC.md does not have").toEqual([]);
+  });
+
+  it("[SEM.ROWS] the test finds a row that nothing names and an entry that is not true", () => {
+    const one: readonly Rule[] = [{ name: "E-ONE", ids: ["EVAL.OWN"], line: 1 }];
+    const rows = ["EVAL.OWN", "EVAL.NEW", "GRAPH.EDGES"];
+    expect(coverageOf(rows, one, ["GRAPH.*"])).toEqual({ missing: ["EVAL.NEW"], stale: [] });
+    expect(coverageOf(rows, one, ["GRAPH.*", "EVAL.NEW"])).toEqual({ missing: [], stale: [] });
+    // A star cannot hide a row of a prefix that a rule covers.
+    expect(coverageOf(rows, one, ["GRAPH.*", "EVAL.*"])).toEqual({ missing: ["EVAL.NEW"], stale: ["EVAL.*"] });
+    expect(coverageOf(rows, one, ["GRAPH.*", "EVAL.NEW", "EVAL.OWN", "EVAL.GONE", "EVAL.NEW"]).stale).toEqual(["EVAL.OWN", "EVAL.GONE", "EVAL.NEW"]);
+    const table = [LEFT_OUT, "", "| Rows | Why |", "| --- | --- |", "| GRAPH.*, EVAL.NEW | A reason. |", "| EVAL.OLD |  |", "", "## Next", "| EVAL.LATE | A reason. |"];
+    expect(leftOutOf(table.join("\n"))).toEqual(["GRAPH.*", "EVAL.NEW"]);
+  });
+
   it("[SEM.RULES] the reader of the rules finds a rule line without its IDs", () => {
-    const text = ["```text", "E-ONE  [EVAL.OWN, VALUE.ANY]", "    a premise", "E-TWO", "```", "E-THREE in prose is not a rule"].join("\n");
-    expect(rulesOf(text)).toEqual({ rules: [{ name: "E-ONE", ids: ["EVAL.OWN", "VALUE.ANY"], line: 2 }], bad: ["4: E-TWO"] });
+    const text = ["```text", "E-ONE  [EVAL.OWN, VALUE.ANY]", "    a premise", "E-TWO", "DRIVE  [RUN.WAIT]", "```", "E-THREE in prose is not a rule"].join("\n");
+    expect(rulesOf(text)).toEqual({
+      rules: [
+        { name: "E-ONE", ids: ["EVAL.OWN", "VALUE.ANY"], line: 2 },
+        { name: "DRIVE", ids: ["RUN.WAIT"], line: 5 },
+      ],
+      bad: ["4: E-TWO"],
+    });
   });
 });
 
