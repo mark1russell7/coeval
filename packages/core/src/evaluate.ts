@@ -92,8 +92,12 @@ const NO_CAPS: readonly Cap[] = /* @__PURE__ */ Object.freeze([]);
 const NO_RULES: readonly CapsRule[] = /* @__PURE__ */ Object.freeze([]);
 
 /**
- * This function gives the capabilities that two lists both permit. An effect is permitted by the result when each
- * list permits it. When the list `b` permits each capability of `a`, the result is the list `a` itself.
+ * This function gives the capabilities that two lists both permit: the meet (CAP.MEET). An effect is permitted by the
+ * result when each list permits it. Each tier uses this one function, thus a read of the root `caps` gives one list.
+ *
+ * When the list `b` permits each capability of `a`, the result is the list `a` itself. Else, when `a` permits each
+ * capability of `b`, the result is the list `b` itself. Each other result has each capability of the two lists that
+ * both permit, first those of `b` and then those of `a`. It has no capability that another one of the result permits.
  *
  * @param a - The first list, for example the capabilities of a document.
  * @param b - The second list, for example the list of a rule `only`.
@@ -101,9 +105,12 @@ const NO_RULES: readonly CapsRule[] = /* @__PURE__ */ Object.freeze([]);
  */
 export function intersectCaps(a: readonly Cap[], b: readonly Cap[]): readonly Cap[] {
   if (a.every((cap) => permits(b, cap))) return a;
-  const out: Cap[] = [];
-  for (const cap of b) if (permits(a, cap)) out.push(cap);
-  for (const cap of a) if (permits(b, cap) && !permits(out, cap)) out.push(cap);
+  if (b.every((cap) => permits(a, cap))) return b;
+  let out: readonly Cap[] = NO_CAPS;
+  for (const cap of [...b, ...a]) {
+    if (!permits(a, cap) || !permits(b, cap) || permits(out, cap)) continue;
+    out = [...out.filter((finer) => !permits([cap], finer)), cap];
+  }
   return out;
 }
 
@@ -137,10 +144,20 @@ export function partCaps(rules: readonly CapsRule[] | undefined, path: readonly 
   return capsUnder(rulesFor(rules, path), caps);
 }
 
+/**
+ * This function tells if a value names a kind of effects: a text, or a list of keys (CAP.KEYS).
+ *
+ * @param value - The value.
+ * @returns `true` for a text or a list of keys.
+ */
+export function isCap(value: unknown): value is Cap {
+  return typeof value === "string" || (Array.isArray(value) && value.every(isKey));
+}
+
 /** This function collects the values at a path in a value. The key `"*"` steps into each item of a list. */
 function collectAt(value: unknown, path: readonly Key[], index: number, out: Cap[]): void {
   if (index === path.length) {
-    if (typeof value === "string" || (Array.isArray(value) && value.every((key) => typeof key === "string" || typeof key === "number"))) out.push(value as Cap);
+    if (isCap(value)) out.push(value);
     return;
   }
   const key = path[index] as Key;
@@ -161,13 +178,41 @@ function collectAt(value: unknown, path: readonly Key[], index: number, out: Cap
  * @returns The capabilities that the rules add, or an empty list.
  */
 export function partGrants(rules: readonly CapsRule[] | undefined, path: readonly Key[], value: unknown): readonly Cap[] {
-  if (rules === undefined) return NO_CAPS;
+  return grantsOf(rules, path, value) ?? NO_CAPS;
+}
+
+/**
+ * This function gives the kinds that a runner can answer in one part (HANDLE.PART). The plan, the reference and
+ * `conforms` give the function `handled` only to a part that has them.
+ *
+ * @param rules - The capability rules of the kind (`Kind.caps`).
+ * @param path - The path of the part in the value of the document.
+ * @param value - The value of the document.
+ * @returns The kinds that the rules `grant` read from the document, or `undefined` when no rule `grant` covers the part.
+ */
+export function grantsOf(rules: readonly CapsRule[] | undefined, path: readonly Key[], value: unknown): readonly Cap[] | undefined {
+  if (rules === undefined) return undefined;
   let out: Cap[] | undefined;
   for (const rule of rules) {
     if (rule.rule !== "grant" || (rule.in !== undefined && !rule.in.some((pattern) => pathMatches(path, pattern)))) continue;
     collectAt(value, rule.from, 0, (out ??= []));
   }
-  return out ?? NO_CAPS;
+  return out;
+}
+
+/**
+ * This function gives the clause kinds of a part under a new frame (CAP.GRANT). They are the clause kinds of the
+ * document, and the kinds that both a clause answers and the rule `grant` reads from the document. Thus a clause for a
+ * kind that the document does not name permits no effect.
+ *
+ * @param own - The clause kinds of the document.
+ * @param grants - The kinds of `grantsOf`.
+ * @param clauses - The clauses of the frame.
+ * @returns The clause kinds of the part, before the rules of the kind narrow them.
+ */
+export function clauseKinds(own: readonly Cap[] | undefined, grants: readonly Cap[], clauses: readonly Clause[]): readonly Cap[] {
+  const added = intersectCaps(clauses.map((clause) => clause.op), grants);
+  return own === undefined ? added : [...own, ...added.filter((kind) => !permits(own, kind))];
 }
 
 /**
@@ -837,8 +882,9 @@ export interface RunPart {
    */
   evaluate(context?: Context): Steps;
   /**
-   * This function evaluates the part under clauses that answer its effects (D146). The kernel sets it on each part of
-   * a kind with a rule `grant`. A part that a runner makes itself has none, and a compiled runner gets no such part.
+   * This function evaluates the part under clauses that answer its effects (D146). The kernel sets it on each part that
+   * a rule `grant` of the kind covers (HANDLE.PART). A part that a runner makes itself has none, and a compiled runner
+   * gets no such part. A clause answers only the kinds that the rule reads from the document (CAP.GRANT).
    *
    * @param clauses - The clauses, in order. An effect goes to the first clause that names its kind.
    * @returns The steps of the evaluation of the part.
@@ -2033,7 +2079,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
     c.keeps = true;
     let inner: RunCode;
     try {
-      inner = isCompiledRunner(runner) ? runner.compileRun(input) : interpretRun(runner, input, split.fill, kind?.caps?.some((rule) => rule.rule === "grant") === true);
+      inner = isCompiledRunner(runner) ? runner.compileRun(input) : interpretRun(runner, input, split.fill, kind?.caps);
     } catch (error) {
       return failingWith(c, meta, placed(thrown(error, `the runner ${name}`), place));
     }
@@ -2700,11 +2746,10 @@ function interpret(fn: EvalFn, input: CompileInput, fill: <P>(handles: readonly 
  * kinds of the clauses as clause kinds, not as capabilities (CAP.GRANT, D198). A rule around an effect narrows them as
  * it narrows a capability (HANDLE.NARROW). The frame ends with the steps.
  */
-function* handling(given: Context, clauses: readonly Clause[], rt: Runtime, run: (ctx: Context) => Steps): Steps {
+function* handling(given: Context, grants: readonly Cap[], clauses: readonly Clause[], rt: Runtime, run: (ctx: Context) => Steps): Steps {
   const ctx = granted(given);
   const frame: Frame = { clauses, outer: frameOf(ctx), owner: rt, ended: false };
-  const handles = [...((ctx as Handling)[HANDLES] ?? NO_CAPS)];
-  for (const clause of clauses) if (!permits(handles, clause.op)) handles.push(clause.op);
+  const handles = clauseKinds((ctx as Handling)[HANDLES], grants, clauses);
   const inner: Handling & Framed = { ...ctx, [FRAME]: frame, [HANDLES]: handles };
   try {
     return yield* run(inner);
@@ -2713,19 +2758,32 @@ function* handling(given: Context, clauses: readonly Clause[], rt: Runtime, run:
   }
 }
 
-function interpretRun(fn: RunFn, input: CompileInput, fill: <P>(handles: readonly P[]) => unknown, grants: boolean): RunCode {
+/**
+ * This function gives the field `handled` of a part, or no field (HANDLE.PART). A part has it only when a rule `grant` of
+ * its kind covers the part.
+ *
+ * @param grants - The kinds of `grantsOf`.
+ * @param run - The steps of the part under a frame, with the kinds of the rule and the clauses.
+ * @returns An object to spread into the part.
+ */
+export function handledPart(grants: readonly Cap[] | undefined, run: (grants: readonly Cap[], clauses: readonly Clause[]) => Steps): Pick<RunPart, "handled"> {
+  return grants === undefined ? {} : { handled: (clauses) => run(grants, clauses) };
+}
+
+function interpretRun(fn: RunFn, input: CompileInput, fill: <P>(handles: readonly P[]) => unknown, rules: readonly CapsRule[] | undefined): RunCode {
   const { kind, typePath, doc, data, place, machine } = input;
   const refill = input.fill;
   const compiled = input.parts;
   const hasParts = compiled.length > 0;
+  // Only a kind with a rule grant pays for the kinds of its parts: most runners stay as fast as before.
+  const grants = rules?.some((rule) => rule.rule === "grant") === true ? compiled.map((part) => grantsOf(rules, part.path, doc.value)) : undefined;
   return (ctx, rt) => {
-    const parts: RunPart[] = compiled.map((part) => ({
+    const parts: RunPart[] = compiled.map((part, index) => ({
       key: part.key,
       path: part.path,
       ...(part.name === undefined ? {} : { name: part.name }),
       evaluate: (override?: Context) => part.run(override === undefined ? ctx : handed(ctx, override), rt),
-      // Only a kind with a rule grant pays for this function: most runners stay as fast as before.
-      ...(grants ? { handled: (clauses: readonly Clause[]) => handling(ctx, clauses, rt, (inner) => part.run(inner, rt)) } : {}),
+      ...handledPart(grants?.[index], (kinds, clauses) => handling(ctx, kinds, clauses, rt, (inner) => part.run(inner, rt))),
     }));
     return fn({
       kind,

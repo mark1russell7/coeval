@@ -7778,3 +7778,26 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** A host that gives an object with a function `then` as plain data makes the run wait for it. JSON has no functions, thus no JSON value changes.
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.
+
+## D306 (2026-12-22): the tiers share one meet, one rule for the parts of a handler and one test of a key
+
+**Context.** Three functions calculated the meet of two lists of capabilities. They gave another order and other repeats, and a document can read the root `caps`. The plan and the reference had two rules for the function `handled` of a part. A clause of a runner permitted its kind also when the document did not name it, thus `check` refused a document that ran. A world with an alias to the key `-1` had a kind in two tiers and none in the stepper. `stepOf` read a misspelt step as the lowest step.
+
+**The decision.**
+
+- `intersectCaps` is the one meet. CAP.MEET states its canonical list, and a property test compares it with that definition.
+- When one list permits each capability of the other, the result is that other list itself. The common case thus makes no list.
+- `grantsOf` gives the kinds that a rule `grant` reads for a part, or nothing when no rule covers it. The plan, the reference and `conforms` give `handled` from it (HANDLE.PART).
+- `clauseKinds` gives the clause kinds of a part: the meet of the kinds of the document and the kinds of the clauses (CAP.GRANT).
+- `isKey` of the documents is the one test of a key. `lookupKind` and the stepper use it.
+- `stepOf` uses `stepRank`, which throws for an unknown step. The ladder is a declaration of the language, thus a wrong one is a defect and not a result.
+
+**Alternatives.**
+
+- The reference keeps its own meet, so that `agree` compares two functions (D15). Rejected. The two functions gave two correct lists with another order. A property test against the definition finds the same faults.
+- An unknown step counts as the highest step. Rejected. The refusal then names a step that is not in the ladder.
+- The clause kinds are the kinds of the document, also without a clause. Rejected. A kind without a clause then reaches a frame further out, past a rule `mask` between the two.
+
+**Limits.** The loop over the rules `mask` and `only` stays in each tier, because it is the reading of the contract that `agree` compares.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.

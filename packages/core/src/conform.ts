@@ -39,6 +39,8 @@ import {
   type Runtime,
   type Steps,
   capKeys,
+  grantsOf,
+  handledPart,
   intersectCaps,
   makeContext,
   permits,
@@ -866,9 +868,11 @@ function instanceOf(env: Env, under: Under, doc: Envelope, split: SplitOk, sampl
       };
     }
     const fn = under.fn;
+    const found = lookupKind(env.machine.world, sample.typePath);
+    const grants = split.parts.map((slot) => grantsOf(found.ok ? found.kind.caps : undefined, slot.path, doc.value));
     return (shot) => {
       const ctx = shot.context;
-      const parts: RunPart[] = split.parts.map((slot, index) => ({ ...handleOf(slot), evaluate: (given?: Context) => shot.steps(index, "evaluate", given ?? ctx), handled: () => shot.steps(index, "evaluate", ctx) }));
+      const parts: RunPart[] = split.parts.map((slot, index) => ({ ...handleOf(slot), evaluate: (given?: Context) => shot.steps(index, "evaluate", given ?? ctx), ...handledPart(grants[index], () => shot.steps(index, "evaluate", ctx)) }));
       const input: RunInput = {
         ...base,
         value: fill(parts),

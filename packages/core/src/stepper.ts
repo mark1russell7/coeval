@@ -1,7 +1,7 @@
-import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, isEnvelope, isRecord, typeName } from "./doc.ts";
+import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, isEnvelope, isKey, isRecord, typeName } from "./doc.ts";
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
 import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
-import { type Effect, type EvalInput, type Machine, type Part, type Perform, WORK_LIMIT, intersectCaps, makeContext, permits, placeText, workFailure } from "./evaluate.ts";
+import { type Effect, type EvalInput, type Machine, type Part, type Perform, WORK_LIMIT, intersectCaps, makeContext, narrow, permits, placeText, workFailure } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
 import type { World } from "./ladder.ts";
 import { pathMatches } from "./parts.ts";
@@ -241,11 +241,6 @@ function keysOf(type: TypeRef): readonly Key[] | undefined {
   return steps.every(isKey) ? (steps as readonly Key[]) : undefined;
 }
 
-/** A key is a text, or a whole number from 0. */
-function isKey(step: unknown): step is Key {
-  return typeof step === "string" || (typeof step === "number" && Number.isInteger(step) && step >= 0);
-}
-
 /** The judgment 2: the lookup of a kind, with the rules K-FALLBACK to K-NOT-A-KIND. */
 function lookup(world: World, type: TypeRef): { readonly kind: Kind; readonly path: readonly Key[] } | undefined {
   const start = keysOf(type);
@@ -446,8 +441,7 @@ function capsOf(rules: readonly CapsRule[] | undefined, path: readonly Key[], ca
 /** H-CONTEXT: the context of a part. */
 function contextOf(site: Site, slot: Slot, given: Context | undefined): Context {
   const parent = site.ctx;
-  const narrow = (context: Context): Context => (context.caps.every((cap) => permits(parent.caps, cap)) ? context : { ...context, caps: intersectCaps(parent.caps, context.caps) });
-  const base = given === undefined || given === parent ? parent : narrow(given);
+  const base = given === undefined ? parent : narrow(parent, given);
   const caps = capsOf(site.rules, slot.path, base.caps);
   return caps === base.caps ? base : { ...base, caps };
 }

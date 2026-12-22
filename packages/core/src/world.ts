@@ -1,4 +1,4 @@
-import { type Envelope, type Json, type JsonRecord, type Key, type TypeRef, field, isRecord, typePath } from "./doc.ts";
+import { type Envelope, type Json, type JsonRecord, type Key, type TypeRef, field, isKey, isRecord, typePath } from "./doc.ts";
 import type { Cap, Root } from "./deref.ts";
 import type { ValueType } from "./types.ts";
 
@@ -631,7 +631,7 @@ export function lookupKind(world: World, type: TypeRef): Lookup {
         aliases += 1;
         if (aliases > MAX_ALIASES) return { ok: false, reason: "too-long", path };
         const target = entry.value.slice(1);
-        if (entry.value[0] !== "world" || !target.every((item) => typeof item === "string" || typeof item === "number")) {
+        if (entry.value[0] !== "world" || !target.every(isKey)) {
           return { ok: false, reason: "not-a-kind", path };
         }
         seen ??= [];

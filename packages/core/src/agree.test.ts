@@ -17,7 +17,9 @@ import {
   type HostThing,
   type Json,
   type Key,
+  type CapsRule,
   type Kind,
+  type Shape,
   type Machine,
   type MachinePart,
   type Perform,
@@ -287,6 +289,45 @@ const WIDENING_OPTIONS: Omit<GenerateOptions, "seed"> = {
   hints: (type) => (WIDENING_KINDS.has(String(type[0])) ? [["log"], ["write"], ["shout"], ["seq"], ["ref"]] : undefined),
 };
 
+/*
+ * Handlers with rules on their body (HANDLE.PART). The code of `handle` runs under a grant, a grant and a mask, a grant
+ * and an `only`, and no grant.
+ */
+
+const OF_HANDLE = STD_MACHINE.world.kinds["handle"] as Kind;
+
+/** The kind `handle` with an `op` from a list, thus most clauses answer an effect of the standard world. */
+function handler(rules: readonly CapsRule[]): Kind {
+  const op: Shape = { shape: "one", values: ["log", "write", ["log"], []] };
+  const clause: Shape = { shape: "record", fields: { op, do: { shape: "term" }, abort: { shape: "term" } }, required: ["op"], closed: true };
+  return { ...OF_HANDLE, parts: { ...(OF_HANDLE.parts as Shape & { shape: "record" }), fields: { with: { shape: "list", item: clause }, return: { shape: "term" }, body: { shape: "term" } } }, caps: rules };
+}
+
+const GRANT_RULE: CapsRule = { rule: "grant", from: ["with", "*", "op"], in: [["body"]] };
+
+const handlers: Machine = {
+  ...waiting,
+  world: {
+    ...waiting.world,
+    kinds: {
+      ...waiting.world.kinds,
+      mend: handler([GRANT_RULE]),
+      sealed: handler([GRANT_RULE, { rule: "mask", in: [["body"]] }]),
+      partly: handler([{ rule: "only", caps: ["log"], in: [["body"]] }, GRANT_RULE]),
+      bare: handler([]),
+    },
+  },
+};
+
+const HANDLER_KINDS = new Set(["mend", "sealed", "partly", "bare"]);
+
+const HANDLER_OPTIONS: Omit<GenerateOptions, "seed"> = {
+  ...STD_OPTIONS,
+  malformed: 0.01,
+  types: ["mend", "mend", "mend", "sealed", "partly", "bare", "log", "write", "seq", "ref", "number", "pure"].map((kind) => [kind]),
+  hints: (type) => (HANDLER_KINDS.has(String(type[0])) ? [["log"], ["log"], ["write"], ["seq"], ["mend"], ["ref"], ["number"]] : undefined),
+};
+
 /* The formula kit, with test profiles. */
 
 const calls: unknown[] = [];
@@ -520,6 +561,7 @@ const CONFIGS: readonly Config[] = [
   { name: "standard", machine: waiting, options: STD_OPTIONS, agree: { strict: true } },
   { name: "standard, a mock of the host", machine: waiting, options: STD_OPTIONS, agree: { strict: true, perform: hostMock } },
   { name: "standard, compiled code that widens", machine: widening, options: WIDENING_OPTIONS, agree: { strict: true, definitions: WIDENING_DEFINITIONS } },
+  { name: "standard, handlers with rules", machine: handlers, options: HANDLER_OPTIONS, agree: { strict: true, perform: hostMock } },
   { name: "trees", machine: STD_MACHINE, options: TREE_OPTIONS, agree: { strict: true } },
   {
     name: "standard, depth 3 and a rule of the host",
@@ -837,6 +879,16 @@ describe("one meaning", () => {
     expect(report(outcome.unchecked)).toEqual([]);
     // The documents reach the kinds of both languages: the kit, the namespace that the second language extends, and its alias.
     for (const kind of ["let", "ops.add", "ops.twice", "double", "shout"]) expect(outcome.kinds.get(kind) ?? 0, kind).toBeGreaterThan(0);
+  });
+
+  it("[HANDLE.PART] a kind with a grant, with a grant and a mask, and without a grant gives one result in the plan and in the reference, on generated documents", () => {
+    const config = CONFIGS.find((item) => item.machine === handlers) as Config;
+    const outcome = outcomeOf(config);
+    expect(report(outcome.findings)).toEqual([]);
+    expect(report(outcome.unchecked)).toEqual([]);
+    for (const kind of HANDLER_KINDS) expect(outcome.kinds.get(kind) ?? 0, kind).toBeGreaterThan(0);
+    // Some documents get a value, some meet the mask or a missing capability, and some have no grant.
+    for (const code of ["value", "#CAP!", "#VALUE!"]) expect(outcome.codes.get(code) ?? 0, code).toBeGreaterThan(0);
   });
 
   it("[CAP.NARROW-CODE] compiled code that widens the contexts of its parts agrees with the reference on generated documents, and causes no effect that the root does not permit", () => {

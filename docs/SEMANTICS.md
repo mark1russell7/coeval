@@ -459,7 +459,7 @@ H-PLACE  [VALUE.FAILURES]
     thus an error keeps the place of the document where it started
 ```
 
-`permits(caps, k̄)` holds when one capability is a prefix of the keys `k̄` of the effect, key by key (CAP.KEYS, CAP.NAMESPACE). `⊓` is the meet of two lists of capabilities (`intersectCaps`). A rule covers a part when one of its patterns `in` matches the path, or when it has no patterns.
+`permits(caps, k̄)` holds when one capability is a prefix of the keys `k̄` of the effect, key by key (CAP.KEYS, CAP.NAMESPACE). `⊓` is the meet of two lists of capabilities (`intersectCaps`), and its list is canonical: each tier gives the same capabilities in the same order. A rule covers a part when one of its patterns `in` matches the path, or when it has no patterns.
 
 `F` gets the data `δ`, the handles `q̄`, the context and also `d`. Thus the seal of D7 holds for code that keeps the obligation C5: it reads its parts only through their handles (EVAL.SEALED). A compiled evaluator gives its compiled parts a context directly, without a handle. Since K91, the grant of H-GRANT keeps C1 for such code (D32). The reference has no grant, because its definitions are function evaluators.
 
