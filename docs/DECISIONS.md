@@ -7794,6 +7794,8 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 A plan of references, literals and choices has nothing to count, thus it does not write the record (WORK.QUIET). The first version wrote it for each plan. The speed gate then read a reference 1 to 5 percent slower, and a path from a fixed name 18 to 21 percent slower. A plan that can add work has its own class, thus each other plan keeps its code and its size. The mark is internal, thus an evaluator of a user always opens a count.
 
+The `evaluate` of that class has the lines of its parent, and it opens the count only around the code of the plan. The first form called `super.evaluate` inside the `try`. V8 then compiled the preparation of the context as its own function. In paired local runs, a formula with a fixed name and a free name was 4 to 8 percent slower than before the count. With this form it is 0 to 3 percent slower.
+
 **Alternatives.** An argument with the caller for each closure changes the signature that an operation of the host sees. A record that holds the runtime makes the runtime escape from the code of a plan, and D134 measured the cost of such an escape. Thus the record holds the machine and a number.
 
 **Limits.** The clock of FORMULA.CALL-DEPTH stays with the evaluation that made the closure. An operation of the host that applies a closure after a wait is an entry from the host. A host thing that applies a closure at a read of a quiet plan is also an entry from the host. The limit of the reader does not hold for it.
@@ -8185,6 +8187,8 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 **Context.** The gate SCHED.DATA-AGREES found a stale answer. A `let` binds a name to the value of a node, and that value holds a reference to `self` or to another node. A read of the name is not free (READS.FREE), thus `verifyReads` skips it. The reference leads that read to a root of the host, and no read in the list showed it. A change of the target then kept the old result.
 
 **The decision.** The record of the reads finds a followed reference with a count of the resolver. When a read is not free and it followed a reference, the evaluation adds a read of each whole root (READS.KEPT). A closure with an unknown document does the same. The list of the reads then holds each source of the value, and `verifyReads` stays the same.
+
+The count goes up one time for each resolution, when the resolution opens its list of references. The first form counted each reference in the loop that runs at each step of a path. That write made the loop larger for V8. In paired local runs, a path through an envelope without a reference was 4 to 6 percent slower.
 
 **Limits.** Such a node evaluates again after each change of the data, because the root `world` of a schedule is a new thing in each epoch. A document without a followed reference in a bound value keeps its reuse.
 

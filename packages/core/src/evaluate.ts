@@ -3363,14 +3363,21 @@ class CompiledPlan implements Plan {
  * PLAN.LEAN).
  */
 class CountingPlan extends CompiledPlan {
-  // The lines of `counting` without a closure, because this is the hot path of a formula.
-  override evaluate(context?: Context, evalOptions?: EvalOptions): Result {
+  /*
+   * This is the hot path of a formula. Thus it has the lines of `counting` without a closure, and the lines of the
+   * parent without a call of `super`. The count is open only around the code of the plan. With the call of `super` in the
+   * `try`, V8 compiled the preparation of the context as its own function, and a formula was slower.
+   */
+  override evaluate(context: Context = makeContext(), evalOptions?: EvalOptions): Result {
+    const machine = this.machine;
+    const ctx = rootContext(machine, context);
+    const s = new Session(machine, ctx.caps, false, this.traced, evalOptions?.perform, undefined, evalOptions?.effects, readingOf(evalOptions?.reads, ctx));
     const outer = RUNNING.machine;
     const spent = RUNNING.work;
-    RUNNING.machine = this.machine;
+    RUNNING.machine = machine;
     RUNNING.work = 0;
     try {
-      return super.evaluate(context, evalOptions);
+      return this.code(ctx, s);
     } finally {
       RUNNING.machine = outer;
       RUNNING.work = spent;
