@@ -80,7 +80,8 @@ jobs:
 
   lean-ok:
     name: Lean OK
-    if: ${{ !cancelled() }}
+    # When the model did not change, this check is skipped. GitHub reads a skipped check as passed, and it needs no runner.
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.match == 'true') }}
     needs: [changes, lean]
     runs-on: ubuntu-latest
     timeout-minutes: 10

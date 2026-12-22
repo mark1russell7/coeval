@@ -4,6 +4,7 @@ name: Chain memory
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - packages/core/bench/chain-memory.ts
       - packages/core/bench/memory.ts
@@ -29,6 +30,8 @@ concurrency:
 
 jobs:
   run:
+    # The study waits until the pull request is ready.
+    if: ${{ !github.event.pull_request.draft }}
     name: run ${{ matrix.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
