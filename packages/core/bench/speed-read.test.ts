@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
+import { workflowText } from "../src/workflow.test-support.ts";
 import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
 import { gateError } from "./speed-read.ts";
 
@@ -112,7 +113,7 @@ describe("the mode of the gate tells if it turns the check red (K225, D327)", ()
   });
 
   it("is report only in the workflow until the owner of the gate changes it", () => {
-    expect(readFileSync(new URL("../../../.github/workflows/bench.yml", import.meta.url), "utf8")).toMatch(/^ {10}GATE_MODE: report$/m);
+    expect(workflowText("bench.yml")).toMatch(/^ {10}GATE_MODE: report$/m);
   });
 });
 

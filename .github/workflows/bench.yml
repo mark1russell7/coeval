@@ -241,8 +241,6 @@ jobs:
           GATE: ${{ needs.verdict.outputs.gate }}
           GATE_ANNOTATION: ${{ needs.verdict.outputs.gate_annotation }}
           GATE_OUTCOME: ${{ needs.verdict.outputs.gate_outcome }}
-          # The gate is report only. "block" makes a slower case red, and "strict" makes a case with no read red too (D327).
-          GATE_MODE: report
       - uses: mark1russell7/template/.github/actions/gate-summary@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
         if: always()
         with:

@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { workflowText } from "./workflow.test-support.ts";
 
 const SOURCE = new URL("./", import.meta.url);
-const WORKFLOW = new URL("../../../.github/workflows/lean.yml", import.meta.url);
 /** A value import or export of a file of this folder. A type leaves no code, thus the pattern skips `import type`. */
 const VALUE_IMPORT = /^(?:import|export)(?! type\b)([^;]*?)from "\.\/([\w-]+\.ts)"/gm;
 
@@ -49,6 +49,6 @@ describe("the filter of lean.yml (K290, D326)", () => {
   });
 
   it("starts the Lean job for each file that the comparison runs, and for no other source file", () => {
-    expect(filteredFiles(readFileSync(WORKFLOW, "utf8"))).toEqual([...closure, "lean.test.ts"].sort());
+    expect(filteredFiles(workflowText("lean.yml"))).toEqual([...closure, "lean.test.ts"].sort());
   });
 });
