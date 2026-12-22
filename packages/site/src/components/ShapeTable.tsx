@@ -1,4 +1,5 @@
 import { FLOW_SHAPES, LANGUAGE_SHAPES, type FlowShape, type LanguageShape } from "../lib/shapes.ts";
+import ScrollBox from "./ScrollBox.tsx";
 
 const REPOSITORY = "https://github.com/mark1russell7/coeval/blob/main/";
 
@@ -10,30 +11,32 @@ function Source({ row }: { readonly row: LanguageShape }) {
 /** The table of the languages. Each row names a language, its shape of data flow, what it shares and what it varies. */
 export function LanguageTable() {
   return (
-    <table>
-      <thead>
-        <tr>
-          <th>Language</th>
-          <th>Shape</th>
-          <th>From the kernel</th>
-          <th>Its own part</th>
-          <th>Source</th>
-        </tr>
-      </thead>
-      <tbody>
-        {LANGUAGE_SHAPES.map((row) => (
-          <tr key={row.title}>
-            <td>{row.title}</td>
-            <td>{FLOW_SHAPES[row.shape].title}</td>
-            <td>{row.shares}</td>
-            <td>{row.varies}</td>
-            <td>
-              <Source row={row} />
-            </td>
+    <ScrollBox label="The languages and their shapes">
+      <table>
+        <thead>
+          <tr>
+            <th>Language</th>
+            <th>Shape</th>
+            <th>From the kernel</th>
+            <th>Its own part</th>
+            <th>Source</th>
           </tr>
-        ))}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {LANGUAGE_SHAPES.map((row) => (
+            <tr key={row.title}>
+              <td>{row.title}</td>
+              <td>{FLOW_SHAPES[row.shape].title}</td>
+              <td>{row.shares}</td>
+              <td>{row.varies}</td>
+              <td>
+                <Source row={row} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </ScrollBox>
   );
 }
 

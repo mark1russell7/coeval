@@ -580,6 +580,12 @@
   overflow-x: auto;
 }
 
+/* A table of a page is a scroll box of its own in Starlight, and that box has no cue. In this box, the table does not scroll. */
+.ce-scroll.scroll-cue > table {
+  display: table;
+  overflow: visible;
+}
+
 .ce-scroll:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
