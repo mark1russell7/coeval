@@ -832,7 +832,7 @@ P-FOLD keeps SIM-PLAN. A pure code keeps C4, thus its result depends only on its
 
 ## The laws of the semantics
 
-Property tests examine six laws on generated documents and machines (K93, D37). Each law follows from the rules of its row, and it holds only under its conditions. Each test counts the cases that a condition skips. The equations of effects come with S4.
+Property tests examine six laws on generated documents and machines (K93, D37). Each law follows from the rules of its row, and it holds only under its conditions. Each test counts the cases that a condition skips. The equations of effects are a declaration of a contract, and ORDER.COMMUTE examines them (D298).
 
 | Law | ID | Rules | Conditions |
 | --- | --- | --- | --- |

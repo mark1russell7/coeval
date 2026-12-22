@@ -57,6 +57,7 @@ export {
   type Side,
   type TreeContract,
   type VerbEffects,
+  type CommuteRule,
   type World,
   type WorldEntry,
   CIRCULAR_LIMIT,
@@ -210,7 +211,9 @@ export {
   treeNodeEvaluator,
 } from "./stdlib.ts";
 export {
+  type Commutes,
   type Edge,
+  type EffectUse,
   type OrderProblem,
   type StepSpec,
   checkSteps,
@@ -219,6 +222,7 @@ export {
   isAllowedOrder,
   layers,
 } from "./order.ts";
+export { type EffectConflict, effectConflicts, effectsCommute, stepsCommute, stepsOf } from "./commute.ts";
 export {
   type Construct,
   type Give,

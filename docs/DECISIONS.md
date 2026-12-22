@@ -7829,3 +7829,34 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The host uses `changeSignals` after it changes a signal of the library. The schedule then compares the reads of each node one time. The bindings of a framework, for example for components, stay with the framework.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: tests and documentation, with no change to the API.
+
+## D298 (2026-12-22): a contract declares which effects commute, and an unknown pair keeps its order
+
+**Context.** S4, from R2 P6. Each effect kept its written order, thus two writes to different keys could not change places. A schedule had no way to know that such an order has no meaning.
+
+**The decision.**
+
+- The contract of an effect kind has the optional field `commutes`: a list of rules. A rule names the other effect in `with`. The path `apart` limits the rule to documents with different plain data at that path.
+- Two effects commute when both orders leave the host in the same state and give each effect the same answer. The relation has no direction, thus one contract is sufficient.
+- `stepsOf` reads a document as steps for `order.ts`: the data edges from its scope rules, and the declared effects of each part. `stepsCommute` makes the relation from a world.
+- `effectEdges`, `isAllowedOrder` and `layers` take the relation as an optional argument. Without it, they give the results of before.
+- With a relation, each pair that does not commute keeps its order, not only two steps side by side. The list has no edge that follows from the others.
+- The field `parallel` names the parts that a runner runs at the same time. `effectConflicts` reports the pairs of such parts with effects that do not commute.
+- In the standard world, two writes to different keys commute. A write and a line of the log keep their order, because the log is a history.
+
+**Alternatives.**
+
+- A function of the host in the contract, which gets two payloads. Rejected. A contract is data, and a payload is known only in the run.
+- A default that lets two unknown effects commute. Rejected. A missing declaration then gives a wrong order.
+- The conflicts as issues of `check`. Rejected. Each code of an issue is an error of a run, and a conflict does not fail a run.
+- A runner of `seq` that changes the order. Later. The addresses of the effects, the traces and the logs of a replay follow the written order.
+
+**Limits.**
+
+- The kernel does not test a declaration. A wrong one gives a wrong order.
+- A permitted order gives the same meaning only when no step fails. A failed step stops the later steps of a sequence.
+- The values of the host stay the same in a run. A step that reads the store through a reference has no edge to a write.
+- `stepsOf` examines the document alone. A handler around a sequence can give its effects another meaning.
+- With a relation, `effectEdges` compares each pair of effect steps, thus its time is quadratic. K289 is about the other functions of `order.ts`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, optional fields and optional arguments. Before 1.0.0, a feature is a PATCH.

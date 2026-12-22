@@ -322,6 +322,8 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | SEQ.NAMES | A sequence gives the result of a named step to the later steps. |
 | SEQ.LAWS | A sequence with one step gives the result and the effects of the step. The steps at the end of a sequence can go into a nested sequence, also with their names. The steps at the start can go into a nested sequence when only the last of them has a name, and the nested sequence gets that name. Each such change keeps the result and the effects. A name reaches only the later steps of its own sequence and of the sequences in them. A property test examines generated steps. |
 | EFFECT.ORDER | The effects keep their order. |
+| EFFECT.COMMUTE | The field `commutes` of a kind declares the effects that commute with its effect, and one of the two contracts is sufficient. A rule with `apart` needs plain data at its path in both documents, of the same type and different. An unknown thing keeps the order: no declaration, a computed key, a part or an unknown kind. |
+| EFFECT.CONFLICT | The field `parallel` of a kind names the parts that its code runs at the same time. `effectConflicts` gives one conflict for each pair of such parts with effects that do not commute. An effect that a handler around the document answers commutes with nothing. |
 | CAP.PURE | An effect inside `pure` fails, because `pure` gives its part no capability. |
 | CAP.PURE-ONE | The kind `pure` takes exactly one part. A list with no part or with more than one part gives `#VALUE!`. |
 | CAP.NAMESPACE | A capability permits a kind by its name, or by its namespace. |
@@ -365,6 +367,8 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | ORDER.ALLOWED | Each order that obeys the edges is permitted. |
 | ORDER.LAYERS | Independent steps are in one layer. |
 | ORDER.CHECK | A check finds a read of a later step and a read of an unknown name. |
+| ORDER.COMMUTE | With the relation of `stepsCommute`, two steps whose effects commute get no effect edge, and each other pair keeps its order. When no step fails, each permitted order gives the results and the state of the host of the written order. The steps of one layer can also run at the same time. |
+| ORDER.STEPS | `stepsOf` gives the parts of a document as steps, with the earlier steps that each one reads and its declared effects. A step that no contract describes reads each earlier step, and its effect is unknown. |
 
 ## The static kit
 

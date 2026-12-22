@@ -25,19 +25,19 @@ export interface EffectsOptions {
 }
 
 /** Each capability: one capability with no keys. It permits each effect, because each kind starts with no keys (CAP.KEYS). */
-const EACH: readonly Cap[] = /* @__PURE__ */ Object.freeze([[]]);
+export const EACH_CAP: readonly Cap[] = /* @__PURE__ */ Object.freeze([[]]);
 
 /** One declared effect that can reach the host: its keys and the visit of its document. */
-interface Reaching {
+export interface Reaching {
   readonly kind: readonly Key[];
   readonly visit: DocVisit;
 }
 
 /**
  * This function finds each declared effect that can reach the host, in the order of the document. It is the one
- * inference of `effectsOf` and `checkLatent`. `check` and `factsOf` read the same declarations (`declaredEffects`).
+ * inference of `effectsOf`, `checkLatent` and `stepsOf`. `check` and `factsOf` read the same declarations (`declaredEffects`).
  */
-function reaching(machine: Machine, doc: unknown, options: EffectsOptions): readonly Reaching[] {
+export function reaching(machine: Machine, doc: unknown, options: EffectsOptions): readonly Reaching[] {
   const out: Reaching[] = [];
   // Without capabilities, the host has no rule to ask. The capability rules of the kinds still narrow each capability.
   const rule = options.caps === undefined ? permits : permitsOf(machine);
@@ -45,11 +45,11 @@ function reaching(machine: Machine, doc: unknown, options: EffectsOptions): read
     machine.world,
     doc,
     (v) => {
-      const caps = v.caps ?? EACH;
+      const caps = v.caps ?? EACH_CAP;
       for (const kind of declaredEffects(v, "eval", machine)) if (rule(caps, kind) && (v.handled === undefined || !permits(v.handled, kind))) out.push({ kind, visit: v });
       return undefined;
     },
-    { caps: options.caps ?? EACH, ...(options.declaredType === undefined ? {} : { declaredType: options.declaredType }) },
+    { caps: options.caps ?? EACH_CAP, ...(options.declaredType === undefined ? {} : { declaredType: options.declaredType }) },
   );
   return out;
 }

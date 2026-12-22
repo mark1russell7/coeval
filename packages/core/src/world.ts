@@ -111,6 +111,20 @@ export interface LazyRule {
 }
 
 /**
+ * An equation of an effect kind: the effects that commute with it (EFFECT.COMMUTE, D298). Two effects commute when both
+ * orders leave the host in the same state, and each effect gets the same answer. The relation has no direction, thus
+ * one of the two contracts can declare it.
+ *
+ * - `with`: the other effect, as a text with dots or as keys. It covers each kind under it, as a capability does.
+ * - `apart`: a path in the values of the two documents, for example `["key"]`. The effects commute only when the two
+ *   documents have different plain data there. A part has no plain data, because its result is not known before the run.
+ */
+export interface CommuteRule {
+  readonly with: Cap;
+  readonly apart?: readonly Key[];
+}
+
+/**
  * The static facts that a kind declares for its code (D24). The contract of a kind holds them, and the hook `facts`
  * of a machine can give them for a name under a fallback kind. The facts describe the code of `eval`, and of `step`
  * for a step document.
@@ -428,6 +442,17 @@ export interface Kind extends KindFacts {
    * entry `eval`.
    */
   readonly verbEffects?: VerbEffects;
+  /**
+   * The effects that commute with the effect of this kind (EFFECT.COMMUTE, D298). `stepsCommute` reads it, thus a
+   * schedule can change the order of two such steps. Without this field, each effect keeps its written order. The
+   * kernel does not test the declaration: a wrong one gives a wrong order.
+   */
+  readonly commutes?: readonly CommuteRule[];
+  /**
+   * The parts that the code of a runner runs at the same time, with `all`, in the form of the lazy rules
+   * (EFFECT.CONFLICT, D298). `effectConflicts` reports the effects of such parts that do not commute.
+   */
+  readonly parallel?: readonly LazyRule[];
   /**
    * The value type of the result of the verb `eval`, when it is fixed (TYPE.SYNTH). A check of types gives it to each
    * document of the kind, in the place of the type that the rule of the evaluator synthesizes.
