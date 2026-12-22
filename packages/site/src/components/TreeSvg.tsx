@@ -159,6 +159,7 @@ export default function TreeSvg({ label, stateOf, arrows, onSelect }: TreeSvgPro
           data-state={stateOf(item.id)}
           role={onSelect === undefined ? undefined : "button"}
           tabIndex={onSelect === undefined ? undefined : 0}
+          aria-pressed={onSelect === undefined ? undefined : stateOf(item.id) === "focus"}
           aria-label={onSelect === undefined ? undefined : `Focus on ${item.label}`}
           onClick={() => onSelect?.(item.id)}
           onKeyDown={(event) => keyDown(event, item.id)}

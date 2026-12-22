@@ -27,8 +27,8 @@ describe("the edits of a workflow", () => {
 
   it("refuses a need that makes a cycle", () => {
     const result = setNeed(SAMPLE_WORKFLOW, "build", "release", true);
-    expect(result).toMatchObject({ ok: false });
-    expect(setNeed(SAMPLE_WORKFLOW, "build", "build", true)).toMatchObject({ ok: false });
+    expect(result).toMatchObject({ ok: false, why: "The job release already runs after build. This need makes a cycle." });
+    expect(setNeed(SAMPLE_WORKFLOW, "build", "build", true)).toMatchObject({ ok: false, why: "The job build already runs after build. This need makes a cycle." });
   });
 
   it("renames a job, with its needs and the references to it", () => {
@@ -38,8 +38,8 @@ describe("the edits of a workflow", () => {
     expect(Object.keys(getIn(result.doc, ["value", "jobs"]) as object)).toEqual(["compile", "release"]);
     expect(checkWorkflow(result.doc)).toEqual([]);
     expect(JSON.stringify(result.doc)).not.toContain('"needs","build"');
-    expect(renameJob(SAMPLE_WORKFLOW, "build", "release")).toMatchObject({ ok: false });
-    expect(renameJob(SAMPLE_WORKFLOW, "build", "9x")).toMatchObject({ ok: false });
+    expect(renameJob(SAMPLE_WORKFLOW, "build", "release")).toMatchObject({ ok: false, why: "The workflow has a job release already." });
+    expect(renameJob(SAMPLE_WORKFLOW, "build", "9x")).toMatchObject({ ok: false, why: "A job id has letters, digits, _ and -, and it starts with a letter or _." });
   });
 
   it("adds and moves steps, and the check finds a step that reads a later step", () => {
@@ -188,9 +188,9 @@ describe("the reverse pick of a value of another job", () => {
     const inBuild = ["value", "jobs", "build", "value", "steps", 1, "value", "do", "value", "probe"];
     expect(new Set(outputChoices(doc, inBuild, catalog).map((choice) => choice.job))).toEqual(new Set(["docs"]));
     const cycle = { group: "needs", label: "needs.release.outputs.x", doc: null, job: "release", edits: [{ kind: "need" as const, job: "build", need: "release" }] };
-    expect(takeOutput(doc, inBuild, cycle)).toMatchObject({ ok: false });
+    expect(takeOutput(doc, inBuild, cycle)).toMatchObject({ ok: false, why: "The job release already runs after build. This need makes a cycle." });
     const twice = { ...cycle, edits: [{ kind: "output" as const, job: "build", name: "folder", value: 1 }] };
-    expect(takeOutput(doc, inBuild, twice)).toMatchObject({ ok: false });
+    expect(takeOutput(doc, inBuild, twice)).toMatchObject({ ok: false, why: "The job build already has an output folder." });
   });
 
   it("in the map outputs of the workflow, offers the outputs of each job with no need", () => {

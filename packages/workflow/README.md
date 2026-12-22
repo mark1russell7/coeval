@@ -30,4 +30,36 @@ workflowDependents(set, "b"); // [{ id: "a", outputs: [], whole: false }]
 workflowCallCycles(set); // [{ workflows: ["a", "b"], path: ["a", "b", "a"] }]
 ```
 
+## A formula of another language
+
+A condition, an input or an output can hold a formula of another language, for example Vex. The host gives the language as an engine.
+
+```ts
+import { checkWorkflow, formulaLanguage, vexFormulas, workflowMachine } from "@mark1russell7/workflow";
+import * as vex from "@mark1russell7/vex";
+import { NumDomain } from "@mark1russell7/vex-domains";
+
+const engine = vexFormulas(vex, [NumDomain]);
+const machine = workflowMachine(formulaLanguage(engine)); // for `check`, `prepare` and `run` of the kernel
+const issues = checkWorkflow(doc, { formulas: [engine] });
+```
+
+This condition is true when the total of an order is more than 100:
+
+```json
+{
+  "type": ["formula", "vex"],
+  "value": {
+    "program": { "type": ["ops", "gt"], "value": [{ "type": "ref", "value": ["self", "total"] }, 100] },
+    "inputs": { "total": { "type": "ref", "value": ["names", "steps", "order", "total"] } }
+  }
+}
+```
+
+- The program reads only the values of `inputs`. Each input is an expression of the workflow, so the graph and the checks see each reference.
+- The check gives `formula-program` for a program that the engine refuses. It gives `formula-input` for an input that the document does not give.
+- The result is a JSON value. A list of Vex becomes a JSON list. A value with no JSON form, for example a vector, is an error.
+- A formula cannot read a secret.
+- An engine of your own is an object with `name` and `read(program)`.
+
 The design is in [`docs/WORKFLOW.md`](https://github.com/mark1russell7/coeval/blob/main/docs/WORKFLOW.md).

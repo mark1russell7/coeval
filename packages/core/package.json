@@ -9,6 +9,8 @@
     ".": "./src/index.ts",
     "./layers": "./src/layers.ts",
     "./query": "./src/query.ts",
+    "./reactions": "./src/reactions.ts",
+    "./reactive": "./src/reactive.ts",
     "./versions": "./src/versions.ts",
     "./package.json": "./package.json"
   },
@@ -41,14 +43,19 @@
     "json"
   ],
   "devDependencies": {
+    "@mark1russell7/algebra": "^0.9.18",
     "@mark1russell7/board": "^0.2.0",
     "@mark1russell7/cue": "^2.1.1",
+    "@mark1russell7/quantity": "^0.5.4",
     "@mark1russell7/rigor-bench": "^0.3.34",
     "@mark1russell7/rigor-testkit": "^0.2.14",
     "@mark1russell7/sqlite": "^0.3.12",
     "@opentelemetry/sdk-logs": "^3.1.2",
     "@opentelemetry/sdk-metrics": "^3.1.2",
     "@opentelemetry/sdk-trace": "^3.1.2",
+    "@preact/signals-core": "^1.14.5",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^26.6.4",
     "@vitest/coverage-v8": "^5.0.3",
     "esbuild": "^0.28.2",
@@ -72,6 +79,14 @@
       "./query": {
         "types": "./build/query.d.ts",
         "default": "./build/query.js"
+      },
+      "./reactions": {
+        "types": "./build/reactions.d.ts",
+        "default": "./build/reactions.js"
+      },
+      "./reactive": {
+        "types": "./build/reactive.d.ts",
+        "default": "./build/reactive.js"
       },
       "./versions": {
         "types": "./build/versions.d.ts",

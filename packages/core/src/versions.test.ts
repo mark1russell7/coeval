@@ -18,6 +18,7 @@ import {
   versionProblems,
 } from "./versions.ts";
 import { type Change, type Doc, docArb, records, stepsOf } from "./versions.test-support.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 describe("the laws of the versions", () => {
   it("[VER.REPLAY] the replay of the diffs gives each document, for the versions in any order", () => {
@@ -29,12 +30,12 @@ describe("the laws of the versions", () => {
           docs.forEach((doc, n) => expect(replayAt(records, shuffled, n + 1)).toEqual(ok(doc)));
         },
       ),
-      { seed: 20261207, numRuns: 200 },
+      { seed: seedAt(20261207), numRuns: scaled(200) },
     );
   });
 
   it("[VER.KEEP-ALL] a decide that keeps each change is the apply of the changes", () => {
-    const inputs = fc.sample(fc.tuple(docArb, docArb), { seed: 1207, numRuns: 150 });
+    const inputs = fc.sample(fc.tuple(docArb, docArb), { seed: seedAt(1207), numRuns: scaled(150) });
     const viaDecide = ([now, target]: readonly [Doc, Doc]) => {
       const changes = records.diff(now, target);
       const decision = decide(records, { version: 1, doc: now }, { base: 1, changes }, changes.keys());
@@ -58,7 +59,7 @@ describe("the laws of the versions", () => {
         expect(decision.value.changes).toEqual([]);
         expect(decision.value.decisions).toEqual(changes.map(() => "dropped"));
       }),
-      { seed: 7, numRuns: 150 },
+      { seed: seedAt(7), numRuns: scaled(150) },
     );
   });
 
@@ -67,7 +68,7 @@ describe("the laws of the versions", () => {
       fc.property(docArb, (doc) => {
         expect(replayAt(records, [{ version: 1, changes: firstChanges(records, doc) }], 1)).toEqual(ok(doc));
       }),
-      { seed: 12, numRuns: 100 },
+      { seed: seedAt(12), numRuns: scaled(100) },
     );
   });
 });

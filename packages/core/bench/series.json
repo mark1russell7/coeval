@@ -1,0 +1,29 @@
+{
+ "runs": {"42482539216":1,"42485301952":1,"42490496910":1,"42495930539":1,"42497813376":1,"42500813970":1,"42509568730":1,"42522273518":1,"42525048500":1,"42527185752":1,"42532415146":1,"42533594513":1,"42537326993":1,"42546162429":1,"42547817480":1,"42570656717":1,"42570687199":1,"42570702577":1,"42576611315":1,"42599216964":1,"42599256776":1,"42603557269":1,"42605996834":1,"42610407029":1,"42610606596":1,"42618911767":1,"42618983060":1,"42619274027":1,"42631981009":1,"42642151066":1,"42652453189":1,"42652794716":1,"42663749309":1,"42664097994":1,"42683254750":1,"42688070020":1,"42688223734":1,"42692745216":1,"42699341280":1,"43034467446":1,"43034606713":1,"43034659454":1,"43038982874":1,"43129983589":1,"43322755938":37,"43580507859":1,"43683074064":1,"43735542780":1,"43783224822":1,"43828894884":1,"43828942006":1,"43834051956":1,"43843566071":1,"43843802994":1,"43858165971":1,"43934010101":1,"43934441463":1,"43934500554":1,"43941021356":1,"43941089708":1,"43945919153":1,"43947510096":1,"43970055480":1,"43981933794":1,"44000429459":1,"44007611954":1,"44020391797":1,"44025450159":1,"44025501989":1,"44163395603":1,"44227010612":1,"44236610240":1,"44253769665":1,"44253841513":1,"44422408822":1,"44437439690":1,"44941477383":1,"44943907527":1,"44996319379":1,"45020623401":1,"45023183180":1,"45106560454":1,"45333775846":1,"45342064971":1,"45347959156":1,"45355447492":1,"45364112468":1,"45413623212":1,"45609279947":1,"45615798663":1,"45709727478":1,"45749648135":1,"45764706527":1,"45853766415":1,"45853997797":1,"45854026964":1,"45918984933":1,"46196810911":1,"46198028380":1,"46208427481":1,"46473278767":1,"46758982352":1,"46859076153":1,"47044039093":1,"47766456261":1,"47766457090":1,"47768779933":1,"47771684194":1,"47773689614":1,"47858171176":1,"48971265864":1,"49071802542":1,"50003860266":1,"50003941908":1,"50026742238":1,"50443285342":1,"50544797330":1,"50593715063":1,"50901896701":1,"50904786472":1,"50920183643":1},
+ "rows": [
+  {"rule":"hold","rounds":12,"multiple":0,"units":157,"blocked":2,"blind":37,"cases":2512,"slowerCases":2,"unreadCases":1681},
+  {"rule":"gate","rounds":12,"multiple":0,"units":157,"blocked":0,"blind":117,"cases":2512,"slowerCases":0,"unreadCases":2465},
+  {"rule":"hold","rounds":12,"multiple":1,"units":157,"blocked":156,"blind":1,"cases":2512,"slowerCases":1218,"unreadCases":1287},
+  {"rule":"gate","rounds":12,"multiple":1,"units":157,"blocked":0,"blind":157,"cases":2512,"slowerCases":0,"unreadCases":2512},
+  {"rule":"hold","rounds":12,"multiple":1.5,"units":157,"blocked":156,"blind":1,"cases":2512,"slowerCases":1795,"unreadCases":717},
+  {"rule":"gate","rounds":12,"multiple":1.5,"units":157,"blocked":2,"blind":155,"cases":2512,"slowerCases":2,"unreadCases":2510},
+  {"rule":"hold","rounds":12,"multiple":2,"units":157,"blocked":156,"blind":1,"cases":2512,"slowerCases":2105,"unreadCases":407},
+  {"rule":"gate","rounds":12,"multiple":2,"units":157,"blocked":32,"blind":125,"cases":2512,"slowerCases":38,"unreadCases":2474},
+  {"rule":"hold","rounds":24,"multiple":0,"units":37,"blocked":0,"blind":2,"cases":592,"slowerCases":0,"unreadCases":282},
+  {"rule":"gate","rounds":24,"multiple":0,"units":37,"blocked":0,"blind":6,"cases":592,"slowerCases":0,"unreadCases":464},
+  {"rule":"hold","rounds":24,"multiple":1,"units":37,"blocked":37,"blind":0,"cases":592,"slowerCases":396,"unreadCases":195},
+  {"rule":"gate","rounds":24,"multiple":1,"units":37,"blocked":0,"blind":37,"cases":592,"slowerCases":0,"unreadCases":592},
+  {"rule":"hold","rounds":24,"multiple":1.5,"units":37,"blocked":37,"blind":0,"cases":592,"slowerCases":518,"unreadCases":74},
+  {"rule":"gate","rounds":24,"multiple":1.5,"units":37,"blocked":10,"blind":27,"cases":592,"slowerCases":11,"unreadCases":581},
+  {"rule":"hold","rounds":24,"multiple":2,"units":37,"blocked":37,"blind":0,"cases":592,"slowerCases":559,"unreadCases":33},
+  {"rule":"gate","rounds":24,"multiple":2,"units":37,"blocked":31,"blind":6,"cases":592,"slowerCases":113,"unreadCases":479},
+  {"rule":"hold","rounds":48,"multiple":0,"units":37,"blocked":0,"blind":0,"cases":592,"slowerCases":0,"unreadCases":112},
+  {"rule":"gate","rounds":48,"multiple":0,"units":37,"blocked":0,"blind":0,"cases":592,"slowerCases":0,"unreadCases":248},
+  {"rule":"hold","rounds":48,"multiple":1,"units":37,"blocked":37,"blind":0,"cases":592,"slowerCases":507,"unreadCases":85},
+  {"rule":"gate","rounds":48,"multiple":1,"units":37,"blocked":0,"blind":37,"cases":592,"slowerCases":0,"unreadCases":592},
+  {"rule":"hold","rounds":48,"multiple":1.5,"units":37,"blocked":37,"blind":0,"cases":592,"slowerCases":566,"unreadCases":26},
+  {"rule":"gate","rounds":48,"multiple":1.5,"units":37,"blocked":20,"blind":17,"cases":592,"slowerCases":70,"unreadCases":522},
+  {"rule":"hold","rounds":48,"multiple":2,"units":37,"blocked":37,"blind":0,"cases":592,"slowerCases":571,"unreadCases":21},
+  {"rule":"gate","rounds":48,"multiple":2,"units":37,"blocked":36,"blind":1,"cases":592,"slowerCases":323,"unreadCases":269}
+ ]
+}

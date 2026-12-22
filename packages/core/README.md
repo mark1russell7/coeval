@@ -37,7 +37,8 @@ A plan evaluates many times without a trace. `evaluate(machine, doc)` gives the 
 | Errors | `Result`, `EvalError`, `Failure`, `failures` | An error value has a code, a reason, a place and a cause. An evaluation does not throw |
 | The static kit | `walk`, `refsOf`, `mapRefs`, `mapDocs`, `check`, `CheckOptions`, `checkWorld`, `WorldIssue`, `WorldOptions` | The documents of a document in linear time, its free references, and its problems before a run, each with its place and its JSON path. A check narrows the capabilities as a run does, and it asks the hook `permits` of the machine. The hook `known` of a machine names the unknown operations. The option `verb` of `check` checks the evaluators and the declared effects of another verb. The option `types` also checks the value types. The option `run` finds a runner that can wait under a parent that cannot wait. `checkWorld` finds each kind without an evaluator for a verb of the language, before a document exists. Its option `types` also finds each bad value type of the machine |
 | The steps of a language | `stepLadder`, `stepOf`, `checkStep`, `isStep`, `stepRank`, `StepLadder`, `StepWalk`, `StepNeed`, `StepReason`, `StepRefusal`, `StepKey` | A ladder of steps as data: each construct of a language needs a step. `stepOf` gives the lowest step of a document with the first node that needs it. `checkStep` refuses a document above the highest step of the host, and the refusal names the needed step (D116) |
-| The effects | `effectsOf`, `checkLatent`, `EffectsOptions` | The effects of a document that can reach the host: the declared effects, without the effects that a mask or a rule `only` removes. A host can grant exactly these capabilities. `checkLatent` compares the latent effects that a procedure declares with its body (D27) |
+| The effects | `effectsOf`, `checkLatent`, `checkProcedure`, `EffectsOptions`, `ProcedureOptions` | The effects of a document that can reach the host: the declared effects, without the effects that a mask or a rule `only` removes. A host can grant exactly these capabilities. `checkLatent` compares the latent effects that a procedure declares with its body (D27). `checkProcedure` also compares the types of its input and of its result (D340) |
+| The order of steps | `stepsOf`, `dataEdges`, `effectEdges`, `isAllowedOrder`, `layers`, `stepsCommute`, `effectsCommute`, `effectConflicts`, `CommuteRule`, `EffectUse`, `EffectConflict` | The steps of a document as a graph. The field `commutes` of a contract declares which effects commute, thus such steps can change places. `effectConflicts` finds the parts that run at the same time and whose effects do not commute (D298) |
 | The static facts | `factsOf`, `DocFacts`, `StaticRead`, `FactsOptions`, `KindFacts`, `LazyRule` | The reads of a document with a mark for each read under a lazy part, its side, its effects and the marks `pure` and `volatile`. The contracts and the hook `facts` of a machine declare them (D24). The option `verb` names the verb |
 | Trees | `STD_WORLD` (`panel`, `box`), `nearestWalker`, `treeNodeEvaluator` | The decorated tree: each field of a node is an attribute that evaluates on demand, one time in an evaluation. A sibling is a path through the parent, and a cycle gives `#CYCLE!` with its chain. A cycle of `circular` attributes evaluates to a fixed point. A host can keep the memo cells of the attributes between evaluations, by the key of each node in its scope |
 | The formula kit | `formulaMachine`, `FormulaProfile`, `formulaKnown`, `formulaFacts`, `STD_OPS` | The shared constructs `lit`, `ref`, `record`, `list`, `let`, `fn`, `call`, `if`, `and`, `or`, and the namespaces `ops` and `ext`. A profile gives the rules of a language, for example how the errors of two parts combine. A language extends the kit through the merge. An address gives a thing, not its value |
@@ -50,11 +51,11 @@ A plan evaluates many times without a trace. `evaluate(machine, doc)` gives the 
 | Early cutoff | `sameResult` | A safe equality of two results for a schedule. Plain JSON compares by structure, and each other object only as itself. Two errors need the same code, reason and place |
 | Reads | `verifyReads`, `printReads`, `Read`, `ReadsCheck`, `VerifyOptions`, `PrintOptions`, `ReadPrints` | The option `reads` of an evaluation records each path that it resolves, with what the path reached. `verifyReads` resolves each free read again in a new context, and it tells if the old result stays valid (D26). The prints of `printReads` find a value that changed in place (D112) |
 | Durability | `durable`, `Durable`, `DurableOptions`, `DurableCounts`, `Epochs` | A cache of plans, facts and results with one epoch for the structure and one for the data. A change of data compiles nothing. A pure document verifies its reads, and another document evaluates again (D30) |
-| Schedules | `schedule`, `Schedule`, `ScheduleOptions`, `ScheduleCounts`, `NodeRunOptions`, `edgesOf`, `NodeEdge`, `NodeInfo`, `checkCycles`, `CycleIssue` | A graph of named nodes under the root `world`: the edges from the static reads, the side of each node, and an evaluation on demand through `durable`. Each node of a cycle gives `#CYCLE!`, and a node on the run side is a sink (D31). A demand of the host first demands the nodes of its eager edges, deepest first, thus a long chain gives no `#DEPTH!` (D33). `checkCycles` gives the certain cycles as issues before a run (D131) |
+| Schedules | `schedule`, `Schedule`, `ScheduleOptions`, `ScheduleCounts`, `NodeRunOptions`, `edgesOf`, `NodeEdge`, `NodeInfo`, `checkCycles`, `CycleIssue` | A graph of named nodes under the root `world`: the edges from the static reads, the side of each node, and an evaluation on demand through `durable`. Each node of a cycle gives `#CYCLE!`, and a node on the run side is a sink (D31). A demand of the host first demands the nodes of its eager edges, deepest first, thus a long chain gives no `#DEPTH!` (D33). `checkCycles` gives the certain cycles as issues before a run (D131). With the option `dataEdges`, the graph also has an edge for each reference in the data of the host and in a literal, thus a cycle through data shows before a run (D289) |
 | The analysis of a graph | `components`, `heights`, `nodeLayers`, `necessary`, `cycles`, `NodeGraph`, `GraphNode`, `GraphEdge`, `GraphCycle`, `GraphOptions` | The strongly connected components, the heights of a push schedule, the layers of independent nodes, the nodes that an observer needs, and the certain and the possible cycles. Each function has its own stack, thus a chain of 100000 nodes does not overflow. The graph of a schedule is such a graph (D33) |
 | Types | `ValueType`, `Domain`, `fits`, `member`, `typeIssues`, `join`, `typeText`, `STD_DOMAINS`, `extendDomain`, `DomainExtension` | Value types as JSON terms, for the checks of types. A language adds its base types as domains of its machine, each with a membership test, parents and the types of its steps. `unknown` fits each type, and each type fits it. `join` gives one type for two types, and `typeText` gives the text of a type. `extendDomain` adds parents or steps to a domain of another language through the merge |
-| The check of types | `typeCheck`, `Typing`, `Typed`, `TypeRule`, `TypeInput`, `PartType`, `TypeProblem`, `Declared`, `Signature` | A check that synthesizes the type of each document and checks it against the type that its position needs. The type rule of an evaluator, the signatures of a formula profile, and `result` and `expect` of a contract give the types. A wrong type gives the static issue `#TYPE!`, and an evaluation does not change |
-| The types of the roots | `RootTypes`, `CAPS_TYPE`, `typeFromSchema`, `typeFromSamples`, `TypeReading`, `SampleOptions` | The host gives the types of its names and of the roots in the option `rootTypes`. A reference then gets the type that its path reaches, and a missing field of a closed record gives `#TYPE!`. A host makes such a type from a JSON Schema or from sample values |
+| The check of types | `typeCheck`, `Typing`, `Typed`, `TypeRule`, `TypeInput`, `PartType`, `TypeProblem`, `Declared`, `Signature` | A check that synthesizes the type of each document and checks it against the type that its position needs. The type rule of an evaluator or a runner, the signatures of a formula profile, and `input`, `result` and `expect` of a contract give the types. A wrong type gives the static issue `#TYPE!`, and an evaluation does not change |
+| The types of the roots | `RootTypes`, `PathTypes`, `CAPS_TYPE`, `typeFromSchema`, `typeFromSamples`, `TypeReading`, `SampleOptions` | The host gives the types of its names and of the roots in the option `rootTypes`. A reference then gets the type that its path reaches, and a missing field of a closed record gives `#TYPE!`. A host makes such a type from a JSON Schema or from sample values. For a large store, the type of `world` is a function that gives the types of paths on demand (D286). In a node of the tree, a formula knows the types of the other parts of the node (D287) |
 
 Each rule has an ID in [`docs/SPEC.md`](https://github.com/mark1russell7/coeval/blob/main/docs/SPEC.md), and each ID has a test. [The site](https://mark1russell7.github.io/coeval/) explains each idea with a live diagram.
 
@@ -115,6 +116,7 @@ for (const name of Object.keys(machine.evaluators)) {
 - A runner that uses `all` runs in up to six orders of its waits. A result that changes with the order is a finding of the check `parallel`. Its reason names the two orders and the two results.
 - A walker gets the checks `result`, `local`, `ladder`, `hops`, `typed` and `C4`. The option `things` adds things before the step. The code of a `deref` gets `result`, `local` and `has`.
 - The checks `typed` and `result` also call the functions of a formula profile. An operation keeps its signatures, and an extension keeps its entry in `extTypes`.
+- A parameter of a signature with no member gives the finding `samples`. Give a member in the option `results`, or in the list `samples` of its domain.
 
 `codecLaws` examines the codec of one domain. Start it in a test for each domain with a codec. An empty list means that each member keeps each law.
 
@@ -206,6 +208,91 @@ A join with a finding gives no layers. Each finding has the field `from`, with t
 | `joinSetting` | For `join` of an add-on: the one value of a setting of the whole layer. A different value in a fragment is a fault |
 | `RecordsJoin`, `RecordTwice`, `SettingJoin` | The results of the two tools |
 | `RecordsJoinOptions` | The options `equal` and `text` of `joinRecords`: a record that is equal to the first record of its key joins it, and the message of a fault gives the records |
+
+## Reactions
+
+The entry `@mark1russell7/coeval/reactions` connects the events of a host to the runs of a schedule (D288).
+
+- An event starts one run of the document of each reaction to its kind. The document reads the event from the root `event`.
+- A change of data starts no run and repeats no run.
+- An event with an `id` starts each reaction at most one time. The same event again gives the kept answers.
+- The kit keeps the answers in memory. Give the option `keep`, or call `forget`, in a program that runs for a long time.
+
+```ts
+import { STD_MACHINE, context, schedule } from "@mark1russell7/coeval";
+import { reactions } from "@mark1russell7/coeval/reactions";
+
+const nodes = schedule(STD_MACHINE, { context: context({ caps: ["log"] }) });
+nodes.set("total", { type: "number", value: 12 });
+nodes.set("report", { type: "log", value: [{ type: "ref", value: ["world", "total"] }] });
+
+const kit = reactions(nodes, { perform: (effect) => send(effect.payload) });
+kit.set("report orders", { on: "order.saved", run: "report" });
+await kit.emit({ kind: "order.saved", id: "order 7" }); // it sends 12
+await kit.emit({ kind: "order.saved", id: "order 7" }); // it sends nothing, and it gives the same answer
+```
+
+| Name | What it does |
+| --- | --- |
+| `reactions`, `Reactions`, `ReactionsOptions`, `ReactionTarget` | The kit of a schedule: `set`, `remove`, `emit`, `forget` and the counts of its work |
+| `Reaction`, `ReactionEvent`, `ReactionRun`, `EmitOptions`, `ReactionCounts` | A reaction and an event as data, and the answer of a reaction |
+| `agreeReactions`, `ReactionEngine`, `AgreeReactionsOptions`, `ReactionAgreement` | A harness that compares the reactions of an engine with fresh runs |
+| `REACTION_SPAN`, `REACTION_DURATION`, `REACTION_REPEATS`, `REACTION_FAILURE_EVENT`, `REACTION_ATTRIBUTES` | The names of the telemetry of a run |
+
+## Reactive schedules
+
+The entry `@mark1russell7/coeval/reactive` has schedules on signals. They have the functions and the meaning of `schedule` (D295).
+
+- `pushPullSchedule` marks the readers of a change, and a read then visits only marked nodes. Use it for a view that reads many clean nodes.
+- `pushSchedule` adds `observe` and `flush` (D296). A flush evaluates the changed nodes from the lowest height up, and it gives each listener its new result.
+- The option `signals` takes a library of signals. The default is `versionedSignals()`, the small library of the kernel.
+- A signal of that library inside a value of the host is a read of the node. Call `changeSignals` after a change of such a signal.
+- Each operation with work gives a span and a point through `@opentelemetry/api`.
+
+```ts
+import { STD_MACHINE } from "@mark1russell7/coeval";
+import { pushPullSchedule, pushSchedule } from "@mark1russell7/coeval/reactive";
+
+const cells = pushPullSchedule(STD_MACHINE);
+cells.set("price", { type: "number", value: 20 });
+cells.set("total", { type: "add", value: [{ type: "ref", value: ["world", "price"] }, 5] });
+cells.read("total"); // => { ok: true, value: 25 }
+cells.set("price", { type: "number", value: 30 });
+cells.read("total"); // => { ok: true, value: 35 }
+
+const shown = pushSchedule(STD_MACHINE);
+shown.observe("price", (result) => console.log(result));
+shown.set("price", { type: "number", value: 20 });
+shown.flush(); // The listener gets { ok: true, value: 20 }.
+```
+
+An adapter to a library of signals is a few lines. The tests examine this adapter to `@preact/signals-core` with `agreeSchedule` (D297):
+
+```ts
+import { computed, signal, untracked } from "@preact/signals-core";
+import type { SignalLibrary } from "@mark1russell7/coeval/reactive";
+
+const preact: SignalLibrary = {
+  signal(first) {
+    const held = signal(first);
+    return { get: () => held.value, set: (next) => void (held.value = next) };
+  },
+  computed(code) {
+    const held = computed(code);
+    return { get: () => held.value };
+  },
+  untracked,
+};
+const cells = pushPullSchedule(STD_MACHINE, { signals: preact });
+```
+
+| Name | What it is |
+| --- | --- |
+| `pushPullSchedule`, `ReactiveOptions`, `ReactiveSchedule` | The schedule with dirty marks and a demand |
+| `pushSchedule`, `PushSchedule`, `NodeListener` | The schedule with observers and a flush |
+| `SignalLibrary`, `ReadableSignal`, `WritableSignal` | The port to a library of signals |
+| `versionedSignals` | The library of the kernel |
+| `SCHEDULE_ATTRIBUTES`, `SCHEDULE_DURATION`, `SCHEDULE_FAILURE_EVENT`, `SCHEDULE_OVERFLOW_EVENT` | The names of the telemetry |
 
 ## Versions and proposals
 

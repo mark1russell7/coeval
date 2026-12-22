@@ -26,6 +26,7 @@ import {
   formulaKinds,
   formulaMachine,
   generate,
+  isClosure,
   lookupKind,
   mergeMachines,
   mergeWorlds,
@@ -35,6 +36,7 @@ import {
   typesOf,
 } from "./index.ts";
 import { kindAt } from "./world.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
  * The composition checklist (R6 P1, K34). Each test is one mode of composition from Erdweg, Giarrusso and Rendel
@@ -70,7 +72,8 @@ const isNumber = (value: unknown): value is number => typeof value === "number";
 
 /* The base: the formula kit with two operations. Each composition below uses this one machine. */
 
-const PROFILE = { ops: { add: (a: number, b: number) => a + b, mul: (a: number, b: number) => a * b } };
+// The text of a closure is the source of its host function, which differs between the tiers. Thus add does not read one.
+const PROFILE = { ops: { add: (a: number, b: number) => (isClosure(a) || isClosure(b) ? Number.NaN : a + b), mul: (a: number, b: number) => a * b } };
 const BASE: Machine = formulaMachine(PROFILE);
 const DEFINITIONS = formulaDefinitions(PROFILE);
 const OP_KIND = (formulaKinds()["ops"] as Namespace).fallback as Kind;
@@ -137,10 +140,10 @@ function agreesOn(machine: Machine, docs: readonly Json[], options: AgreeOptions
 }
 
 /** This function generates documents for a machine, and gives the number that evaluate to a value. Each one must agree. */
-function agreesOnGenerated(machine: Machine, options: Omit<GenerateOptions, "seed">, agreeOptions: AgreeOptions, count = 200): number {
+function agreesOnGenerated(machine: Machine, options: Omit<GenerateOptions, "seed">, agreeOptions: AgreeOptions, count = scaled(200)): number {
   let values = 0;
   for (let seed = 0; seed < count; seed += 1) {
-    const item = generate(machine.world, { ...options, seed });
+    const item = generate(machine.world, { ...options, seed: seedAt(seed) });
     const outcome = agree(machine, item, HOST, agreeOptions);
     expect(outcome.ok ? "agrees" : `${outcome.tier}: ${outcome.reason}`, `seed ${seed}`).toBe("agrees");
     if (outcome.ok && outcome.result.ok) values += 1;

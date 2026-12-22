@@ -1,9 +1,10 @@
+import { seedsFrom } from "@mark1russell7/rigor-generators";
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { type WorkflowOfSet, procedureOfWorkflow, workflowCallCycles, workflowDependents } from "./index.ts";
 
-/** The seed of the property tests. It is fixed, thus each run makes the same sets. */
-const SEED = 53;
+/** The seed of the property tests: `COEVAL_SEED`, or a fixed seed. Thus each local run makes the same sets, and each night makes new ones. */
+const [SEED = 53] = seedsFrom(process.env["COEVAL_SEED"], [53]);
 
 const ref = (...path: readonly unknown[]) => ({ type: "ref", value: ["names", ...path] });
 const call = (id: string, value: Readonly<Record<string, unknown>> = {}) => ({ type: ["procedure", "workflow", "team", id], value });

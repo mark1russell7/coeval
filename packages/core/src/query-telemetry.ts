@@ -10,9 +10,7 @@
  */
 
 import { context, logs, metrics, SeverityNumber, SpanStatusCode, trace, type Attributes, type Histogram, type MeterProvider } from "@opentelemetry/api";
-
-/** The name of the tracer, the meter and the logger of the entry. */
-const SCOPE = "@mark1russell7/coeval";
+import { SCOPE, errorType, now } from "./telemetry.ts";
 
 /** The name of the span of one evaluation. */
 export const QUERY_SPAN = "coeval.query.evaluate";
@@ -86,7 +84,7 @@ export function evaluationSpan(): EvaluationSpan {
       span.end();
     },
     fail: (error) => {
-      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: error instanceof Error ? error.name : "_OTHER" });
+      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: errorType(error) });
       span.setStatus({ code: SpanStatusCode.ERROR });
       span.end();
     },
@@ -115,7 +113,7 @@ export function compileSpan(): CompileSpan {
       span.end();
     },
     fail: (error) => {
-      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: error instanceof Error ? error.name : "_OTHER" });
+      span.setAttributes({ [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: errorType(error) });
       span.setStatus({ code: SpanStatusCode.ERROR });
       span.end();
     },
@@ -139,9 +137,6 @@ function namesDuration(): Histogram {
   }
   return histogram;
 }
-
-/** This function gives the time in milliseconds from the clock of the host. */
-const now = (): number => (globalThis as { performance?: { now(): number } }).performance?.now() ?? Date.now();
 
 /** The facts of an operation between names and ids. An operation with problems has the count 0 for each. */
 interface NamesFacts {
@@ -167,7 +162,7 @@ export function observeNames<T>(operation: QueryNameOperation, run: () => T, fac
     span.setAttributes({ ...point, [QUERY_ATTRIBUTES.tables]: tables, [QUERY_ATTRIBUTES.steps]: steps });
     return value;
   } catch (error) {
-    const type = error instanceof Error ? error.name : "_OTHER";
+    const type = errorType(error);
     point = { ...point, [QUERY_ATTRIBUTES.outcome]: "error", [QUERY_ATTRIBUTES.error]: type };
     span.setAttributes(point);
     span.setStatus({ code: SpanStatusCode.ERROR });

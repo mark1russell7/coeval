@@ -1,4 +1,6 @@
 export {
+  type CloseOptions,
+  type CloseReport,
   type AccessAnswer,
   type AccessRequest,
   type ProcedureCall,
@@ -7,6 +9,7 @@ export {
   type RecoverOptions,
   type RecoverReport,
   type RunResult,
+  type SettleRequest,
   type RunBudget,
   type RunnerLimits,
   type RunnerOptions,
@@ -55,5 +58,8 @@ export {
 } from "./blobs.ts";
 export { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 export { WORKFLOW_CALL_ATTRIBUTES, WORKFLOW_CALL_DURATION, WORKFLOW_CALL_FAILURE_EVENT, WORKFLOW_CALL_SPAN, type WorkflowCallOutcome } from "./call-telemetry.ts";
-export { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, memoryStore } from "./record.ts";
+export { LEASE_ATTRIBUTES, LEASE_EVENTS, type LeaseEvent } from "./lease-telemetry.ts";
+export { type RunDoubt, doubtsOf } from "./doubt.ts";
+export { RECONCILE_ANSWERS, RECONCILE_ATTRIBUTES, type ReconcileKind, type ReconcileMoment } from "./doubt-telemetry.ts";
+export { type EndEntry, type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, RunMoved, RunnerClosed, endOf, isOpenRun, memoryStore } from "./record.ts";
 export { WORKFLOW_ATTRIBUTES, WORKFLOW_SPANS } from "./telemetry.ts";
