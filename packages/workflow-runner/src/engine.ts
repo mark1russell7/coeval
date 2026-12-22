@@ -4,7 +4,7 @@ import { readRecord } from "@mark1russell7/optional/read";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
-import { type ProcedureInfo, checkWorkflow, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
+import { type FormulaEngine, type ProcedureInfo, checkWorkflow, formulaLanguage, inputProblems, inputTargets, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts";
 import { type Outcome, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld } from "./record.ts";
@@ -226,8 +226,14 @@ export interface RunnerOptions {
   readonly clock: Clock;
   /** The wall time of the record, in milliseconds. The default is `Date.now`. A due time of a retry uses it. */
   readonly wall?: () => number;
-  /** The machine of the documents. The default is `workflowMachine()`. */
+  /** The machine of the documents. The default is `workflowMachine()` with the engines of `formulas`. */
   readonly machine?: Machine;
+  /**
+   * The engines of the formulas in the conditions, the inputs and the outputs, for example `vexFormulas(vex, domains)`
+   * (D322). The check before a run reads each program with its engine. A machine of the caller must have `formulaLanguage`
+   * with the same engines.
+   */
+  readonly formulas?: readonly FormulaEngine[];
   /** The namespaces of calls, besides `procedure`. */
   readonly callNamespaces?: readonly string[];
   /** The limits. */
@@ -499,12 +505,12 @@ export type TriggerInputs = { readonly ok: true; readonly inputs: Readonly<Recor
  * @param doc - The workflow document.
  * @param triggerId - The id of the trigger, as `triggersOf` of the workflow package gives it.
  * @param event - The event of the source.
- * @param options - The machine of the runner. The default is `workflowMachine()`.
+ * @param options - The machine and the engines of the formulas of the runner. The default is `workflowMachine()`.
  */
-export async function triggerInputs(doc: unknown, triggerId: string, event: TriggerEvent, options: { readonly machine?: Machine } = {}): Promise<TriggerInputs> {
+export async function triggerInputs(doc: unknown, triggerId: string, event: TriggerEvent, options: { readonly machine?: Machine; readonly formulas?: readonly FormulaEngine[] } = {}): Promise<TriggerInputs> {
   const trigger = triggersOf(doc).find((one) => one.id === triggerId);
   if (trigger === undefined) return { ok: false, why: `The workflow has no trigger ${triggerId}.` };
-  const machine = options.machine ?? workflowMachine();
+  const machine = machineOf(options);
   const value = eventValueOf(event);
   const inputs: Record<string, unknown> = {};
   for (const [key, expr] of Object.entries(trigger.inputs)) {
@@ -519,6 +525,11 @@ export async function triggerInputs(doc: unknown, triggerId: string, event: Trig
     inputs[key] = ran.result.value;
   }
   return { ok: true, inputs };
+}
+
+/** This function gives the machine of a runner: the machine of the caller, or the machine of the workflow with the engines of the formulas. */
+function machineOf({ machine, formulas = [] }: Pick<RunnerOptions, "machine" | "formulas">): Machine {
+  return machine ?? (formulas.length === 0 ? workflowMachine() : workflowMachine(formulaLanguage(...formulas)));
 }
 
 /** The default value of each input of a document that has one. */
@@ -639,7 +650,7 @@ const CARRY_BYTES = 10_000;
  * @returns The runner.
  */
 export function workflowRunner(options: RunnerOptions): WorkflowRunner {
-  const machine = options.machine ?? workflowMachine();
+  const machine = machineOf(options);
   const given: Required<RunnerLimits> = { ...DEFAULT_LIMITS, ...options.limits };
   const limits: Required<RunnerLimits> = { ...given, releaseWait: options.limits?.releaseWait ?? given.lease };
   const wall = options.wall ?? Date.now;
@@ -1152,7 +1163,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     /** The checks before the first effect: the document, the owner and the trigger. */
     private async precheck(): Promise<RunResult | undefined> {
       const problems = [
-        ...checkWorkflow(this.doc, { machine, procedures: options.procedures, callNamespaces: options.callNamespaces ?? [], maxTries: limits.tries, maxPasses: limits.repeatPasses })
+        ...checkWorkflow(this.doc, { machine, formulas: options.formulas ?? [], procedures: options.procedures, callNamespaces: options.callNamespaces ?? [], maxTries: limits.tries, maxPasses: limits.repeatPasses })
           .filter((issue) => issue.level === "error")
           .map((issue) => `${issue.code}: ${issue.message}`),
         ...runnerProblems(this.doc, options.workflow !== undefined),

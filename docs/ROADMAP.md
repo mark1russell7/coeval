@@ -443,7 +443,8 @@ A workflow is a document of a language of coeval: its triggers, its jobs, its st
 | W12 | The builder: board ids from the job ids, a source position for a new null, and `highways` loaded only when the diagram shows | done (2026-12-07, D253) | W3 |
 | W13 | The builder as an entry that mounts in each page. A host keeps its workflows in its store and runs them with W4 | done (2026-12-05, D226) | W3, W4 |
 | W14 | A general mode of the builder: a step picks a procedure from the live catalog, and its inputs come from its schema. The YAML becomes one view | done (2026-12-05, D226) | W3, W4 |
-| W15 | Vex formulas in steps, conditions and inputs | later | W14 |
+| W15 | Vex formulas in steps, conditions and inputs | in progress (D322: the kind `formula` in each expression, the engine `vexFormulas`, the checks and the option `formulas` of the runner. The edit of a formula in the builder is W62) | W14 |
+| W62 | The builder edits a formula: its inputs as fields, and its program as the text of its language with the errors of the engine | later | W15 |
 | W16 | A sample workflow: search cited sources with BM25, ask a language model, cite each source. No embedding step | done (2026-12-07, D243: the starter "Answer from your documents" calls `text.load`, `text.search` and `llm.complete`, and the builder shows it) | W4, W14 |
 | W17 | Loops: a step that repeats until a condition, and a job that starts again. A decision with a critic comes first | in progress (D254: the field `repeat` of a step, with `until`, `passes`, `every`, `within` and `carry`. A job repeat is W49) | W4 |
 | W48 | The builder edits the field `repeat` of a step and shows the error `github-repeat` during an edit. The run view shows each pass | later | W17 |

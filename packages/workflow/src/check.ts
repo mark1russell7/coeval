@@ -5,6 +5,7 @@ import { type StartEntry, startKeyOf } from "./starts.ts";
 import { inputProblems, knownInputs } from "./input-schema.ts";
 import { type FieldKind, type ValueType, inputTargets, outputOfStep, typeAtPath, typeFits, typeLabel, typeOfInput, workspaceDefaultOf } from "./catalog.ts";
 import { outputTypeTable } from "./values.ts";
+import { type FormulaEngine, formulaInputs, formulaLanguage, formulaProblems, isFormula } from "./formula.ts";
 
 /** This function gives the value of a literal document, or undefined for an expression that only the run knows. */
 const literalOf = (doc: unknown): { readonly value: unknown } | undefined => (isEnvelope(doc) ? (doc.type === "lit" ? { value: doc.value } : undefined) : { value: doc });
@@ -63,8 +64,13 @@ export interface ProcedureInfo {
 
 /** The options of `checkWorkflow`. */
 export interface WorkflowCheckOptions {
-  /** The machine. The default is `workflowMachine()`. An add-on gives the machine with its language. */
+  /** The machine. The default is `workflowMachine()` with the engines of `formulas`. An add-on gives the machine with its language. */
   readonly machine?: Machine;
+  /**
+   * The engines of the formulas (D322). The check reads each program with its engine, and it gives the errors
+   * `formula-program` and `formula-input`. A machine of the caller must have `formulaLanguage` with the same engines.
+   */
+  readonly formulas?: readonly FormulaEngine[];
   /** The grant check. Without it, the check finds no grant problem. */
   readonly access?: Access;
   /** The procedures that a step can call, by the path with dots, for example `git.clone`. Without it, each path is known. */
@@ -236,9 +242,13 @@ export function scopeAt(doc: unknown, at: readonly Key[]): WorkflowScope | undef
   return undefined;
 }
 
-/** This function gives the reference paths in a document: each envelope `ref` and its path. */
+/**
+ * This function gives the reference paths in a document: each envelope `ref` and its path. The program of a formula is data
+ * of another language, so a reference in it is not a reference of the workflow. The inputs of the formula are.
+ */
 export function refsIn(value: unknown, at: readonly Key[], out: { path: readonly unknown[]; at: readonly Key[] }[] = []): { path: readonly unknown[]; at: readonly Key[] }[] {
   if (Array.isArray(value)) value.forEach((item, index) => refsIn(item, [...at, index], out));
+  else if (isFormula(value)) refsIn(formulaInputs(value), [...at, "value", "inputs"], out);
   else if (isRecord(value)) {
     if (value["type"] === "ref" && Array.isArray(value["value"])) out.push({ path: value["value"], at });
     for (const [key, item] of Object.entries(value)) refsIn(item, [...at, key], out);
@@ -271,6 +281,7 @@ export function isPresenceTest(doc: unknown): boolean {
  */
 function secretsIn(value: unknown, at: readonly Key[], allowed: boolean, calls: ReadonlySet<string>, out: { name: unknown; at: readonly Key[]; inCall: boolean }[] = []): { name: unknown; at: readonly Key[]; inCall: boolean }[] {
   if (Array.isArray(value)) value.forEach((item, index) => secretsIn(item, [...at, index], allowed, calls, out));
+  else if (isFormula(value)) secretsIn(formulaInputs(value), [...at, "value", "inputs"], false, calls, out);
   else if (isRecord(value)) {
     if (value["type"] === "secret") {
       out.push({ name: value["value"], at, inCall: allowed });
@@ -376,7 +387,8 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
     error("workflow-form", [], "A workflow is the document { type: \"workflow\", value: { name, workspace, triggers, jobs } }.");
     return issues;
   }
-  const machine = options.machine ?? workflowMachine();
+  const formulas = options.formulas ?? [];
+  const machine = options.machine ?? (formulas.length === 0 ? workflowMachine() : workflowMachine(formulaLanguage(...formulas)));
   // The kernel knows the name `pass` everywhere. The workflow rules permit it only in a repeated step (`ref-name`).
   const names = ["inputs", "env", "steps", "needs", "job", "jobs", "matrix", "pass", ...(options.hostNames ?? [])];
   for (const issue of check(machine, doc, { names })) {
@@ -385,6 +397,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   }
   const value = doc.value;
   const root: readonly Key[] = ["value"];
+  if (formulas.length > 0) for (const problem of formulaProblems(value, formulas, root)) error(problem.code, problem.at, problem.message);
   const workspace = typeof value["workspace"] === "string" ? value["workspace"] : "";
   const inputs = new Set(Object.keys(recordOr(value["inputs"])));
   const secretNames = new Set(Object.keys(recordOr(value["secrets"])));

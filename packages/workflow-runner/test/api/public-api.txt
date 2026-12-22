@@ -226,6 +226,7 @@ interface RunnerOptions {
   readonly clock: Clock;
   readonly wall?: () => number;
   readonly machine?: Machine;
+  readonly formulas?: readonly FormulaEngine[];
   readonly callNamespaces?: readonly string[];
   readonly limits?: RunnerLimits;
   readonly budget?: (workspace: string) => RunBudget | undefined | Promise<RunBudget | undefined>;
@@ -285,6 +286,7 @@ interface WorkflowRunner {
 ### build/engine.chunk.d.ts#triggerInputs
 declare function triggerInputs(doc: unknown, triggerId: string, event: TriggerEvent, options?: {
   readonly machine?: Machine;
+  readonly formulas?: readonly FormulaEngine[];
 }): Promise<TriggerInputs>;
 
 ### build/engine.chunk.d.ts#workflowRunner

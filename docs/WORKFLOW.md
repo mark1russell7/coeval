@@ -112,6 +112,16 @@ An expression is a document of the formula kit of the kernel: `lit`, `ref`, `if`
 
 A reference reads a name or the event. The names are `inputs`, `env`, `matrix`, `job`, `steps` (only the earlier steps of the job), `needs` (only the jobs in `needs`) and `jobs` (only in the outputs of the workflow).
 
+### Formulas of another language (W15)
+
+A formula is the document `{ type: ["formula", engine], value: { program, inputs } }`. It stands in each place of an expression: a condition, an input, an output or the test of a repeat (D322).
+
+- The program is data in the language of the engine. The check of the workflow does not read its names.
+- Each input is an expression of the workflow. The program reads only these inputs. Thus the graph has an edge for each value that the program can read.
+- The host gives each engine. `vexFormulas(vex, domains)` makes the engine `vex` from the module of Vex, so this package has no dependency on it.
+- The runner evaluates a formula in the process, with no step and no entry in the record. A resumed run evaluates it again.
+- The export to GitHub has no text for a formula, and it throws a `TypeError`.
+
 ### Secrets
 
 A secret is the document `{ type: "secret", value: "NAME" }`. Its value is a frozen reference `{ secret: "NAME" }`, not the value of the secret. These rules keep the value out of each record:
@@ -131,6 +141,7 @@ A secret is the document `{ type: "secret", value: "NAME" }`. Its value is a fro
 - Each need names a job, and no cycle of needs exists (the kernel `cycles`).
 - Each reference reads a name that its position can read. A step reads only the earlier steps, and a job reads only the jobs that it needs.
 - Each secret is declared, and only an input of a call holds it.
+- With the engines of formulas, each program is valid for its engine, and the document gives each input that the program reads.
 - Each cron line has five fields.
 - With a catalog of procedures, each call names a known procedure and gives the inputs that the procedure must have.
 - With a catalog of starts (option `starts`), each trigger is a start of the catalog. Each type of an event is a type of that event. The level is a warning, or an error with `unknownStart: "error"`.

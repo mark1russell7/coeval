@@ -7801,3 +7801,31 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The conventions package keeps its reader until the first npm publish of this package. The evaluation of an expression for one event stays there (D240).
 
 **SemVer.** `@mark1russell7/coeval-syntax` starts at 0.1.0. No other package changes.
+
+## D322 (2026-12-22): a formula of another language is a kind of an expression, with named inputs
+
+**Context.** W15 asks for Vex formulas in the conditions and the inputs of a workflow. Two ways are possible: an add-on language for the expressions, or only a step that calls the procedure `vex.evaluate`.
+
+**The decision.**
+
+- The add-on language `workflow-formula` has one kind for each engine: `["formula", engine]`. Its value is `{ program, inputs }`.
+- The program is data. It reads only the values of `inputs`, and each input is an expression of the workflow. The kernel function `boundary` has the same rule: no name goes into the other language.
+- An engine is a port with a name and the function `read`. `vexFormulas(vex, domains)` makes the engine of Vex from the module that the host gives.
+- `checkWorkflow` and the runner take the engines in the option `formulas`. The runner refuses a document with a bad program before its first effect.
+- The result is a JSON value. A secret in an input is an error.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A step of `vex.evaluate` needs no new kind. | It is still possible. But a step cannot stand in the condition of a job, in the condition of a step or in the test of a repeat. It also adds entries to the record for a pure value. |
+| The world of Vex can go into the machine of the workflow, and then a formula needs no `inputs`. | Rejected. The two languages have different meanings for `names` and `ops`. The check of the references then does not know which names are from the workflow. |
+| The names of the inputs are a second list to write. | Accepted. The list makes each value edge visible in the graph, and a rename of a job changes only the inputs. |
+| A dependency on Vex is simpler for the host. | Rejected. Vex depends on coeval, and a host with another version of Vex then has two. The tests use the real Vex as a development dependency. |
+| A long program stops the event loop of the runner, and no time limit can end it. | Accepted as a limit. The author of a workflow writes the program, as with each expression. A host that runs documents of strangers gives no engine. |
+| A resumed run evaluates the formula again. A new version of the engine can then give another value. | Accepted. Each expression has this risk at a new version of the kernel. The record holds the inputs of each call that started, and a resume compares them. |
+| A formula in the record is not visible in the trace. | Accepted. A formula is pure, and its error is on the span of its step. A span for each evaluation is noise. |
+
+**Limits.** The builder shows a formula but does not edit it (row W62). The export to GitHub has no text for a formula.
+
+**SemVer.** PATCH for `@mark1russell7/workflow` and `@mark1russell7/workflow-runner`: new exports and an optional option before 1.0.0.
