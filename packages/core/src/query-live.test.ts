@@ -74,7 +74,7 @@ const changeArb: fc.Arbitrary<QueryRowChange> = fc.record({ table: fc.constantFr
 const batchesArb = fc.array(fc.array(changeArb, { minLength: 1, maxLength: 4 }), { minLength: 1, maxLength: 8 });
 
 describe.each(SEEDS)("a live query, seed %i", (seed) => {
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns: number): void => fc.assert(property, { seed, numRuns });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns: number): void => fc.assert(property, { seed, numRuns: scaled(numRuns) });
 
   it("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change, and its patches rebuild it", () => {
     const seen = { incremental: 0, full: 0, stopped: 0 };

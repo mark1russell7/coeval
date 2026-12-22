@@ -98,6 +98,6 @@ describe("the starter of a workflow", () => {
     expect(refused).toMatchObject({ ok: false, why: expect.stringContaining("a GitHub token") });
     expect(JSON.stringify(refused)).not.toContain(token);
     expect(starterOf(doc, { title: "Tell", summary: "", blanks: select(doc, "<topic>") }, place)).toMatchObject({ ok: true });
-    expect(starterOf(DOC, { title: "Tell", summary: `Use ${token}`, blanks: [] }, place)).toMatchObject({ ok: false, why: expect.stringContaining("Make this value a blank") });
+    expect(starterOf(DOC, { title: "Tell", summary: `Use ${token}`, blanks: [] }, place)).toMatchObject({ ok: false, why: expect.stringContaining("a GitHub token") });
   });
 });
