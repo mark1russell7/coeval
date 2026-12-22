@@ -19,7 +19,7 @@ import {
   type Key,
   type CapsRule,
   type Kind,
-  type Shape,
+  type PartShape,
   type Machine,
   type MachinePart,
   type Perform,
@@ -298,9 +298,9 @@ const OF_HANDLE = STD_MACHINE.world.kinds["handle"] as Kind;
 
 /** The kind `handle` with an `op` from a list, thus most clauses answer an effect of the standard world. */
 function handler(rules: readonly CapsRule[]): Kind {
-  const op: Shape = { shape: "one", values: ["log", "write", ["log"], []] };
-  const clause: Shape = { shape: "record", fields: { op, do: { shape: "term" }, abort: { shape: "term" } }, required: ["op"], closed: true };
-  return { ...OF_HANDLE, parts: { ...(OF_HANDLE.parts as Shape & { shape: "record" }), fields: { with: { shape: "list", item: clause }, return: { shape: "term" }, body: { shape: "term" } } }, caps: rules };
+  const op: PartShape = { shape: "one", values: ["log", "write", ["log"], []] };
+  const clause: PartShape = { shape: "record", fields: { op, do: { shape: "term" }, abort: { shape: "term" } }, required: ["op"], closed: true };
+  return { ...OF_HANDLE, parts: { ...(OF_HANDLE.parts as PartShape & { shape: "record" }), fields: { with: { shape: "list", item: clause }, return: { shape: "term" }, body: { shape: "term" } } }, caps: rules };
 }
 
 const GRANT_RULE: CapsRule = { rule: "grant", from: ["with", "*", "op"], in: [["body"]] };

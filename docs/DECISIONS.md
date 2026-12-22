@@ -7801,3 +7801,23 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The loop over the rules `mask` and `only` stays in each tier, because it is the reading of the contract that `agree` compares.
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.
+
+## D307 (2026-12-22): a kind of effects keeps its keys in the static answers and in `conforms`
+
+**Context.** A kind of effects is a list of keys, and a key can hold a dot (CAP.KEYS). `permits` compares key by key. But `effectsOf`, the facts and the probe of `conforms` joined the keys with dots, and `permits` splits a text at each dot. Thus C2 passed code that causes `["fs", "read.json"]` under a declaration `fs.read`. A type with a dot in a key and the effects `"type"` gave a false finding. A host that granted the result of `effectsOf` refused the effect of the document.
+
+**The decision.**
+
+- `capOf(keys)` gives the text with dots when the text gives the keys back. Else it gives the list of the keys. It is the inverse of `capKeys`, and a property test examines this.
+- `effectsOf` and `factsOf` give a list of `Cap`. The result is still JSON, and a host can grant it as it is.
+- A contract can declare a kind as a list of keys. Without this, a contract has no form for a key with a dot, other than the type of the document.
+- The probe of `conforms` keeps the keys of each effect.
+
+**Alternatives.**
+
+- Always give the list of the keys. Rejected. Each kind in use has no such key, and a text is shorter to read and to compare.
+- Escape the dot in the text. Rejected. The result is then not a capability, and each reader needs the rule of the escape.
+
+**Limits.** The field `kind` of an effect stays the text with dots, and its field `path` has the keys. A replay log keeps only that text.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: the type of two results changes before 1.0.0.

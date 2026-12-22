@@ -39,6 +39,7 @@ import {
   type Runtime,
   type Steps,
   capKeys,
+  capText,
   grantsOf,
   handledPart,
   intersectCaps,
@@ -292,6 +293,9 @@ interface Call {
 
 /** One effect that the code caused. */
 interface Caused {
+  /** The keys of the kind. A key can hold a dot (CAP.KEYS). */
+  readonly keys: readonly string[];
+  /** The text of the kind for a reason. It differs for each two kinds, thus a comparison of two shots reads it. */
   readonly kind: string;
   readonly payload: unknown;
   readonly context: Context;
@@ -450,15 +454,15 @@ class Shot implements Runtime {
   }
 
   effect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Result {
-    const text = capKeys(kind).join(".");
-    this.caused.push({ kind: text, payload, context: ctx });
+    const text = capText(kind);
+    this.caused.push({ keys: capKeys(kind), kind: text, payload, context: ctx });
     if (this.running) return fail("#CALC!", `The effect ${text} needs a runner: in a run, the host does each effect.`, { place });
     return this.answer(ctx, kind, payload, place);
   }
 
   *runEffect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Steps {
-    const text = capKeys(kind).join(".");
-    this.caused.push({ kind: text, payload, context: ctx });
+    const text = capText(kind);
+    this.caused.push({ keys: capKeys(kind), kind: text, payload, context: ctx });
     if (!this.runner) this.problems.push(`The code of an evaluator starts the steps of the effect ${text}. Only a runner waits.`);
     const answered = this.answer(ctx, kind, payload, place);
     if (!answered.ok || !this.running) return answered;
@@ -472,7 +476,7 @@ class Shot implements Runtime {
     // The kernel keeps the capabilities that both the context and the document permit (H-GRANT, CAP.MEET).
     const caps = intersectCaps(ctx.caps, this.context.caps);
     const allowed = this.machine.permits === undefined ? permits(caps, keys) : this.machine.permits(caps, keys, { ...ctx, caps });
-    if (!allowed) return fail("#CAP!", `The context has no capability for the effect ${keys.join(".")}.`, { place });
+    if (!allowed) return fail("#CAP!", `The context has no capability for the effect ${capText(kind)}.`, { place });
     if (this.perform === undefined) return ok(payload);
     const effect: Effect = { index: this.caused.length - 1, kind: keys.join("."), path: keys, payload, node: -1, at: 0, place, context: { ...ctx, caps } };
     let answer: unknown;
@@ -962,7 +966,7 @@ function resultText(result: Result): string {
 }
 
 function capsText(caps: readonly Cap[]): string {
-  return caps.length === 0 ? "no capabilities" : `the capabilities ${caps.map((cap) => capKeys(cap).join(".")).join(", ")}`;
+  return caps.length === 0 ? "no capabilities" : `the capabilities ${caps.map(capText).join(", ")}`;
 }
 
 /** This function tells if two results agree, as in `agree`: the same value, or errors with the same code and place. */
@@ -1073,7 +1077,7 @@ function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scena
   if (contract.declares) {
     // C2: only the declared effects of the verb (VERB.EFFECTS).
     for (const effect of shot.caused) {
-      if (!permits(contract.declared, effect.kind)) {
+      if (!permits(contract.declared, effect.keys)) {
         report(env, "C2", `The code causes the effect ${effect.kind}, and the contract of ${sample.type} declares ${contract.declared.length === 0 ? "no effects" : capsText(contract.declared)}${env.verb === "eval" ? "" : ` for the verb ${env.verb}`}.`, probe);
       }
     }

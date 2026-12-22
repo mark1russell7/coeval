@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   type Cap,
   type CapsRule,
-  type Context,
   type Definitions,
   type EvalInput,
   type Json,
@@ -14,6 +13,8 @@ import {
   type World,
   STD_MACHINE,
   agreeRun,
+  capKeys,
+  capOf,
   check,
   conforms,
   context,
@@ -48,6 +49,17 @@ function machineOf(kinds: Readonly<Record<string, { readonly rules?: readonly Ca
 }
 
 describe("the meet of two lists of capabilities", () => {
+  it("[CAP.KEYS] capOf gives the keys back: a text with dots, or the list of the keys when a key holds a dot", () => {
+    expect(capOf(["fs", "read"])).toBe("fs.read");
+    expect(capOf(["fs", "read.json"])).toEqual(["fs", "read.json"]);
+    expect(capOf([])).toEqual([]);
+    fc.assert(
+      fc.property(fc.array(fc.oneof(fc.string({ unit: fc.constantFrom("a", "b", ".") }), fc.nat(3))), (keys) => {
+        expect(capKeys(capOf(keys))).toEqual(keys.map(String));
+      }),
+    );
+  });
+
   it("[CAP.MEET] permits an effect when both lists permit it, and has one canonical form", () => {
     fc.assert(
       fc.property(caps, caps, (a, b) => {
@@ -164,7 +176,7 @@ describe("the parts that a runner can evaluate under clauses", () => {
 
 describe("the keys and the steps", () => {
   it("[WORLD.NO-KIND] an alias with a target that is not a list of keys reaches no kind, in the lookup, the plan, the reference and the stepper", () => {
-    const target = (key: Json): World => ({ kinds: { ...base.world.kinds, ops: { kinds: { "-1": base.world.kinds["lit"] as Kind, "1.5": base.world.kinds["lit"] as Kind, "1": base.world.kinds["lit"] as Kind } }, a: { type: "ref", value: ["world", "ops", key] } } });
+    const target = (key: Json): World => ({ ...base.world, kinds: { ...base.world.kinds, ops: { kinds: { "-1": base.world.kinds["lit"] as Kind, "1.5": base.world.kinds["lit"] as Kind, "1": base.world.kinds["lit"] as Kind } }, a: { type: "ref", value: ["world", "ops", key] } } });
     for (const key of [-1, 1.5, Number.NaN]) {
       const world = target(key);
       expect(lookupKind(world, "a"), String(key)).toEqual({ ok: false, reason: "not-a-kind", path: ["a"] });

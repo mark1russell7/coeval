@@ -1,4 +1,4 @@
-import { type Json, type Key, docEquals, field, isKey, isRecord } from "./doc.ts";
+import { type Json, type Key, docEquals, field, isRecord } from "./doc.ts";
 import {
   type EvalInput,
   type Evaluator,

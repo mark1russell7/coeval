@@ -54,6 +54,35 @@ export function capKeys(kind: Cap): readonly string[] {
 }
 
 /**
+ * This function gives the capability with the given keys: the inverse of `capKeys` (CAP.KEYS). The result is a text
+ * with dots when the text gives the keys back. Else a key holds a dot, or there is no key, and the result is the list
+ * of the keys. Thus two kinds of effects give two capabilities.
+ *
+ * @param keys - The keys of the kind.
+ * @returns The text, or the list of the keys.
+ */
+export function capOf(keys: readonly Key[]): Cap {
+  const texts = keys.map(String);
+  return texts.length === 0 || texts.some((key) => key.includes(".")) ? texts : texts.join(".");
+}
+
+/**
+ * This function gives the text of a capability for a reason: the text with dots, or the JSON of its keys. The form
+ * follows `capOf`, thus two kinds have two texts.
+ */
+export function capText(kind: Cap): string {
+  const cap = capOf(capKeys(kind));
+  return typeof cap === "string" ? cap : JSON.stringify(cap);
+}
+
+/** This function adds the kind with the given keys to a list of kinds, one time. */
+export function addKind(kinds: Cap[], keys: readonly Key[]): void {
+  const cap = capOf(keys);
+  if (typeof cap === "string" ? kinds.includes(cap) : kinds.some((kind) => typeof kind !== "string" && kind.length === cap.length && kind.every((key, index) => key === cap[index]))) return;
+  kinds.push(cap);
+}
+
+/**
  * This function tells if the capabilities permit an effect. A capability permits the kind of its name, and each kind
  * under it: `store` permits `store.update`. The comparison is key by key, thus `fs.read` does not permit the
  * kind with the keys `fs` and `read.json`.

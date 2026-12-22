@@ -296,6 +296,7 @@ attributeVertexId: build/index.d.ts#attributeVertexId
 boundariesOf: build/index.d.ts#boundariesOf
 boundary: build/index.d.ts#boundary
 capKeys: build/index.d.ts#capKeys
+capOf: build/index.d.ts#capOf
 check: build/index.d.ts#check
 checkCycles: build/index.d.ts#checkCycles
 checkLatent: build/index.d.ts#checkLatent
@@ -1099,7 +1100,7 @@ type DocChange = undefined | "skip" | {
 interface DocFacts {
   readonly reads: readonly StaticRead[];
   readonly side: Side;
-  readonly effects: readonly string[];
+  readonly effects: readonly Cap[];
   readonly pure: boolean;
   readonly volatile: boolean;
   readonly size: number;
@@ -1471,7 +1472,7 @@ interface Kind extends KindFacts {
   readonly scope?: readonly ScopeRule[];
   readonly caps?: readonly CapsRule[];
   readonly side?: Side;
-  readonly effects?: "type" | readonly string[];
+  readonly effects?: "type" | readonly Cap[];
   readonly verbEffects?: VerbEffects;
   readonly result?: ValueType;
   readonly tree?: TreeContract;
@@ -1484,7 +1485,7 @@ interface KindFacts {
   readonly volatile?: boolean;
   readonly lazy?: readonly LazyRule[];
   readonly reads?: readonly Root[];
-  readonly effects?: "type" | readonly string[];
+  readonly effects?: "type" | readonly Cap[];
   readonly drives?: readonly LazyRule[];
 }
 
@@ -2622,7 +2623,7 @@ type ValueType = string | {
 };
 
 ### build/index.d.ts#VerbEffects
-type VerbEffects = Readonly<Record<string, "type" | readonly string[]>> & {
+type VerbEffects = Readonly<Record<string, "type" | readonly Cap[]>> & {
   readonly eval?: never;
 };
 
@@ -2773,6 +2774,9 @@ export declare function boundary(machines: Readonly<Record<string, Machine>>): L
 ### build/index.d.ts#capKeys
 export declare function capKeys(kind: Cap): readonly string[];
 
+### build/index.d.ts#capOf
+export declare function capOf(keys: readonly Key[]): Cap;
+
 ### build/index.d.ts#check
 export declare function check(machine: Machine, doc: unknown, options?: CheckOptions): readonly Issue[];
 
@@ -2869,10 +2873,10 @@ export declare function edgesOf(facts: DocFacts): readonly NodeEdge[];
 export declare function effectEdges(steps: readonly StepSpec[]): readonly Edge[];
 
 ### build/index.d.ts#effectsOf
-export declare function effectsOf(machine: Machine, doc: unknown, options?: EffectsOptions): readonly string[];
+export declare function effectsOf(machine: Machine, doc: unknown, options?: EffectsOptions): readonly Cap[];
 
 ### build/index.d.ts#effectsOfVerb
-export declare function effectsOfVerb(kind: Kind, verb: string): "type" | readonly string[] | undefined;
+export declare function effectsOfVerb(kind: Kind, verb: string): "type" | readonly Cap[] | undefined;
 
 ### build/index.d.ts#encodeConfiguration
 export declare function encodeConfiguration(configuration: Configuration): Json;

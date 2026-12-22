@@ -4,7 +4,7 @@ import { type EvalError, type Result, describe, isStackOverflow, thrown } from "
 import { type CheckOptions, typeCheck } from "./static.ts";
 import { isPrecise, member, typeText } from "./types.ts";
 import { boundariesOf } from "./typing.ts";
-import { type Effect, type Machine, type Perform, type Read, type TraceNode, JOURNAL, evaluate, makeContext, prepare, run, sharedCopy } from "./evaluate.ts";
+import { type Effect, type Machine, type Perform, type Read, type TraceNode, JOURNAL, capText, evaluate, makeContext, prepare, run, sharedCopy } from "./evaluate.ts";
 import { type FormulaProfile, Held, isClosure } from "./formula.ts";
 import { type Definitions, reference, referenceRun } from "./reference.ts";
 import { stepper } from "./stepper.ts";
@@ -190,7 +190,7 @@ function effectsDiffer(a: readonly Effect[], b: readonly Effect[], options: Agre
   for (let index = 0; index < a.length; index += 1) {
     const x = a[index] as Effect;
     const y = b[index] as Effect;
-    if (x.kind !== y.kind || !docEquals(x.place as readonly Key[], y.place as readonly Key[]) || !sameValue(x.payload, y.payload, options.equal)) {
+    if (capText(x.path) !== capText(y.path) || !docEquals(x.place as readonly Key[], y.place as readonly Key[]) || !sameValue(x.payload, y.payload, options.equal)) {
       return `The effect ${index} differs: ${x.kind} at [${x.place.join(", ")}] in the plan, and ${y.kind} at [${y.place.join(", ")}] in the tier.`;
     }
     if (x.address !== undefined && y.address !== undefined && x.address !== y.address) {

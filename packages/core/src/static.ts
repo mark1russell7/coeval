@@ -4,7 +4,7 @@ import { answerOf, ask } from "./ladder.ts";
 import { type NameCount, type PartSlot, ScopeLayer, partsOf, rulesCover } from "./parts.ts";
 import { type Cap, type Context, type Root, ROOTS, context, isRef, walkerOf, worldThing } from "./deref.ts";
 import type { ErrorCode } from "./errors.ts";
-import { type Machine, partCaps, partGrants, permits, waitedReason } from "./evaluate.ts";
+import { type Machine, capKeys, capText, partCaps, partGrants, permits, waitedReason } from "./evaluate.ts";
 import type { ValueType } from "./types.ts";
 import { type RootTypes, type TypeNode, type Typed, machineTypeIssues, typePass } from "./typing.ts";
 import { cycleIssues } from "./instances.ts";
@@ -716,9 +716,9 @@ function hookEffects(v: DocVisit, verb: string, machine: Machine | undefined, na
  * This function gives the keys of a declaration of effects at a visit (D27). The text `"type"` gives the type of the
  * document after each alias.
  */
-export function effectKeys(v: DocVisit, effects: "type" | readonly string[]): readonly (readonly Key[])[] {
+export function effectKeys(v: DocVisit, effects: "type" | readonly Cap[]): readonly (readonly Key[])[] {
   if (effects.length === 0) return NO_EFFECTS;
-  return effects === "type" ? [v.typePath ?? []] : effects.map((kind) => kind.split("."));
+  return effects === "type" ? [v.typePath ?? []] : effects.map(capKeys);
 }
 
 /**
@@ -754,7 +754,7 @@ export function permitsOf(machine: Machine): (caps: readonly Cap[], kind: readon
  * reason names the nearest such kind.
  */
 function capReason(v: DocVisit, kind: readonly Key[], allowed: (caps: readonly Cap[], kind: readonly Key[]) => boolean): string {
-  const text = kind.join(".");
+  const text = capText(kind);
   for (let up = v.parent; up !== undefined; up = up.parent) {
     if (up.caps !== undefined && allowed(up.caps, kind)) {
       return `The capabilities do not permit the effect ${text} here. The kind ${typeName(up.doc.type)} around it narrows them for its parts.`;
@@ -1461,7 +1461,7 @@ function checkAll(
         // In a run, the host does each effect, thus an evaluator cannot cause one.
         const first = declared[0];
         if (!runner && first !== undefined) {
-          push({ code: "#CALC!", place: v.place, reason: `The effect ${first.join(".")} needs a runner: in a run, the host does each effect.`, at: v.at });
+          push({ code: "#CALC!", place: v.place, reason: `The effect ${capText(first)} needs a runner: in a run, the host does each effect.`, at: v.at });
         }
       }
       const isPath = isRef(v.doc);
