@@ -22,6 +22,7 @@ export {
   type WorkflowTrigger,
   checkWorkflow,
   isPresenceTest,
+  recursionDepthOf,
   scopeAt,
   workflowGraph,
 } from "./check.ts";

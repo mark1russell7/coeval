@@ -95,6 +95,11 @@ The decision D266 in `docs/DECISIONS.md` gives the reasons.
 
 ## The run budget
 
+A workflow can state a recursion limit in its field `recursion: { depth }`. The runner refuses the run that is over the limit, before its first call.
+
+- The run ends as `refused` with the code `#RECURSION!`. The step that called it gets the same code, and the spans have it in `error.type`.
+- The limits `loops` and `callDepth` stay the upper limits. A stated limit above them is the problem `recursion-depth`, and the run ends as `invalid`.
+
 The runner limits the runs that start in one workspace in a time. The limit `starts` (default 120) and the limit `startWindow` (default 10 minutes) set it. A run over the budget ends as `refused` with no call. A refused run does not count.
 
 A store that gives the port `starts` makes the budget cover each runner of the store. With no such port, each runner counts its own runs. The decision D234 in `docs/DECISIONS.md` gives the reasons.
