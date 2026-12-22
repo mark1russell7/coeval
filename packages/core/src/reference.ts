@@ -37,14 +37,15 @@ import {
   type StopSignal,
   JOURNAL,
   NODE_WORK,
-  WORK_LIMIT,
+  RUNNING,
+  counting,
   heldReason,
   makeContext,
+  overWork,
   permits,
   placeText,
   reachedOf,
   waitedReason,
-  workFailure,
 } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
 
@@ -116,11 +117,9 @@ interface Reading {
 
 /** The count of the work of one evaluation of the reference (WORK.LIMIT). */
 interface Meter {
-  spent: number;
+  work: number;
   /** `true` after the end of the evaluation. Then each entry from the host starts a new count (WORK.AFTER). */
   ended: boolean;
-  /** The count of the applications of closures that run at this time, in each state of the evaluation (WORK.AFTER). */
-  active: number;
 }
 
 /** The state of one evaluation of the reference. */
@@ -142,8 +141,6 @@ interface Env {
   held: number;
   /** The count of the applications of closures that run at this time: the clock of `call` (FORMULA.CALL-DEPTH, D125). */
   applying: number;
-  /** The most work of one evaluation (WORK.LIMIT, D134). */
-  readonly maxWork: number;
   /** The count of the work. An equation of a tree shares the count around it (WORK.EQUATION). */
   readonly meter: Meter;
   /** `true` for an equation of a tree (WORK.NODE). */
@@ -540,7 +537,7 @@ function drive(steps: Steps, place: readonly Key[], kindText: string): Result {
   if (step.done === true) return step.value;
   void step.value.catch(() => undefined);
   const waited = fail("#CALC!", waitedReason(kindText), { place });
-  steps.return(waited);
+  stopSteps(steps, waited);
   return waited;
 }
 
@@ -618,11 +615,10 @@ function runInput(env: Env, seen: Seen, at: At): RunInput {
   };
 }
 
-/** A part of `all` that waits, and the promise that gives its next input. */
+/** A part of `all` that waits, and its next input after its wait settled. */
 interface Waiter {
   readonly index: number;
   readonly steps: Steps;
-  next: Promise<Resumed>;
 }
 
 /** The input of a part after its wait: the value of the promise, or its rejection. */
@@ -642,6 +638,9 @@ interface Resumed {
  * (RUN.REPLAY), and it gets each part that settled (RUN.RECORD). In an evaluation, the drive stops at the first wait
  * and gives `#CALC!`. In a run, the host settles the wait, and the part goes on in its own scope.
  *
+ * The parts stop when a part failed with `failFast`, or when the parent stops these steps. Then each part that waits
+ * stops at its wait, in the order of the list (RUN.UNWIND).
+ *
  * Each part has its own scope of addresses. Its prefix names the use of `all` in the scope around it, and the part
  * (RUN.ADDRESS).
  */
@@ -654,9 +653,11 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
   const outer = env.scope;
   const address = `${outer.prefix}all${outer.alls}`;
   outer.alls += 1;
+  const settled: Resumed[] = [];
   let failed = false;
   let started = 0;
   let before = 0;
+  let tell: () => void = () => undefined;
   const end = (index: number, result: Result): void => {
     results[index] = result;
     if (failFast && !result.ok) failed = true;
@@ -678,12 +679,16 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
       end(index, step.value);
       return;
     }
-    const waiter: Waiter = { index, steps, next: Promise.resolve() as unknown as Promise<Resumed> };
-    waiter.next = step.value.then(
-      (value: unknown): Resumed => ({ waiter, value, threw: false }),
-      (error: unknown): Resumed => ({ waiter, error, threw: true }),
-    );
+    const waiter: Waiter = { index, steps };
     waiting.push(waiter);
+    const done = (resumed: Resumed): void => {
+      settled.push(resumed);
+      tell();
+    };
+    step.value.then(
+      (value: unknown) => done({ waiter, value, threw: false }),
+      (error: unknown) => done({ waiter, error, threw: true }),
+    );
   };
   /** This function starts the next parts in their order, while the limit permits it and no part failed. */
   const startMore = (): void => {
@@ -705,27 +710,56 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
       goOn(index, steps, { threw: false });
     }
   };
-  startMore();
-  while (waiting.length > 0 && !failed) {
-    const chosen = env.journal?.next?.(address, waiting.map((waiter) => waiter.index), before);
-    const pick = chosen === undefined ? undefined : waiting.find((waiter) => waiter.index === chosen);
-    const resumed = (yield pick === undefined ? Promise.race(waiting.map((waiter) => waiter.next)) : pick.next) as Resumed;
-    env.journal?.settled?.(address, resumed.waiter.index);
-    before += 1;
-    waiting.splice(waiting.indexOf(resumed.waiter), 1);
-    goOn(resumed.waiter.index, resumed.waiter.steps, resumed);
-    startMore();
-  }
-  if (!failed) return results as readonly Result[];
   const stopped = fail("#ABORT", "The part stopped: a part before it failed, and the parts run with failFast.");
-  for (const waiter of waiting) {
-    try {
-      waiter.steps.return(stopped);
-    } catch {
-      // The finally code of a part threw. The part stops with the abort.
+  try {
+    startMore();
+    while (waiting.length > 0 && !failed) {
+      const chosen = env.journal?.next?.(address, waiting.map((waiter) => waiter.index), before);
+      const known = waiting.some((waiter) => waiter.index === chosen);
+      /** The part that goes on next, or `undefined` while its wait has not settled. */
+      const ready = (): Resumed | undefined => (known ? settled.find((entry) => entry.waiter.index === chosen) : settled[0]);
+      // Each part that goes on takes one wait of these steps, also when its own wait settled before. Thus an `all` around
+      // these steps counts the same waits in a run and in its replay.
+      yield new Promise<void>((resolve) => {
+        tell = () => {
+          if (ready() !== undefined) resolve();
+        };
+        tell();
+      });
+      const resumed = ready() as Resumed;
+      settled.splice(settled.indexOf(resumed), 1);
+      env.journal?.settled?.(address, resumed.waiter.index);
+      before += 1;
+      waiting.splice(waiting.indexOf(resumed.waiter), 1);
+      goOn(resumed.waiter.index, resumed.waiter.steps, resumed);
+      startMore();
+    }
+  } finally {
+    for (const waiter of waiting) {
+      const around = env.scope;
+      env.scope = scopes[waiter.index] as Scope;
+      stopSteps(waiter.steps, stopped);
+      env.scope = around;
     }
   }
   return results.map((result) => result ?? stopped);
+}
+
+/**
+ * This function stops steps at their wait, thus the `finally` code of each runner runs (RUN.UNWIND). A wait in that
+ * code gets no answer, and it stops too. After 100 waits, the steps stop without their last `finally` code.
+ */
+function stopSteps(steps: Steps, result: Result): void {
+  let left = 100;
+  try {
+    let step = steps.return(result);
+    while (step.done !== true && (left -= 1) > 0) {
+      void step.value.catch(() => undefined);
+      step = steps.return(result);
+    }
+  } catch {
+    // The finally code of a part threw. The part stops with the abort.
+  }
 }
 
 /**
@@ -754,8 +788,10 @@ export function reference(machine: Machine, doc: unknown, context: Context = mak
 function evaluateRoot(machine: Machine, doc: unknown, context: Context, options: ReferenceOptions, outer: Reading | undefined, meter: Meter | undefined): Result {
   const at = rootAt(machine, doc, context, options);
   const env = envOf(machine, options, false, at.ctx, outer, meter);
+  const steps = (): Result => within(env, () => evaluateAt(env, at));
   try {
-    return within(env, () => evaluateAt(env, at));
+    // An equation adds to the count of the evaluation that runs. Each other root has its own count (WORK.EQUATION).
+    return env.nested && RUNNING.machine !== undefined ? steps() : entered(env, steps);
   } catch (error) {
     return placed(thrown(error, "the reference"), []);
   } finally {
@@ -764,14 +800,22 @@ function evaluateRoot(machine: Machine, doc: unknown, context: Context, options:
 }
 
 /**
- * WORK.LIMIT: this function adds work to the count of an evaluation. After the end of the evaluation, each entry from
- * the host starts a new count (WORK.AFTER). A count over the limit throws `#WORK!`.
+ * WORK.LIMIT: this function adds work to the count of the evaluation that runs (WORK.CALLER). When no evaluation runs,
+ * the point is an entry from the host. A count over the limit throws `#WORK!`.
  */
-function spend(env: Pick<Env, "maxWork" | "meter" | "applying">, points: number): void {
-  const meter = env.meter;
-  if (meter.ended && meter.active === 0) meter.spent = 0;
-  meter.spent += points;
-  if (meter.spent > env.maxWork) throw new Failure(workFailure(env.maxWork));
+function spend(env: Pick<Env, "machine" | "meter">, points: number): void {
+  if (RUNNING.machine === undefined) {
+    entered(env, () => spend(env, points));
+    return;
+  }
+  const error = overWork(points);
+  if (error !== undefined) throw new Failure(error);
+}
+
+/** WORK.AFTER: this function starts a root or an entry from the host. After the end of the evaluation, the count starts again. */
+function entered<T>(env: Pick<Env, "machine" | "meter">, step: () => T): T {
+  if (env.meter.ended) env.meter.work = 0;
+  return counting(env.meter, env.machine, step);
 }
 
 /**
@@ -818,8 +862,7 @@ function envOf(machine: Machine, options: ReferenceOptions, running: boolean, ro
     scope: { prefix: "", counts: new Map(), alls: 0 },
     held: 0,
     applying: 0,
-    maxWork: machine.maxWork ?? WORK_LIMIT,
-    meter: meter ?? { spent: 0, ended: false, active: 0 },
+    meter: meter ?? { work: 0, ended: false },
     nested: meter !== undefined,
     reading: outer ?? (options.reads === undefined ? undefined : { list: options.reads, root }),
   };
@@ -849,39 +892,50 @@ const STOPPED: unique symbol = /* @__PURE__ */ Symbol("stopped");
 
 /**
  * This function drives the steps of a run. Each step waits for its promise. A rejection goes into the steps as an
- * exception. A signal that aborts stops the steps with `#ABORT`, also before the first step (RUN.ABORT).
+ * exception. A signal that aborts stops the steps with `#ABORT`, also before the first step (RUN.ABORT). The run
+ * listens to the signal one time, and it stops to listen at its end (RUN.LISTENER).
  */
 async function driveRun(env: Env, steps: Steps, signal: StopSignal | undefined): Promise<Result> {
+  // WORK.CALLER: the count of the run is open only during a step, and not while the run waits.
+  const turn = <T>(step: () => T): T => entered(env, () => within(env, step));
   const stop = (): Result => {
     const why = signal?.reason ?? "no reason";
     const aborted = fail("#ABORT", `The host stopped the run: ${describe(why)}`, { cause: signal?.reason });
-    try {
-      within(env, () => steps.return(aborted));
-    } catch {
-      // The finally code of a runner threw. The run stops with the abort.
-    }
+    turn(() => stopSteps(steps, aborted));
     return aborted;
   };
   if (signal?.aborted === true) return stop();
-  const stopping =
-    signal === undefined
-      ? undefined
-      : new Promise<typeof STOPPED>((resolve) => {
-          signal.addEventListener("abort", () => resolve(STOPPED), { once: true });
-        });
-  let step = within(env, () => steps.next());
-  while (step.done !== true) {
-    let input: unknown;
-    try {
-      input = await (stopping === undefined ? step.value : Promise.race([step.value, stopping]));
-    } catch (error) {
-      step = within(env, () => steps.throw(error));
-      continue;
+  let end: (mark: typeof STOPPED) => void = () => undefined;
+  const listener = (): void => end(STOPPED);
+  const settled = (wait: Promise<unknown>): Promise<unknown> => {
+    if (signal === undefined) return wait;
+    if (signal.aborted) {
+      void wait.catch(() => undefined);
+      return Promise.resolve(STOPPED);
     }
-    if (input === STOPPED) return stop();
-    step = within(env, () => steps.next(input));
+    return new Promise((resolve, reject) => {
+      end = resolve;
+      wait.then(resolve, reject);
+    });
+  };
+  signal?.addEventListener("abort", listener, { once: true });
+  try {
+    let step = turn(() => steps.next());
+    while (step.done !== true) {
+      let input: unknown;
+      try {
+        input = await settled(step.value);
+      } catch (error) {
+        step = turn(() => steps.throw(error));
+        continue;
+      }
+      if (input === STOPPED) return stop();
+      step = turn(() => steps.next(input));
+    }
+    return step.value;
+  } finally {
+    signal?.removeEventListener?.("abort", listener);
   }
-  return step.value;
 }
 
 /** The evaluations of the reference that run at this time, the innermost last. */
@@ -1590,14 +1644,15 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
     const body = partNamed(parts, "body") as Part;
     // FORMULA.CALL-DEPTH: the evaluation that makes the closure counts its applications. A quarter of maxDepth is the limit.
     const maker = activeEnvs[activeEnvs.length - 1];
-    const clock = maker ?? { applying: 0, maxDepth: 1000, maxWork: WORK_LIMIT, meter: { spent: 0, ended: false, active: 0 } };
+    const clock = maker ?? { applying: 0, maxDepth: 1000 };
     const limit = Math.ceil(clock.maxDepth / 4);
     const closure = (...args: readonly unknown[]): unknown => {
+      // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
+      if (RUNNING.machine === undefined && maker !== undefined) return entered(maker, () => closure(...args));
       if (clock.applying >= limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
       // WORK.LIMIT: each application counts one point, after the clock of its depth.
-      spend(clock, 1);
+      if (maker !== undefined) spend(maker, 1);
       clock.applying += 1;
-      clock.meter.active += 1;
       try {
         const scope: Record<string, unknown> = {};
         for (const key of Object.keys(context.names)) setField(scope, key, context.names[key]);
@@ -1610,7 +1665,6 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
         return result.value;
       } finally {
         clock.applying -= 1;
-        clock.meter.active -= 1;
       }
     };
     Object.defineProperty(closure, CLOSURE, { value: { params: names } });

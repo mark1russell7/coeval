@@ -7755,3 +7755,119 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D275 (2026-12-22): a stop unwinds each runner that waits, and a run frees its abort listener
+
+**Context.** K263, from a review. A test on main showed three faults:
+
+- A traced run and `all` drove the steps of their parts by hand. A stop ended the outer steps only. Thus the `finally` code of an inner runner did not run, and the frame of a handler stayed open after an abort.
+- Each run added a listener to its signal and kept it. A signal that serves many runs held each of them.
+- Each wait raced against one promise of the signal, and `all` raced all its items at each turn. A promise that settles late collected one reaction for each step of the run.
+
+**The decision.**
+
+- `tracedRun` and `all` end the steps that wait in a `finally`. Thus a stop goes from the outer runner to each inner runner, and the `finally` code runs from the inside to the outside (RUN.UNWIND).
+- A wait in `finally` code gets no answer, because the run has ended. The stop goes on to the next runner. After 100 such waits the steps stop.
+- A run has one listener on its signal. The listener settles the current wait, and the run removes it at its end (RUN.LISTENER). `StopSignal` has the optional function `removeEventListener`.
+- `all` gives each wait one reaction, which puts the item in a queue (RUN.ALL-QUEUE). Each item that goes on takes one wait of the steps of `all`, also when its own wait settled before.
+- `reference` has the same rules in its own code, and `agreeRun` compares the two.
+
+**Why.** One wait for each item that goes on keeps the order of a replay. The first version took two settled items with one wait. An `all` around it then counted fewer waits in the run than in its replay, and the tests of RUN.REPLAY-ORDER and RUN.AGREES failed.
+
+**Alternatives.**
+
+- A run waits for the `finally` code after an abort. Rejected. A host that aborts wants an end, and an effect that does not settle then holds the run.
+- A `FinalizationRegistry` for the listeners. Rejected. The end of a run is known, and the registry gives no time.
+- `removeEventListener` as a needed function. Rejected. It breaks a host with its own small signal.
+
+**Limits.** An effect in `finally` code reaches the host, but its answer is lost. A signal without `removeEventListener` keeps one listener for each run, as before.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. The `finally` code of a runner runs after an abort, and it did not run in these cases before. Before 1.0.0, a change of behaviour raises MINOR.
+
+## D276 (2026-12-22): the work of a closure goes in the count of the evaluation that runs
+
+**Context.** D134 gives one count of work to each evaluation. A closure of `fn` kept the runtime of the evaluation that made it, and it added its work there. A context can carry a closure from evaluation 1 into evaluation 2. There, `map` applied it. Evaluation 1 had its end before, thus each application was an entry from the host, and it started a new count (WORK.AFTER). Evaluation 2 had no limit for that work.
+
+**The decision.** One record of the module, `RUNNING`, holds the machine of the evaluation that runs and its count (WORK.CALLER). A root evaluation that can add work, each step of a run and each step of the stepper put their count there. At the end, they put back the count around them. A counted point adds to that record, and its limit is `maxWork` of the machine that runs. A call when no evaluation runs is an entry from the host. It starts a new count after the end of the evaluation, as before (WORK.AFTER). Between two steps of a run, it adds to the count of the run.
+
+**Why.** The limit protects the caller: the host that starts evaluation 2 sets the limit of evaluation 2. JavaScript runs one evaluation at a time between two waits, thus one record is sufficient. The record replaces the count of the applications that run, because "no evaluation runs" is the same question.
+
+A plan of references, literals and choices has nothing to count, thus it does not write the record (WORK.QUIET). The first version wrote it for each plan. The speed gate then read a reference 1 to 5 percent slower, and a path from a fixed name 18 to 21 percent slower. A plan that can add work has its own class, thus each other plan keeps its code and its size. The mark is internal, thus an evaluator of a user always opens a count.
+
+**Alternatives.** An argument with the caller for each closure changes the signature that an operation of the host sees. A record that holds the runtime makes the runtime escape from the code of a plan, and D134 measured the cost of such an escape. Thus the record holds the machine and a number.
+
+**Limits.** The clock of FORMULA.CALL-DEPTH stays with the evaluation that made the closure. An operation of the host that applies a closure after a wait is an entry from the host. A host thing that applies a closure at a read of a quiet plan is also an entry from the host. The limit of the reader does not hold for it.
+
+**SemVer.** MINOR before 1.0.0: an evaluation that applies a closure of another evaluation can give `#WORK!`.
+
+## D277 (2026-12-22): a compilation that throws fails at the place of its part
+
+**Context.** PLAN.FAIL-LATE tells that a document that does not compile fails when it evaluates. The kernel did this only for a compiler of the machine that throws. A throw at another point, for example an overflow of the stack of the host, failed the whole plan at the root. An untaken `else` then failed its `if`. Such a plan had no node in the trace, thus `evaluate` and `run` threw an internal error.
+
+Two walks also used the stack of the host with no limit. One is the split of a deep shape. The other is the search of a document in the data of a step `tree.at`. A trace made the JSON of `self` at each node and kept 40 characters of it.
+
+**The decision.**
+
+- The compilation of each part catches a throw, and it makes a document that fails at the place of that part (PLAN.FAIL-PART). The root has the same rule, and such a document has a node in a trace.
+- The split of a deep shape keeps its own stack in the kernel and in the stepper (SHAPE.DEEP-STACK). A list or a record that holds itself gives `#VALUE!` with its place.
+- The search of a document in the data of a step keeps its own stack, and it visits each list and each record one time.
+- A trace keeps the text of each object `self` (TRACE.SELF).
+
+**Why.** The catch is around the compilation of a part and not in the function that compiles, thus the function uses no more stack.
+
+**Alternatives.** The limit `maxDepth` for the levels of the data. Rejected. That limit counts documents, and data of more levels is correct in a deep shape at this time.
+
+**Limits.** An overflow has no fixed place: it depends on the stack that the host has left. The document fails at the first part that has no space.
+
+**SemVer.** PATCH: a document that failed with the wrong place, or that threw, gives its correct result. A deep value that holds itself gives `#VALUE!` and not `#DEPTH!`.
+
+## D278 (2026-12-22): `prepare` takes linear time for a wide function
+
+**Context.** STATIC.LINEAR holds for the walks. `prepare` of a function broke it: the test of the distinct parameters compared each parameter with each earlier one. A function with 8000 parameters took 0.5 seconds. The test also went before the test of the item shape, thus it compared values that are not names. The operators, the `let` and the lists were already linear, but no test held it.
+
+**The decision.**
+
+- The shape of each item comes first, then the test of the equal items (SHAPE.DISTINCT). The plan, the reference and the stepper have the same order.
+- A set holds each item that `Object.is` compares, for example a text. A list or a record in such a list goes through the earlier lists and records with `docEquals`.
+- PLAN.WIDE states the rule for a function, an operator, a `let` and a list. A test counts the reads of the wide part at two widths. A second test prepares and checks 40,000 parts.
+- The ladder of the bench gets four walks (D204). Three walks prepare a wide document. One walk checks a panel with many children.
+
+**Why.** Each kind with `distinct` in this repository has names in the list. A set makes their test linear, and the equality does not change.
+
+**Alternatives.** A set of the canonical JSON of each item. Rejected. It makes a text for each item, and a host value has no JSON.
+
+**Limits.**
+
+- A list with `distinct` that holds many lists or records takes the square of their count.
+- The rungs of the ladder have at most 2000 parts. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
+
+**SemVer.** PATCH: the time is shorter. A list with an equal item and an item of a wrong shape gives the reason of the shape.
+
+## D279 (2026-12-22): `print` and `parse` agree on a normal form
+
+**Context.** SYNTAX.ROUNDTRIP told that `parse(print(doc))` gives `doc` again. A review found documents that break it.
+
+- A record construct in a field of data printed as `f({a: 1})`. The parser reads those braces as a record of data (D177).
+- The kind with the one key `ext.number` printed as `NaN`, because the printer compared the keys with dots between them.
+- An index step with a literal key in `lit` printed as a step of the reference.
+- `{ type: "lit", value: 1 }` and `{ type: ["list"], value: [] }` have a text, but the parser gives the bare literal and the type as a text.
+
+The first three are faults of the printer. The last one is a fault of the law: two documents have one text, and the parser can give only one of them.
+
+**The decision.**
+
+- A document in a field of data gets parentheses when its text starts with a bracket or a brace (SYNTAX.DATA-FIELD).
+- The printer compares the path of a type, and it reads a `lit` in a step as its literal.
+- The kit exports `normalForm` (SYNTAX.NORMAL-FORM). It gives the document that the parser gives for the text. SYNTAX.ROUNDTRIP holds on that form.
+- `checkSyntax` writes a list, a record and a record construct in each field of data. A fault has the name `form`. The generated profiles found a case of it: a later form of the same name and kind that has no `data`.
+
+**Why.** A host that saves the text of an edit compares the document of the text with its own document. It needs the form for that. The profile tells which kind is the `let`, because the names of a `let` can be `type` and `value`.
+
+**Alternatives.**
+
+- No text for a document that is not in its normal form. Rejected. A document with `lit` around a number has a correct text, and hosts write such documents.
+- A parser that keeps the difference, for example with a text for `lit`. Rejected. The two documents have the same meaning.
+
+**Limits.** The function does not know the contracts of a machine. It reads data that looks like a `lit` as a `lit`, also in a kind whose value is data. Thus the form is for a comparison and not for an evaluation.
+
+**SemVer.** PATCH before 1.0: a new export, and texts that did not come back are correct.

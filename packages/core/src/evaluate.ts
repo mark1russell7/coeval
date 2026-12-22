@@ -616,6 +616,55 @@ export function workFailure(limit: number): EvalError {
   return fail("#WORK!", `The work of one evaluation is more than ${limit} points. The field maxWork of the machine sets the limit.`).error;
 }
 
+/** The count of the work of one evaluation: an object of the evaluation that keeps the count between two entries. */
+export interface WorkCount {
+  work?: number;
+}
+
+/**
+ * The evaluation that runs at this time, and its count of work (WORK.CALLER). A closure adds its work here, also when
+ * another evaluation made it. `machine` is `undefined` when no evaluation runs, and its field `maxWork` is the limit.
+ *
+ * The record holds the machine and a number, and not the runtime. A runtime in a shared record escapes from the code
+ * of a plan, and the engine then allocates it at each evaluation.
+ */
+export const RUNNING: { machine: Machine | undefined; work: number } = { machine: undefined, work: 0 };
+
+/**
+ * This function runs a step of an evaluation. The work of the step goes in the count of that evaluation, and the
+ * evaluation around the step continues its own count after it.
+ *
+ * @param count - The object that holds the count of the evaluation.
+ * @param machine - The machine of the evaluation, with its limit.
+ * @param step - The step.
+ * @returns The result of the step.
+ */
+export function counting<T>(count: WorkCount, machine: Machine, step: () => T): T {
+  const outer = RUNNING.machine;
+  const spent = RUNNING.work;
+  RUNNING.machine = machine;
+  RUNNING.work = count.work ?? 0;
+  try {
+    return step();
+  } finally {
+    count.work = RUNNING.work;
+    RUNNING.machine = outer;
+    RUNNING.work = spent;
+  }
+}
+
+/**
+ * This function adds work to the count of the evaluation that runs (WORK.LIMIT).
+ *
+ * @param points - The work.
+ * @returns The error `#WORK!` when the count is over the limit, or `undefined`.
+ */
+export function overWork(points: number): EvalError | undefined {
+  RUNNING.work += points;
+  const limit = RUNNING.machine?.maxWork ?? WORK_LIMIT;
+  return RUNNING.work > limit ? workFailure(limit) : undefined;
+}
+
 /**
  * The runtime of one evaluation or run. Compiled code gets it with the context, and asks it to resolve paths and
  * to cause effects.
@@ -633,6 +682,14 @@ export interface Runtime {
    * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
    */
   spend?(points: number): void;
+  /**
+   * This optional function starts a call from the host when no evaluation runs (WORK.AFTER). The work of the call goes in
+   * one count.
+   *
+   * @param step - The call.
+   * @returns The result of the call.
+   */
+  entered?<T>(step: () => T): T;
   /**
    * This function resolves a path from a context.
    *
@@ -910,6 +967,14 @@ export interface CompiledEvaluator {
   readonly keeps?: boolean;
 }
 
+/**
+ * A compiled evaluator whose code adds no work and applies no closure (WORK.QUIET). A plan with only such evaluators does
+ * not write the record `RUNNING`. The field is for the evaluators of this package, thus the public type does not have it.
+ */
+export interface QuietEvaluator extends CompiledEvaluator {
+  readonly quiet: true;
+}
+
 /** An evaluator: a function of its input, or a compiler. */
 export type Evaluator = EvalFn | CompiledEvaluator;
 
@@ -1062,6 +1127,11 @@ export interface StopSignal {
   readonly aborted: boolean;
   readonly reason?: unknown;
   addEventListener(type: "abort", listener: () => void, options?: { readonly once?: boolean }): void;
+  /**
+   * This function removes a listener. A run removes its listener at its end, thus a signal that lives for many runs
+   * keeps nothing of them (RUN.LISTENER). A signal without the function keeps one listener for each run.
+   */
+  removeEventListener?(type: "abort", listener: () => void): void;
 }
 
 /**
@@ -1249,17 +1319,14 @@ function readingOf(list: Read[] | undefined, root: Context): Reading | undefined
 /** This class holds the state of one evaluation or run: the machine, the effects, the clock and the trace. */
 class Session implements Runtime {
   /**
-   * The count of the work, on the runtime of the root of the evaluation (WORK.LIMIT). The first count adds the field,
-   * thus an evaluation without a counted point has no field.
+   * The count of the work between two entries, on the runtime of the root of the evaluation (WORK.LIMIT). While the
+   * evaluation runs, the count is in `RUNNING`. The first entry adds the field.
    */
   declare work?: number;
   /** The count of the applications of closures that run at this time. `formula.fn` writes it (FORMULA.CALL-DEPTH). */
   declare applying?: number;
-  /**
-   * The count of the applications of closures that run at this time, on the root and on each runtime of an equation
-   * (WORK.AFTER). `formula.fn` writes it on the runtime of the root. The first application adds the field.
-   */
-  declare active?: number;
+  /** The text of each object that was `self` in the trace. The first text adds the field. */
+  declare private labels?: WeakMap<object, string>;
   readonly machine: Machine;
   /**
    * The epoch of the evaluation: the list of capabilities that the host gave the root (CAP.NARROW-KEPT). A context
@@ -1327,20 +1394,30 @@ class Session implements Runtime {
   }
 
   /**
-   * This function adds work to the count of the evaluation (WORK.LIMIT). One count is on the runtime of the root, thus
-   * each equation of a tree adds to it. After the end of the evaluation, each entry from the host starts a new count
-   * (WORK.AFTER). An entry is a point with no application of a closure that runs, on any runtime of the evaluation.
+   * This function adds work to the count of the evaluation that runs (WORK.LIMIT, WORK.CALLER). Each equation of a
+   * tree adds to the count of its tree. A closure adds to the count of the evaluation that applies it. When no
+   * evaluation runs, the point is an entry from the host.
    *
    * @param points - The work.
    * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
    */
   spend(points: number): void {
+    if (RUNNING.machine === undefined) {
+      this.entered(() => this.spend(points));
+      return;
+    }
+    const error = overWork(points);
+    if (error !== undefined) throw new Failure(error);
+  }
+
+  /**
+   * This function starts an entry from the host when no evaluation runs. After the end of the evaluation, each entry
+   * starts a new count (WORK.AFTER). Between two steps of a run, the entry adds to the count of the run.
+   */
+  entered<T>(step: () => T): T {
     const root = this.top ?? this;
-    const entry = root.top === root && (root.active ?? 0) === 0;
-    const work = (entry ? 0 : (root.work ?? 0)) + points;
-    root.work = work;
-    const limit = this.machine.maxWork ?? WORK_LIMIT;
-    if (work > limit) throw new Failure(workFailure(limit));
+    if (root.top === root) root.work = 0;
+    return counting(root, root.machine, step);
   }
 
   /** The effects of the evaluation, in their order. */
@@ -1584,9 +1661,23 @@ class Session implements Runtime {
     interface Active {
       readonly index: number;
       readonly steps: Steps;
-      pending: Promise<unknown>;
+    }
+    /** An item with a wait that settled, and the input of its next step. */
+    interface Settled {
+      readonly item: Active;
+      readonly value?: unknown;
+      readonly error?: unknown;
+      readonly threw: boolean;
     }
     const active: Active[] = [];
+    // The items whose wait settled, in the order of the host. Each wait gets one reaction, thus a slow wait keeps no
+    // reaction for each turn of the loop (RUN.ALL-QUEUE).
+    const queue: Settled[] = [];
+    let wake: () => void = () => undefined;
+    const arrive = (settled: Settled): void => {
+      queue.push(settled);
+      wake();
+    };
     let next = 0;
     let before = 0;
     const settle = (index: number, result: Result): void => {
@@ -1609,12 +1700,12 @@ class Session implements Runtime {
         settle(index, step.value);
         return;
       }
-      const item: Active = { index, steps, pending: Promise.resolve() };
-      item.pending = step.value.then(
-        (value) => ({ item, value, threw: false }),
-        (error: unknown) => ({ item, error, threw: true }),
-      );
+      const item: Active = { index, steps };
       active.push(item);
+      step.value.then(
+        (value) => arrive({ item, value, threw: false }),
+        (error: unknown) => arrive({ item, error, threw: true }),
+      );
     };
     const start = (): void => {
       while (!failed && active.length < limit && next < list.length) {
@@ -1637,34 +1728,55 @@ class Session implements Runtime {
         advance(index, steps, { threw: false });
       }
     };
-    start();
-    while (active.length > 0 && !failed) {
-      // A replay settles the waits in the recorded order. Each other run takes the first wait that settles.
-      const chosen = journal?.next?.(address, active.map((item) => item.index), before);
-      const pick = chosen === undefined ? undefined : active.find((item) => item.index === chosen);
-      const settled = (yield pick === undefined ? Promise.race(active.map((item) => item.pending)) : pick.pending) as {
-        readonly item: Active;
-        readonly value?: unknown;
-        readonly error?: unknown;
-        readonly threw: boolean;
-      };
-      journal?.settled?.(address, settled.item.index);
-      before += 1;
-      active.splice(active.indexOf(settled.item), 1);
-      advance(settled.item.index, settled.item.steps, settled);
-      start();
-    }
-    if (!failed) return results;
     const stopped = fail("#ABORT", "The part stopped: a part before it failed, and the parts run with failFast.");
-    for (const item of active) {
-      try {
-        item.steps.return(stopped);
-      } catch {
-        // The finally code of a part threw. The part stops with the abort.
+    try {
+      start();
+      while (active.length > 0 && !failed) {
+        // A replay settles the waits in the recorded order. Each other run takes the first wait that settles.
+        const chosen = journal?.next?.(address, active.map((item) => item.index), before);
+        const pick = chosen === undefined ? undefined : active.find((item) => item.index === chosen);
+        const at = (): number => (pick === undefined ? (queue.length === 0 ? -1 : 0) : queue.findIndex((entry) => entry.item === pick));
+        // Each item that goes on takes one wait of these steps, also when its own wait settled before. Thus an `all`
+        // around these steps counts the same waits in a run and in its replay (RUN.REPLAY).
+        yield new Promise<void>((resolve) => {
+          wake = () => {
+            if (at() >= 0) resolve();
+          };
+          wake();
+        });
+        const [settled] = queue.splice(at(), 1) as [Settled];
+        journal?.settled?.(address, settled.item.index);
+        before += 1;
+        active.splice(active.indexOf(settled.item), 1);
+        advance(settled.item.index, settled.item.steps, settled);
+        start();
+      }
+    } finally {
+      // The items that wait stop here: after a failure with `failFast`, and when the parent of these steps stops (RUN.UNWIND).
+      for (const item of active) {
+        const around: Scope | undefined = this.scope;
+        this.scope = scopes[item.index] as Scope;
+        unwind(item.steps, stopped);
+        this.scope = around;
       }
     }
-    for (let index = 0; index < list.length; index += 1) if (results[index] === undefined) results[index] = stopped;
+    if (failed) for (let index = 0; index < list.length; index += 1) results[index] ??= stopped;
     return results;
+  }
+
+  /**
+   * This function gives the text of the root `self` for a trace. The text needs the JSON of the whole object, thus the
+   * trace makes it one time for each object (TRACE.SELF).
+   */
+  private labelOf(self: Thing): string {
+    if (typeof self !== "object" || self === null || isHostThing(self)) return selfLabel(self);
+    const labels = (this.labels ??= new WeakMap());
+    let label = labels.get(self);
+    if (label === undefined) {
+      label = selfLabel(self);
+      labels.set(self, label);
+    }
+    return label;
   }
 
   enter(meta: Meta, ctx: Context): Building {
@@ -1678,7 +1790,7 @@ class Session implements Runtime {
       names: Object.keys(ctx.names),
       scope: ctx.names,
       caps: ctx.caps,
-      self: selfLabel(ctx.self),
+      self: this.labelOf(ctx.self),
       enter: this.tick,
       exit: this.tick,
       result: fail("#NOEVAL", "The evaluation did not end."),
@@ -1759,50 +1871,84 @@ export function heldReason(kind: Cap): string {
 /** The wait of an effect that a run does not give to the host. A drive without a wait stops at it (RUN.HELD). */
 const HELD: Promise<unknown> = /* @__PURE__ */ Promise.resolve(undefined);
 
+/** The limit of the turns of `unwind`. The code of a `finally` with an endless loop of waits then stops too. */
+const UNWIND_TURNS = 100;
+
+/**
+ * This function stops steps at their wait. The `finally` code of each runner in the steps runs, from the inner runner
+ * to the outer runner (RUN.UNWIND). A `finally` that waits gets no answer: it stops at its wait, and the runner around
+ * it stops next. An exception of such code ends the steps too, and it does not change the result.
+ */
+function unwind(steps: Pick<Steps, "return">, result: Result): void {
+  try {
+    for (let turn = 0; turn < UNWIND_TURNS; turn += 1) {
+      const step = steps.return(result);
+      if (step.done === true) return;
+      void step.value.catch(() => undefined);
+    }
+  } catch {
+    // The finally code of a runner threw. The steps end with the abort.
+  }
+}
+
 /** This function drives steps that cannot wait. A step that waits stops the steps, and gives `#CALC!`. */
 function drive(steps: Steps, kindText: string): Result {
   const step = steps.next();
   if (step.done === true) return step.value;
   void step.value.catch(() => undefined);
   const waited = fail("#CALC!", waitedReason(kindText));
-  void steps.return(waited);
+  unwind(steps, waited);
   return waited;
 }
 
 const ABORTED = /* @__PURE__ */ Symbol("aborted");
 
-/** This function drives steps that can wait. The steps before the first wait happen at once, in the call. */
-async function driveWaiting(steps: Steps, signal: StopSignal | undefined): Promise<Result> {
+/**
+ * This function drives steps that can wait. The steps before the first wait happen at once, in the call. One listener
+ * serves the run: it settles the current wait, and the run removes it at its end (RUN.LISTENER).
+ */
+async function driveWaiting(s: Session, given: Steps, signal: StopSignal | undefined): Promise<Result> {
+  // The work of each step goes in the count of the run, and no count stays open while the run waits (WORK.CALLER).
+  const step = (go: () => IteratorResult<Promise<unknown>, Result>): IteratorResult<Promise<unknown>, Result> => counting(s, s.machine, go);
+  const steps = {
+    next: (value?: unknown) => step(() => given.next(value)),
+    throw: (error: unknown) => step(() => given.throw(error)),
+    return: (result: Result) => step(() => given.return(result)),
+  };
   const abort = (): Result => {
     const reason = fail("#ABORT", `The host stopped the run: ${describe(signal?.reason ?? "no reason")}`, { cause: signal?.reason });
-    try {
-      steps.return(reason);
-    } catch {
-      // The finally code of a runner threw. The run stops with the abort.
-    }
+    unwind(steps, reason);
     return reason;
   };
-  const aborted =
-    signal === undefined
-      ? undefined
-      : new Promise<typeof ABORTED>((resolve) => {
-          if (signal.aborted) resolve(ABORTED);
-          else signal.addEventListener("abort", () => resolve(ABORTED), { once: true });
-        });
   if (signal?.aborted === true) return abort();
-  let step = steps.next();
-  while (step.done !== true) {
-    let value: unknown;
-    try {
-      value = aborted === undefined ? await step.value : await Promise.race([step.value, aborted]);
-    } catch (error) {
-      step = steps.throw(error);
-      continue;
+  let stop: (() => void) | undefined;
+  const onAbort = (): void => stop?.();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  /** This function gives a wait that also settles when the signal aborts. Only the current wait holds a reaction. */
+  const orAbort = (wait: Promise<unknown>): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      stop = () => resolve(ABORTED);
+      wait.then(resolve, reject);
+      if (signal?.aborted === true) stop();
+    });
+  try {
+    let step = steps.next();
+    while (step.done !== true) {
+      let value: unknown;
+      try {
+        value = await (signal === undefined ? step.value : orAbort(step.value));
+      } catch (error) {
+        step = steps.throw(error);
+        continue;
+      }
+      if (value === ABORTED) return abort();
+      step = steps.next(value);
     }
-    if (value === ABORTED) return abort();
-    step = steps.next(value);
+    return step.value;
+  } finally {
+    stop = undefined;
+    signal?.removeEventListener?.("abort", onAbort);
   }
-  return step.value;
 }
 
 function isCompiledEvaluator(evaluator: Evaluator): evaluator is CompiledEvaluator {
@@ -1889,6 +2035,8 @@ interface Compiler {
   probe?: Probe;
   /** `true` when a document of this compilation can use its runtime after the end of the evaluation (WORK.KEEPS). */
   keeps?: boolean;
+  /** `true` when a document of this compilation can add work or apply a closure (WORK.QUIET). */
+  counts?: boolean;
 }
 
 function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode, reason: string): Compiled {
@@ -1899,6 +2047,24 @@ function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode
 function failingWith(c: Compiler, meta: Meta, result: Result): Compiled {
   const plain: Code = () => result;
   return finish(c, meta, plain, undefined);
+}
+
+/**
+ * This function gives the code of a document whose compilation throws outside a compiler of the machine. An example is
+ * an overflow of the stack of the host. The document fails at its place, and it has a node in a trace
+ * (PLAN.FAIL-PART).
+ */
+function broken(c: Compiler, item: unknown, place: readonly Key[], declared: string | undefined, error: unknown): Compiled {
+  let meta = NO_META;
+  if (c.traced) {
+    meta = { path: place.map(String), doc: { type: declared ?? "?", value: item as Json }, declared: true, answer: c.noAnswer, side: "derive" };
+    try {
+      if (isEnvelope(item)) meta = { ...meta, doc: item, declared: false };
+    } catch {
+      // A read of the document can throw again. The node then holds the value without its type.
+    }
+  }
+  return failingWith(c, meta, placed(thrown(error, "the compilation"), place));
 }
 
 /**
@@ -1930,30 +2096,46 @@ function finish(c: Compiler, meta: Meta, code: Code, steps: RunCode | undefined)
     const steps = run(ctx, rt);
     let input: unknown;
     let threw = false;
-    for (;;) {
-      const before = s.current;
-      s.current = node;
-      let step: IteratorResult<Promise<unknown>, Result>;
-      try {
-        step = threw ? steps.throw(input) : steps.next(input);
-      } finally {
+    // `true` while the steps of the document wait. A parent that stops these steps then ends them here (RUN.UNWIND).
+    let waits = false;
+    try {
+      for (;;) {
+        const before = s.current;
+        s.current = node;
+        let step: IteratorResult<Promise<unknown>, Result>;
+        try {
+          step = threw ? steps.throw(input) : steps.next(input);
+        } finally {
+          s.current = before;
+        }
+        if (step.done === true) {
+          s.exit(node, step.value);
+          return step.value;
+        }
+        waits = true;
+        try {
+          input = yield step.value;
+          threw = false;
+        } catch (error) {
+          input = error;
+          threw = true;
+        }
+        waits = false;
+      }
+    } finally {
+      if (waits) {
+        const before = s.current;
+        s.current = node;
+        unwind(steps, UNWOUND);
         s.current = before;
-      }
-      if (step.done === true) {
-        s.exit(node, step.value);
-        return step.value;
-      }
-      try {
-        input = yield step.value;
-        threw = false;
-      } catch (error) {
-        input = error;
-        threw = true;
       }
     }
   };
   return { code: tracedCode, run: tracedRun };
 }
+
+/** The result that a traced document gives its steps when its parent stops it. No reader sees it. */
+const UNWOUND: Result = /* @__PURE__ */ fail("#ABORT", "The parent stopped the document.");
 
 /** The meta of a node of a compilation without a trace. Only a trace reads the meta of a node. */
 const NO_META: Meta = /* @__PURE__ */ Object.freeze({ path: [], doc: { type: "?", value: null }, declared: false, answer: NO_ANSWER, side: "derive" });
@@ -2000,7 +2182,13 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   const parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
+    const at = place.concat(slot.path);
+    let own: Compiled;
+    try {
+      own = compileNode(c, item, at, slot.of, depth + 1, slot.address === true);
+    } catch (error) {
+      own = broken(c, item, at, slot.of, error);
+    }
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
     const compiled = rules.length === 0 ? own : gated(rules, own);
@@ -2027,6 +2215,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   // A compiler that throws fails its own document when that document evaluates, with its place (PLAN.FAIL-LATE).
   if (runner !== undefined) {
     c.keeps = true;
+    c.counts = true;
     let inner: RunCode;
     try {
       inner = isCompiledRunner(runner) ? runner.compileRun(input) : interpretRun(runner, input, split.fill, kind?.caps?.some((rule) => rule.rule === "grant") === true);
@@ -2039,6 +2228,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   }
 
   if (!isCompiledEvaluator(evaluator as Evaluator) || (evaluator as CompiledEvaluator).keeps === true) c.keeps = true;
+  if ((evaluator as Partial<QuietEvaluator>).quiet !== true) c.counts = true;
   let inner: Code;
   try {
     inner = isCompiledEvaluator(evaluator as Evaluator) ? (evaluator as CompiledEvaluator).compile(input) : interpret(evaluator as EvalFn, input, split.fill);
@@ -2653,6 +2843,8 @@ export interface InputWithRuntime extends EvalInput {
  */
 export function evaluateWithin(plan: Plan, context: Context, outer: Runtime | undefined): Result {
   if (!(outer instanceof Session) || !(plan instanceof CompiledPlan)) return plan.evaluate(context);
+  // A host reads a node after the end of its evaluation: the equations of that read share one count (WORK.AFTER).
+  if (RUNNING.machine === undefined) return outer.entered(() => evaluateWithin(plan, context, outer));
   const machine = plan.machine;
   const ctx = rootContext(machine, context);
   return plan.code(ctx, new Session(machine, ctx.caps, false, plan.traced, undefined, outer.top ?? outer, undefined, outer.reading));
@@ -2791,10 +2983,10 @@ export function prepare(machine: Machine, doc: unknown, options: PrepareOptions 
   try {
     root = compileNode(c, doc, [], options.declaredType, 0);
   } catch (error) {
-    const result = placed(thrown(error, "the compilation"), []);
-    root = { code: () => result, run: undefined };
+    root = broken(c, doc, [], options.declaredType, error);
   }
-  return new CompiledPlan(machine, c.traced, c.keeps === true ? endingCode(root.code) : root.code, root.run);
+  const code = c.keeps === true ? endingCode(root.code) : root.code;
+  return c.counts === true ? new CountingPlan(machine, c.traced, code, root.run) : new CompiledPlan(machine, c.traced, code, root.run);
 }
 
 /**
@@ -2860,9 +3052,30 @@ class CompiledPlan implements Plan {
     const machine = this.machine;
     const ctx = rootContext(machine, context);
     const s = new Session(machine, ctx.caps, true, this.traced, runOptions.perform, undefined, undefined, readingOf(runOptions.reads, ctx));
-    return driveWaiting(this.runCode()(ctx, s), runOptions.signal).finally(() => {
+    return driveWaiting(s, this.runCode()(ctx, s), runOptions.signal).finally(() => {
       s.top = s;
     });
+  }
+}
+
+/**
+ * A plan with a document that can add work or apply a closure. Its evaluation has its own count in `RUNNING`
+ * (WORK.CALLER). The mark is a class and not a field, thus each other plan keeps its code and its size (WORK.QUIET,
+ * PLAN.LEAN).
+ */
+class CountingPlan extends CompiledPlan {
+  // The lines of `counting` without a closure, because this is the hot path of a formula.
+  override evaluate(context?: Context, evalOptions?: EvalOptions): Result {
+    const outer = RUNNING.machine;
+    const spent = RUNNING.work;
+    RUNNING.machine = this.machine;
+    RUNNING.work = 0;
+    try {
+      return super.evaluate(context, evalOptions);
+    } finally {
+      RUNNING.machine = outer;
+      RUNNING.work = spent;
+    }
   }
 }
 
@@ -2931,7 +3144,7 @@ export function evaluate(machine: Machine, doc: unknown, context: Context = make
   });
   const ctx = rootContext(machine, context);
   const s = new Session(machine, ctx.caps, false, true, given.perform, undefined, undefined, readingOf(given.reads, ctx));
-  return record(s, (plan as CompiledPlan).code(ctx, s));
+  return record(s, counting(s, machine, () => (plan as CompiledPlan).code(ctx, s)));
 }
 
 /**
@@ -2954,7 +3167,7 @@ export async function run(machine: Machine, doc: unknown, context: Context = mak
   });
   const ctx = rootContext(machine, context);
   const s = new Session(machine, ctx.caps, true, true, options.perform, undefined, undefined, readingOf(options.reads, ctx));
-  const result = await driveWaiting((plan as CompiledPlan).runCode()(ctx, s), options.signal);
+  const result = await driveWaiting(s, (plan as CompiledPlan).runCode()(ctx, s), options.signal);
   s.top = s;
   return record(s, result);
 }

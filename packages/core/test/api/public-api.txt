@@ -384,6 +384,7 @@ nearestWalker: build/index.d.ts#nearestWalker
 necessary: build/index.d.ts#necessary
 nodeAt: build/index.d.ts#nodeAt
 nodeLayers: build/index.d.ts#nodeLayers
+normalForm: build/index.d.ts#normalForm
 ok: build/index.d.ts#ok
 parse: build/index.d.ts#parse
 partCaps: build/index.d.ts#partCaps
@@ -2035,6 +2036,7 @@ interface Runtime {
   readonly running: boolean;
   readonly nested?: boolean;
   spend?(points: number): void;
+  entered?<T>(step: () => T): T;
   resolve(ctx: Context, path: readonly unknown[], options?: ResolveOptions): Resolution;
   effect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Result;
   runEffect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Steps;
@@ -2336,6 +2338,7 @@ interface StopSignal {
   addEventListener(type: "abort", listener: () => void, options?: {
     readonly once?: boolean;
   }): void;
+  removeEventListener?(type: "abort", listener: () => void): void;
 }
 
 ### build/index.d.ts#Stored
@@ -3046,6 +3049,9 @@ export declare function nodeAt(trace: TraceNode, path: readonly Key[]): TraceNod
 
 ### build/index.d.ts#nodeLayers
 export declare function nodeLayers<Id>(graph: NodeGraph<Id>, options?: GraphOptions): readonly (readonly Id[])[];
+
+### build/index.d.ts#normalForm
+export declare function normalForm(profile: SyntaxProfile, doc: unknown): unknown;
 
 ### build/index.d.ts#ok
 export declare function ok<V>(value: V): Result<V>;

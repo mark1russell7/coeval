@@ -238,6 +238,11 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D271 | A replay starts at the nearest checkpoint, a document that the host can make again. A speed gate holds the gain at three sizes (K320). |
 | D273 | The builder and the run view are catalog components. Each has a record and a mount, and each edit of the builder is an event with the typed change and the new document (W57). |
 | D274 | Each workflow run has a span tree of its jobs and steps, and a resume continues the trace of the run (W60). |
+| D275 | A stop unwinds each runner that waits, and a run removes its abort listener. `all` keeps a queue of the settled items (K263). |
+| D276 | The work of a closure goes in the count of the evaluation that runs |
+| D277 | A compilation that throws fails at the place of its part |
+| D278 | `prepare` takes linear time for a wide function |
+| D279 | `print` and `parse` agree on a normal form, which `normalForm` gives |
 
 ## Open
 

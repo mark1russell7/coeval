@@ -1,4 +1,4 @@
-import { type Envelope, type Json, type Key, docEquals, isEnvelope, isRecord, typeName, typePath } from "./doc.ts";
+import { type Envelope, type Json, type Key, docEquals, firstRepeat, isEnvelope, isRecord, typeName, typePath } from "./doc.ts";
 import { type Kind, type LazyRule, type NamesSource, type ScopeRule, type Shape, type World, lookupKind } from "./world.ts";
 import type { ValueType } from "./types.ts";
 
@@ -20,7 +20,9 @@ type Template =
   | { readonly t: "data"; readonly value: unknown }
   | { readonly t: "slot"; readonly index: number }
   | { readonly t: "list"; readonly items: readonly Template[] }
-  | { readonly t: "record"; readonly fields: readonly (readonly [string, Template])[] };
+  | { readonly t: "record"; readonly fields: readonly (readonly [string, Template])[] }
+  /** The value of a deep shape with a part in it. No contract limits its depth, thus a loop rebuilds it. */
+  | { readonly t: "deep"; readonly of: Template };
 
 /** The value of a document, split into its parts, by the shape that its kind declares. */
 export type Split =
@@ -58,8 +60,108 @@ function setOwn(target: Record<string, unknown>, key: string, value: unknown): v
 
 const NO_SLOTS: readonly PartSlot[] = /* @__PURE__ */ Object.freeze([]);
 
-function hasSlots(template: Template): boolean {
-  return template.t !== "data";
+/** A list or a record that a loop over the value of a deep shape has open. */
+interface OpenNest {
+  readonly item: Json;
+  /** The keys of a record, or `undefined` for a list. */
+  readonly keys: readonly string[] | undefined;
+  readonly size: number;
+  readonly children: Template[];
+  /** `true` when a child holds a part. */
+  slots: boolean;
+}
+
+/**
+ * This function finds the parts of the value of a deep shape. It keeps its own stack, thus a deep value cannot overflow
+ * the stack of the host (SHAPE.DEEP-STACK).
+ *
+ * @param value - The value.
+ * @param slot - This function makes the template of a part from the document and its keys in the value.
+ * @returns The template of the value.
+ * @throws Bad for a list or a record that holds itself.
+ */
+function deepTemplate(value: Json, path: readonly Key[], slot: (item: Json, path: readonly Key[]) => Template): Template {
+  const open: OpenNest[] = [];
+  const around = new Set<Json>();
+  const trail: Key[] = [];
+  let item = value;
+  for (;;) {
+    let done: Template | undefined;
+    if (isEnvelope(item)) done = slot(item, [...path, ...trail]);
+    else if (Array.isArray(item) || isRecord(item)) {
+      if (around.has(item)) throw new Bad("The value holds itself.", [...path, ...trail]);
+      around.add(item);
+      const keys = Array.isArray(item) ? undefined : Object.keys(item);
+      open.push({ item, keys, size: keys === undefined ? (item as readonly Json[]).length : keys.length, children: [], slots: false });
+    } else done = { t: "data", value: item };
+    for (;;) {
+      const nest = open[open.length - 1];
+      if (done !== undefined) {
+        if (nest === undefined) return done.t === "list" || done.t === "record" ? { t: "deep", of: done } : done;
+        nest.children.push(done);
+        if (done.t !== "data") nest.slots = true;
+        trail.pop();
+      }
+      const here = nest as OpenNest;
+      const index = here.children.length;
+      if (index < here.size) {
+        const key: Key = here.keys === undefined ? index : (here.keys[index] as string);
+        trail.push(key);
+        item = (here.item as Readonly<Record<Key, Json>>)[key] as Json;
+        break;
+      }
+      open.pop();
+      around.delete(here.item);
+      if (!here.slots) done = { t: "data", value: here.item };
+      else if (here.keys === undefined) done = { t: "list", items: here.children };
+      else done = { t: "record", fields: here.keys.map((key, at) => [key, here.children[at] as Template] as const) };
+    }
+  }
+}
+
+/**
+ * This function rebuilds the value of a deep shape from its template, with its own stack (SHAPE.DEEP-STACK).
+ *
+ * @param root - The template.
+ * @param handles - The value for the place of each part, or `undefined` for the data without the parts.
+ * @returns The value.
+ */
+function rebuild(root: Template, handles: readonly unknown[] | undefined): unknown {
+  const open: { readonly node: Extract<Template, { readonly t: "list" | "record" }>; readonly out: unknown[] }[] = [];
+  let node = root;
+  for (;;) {
+    let ended = true;
+    let value: unknown;
+    if (node.t === "data") value = node.value;
+    else if (node.t === "slot") value = handles?.[node.index];
+    else if (node.t !== "deep") {
+      open.push({ node, out: [] });
+      ended = false;
+    }
+    for (;;) {
+      const nest = open[open.length - 1];
+      if (ended) {
+        if (nest === undefined) return value;
+        nest.out.push(value);
+      }
+      const { node: here, out } = nest as (typeof open)[number];
+      const next = here.t === "list" ? here.items[out.length] : here.fields[out.length]?.[1];
+      if (next !== undefined) {
+        node = next;
+        break;
+      }
+      open.pop();
+      ended = true;
+      if (here.t === "list") value = handles !== undefined ? out : here.items.every((child) => child.t === "slot") ? null : out.map((each) => each ?? null);
+      else {
+        const record: Record<string, unknown> = {};
+        here.fields.forEach(([key], index) => {
+          if (handles !== undefined || out[index] !== undefined) setOwn(record, key, out[index]);
+        });
+        value = record;
+      }
+    }
+  }
 }
 
 /** This function gives the shape of a part with the default type `of` and the value type `expect` of its container. */
@@ -117,19 +219,6 @@ export function splitParts(shape: Shape | undefined, value: Json): Split {
     return { t: "slot", index: parts.length - 1 };
   };
 
-  const deep = (item: Json, path: readonly Key[], of: string | undefined, expect: ValueType | undefined): Template => {
-    if (isEnvelope(item)) return slot(item, path, of, false, expect);
-    if (Array.isArray(item)) {
-      const items = (item as readonly Json[]).map((child, index) => deep(child, [...path, index], of, expect));
-      return items.some(hasSlots) ? { t: "list", items } : { t: "data", value: item };
-    }
-    if (isRecord(item)) {
-      const fields = Object.keys(item).map((key) => [key, deep(item[key] as Json, [...path, key], of, expect)] as const);
-      return fields.some(([, child]) => hasSlots(child)) ? { t: "record", fields } : { t: "data", value: item };
-    }
-    return { t: "data", value: item };
-  };
-
   const walk = (spec: Shape | undefined, item: Json, path: readonly Key[]): Template => {
     if (spec === undefined || spec.shape === "none") return { t: "data", value: item };
     if (spec.shape === "text" || spec.shape === "number" || spec.shape === "one") {
@@ -141,16 +230,15 @@ export function splitParts(shape: Shape | undefined, value: Json): Split {
       if (spec.kinds !== undefined) kindFault(spec.kinds, item, spec.of, path);
       return slot(item, path, spec.of, spec.address === true, spec.expect);
     }
-    if (spec.shape === "deep") return deep(item, path, spec.of, spec.expect);
+    if (spec.shape === "deep") return deepTemplate(item, path, (part, at) => slot(part, at, spec.of, false, spec.expect));
     if (spec.shape === "list") {
       if (!Array.isArray(item)) throw new Bad("The value must be a list.", path);
       const list = item as readonly Json[];
-      if (spec.distinct === true) {
-        const twice = list.findIndex((child, index) => list.slice(0, index).some((before) => docEquals(before, child)));
-        if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
-      }
       const each: Shape = spec.item ?? termOf(spec.of, spec.expect);
       const items = list.map((child, index) => walk(each, child, [...path, index]));
+      // The shape of each item comes first: an item of a wrong shape is the first fault (SHAPE.DISTINCT).
+      const twice = spec.distinct === true ? firstRepeat(list) : -1;
+      if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
       // A list of data is data, also when it is empty. Only a list that can hold parts gives null in the data.
       return isData(each) ? { t: "data", value: item } : { t: "list", items };
     }
@@ -185,6 +273,7 @@ export function splitParts(shape: Shape | undefined, value: Json): Split {
   const strip = (node: Template): Json | undefined => {
     if (node.t === "data") return node.value as Json;
     if (node.t === "slot") return undefined;
+    if (node.t === "deep") return rebuild(node.of, undefined) as Json;
     if (node.t === "list") return node.items.every((child) => child.t === "slot") ? null : (node.items.map((child) => strip(child) ?? null) as Json);
     const out: Record<string, Json> = {};
     for (const [key, child] of node.fields) {
@@ -197,6 +286,7 @@ export function splitParts(shape: Shape | undefined, value: Json): Split {
   const fillWith = <P>(node: Template, handles: readonly P[]): unknown => {
     if (node.t === "data") return node.value;
     if (node.t === "slot") return handles[node.index];
+    if (node.t === "deep") return rebuild(node.of, handles);
     if (node.t === "list") return node.items.map((child) => fillWith(child, handles));
     const out: Record<string, unknown> = {};
     for (const [key, child] of node.fields) setOwn(out, key, fillWith(child, handles));
