@@ -549,8 +549,8 @@ describe.each(SEEDS)("the queries in a query, seed %i", (seed) => {
     );
     // Each kind of a query in a query is in the documents, and results with no row show nothing.
     for (const kind of ["source", "filter", "union", "union-all"]) expect(seen.get(kind), kind).toBeGreaterThan(floorOf(30));
-    // A run with another seed has few documents that stop at the steps, so it asks for one cut only.
-    expect(seen.get("cut")).toBeGreaterThan(DEFAULT_RUN ? seen.get("steps")! * 0.7 : 0);
+    // A run with another seed can have no document that stops at the steps, so only the default run examines the share of the cuts.
+    if (DEFAULT_RUN) expect(seen.get("cut")).toBeGreaterThan(seen.get("steps")! * 0.7);
     expect(seen.get("rows")).toBeGreaterThan(floorOf(300));
   });
 });

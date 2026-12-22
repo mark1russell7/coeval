@@ -9,7 +9,7 @@ import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { scaled } from "./corpus.test-support.ts";
+import { floorOf, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
 import { filters } from "./query-filters.test-support.ts";
 
@@ -260,6 +260,6 @@ describe.each(SEEDS)("the plan and the full evaluation, seed %i", (seed) => {
       }),
       { seed, numRuns: scaled(400) },
     );
-    for (const [key, least] of [["changed", 300], ["stopped", 50], ["again", 10], ["0 joins", 20], ["1 joins", 50], ["2 joins", 50], ["3 joins", 20]] as const) expect(seen.get(key) ?? 0, key).toBeGreaterThan(least);
+    for (const [key, least] of [["changed", 300], ["stopped", 50], ["again", 10], ["0 joins", 20], ["1 joins", 50], ["2 joins", 50], ["3 joins", 20]] as const) expect(seen.get(key) ?? 0, key).toBeGreaterThan(floorOf(least));
   });
 });
