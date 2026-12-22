@@ -1362,6 +1362,11 @@ class Session implements Runtime {
     this.current = this.holder;
   }
 
+  /** This getter gives the count of the effects. It makes no list. */
+  get caused(): number {
+    return this.list?.length ?? 0;
+  }
+
   /** This getter gives `true` for the runtime of an equation of a tree (WORK.NODE). */
   get nested(): boolean {
     const top = this.top;
@@ -2774,6 +2779,17 @@ export interface InputWithRuntime extends EvalInput {
  */
 export function rootRuntime(runtime: Runtime | undefined): Runtime | undefined {
   return runtime instanceof Session ? (runtime.top ?? runtime) : runtime;
+}
+
+/**
+ * This function gives the count of the effects of an evaluation. The kit of the tree evaluates a tree a second time only
+ * when the first time caused no effect (TREE.LONG-CHAIN).
+ *
+ * @param runtime - The runtime of a document or of an equation, or `undefined`.
+ * @returns The count.
+ */
+export function effectCount(runtime: Runtime | undefined): number {
+  return runtime instanceof Session ? runtime.caused : 0;
 }
 
 /**

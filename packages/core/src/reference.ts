@@ -1040,16 +1040,14 @@ function collectIn(node: RefNode, name: string, declared: unknown): Result {
   return visit(node) ?? acc;
 }
 
-/** TREE.HIGHER-DEPTH: the depth of each root of a generated document in the reference. */
-const refGenerations = /* @__PURE__ */ new WeakMap<RefNode, number>();
-
-/** TREE.HIGHER-DEPTH: the depth of the nearest root of a generated document at or above a node of the reference, or 0. */
+/**
+ * TREE.HIGHER-DEPTH: the count of the generated documents from the root of the tree to a node. The root of a generated
+ * document is a node that another evaluation than the one of its parent made.
+ */
 function generationIn(node: RefNode): number {
-  for (let at: RefNode | undefined = node; at !== undefined; at = at.up) {
-    const depth = refGenerations.get(at);
-    if (depth !== undefined) return depth;
-  }
-  return 0;
+  let depth = 0;
+  for (let at = node; at.up !== undefined; at = at.up) if (at.up.env !== at.env) depth += 1;
+  return depth;
 }
 
 /**
@@ -1065,10 +1063,7 @@ function higherOf(node: RefNode, name: string, term: Json): Result {
   if (depth > GENERATION_LIMIT) return fail("#DEPTH!", `The higher-order attribute ${text} is under more than ${GENERATION_LIMIT} generated documents.`);
   const root = equationOf(node, value.value as Json, {});
   if (!root.ok) return root;
-  const made = refNodeOf(root.value);
-  if (made === undefined) return fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`);
-  refGenerations.set(made, depth);
-  return root;
+  return refNodeOf(root.value) === undefined ? fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`) : root;
 }
 
 /** TREE.FORWARD: the last rung. The attribute `forwards` gives a node, and that node answers through its own ladder. */
@@ -1081,11 +1076,7 @@ function forwardOf(node: RefNode, name: string): Result | undefined {
   if (value === undefined || !value.ok) return value;
   const to = refNodeOf(value.value);
   if (to === undefined) return fail("#VALUE!", `The attribute ${target} that ${text} forwards to gives no node of a tree.`);
-  if (!refGenerations.has(to)) {
-    const depth = generationIn(node) + 1;
-    if (depth > GENERATION_LIMIT) return fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`);
-    refGenerations.set(to, depth);
-  }
+  if (generationIn(to) > GENERATION_LIMIT) return fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`);
   return attributeOf(to, name);
 }
 

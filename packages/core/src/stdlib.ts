@@ -13,6 +13,7 @@ import {
   type Steps,
   NODE_WORK,
   RUNTIME,
+  effectCount,
   rootRuntime,
   evaluateWithin,
   fail,
@@ -20,7 +21,7 @@ import {
   planner,
   resolveCompiled,
 } from "./evaluate.ts";
-import { Failure } from "./errors.ts";
+import { Failure, isStackOverflow, overflowCount } from "./errors.ts";
 import { type Cap, type HostThing, type Thing, type Walker, THING, compilePath, isHostThing, valueOfThing } from "./deref.ts";
 import type { World } from "./ladder.ts";
 import {
@@ -332,11 +333,38 @@ const TREE_NODE: unique symbol = /* @__PURE__ */ Symbol.for("coeval.tree.node") 
 /** One tree in one evaluation. It is open until its root gives the JSON of the tree. */
 interface TreeBuild {
   open: boolean;
+  /** The demands ahead, in the second evaluation of a tree after an overflow of the stack (TREE.LONG-CHAIN). */
+  ahead: Ahead | undefined;
   /** The evaluation of the tree. A node from a nested evaluation in an open tree belongs to the evaluation of the tree. */
   flow: Flow;
   /** `true` for a tree without the cells of a host: a fixed point of another evaluation is open (TREE.CIRCULAR-NESTED). */
   plain: boolean;
 }
+
+/** One demand that starts with an empty chain: an attribute or an instance, and the code that reads it. */
+interface Request {
+  readonly cells: Map<string, Cell>;
+  readonly key: string;
+  readonly text: string;
+  readonly read: () => unknown;
+}
+
+/** The demands ahead of a tree (TREE.LONG-CHAIN). */
+interface Ahead {
+  /** The count of the demands in evaluation. */
+  level: number;
+  /** The first demand at the limit of the level. Until the walk demands it, each result that is not final is of no use. */
+  cut: Request | undefined;
+}
+
+/** The most demands that nest in a walk of the demands ahead. */
+const AHEAD_LEVELS = 64;
+
+/** The most cuts at attributes with one text. An equation that makes a node in each evaluation gives such cuts without an end. */
+const AHEAD_REPEATS = 100;
+
+/** The result of a demand after the cut. No memo keeps it, and the walk drops each result that reads it. */
+const CUT: Result = /* @__PURE__ */ fail("#DEPTH!", "The chain of the attributes continues in the walk of the demands ahead.");
 
 /**
  * One evaluation, for the demands of its trees (TREE.CIRCULAR-NESTED). A host operation can start an evaluation while
@@ -366,6 +394,13 @@ export interface AttributeTrace {
 
 /** The state of a node behind its brand. */
 interface NodeState extends LoopNode {
+  /** The runtime of the document or of the equation that made the node. */
+  readonly maker: Runtime | undefined;
+  /**
+   * The count of the generated documents from the root of the tree to the node (TREE.HIGHER-DEPTH). The equation that
+   * makes a node sets it, thus no order of the demands changes it.
+   */
+  readonly generation: number;
   /** The binding name from the header of the document of the node, for the registry of names (TREE.NAMED). */
   readonly name: string | undefined;
   /**
@@ -1120,8 +1155,27 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
   const loop = flow.point;
   const kept = loop === undefined ? undefined : keptIn(loop, marks, key);
   if (kept !== undefined) return kept.result;
+  const { ahead } = n.build;
+  if (ahead === undefined || loop !== undefined) return instanceOf(n, rule.equation, given.names, { marks, place, key, text, flow }, host);
+  const again = (): Result | undefined => atRead(n, attr, args);
+  return aheadOf(ahead, n, marks, key, () => instanceOf(n, rule.equation, given.names, { marks, place, key, text, flow }, host), again);
+}
+
+/** The memo, the key and the names of one instance of an attribute with parameters. */
+interface Instance {
+  readonly marks: Map<string, Cell>;
+  readonly place: readonly Key[];
+  readonly key: string;
+  readonly text: string;
+  readonly flow: Flow;
+}
+
+/** This function evaluates an instance of an attribute with parameters that no memo has (TREE.AT). */
+function instanceOf(n: NodeState, equation: Json, names: Readonly<Record<string, unknown>>, instance: Instance, host: AttributeCell | undefined): Result | undefined {
+  const { marks, place, key, text, flow } = instance;
+  const loop = flow.point;
   const demand: Demand = { cells: marks, key, text, flow };
-  const compute = (): AttributeAnswer => ({ result: n.equation(rule.equation, given.names), by: "kind" });
+  const compute = (): AttributeAnswer => ({ result: n.equation(equation, names), by: "kind" });
   marks.set(key, BUSY);
   demands.push(demand);
   let thrown: unknown = NOT_THROWN;
@@ -1157,6 +1211,60 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
     loopValues(loop, marks).set(key, { result: answer.result, by: answer.by, round: tentative ? loop.round : 0, memo: undefined });
   }
   return answer.result;
+}
+
+/**
+ * This function answers a demand in the walk of the demands ahead (TREE.LONG-CHAIN). The demand at the limit of the level
+ * becomes the cut, and its chain ends. A memo keeps no result that read the cut.
+ */
+function aheadOf(ahead: Ahead, n: LoopNode, cells: Map<string, Cell>, key: string, compute: () => Result | undefined, read: () => unknown): Result | undefined {
+  if (ahead.cut !== undefined) return CUT;
+  if (ahead.level >= AHEAD_LEVELS) {
+    ahead.cut = { cells, key, text: attributeText(key, n.type, n.place), read };
+    return CUT;
+  }
+  ahead.level += 1;
+  try {
+    return compute();
+  } finally {
+    ahead.level -= 1;
+    if (ahead.cut !== undefined) cells.delete(key);
+  }
+}
+
+/**
+ * This function evaluates a tree a second time, after an overflow of the stack (TREE.LONG-CHAIN). A chain of demands
+ * stops at the limit of the level, and the walk demands its last attribute with an empty chain. The memo then has the
+ * value of that attribute, and the walk demands the start of the chain again. The walk keeps its own stack.
+ *
+ * @param root - The thing of the root of the tree.
+ * @param build - The tree.
+ * @returns The JSON of the tree, or `undefined` for a chain without an end.
+ */
+function walkAhead(root: HostThing, build: TreeBuild): Result | undefined {
+  const ahead: Ahead = { level: 0, cut: undefined };
+  build.ahead = ahead;
+  let result: Result | undefined;
+  const json: Request = { cells: new Map(), key: "", text: "", read: () => (result = (stateOf(root) as NodeState).json(new Map())) };
+  const stack: Request[] = [json];
+  const repeats = new Map<string, number>();
+  for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
+    ahead.cut = undefined;
+    top.read();
+    const cut = ahead.cut as Request | undefined;
+    if (cut === undefined) {
+      stack.pop();
+      continue;
+    }
+    // A demand that waits for itself is a cycle of attributes, thus the walk has no value.
+    if (stack.some((item) => item.key === cut.key && item.cells === cut.cells)) return undefined;
+    // A new node in each evaluation gives a new memo each time. The text of the attribute stays the same.
+    const count = (repeats.get(cut.text) ?? 0) + 1;
+    if (count > AHEAD_REPEATS) return undefined;
+    repeats.set(cut.text, count);
+    stack.push(cut);
+  }
+  return result;
 }
 
 /** The most documents and the most characters of the keys in the table of generated documents. */
@@ -1201,46 +1309,28 @@ function internedDocument(doc: unknown): Json | undefined {
   return kept;
 }
 
-/** The depth of each root of a generated document: the generated documents from the root of the tree to it (D126). */
-const generations = /* @__PURE__ */ new WeakMap<NodeState, number>();
-
-/** This function gives the depth of the nearest root of a generated document at or above a node of a tree, or 0. */
-function generationOf(node: HostThing, build: TreeBuild): number {
-  let thing: Thing | undefined = node;
-  for (let at = stateOf(thing); at?.build === build; at = stateOf(thing)) {
-    const depth = generations.get(at);
-    if (depth !== undefined) return depth;
-    thing = (thing as HostThing).deref("parent");
-  }
-  return 0;
-}
-
 /**
  * This function gives a higher-order attribute of a node (TREE.HIGHER, D126). The equation gives a document as data.
  * The document evaluates as an equation, with the node as `self`. Thus its root is a node under the node: it finds the
  * open tree, and it has the node as its parent. The function is outside the code of `read`, as a fold is.
  */
-function generated(n: NodeState, node: HostThing, key: string, term: Json): Result {
+function generated(n: NodeState, key: string, term: Json): Result {
   const value = n.equation(term, NO_NAMES);
   if (!value.ok) return value;
   const doc = internedDocument(value.value);
   const text = attributeText(key, n.type, n.place);
   if (doc === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data.`);
-  const depth = generationOf(node, n.build) + 1;
-  if (depth > GENERATION_LIMIT) return fail("#DEPTH!", `The higher-order attribute ${text} is under more than ${GENERATION_LIMIT} generated documents.`);
+  if (n.generation >= GENERATION_LIMIT) return fail("#DEPTH!", `The higher-order attribute ${text} is under more than ${GENERATION_LIMIT} generated documents.`);
   const root = n.equation(doc, NO_NAMES);
   if (!root.ok) return root;
-  const made = stateOf(root.value);
-  if (made === undefined) return fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`);
-  generations.set(made, depth);
-  return root;
+  return stateOf(root.value) === undefined ? fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`) : root;
 }
 
 /**
  * This function gives the last rung of the ladder (TREE.FORWARD, D126). The attribute `forwards` gives a node, and that
  * node answers the attribute through its own ladder. The attribute `forwards` itself gets no such answer.
  */
-function forwarded(n: NodeState, node: HostThing, key: string, name: unknown): { readonly result: Result; readonly by: AttributeRung } | undefined {
+function forwarded(n: NodeState, key: string, name: unknown): { readonly result: Result; readonly by: AttributeRung } | undefined {
   if (key === name) return undefined;
   const text = attributeText(key, n.type, n.place);
   if (typeof name !== "string") return { result: fail("#VALUE!", `The attribute ${text} has a contract with a bad field forwards. It must be a text.`), by: "forward" };
@@ -1249,12 +1339,8 @@ function forwarded(n: NodeState, node: HostThing, key: string, name: unknown): {
   if (!target.ok) return { result: target, by: "forward" };
   const to = stateOf(target.value);
   if (to === undefined) return { result: fail("#VALUE!", `The attribute ${name} that ${text} forwards to gives no node of a tree.`), by: "forward" };
-  // An equation can give a node without a declaration higher, thus the rung counts each node that it reaches.
-  if (!generations.has(to)) {
-    const depth = generationOf(node, n.build) + 1;
-    if (depth > GENERATION_LIMIT) return { result: fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`), by: "forward" };
-    generations.set(to, depth);
-  }
+  // An equation can give a node without a declaration higher, thus the rung also reads the depth.
+  if (to.generation > GENERATION_LIMIT) return { result: fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`), by: "forward" };
   const result = to.read(key);
   return result === undefined ? undefined : { result, by: "forward" };
 }
@@ -1324,8 +1410,8 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
     if (declared?.fold !== undefined) return { result: fold(key, declared.fold), by: "default" };
     if (declared?.collect !== undefined) return { result: collected(node, key, declared.collect), by: "default" };
     if (declared?.default !== undefined) return { result: state.equation(declared.default, NO_NAMES), by: "default" };
-    if (declared?.higher !== undefined) return { result: generated(state, node, key, declared.higher), by: "default" };
-    return tree?.forwards === undefined ? undefined : forwarded(state, node, key, tree.forwards);
+    if (declared?.higher !== undefined) return { result: generated(state, key, declared.higher), by: "default" };
+    return tree?.forwards === undefined ? undefined : forwarded(state, key, tree.forwards);
   };
 
   /**
@@ -1373,6 +1459,12 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
     if (cell !== undefined) return cell.busy ? busyAt(state, key) : cell.result;
     // A node without a contract has only its parts, as before D42. Thus a missing part needs no cell.
     if (tree === undefined && up?.tree === undefined && !parts.some((item) => item.key === key)) return undefined;
+    const { ahead } = build;
+    return ahead === undefined || build.flow.point !== undefined ? demand(key) : aheadOf(ahead, state, cells, key, () => demand(key), () => read(key));
+  };
+
+  /** This function evaluates an attribute that the memo does not have. */
+  const demand = (key: string): Result | undefined => {
     // A circular attribute and each demand in an open fixed point take the code of D113 (TREE.CIRCULAR).
     if (circular || build.flow.point !== undefined) return circularRead(state, key);
     cells.set(key, BUSY);
@@ -1393,6 +1485,9 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
 
   const state: NodeState = {
     build,
+    maker: runtime,
+    // The parts of a document have its runtime. A node with another runtime is the root of a generated document.
+    generation: up === undefined ? 0 : up.maker === runtime ? up.generation : up.generation + 1,
     name: input.doc.name,
     type,
     place,
@@ -1525,12 +1620,42 @@ function treeNode(input: EvalInput, host: AttributeCell | undefined): Result {
   const place = cell === undefined ? input.place : cellPlace(input.place, above);
   if (around !== undefined) return ok(treeThing(input, place, around, outer, cell));
   // With the cells of a host, a kept value can hold a node of an earlier evaluation. Thus that node stays in the tree.
-  const build: TreeBuild = cell === undefined ? { open: true, flow, plain } : keptAt(buildsByPlace, place, () => ({ open: true, flow, plain }));
+  const build: TreeBuild = cell === undefined ? { open: true, ahead: undefined, flow, plain } : keptAt(buildsByPlace, place, () => ({ open: true, ahead: undefined, flow, plain }));
   build.open = true;
   build.flow = flow;
-  const root = treeThing(input, place, build, outer, cell);
+  const overflows = overflowCount();
+  const effects = effectCount(runtime);
+  const depth = demands.length;
+  let result: Result | undefined;
+  let failure: unknown;
   try {
-    return (stateOf(root) as NodeState).json(new Map());
+    result = (stateOf(treeThing(input, place, build, outer, cell)) as NodeState).json(new Map());
+  } catch (error) {
+    if (!isStackOverflow(error)) throw error;
+    failure = error;
+  } finally {
+    build.open = false;
+  }
+  if (result !== undefined && overflowCount() === overflows) return result;
+  const second = cell !== undefined || effectCount(runtime) !== effects ? undefined : longChain(input, place, { open: true, ahead: undefined, flow, plain }, outer, depth);
+  // The count of the overflows stays. A schedule can keep a `#DEPTH!` of the first time, thus it must see the overflow (SCHED.DEEP-CYCLE).
+  if (second !== undefined) return second;
+  if (result === undefined) throw failure;
+  return result;
+}
+
+/** This function gives the value of a tree after an overflow of the stack, or `undefined` when the walk ahead finds none. */
+function longChain(input: EvalInput, place: readonly Key[], build: TreeBuild, outer: Thing | undefined, depth: number): Result | undefined {
+  // An overflow can stop the code that removes a demand.
+  demands.length = depth;
+  const before = overflowCount();
+  try {
+    const value = walkAhead(treeThing(input, place, build, outer, undefined), build);
+    return overflowCount() === before ? value : undefined;
+  } catch (error) {
+    if (!isStackOverflow(error)) throw error;
+    demands.length = depth;
+    return undefined;
   } finally {
     build.open = false;
   }

@@ -7993,3 +7993,28 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **The limits.** The order of the fields can still decide when the limit is near the count of the rounds. An attribute that only reads a cycle also gives its limit to the fixed point.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: two corrections, and no change of the API.
+
+## D349 (2026-12-22): the order of the fields changes no depth, and a long chain of demands gives its value
+
+**Context.** K288, from a review. Two results depended on the order of the fields of a tree. First, the generation of a node came from the first demand that reached it. A forward through 70 nodes of the document gave a value in one order and `#DEPTH!` in the other order. Second, a chain of demands nests on the stack of the host. A field at the start of a list fills the memo one box at a time. A field that reads the last of 2000 boxes first needs the whole chain at one time, and the stack ends.
+
+**The decision.**
+
+- A node gets its generation when an equation makes it: the generation of the node of that equation, plus 1. A node of the document has the generation of its parent. No demand changes it. The plan and the reference use the same rule.
+- After an overflow of the stack, the plan evaluates the root of the tree a second time, with a walk of the demands ahead. At most 64 demands nest. The demand at the limit is a cut: the walk puts it in its own list and demands it with an empty chain. Then the walk demands the start again, and the memo has the value.
+- No memo keeps a result that read a cut.
+- A demand that waits for itself is a cycle, and the walk stops. It also stops after 100 cuts at one attribute, because an equation can make a new node in each evaluation. The tree then keeps the first `#DEPTH!`.
+- The count of the overflows stays after a good second time. A schedule can keep a `#DEPTH!` from the first time, and it corrects that value only when it sees the overflow (SCHED.DEEP-CYCLE).
+- A tree with the cells of a host does not evaluate again, because the host sees each computation. A tree that caused an effect does not evaluate again, because the effect then occurs two times.
+
+**Why a second time.** The first time has the speed of before for each tree that fits the stack. Only a tree that had an error pays for the walk.
+
+**Alternatives.**
+
+- The walk for each tree. Rejected. Each demand then pays for a counter and a function, and almost no tree needs them.
+- A larger stack. Rejected. A library does not control the stack of its host, and each size has a longer chain.
+- An evaluator without recursion for each kind. The stepper has that form for documents. A tree calls the evaluators of a host, and they call `resolve` as a function.
+
+**The limits.** An attribute of a long chain can evaluate two or more times, and the count of the work shows it. A chain through the open fixed point of a circular attribute does not use the walk. The reference has no walk, and `agree` permits that difference (VALUE.DEPTH).
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a correction of results that were errors, and no change of the API.
