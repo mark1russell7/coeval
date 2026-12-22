@@ -2057,7 +2057,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   let parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
+    const own = compileNode(c, item, slot.path.length === 0 ? place : place.concat(slot.path), slot.of, depth + 1, slot.address === true);
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
     // The gate of a part is code of its own, thus a region starts under it.
