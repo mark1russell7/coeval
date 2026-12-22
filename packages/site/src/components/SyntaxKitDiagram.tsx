@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { EXAMPLES, PROFILES, fixityText, kitRead, profileOf, textPieces, treeRows, usedKinds, type ProfileId, type TreeRow } from "../lib/syntax-kit.ts";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 /** This function writes a text with code spans in backticks as code elements. */
 function withCode(text: string): ReactNode[] {
@@ -49,7 +50,7 @@ function Row({ row }: { readonly row: TreeRow }) {
 function Operators({ id, used }: { readonly id: ProfileId; readonly used: ReadonlySet<string> }) {
   const operators = profileOf(id).profile.operators ?? [];
   return (
-    <div className="ce-scroll scroll-cue" tabIndex={0} aria-label="The operators of the profile">
+    <ScrollBox label="The operators of the profile">
       <table className="ce-matrix">
         <caption style={{ textAlign: "left", paddingBottom: "var(--space-1)" }}>The operators of the profile, from the loosest to the tightest</caption>
         <thead>
@@ -77,7 +78,7 @@ function Operators({ id, used }: { readonly id: ProfileId; readonly used: Readon
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   );
 }
 

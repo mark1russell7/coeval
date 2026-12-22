@@ -3,6 +3,7 @@ import { typed, type Json } from "@mark1russell7/coeval";
 import { View, WorldContext } from "../glyphs/View.tsx";
 import type { World } from "@mark1russell7/coeval";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const THINGS = [
   { id: "rule", label: "A rule (a record)", type: "rule", value: { use: "stack", gap: 8 } as Json },
@@ -111,7 +112,7 @@ function TaggingDiagram() {
           ))}
         </div>
       </div>
-      <div className="ce-stage ce-scroll scroll-cue">
+      <ScrollBox label="The ways to write a type" className="ce-stage">
         <table className="ce-table cv-ways">
           <thead>
             <tr>
@@ -153,7 +154,7 @@ function TaggingDiagram() {
             entry.
           </p>
         </div>
-      </div>
+      </ScrollBox>
       <figcaption className="ce-caption">
         Only the envelope gets four times yes. It costs one level of nesting. A position that declares its type can hold
         a bare value, thus the nesting is necessary only where the type is open.

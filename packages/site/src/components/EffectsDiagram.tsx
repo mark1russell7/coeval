@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { EFFECT_HOSTS, EFFECT_PROGRAMS, HOST_ANSWER, isRunner, resultText, runWithHost, type EffectProgram, type EffectRow, type HostKind, type HostRun } from "../lib/effects.ts";
 import { pathKey } from "../lib/path-key.ts";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 /** A node of the picture of a program: a kind with its place, or a plain value. */
 interface Spot {
@@ -209,9 +210,9 @@ function EffectsDiagram() {
         <p className="ce-bar-label" style={{ margin: "0 0 var(--space-3)" }}>
           {program.note} {EFFECT_HOSTS.find((item) => item.id === host)?.note}
         </p>
-        <div className="ce-scroll scroll-cue">
+        <ScrollBox label="The picture of the effects and the host">
           <Picture program={program} host={host} out={current} />
-        </div>
+        </ScrollBox>
 
         <table className="ce-matrix" style={{ marginTop: "var(--space-4)" }}>
           <thead>

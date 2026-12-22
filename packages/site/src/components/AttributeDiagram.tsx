@@ -110,6 +110,7 @@ function AttributeDiagram() {
                   data-chain={inChain(slot)}
                   role="button"
                   tabIndex={0}
+                  aria-pressed={slot.id === selected.id}
                   aria-label={`${slot.text}: ${formulaText(formulaOf(scenario.doc, slot))}. ${lit ? `Evaluation ${String(order)}, ${resultText}` : unread ? "Not read" : "Not yet evaluated"}.`}
                   onClick={() => setPicked(slot.id)}
                   onKeyDown={(event) => onKey(event, slot)}

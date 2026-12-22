@@ -2,6 +2,7 @@ import { useState } from "react";
 import { CONSTRUCTS, PART_INFO, type ContextPart as Part, type Give, type Use } from "@mark1russell7/coeval";
 import { prettyJson } from "../lib/motion.ts";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const GIVE_WORDS: Readonly<Record<Give, string>> = {
   same: "same",
@@ -134,7 +135,7 @@ function ContextDiagram() {
 
       <div className="ce-stage" style={{ borderTop: "1px solid var(--color-rule)" }}>
         <p className="ce-panel-title">All six constructs. Select a row to see it above.</p>
-        <div className="ce-scroll scroll-cue">
+        <ScrollBox label="The six constructs and the parts of the context that they use">
           <table className="ce-matrix">
             <thead>
               <tr>
@@ -185,7 +186,7 @@ function ContextDiagram() {
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollBox>
       </div>
 
       <figcaption className="ce-caption">

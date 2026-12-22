@@ -2,7 +2,8 @@ import { useMemo, useRef } from "react";
 import { STD_CAPS, evaluate, flatten, makeContext, type Json, type TraceNode } from "@mark1russell7/coeval";
 import { SITE_MACHINE } from "./Explorer.tsx";
 import RefArrows from "./RefArrows.tsx";
-import { View, SITE_WORLD, WorldContext } from "./View.tsx";
+import { CardTree } from "./CardTree.tsx";
+import { SITE_WORLD, WorldContext } from "./View.tsx";
 import { OverlayContext, type Overlay } from "./overlay.ts";
 import { links } from "../lib/scope.ts";
 import { moveLinks } from "../lib/moves.ts";
@@ -45,10 +46,11 @@ export default function Picture({ doc, names = NO_NAMES, evaluated = true, arrow
     ...(onSelect === undefined ? {} : { onSelect }),
   };
   return (
-    <div className="cv-picture" ref={box}>
+    // A picture with no card to select has no focus in it. The box then takes the focus, thus the arrow keys scroll it.
+    <div className="cv-picture" ref={box} {...(onSelect === undefined ? { role: "region", "aria-label": "The picture of the document", tabIndex: 0 } : {})}>
       <WorldContext.Provider value={SITE_WORLD}>
         <OverlayContext.Provider value={withSelection}>
-          <View doc={doc} />
+          <CardTree doc={doc} />
         </OverlayContext.Provider>
       </WorldContext.Provider>
       {arrows && <RefArrows container={box} links={refLinks} moves={moves} version={selected ?? ""} />}

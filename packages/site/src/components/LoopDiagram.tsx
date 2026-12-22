@@ -4,6 +4,7 @@ import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { useReducedMotion } from "../lib/motion.ts";
 import { createSequence, type Sequence, type Step } from "../lib/sequence.ts";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 type Phase = "idle" | "event" | "run1" | "run2" | "run3" | "store" | "derive" | "view";
 
@@ -181,7 +182,7 @@ function LoopDiagram() {
           {counts.evaluations === 1 ? "time" : "times"} and kept {counts.reuses} {counts.reuses === 1 ? "result" : "results"}.
         </span>
       </div>
-      <div className="ce-stage ce-scroll scroll-cue">
+      <ScrollBox label="The picture of the loop" className="ce-stage">
         <svg className="ce-svg" viewBox="0 0 720 330" style={{ minWidth: "34rem" }} role="img" aria-label="Store, derive, view, event and run in a loop">
           <defs>
             <marker id="ce-loop-derive" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto">
@@ -264,7 +265,7 @@ function LoopDiagram() {
             </text>
           </g>
         </svg>
-      </div>
+      </ScrollBox>
       <figcaption className="ce-caption">
         <strong>Click a card</strong> starts the full loop. The event starts a run, the run writes the store, and the derive
         side computes again. <strong>Write from another tab</strong> changes the store directly. The derive side computes

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { dataEdges, effectEdges, isAllowedOrder, layers, type Edge, type StepSpec } from "@mark1russell7/coeval";
 import { permutations, trialOrder } from "../lib/orders.ts";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const BASE = [
   { id: "a", text: "Load the prices", reads: [] },
@@ -94,7 +95,7 @@ function OrderDiagram() {
               ))}
             </ol>
           </div>
-          <div className="ce-scroll scroll-cue">
+          <ScrollBox label="The steps as a graph">
             <p className="ce-panel-title">As a graph</p>
             <svg
               className="ce-svg"
@@ -179,7 +180,7 @@ function OrderDiagram() {
                 effects keep their order
               </li>
             </ul>
-          </div>
+          </ScrollBox>
         </div>
         {trial !== undefined && (
           <div className="ce-result" data-state={broken === undefined ? "go" : "stop"} aria-live="polite">

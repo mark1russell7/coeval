@@ -13,6 +13,8 @@ export interface Page {
   readonly click: (target: Element) => void;
   readonly write: (target: Element, value: string) => void;
   readonly press: (target: Element, key: string) => void;
+  /** This function renders another element in the place of the first one. */
+  readonly render: (element: ReactElement) => void;
 }
 
 /**
@@ -55,5 +57,6 @@ export function render(element: ReactElement): Page {
         target.dispatchEvent(new Event(target instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
       }),
     press: (target, key) => act(() => void target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))),
+    render: (next) => act(() => root.render(next)),
   };
 }

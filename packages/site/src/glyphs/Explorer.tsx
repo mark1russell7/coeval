@@ -17,10 +17,12 @@ import {
   type TraceNode,
 } from "@mark1russell7/coeval";
 import { HOLE_KIND, evalHole } from "../lib/contract.ts";
+import { declaredAt, getAt } from "../lib/edit.ts";
 import { Port } from "./Card.tsx";
 import { valueText } from "./Value.tsx";
 import { ContextStrip, EffectsLog, LadderGlyph, SealedPart, TypeIssues } from "./Panels.tsx";
-import { View, SITE_WORLD, WorldContext } from "./View.tsx";
+import { CardTree } from "./CardTree.tsx";
+import { SITE_WORLD, WorldContext } from "./View.tsx";
 import { OverlayContext, type Overlay } from "./overlay.ts";
 import { useReducedMotion, prettyJson } from "../lib/motion.ts";
 import { links } from "../lib/scope.ts";
@@ -64,6 +66,13 @@ export interface ExplorerProps {
  */
 export function pathText(path: readonly string[]): string {
   return path.join(" › ");
+}
+
+/** This function gives the type of the card at the key of a path, for a reader. */
+function typeAt(doc: Json, key: string): string {
+  const path = JSON.parse(key) as readonly string[];
+  const node = getAt(doc, path);
+  return typeName((node === undefined ? undefined : fromJson(node)?.type) ?? declaredAt(SITE_WORLD, doc, path) ?? "?");
 }
 
 function describe(node: TraceNode | undefined, ended: boolean): string {
@@ -121,17 +130,19 @@ function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, init
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (tick >= run.time) {
+    if (reduced || tick >= run.time) {
+      // With reduced motion, Play shows the end at once, as each other stepper of the site.
+      setTick(run.time);
       setPlaying(false);
       return undefined;
     }
-    timer.current = window.setTimeout(() => setTick((value) => value + 1), reduced ? 120 : 650);
+    timer.current = window.setTimeout(() => setTick((value) => value + 1), 650);
     return () => window.clearTimeout(timer.current);
   }, [playing, tick, run.time, reduced]);
 
   const last = events[tick - 1];
   const current = last?.node;
-  const focus = selected === undefined ? current : (nodes.get(selected) ?? current);
+  const focus = selected === undefined ? current : nodes.get(selected);
   const typing = useMemo(() => placeTypes(SITE_MACHINE, doc, names), [doc, names]);
 
   const overlay: Overlay = {
@@ -165,7 +176,7 @@ function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, init
             className="ce-btn"
             aria-pressed={playing}
             onClick={() => {
-              if (tick >= run.time) setTick(0);
+              if (tick >= run.time && !reduced) setTick(0);
               setPlaying((value) => !value);
             }}
           >
@@ -219,7 +230,7 @@ function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, init
         <div className="cv-picture" ref={picture}>
           <WorldContext.Provider value={SITE_WORLD}>
             <OverlayContext.Provider value={overlay}>
-              <View doc={doc} />
+              <CardTree doc={doc} />
             </OverlayContext.Provider>
           </WorldContext.Provider>
           {showRefs && <RefArrows container={picture} links={refLinks} moves={moves} version={`${tick}:${String(showRungs)}:${selected ?? ""}`} />}
@@ -228,7 +239,17 @@ function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, init
 
         {panel && (
           <aside className="cv-panel" aria-label="The selected card">
-            {focus === undefined ? (
+            {focus === undefined && selected !== undefined ? (
+              <>
+                <p className="cv-panel-title">
+                  The selected card: <span className="ce-mono">{typeAt(doc, selected)}</span>
+                  <button type="button" className="cv-link" onClick={() => setSelected(undefined)}>
+                    show the current step
+                  </button>
+                </p>
+                <p className="cv-unreached">The evaluation did not reach this card. Thus it has no evaluator, no context and no result.</p>
+              </>
+            ) : focus === undefined ? (
               <p className="cv-muted">Select Next, or select a card, to see how its evaluation works.</p>
             ) : (
               <>

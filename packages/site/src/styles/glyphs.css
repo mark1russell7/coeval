@@ -43,11 +43,11 @@
   padding: 0.85rem 0.6rem 0.45rem;
 }
 
-.cv-card[role="button"] {
+.cv-card[role="treeitem"] {
   cursor: pointer;
 }
 
-.cv-card[role="button"]:focus-visible {
+.cv-card[role="treeitem"]:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
@@ -1119,7 +1119,6 @@
 }
 
 .cv-key-scroll {
-  overflow-x: auto;
   padding: 0 var(--space-4) var(--space-4);
 }
 

@@ -8,7 +8,8 @@ import { STD_CAPS, evaluate, flatten, fromJson, kindNamed, makeContext, typeName
 import Explorer, { SITE_MACHINE, pathText } from "../glyphs/Explorer.tsx";
 import { Port } from "../glyphs/Card.tsx";
 import { EffectsLog, TypeIssues } from "../glyphs/Panels.tsx";
-import { View, SITE_WORLD, WorldContext } from "../glyphs/View.tsx";
+import { CardTree } from "../glyphs/CardTree.tsx";
+import { SITE_WORLD, WorldContext } from "../glyphs/View.tsx";
 import { OverlayContext, type Overlay } from "../glyphs/overlay.ts";
 import ContractEditor from "./ContractEditor.tsx";
 import { editorOf, emptyDoc, isHole, kindKey, kindsAt, namesAt, newHole } from "../lib/contract.ts";
@@ -201,7 +202,7 @@ function Playground() {
           <p className="cv-small cv-muted">Select a card to edit it. The picture evaluates after each change. An empty place evaluates to an error value.</p>
           <WorldContext.Provider value={SITE_WORLD}>
             <OverlayContext.Provider value={overlay}>
-              <View doc={doc} />
+              <CardTree doc={doc} />
             </OverlayContext.Provider>
             <TypeIssues issues={typing.issues} onSelect={setSelected} />
           </WorldContext.Provider>

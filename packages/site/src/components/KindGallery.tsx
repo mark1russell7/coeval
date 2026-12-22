@@ -5,6 +5,7 @@ import { View, SITE_WORLD, kindDoc } from "../glyphs/View.tsx";
 import { prettyJson } from "../lib/motion.ts";
 import { ADD, CHOICE, EFFECTS, NAMES, PURE, TREE } from "../lib/programs.ts";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const GROUPS: readonly { readonly title: string; readonly kinds: readonly string[] }[] = [
   { title: "Data", kinds: ["number", "text", "bool"] },
@@ -87,9 +88,9 @@ function KindGallery() {
               <p className="cv-small">{noExample(selected, kind)}</p>
             ) : (
               <>
-                <div className="cv-picture">
+                <ScrollBox label="The document, evaluated" className="cv-picture">
                   <Evaluated doc={example} names={selected === "if" ? { size: 12 } : {}} />
-                </div>
+                </ScrollBox>
                 <details className="cv-details">
                   <summary>The JSON</summary>
                   <pre className="ce-doc">{prettyJson(example)}</pre>

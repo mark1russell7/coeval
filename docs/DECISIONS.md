@@ -7828,7 +7828,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** The site is private. No export of a package changes.
 
-## D281: Four tokens for the states of a picture, and the accent only on controls
+## D281 (2026-12-22): four tokens for the states of a picture, and the accent only on controls
 
 **Context.** The accent blue marked eight things. It marked the rung that answers, the reached node, the current step and the computed cell. It also marked the winner of a merge, the replaced row, the selected row and the active card. The blue of the names was near it, at 3.3 units of OKLab in the dark theme. Two pages had a wrong page number in the glyph key, thus the key showed old glyphs as new.
 
@@ -7844,5 +7844,23 @@ The accent stays on links, buttons, the focus ring and the marks of the key. Thu
 **Alternatives.** One accent with a label for each state. A reader who looks at the color alone then cannot tell the states apart. A new hue for each state. Twelve hues are in use, and no fifth free hue stays 10 units from each of them in the two themes.
 
 **Limits.** The test keeps the four states and the names 10 units from each other token. It lets one old pair stay: the names and the capabilities in the dark theme, at 8.0. Other old pairs are near too, for example the event and the error in the dark theme, at 4.1. Their labels tell them apart. A card with the focus ring shows that ring in place of the outline of the selection.
+
+**SemVer.** The site is private. No export of a package changes.
+
+## D282 (2026-12-22): the cards are a tree with one tab stop, and each scroll box takes the focus
+
+**Context.** K293. The tables and pictures of 12 components scroll sideways, and no key scrolled them. Each card was a button inside the button of its parent, thus a screen reader read one long name. Play moved step by step with reduced motion too. A card that the evaluation did not reach showed the panel of the current card.
+
+**Decision.**
+
+- The component `ScrollBox` makes each box that scrolls: a region with a name that takes the focus. A test reads the source of the site, and it fails on a box of another component that has no focus.
+- The component `CardTree` gives the cards the role `tree`. One card takes the tab key. The arrow keys, Home and End move the focus, and Enter and Space select.
+- The selected card has `aria-selected`, and the current card has `aria-current="step"`. A toggle button has `aria-pressed`.
+- With reduced motion, Play goes to the end at once.
+- The panel of a card with no evaluation tells that the evaluation did not reach the card.
+
+**Alternatives.** Each card in the tab order. The reader then selects the tab key 20 times to pass one picture. The keys of a tree that opens and closes. No card closes, thus the right arrow only goes to the first child.
+
+**Limits.** In a picture with no selection, the cards are a list and the box takes the focus. No screen reader read the pages for this decision.
 
 **SemVer.** The site is private. No export of a package changes.

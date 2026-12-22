@@ -8,6 +8,7 @@ import { Port } from "../glyphs/Card.tsx";
 import { FlowKey } from "./TreeSvg.tsx";
 import { GUIDE, type GuidePage } from "../lib/guide.ts";
 import { TOKENS } from "../lib/tokens.ts";
+import ScrollBox from "./ScrollBox.tsx";
 
 interface Entry {
   readonly id: string;
@@ -158,7 +159,7 @@ export default function GlyphKey({ page }: GlyphKeyProps) {
         ))}
       </ul>
       <p className="cv-key-table-title">Each color has one meaning</p>
-      <div className="cv-key-scroll" role="region" aria-label="The colors and their meanings" tabIndex={0}>
+      <ScrollBox label="The colors and their meanings" className="cv-key-scroll">
         <table>
           <thead>
             <tr>
@@ -179,7 +180,7 @@ export default function GlyphKey({ page }: GlyphKeyProps) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollBox>
     </details>
   );
 }

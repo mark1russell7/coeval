@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { resultText } from "../lib/effects.ts";
 import { DOCUMENT_CHANGES, RECORDED_TEXT, countingHost, logJson, recordRun, replayRun, shownReplay, type JournalRow, type JournalRun, type KeptReplay } from "../lib/replay.ts";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const WIDTH = 372;
 const ROW_H = 74;
@@ -188,7 +189,7 @@ function ReplayDiagram() {
               </span>
             </div>
 
-            <div className="ce-scroll scroll-cue">
+            <ScrollBox label="The effects of the run">
               <table className="ce-matrix" style={{ marginTop: "var(--space-4)" }}>
                 <thead>
                   <tr>
@@ -215,7 +216,7 @@ function ReplayDiagram() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ScrollBox>
 
             <div className="ce-result" data-state={failed ? "stop" : "go"} aria-live="polite">
               {!finished ? (
@@ -237,7 +238,7 @@ function ReplayDiagram() {
         {recorded !== undefined && (
           <details style={{ marginTop: "var(--space-3)" }}>
             <summary>The log as JSON</summary>
-            <pre className="ce-mono" style={{ overflowX: "auto", fontSize: "0.8rem" }}>{JSON.stringify(logJson(recorded.log), null, 2)}</pre>
+            <pre className="ce-mono" role="region" aria-label="The log as JSON" tabIndex={0} style={{ overflowX: "auto", fontSize: "0.8rem" }}>{JSON.stringify(logJson(recorded.log), null, 2)}</pre>
           </details>
         )}
       </div>

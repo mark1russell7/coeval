@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ask, classify, tag, type Json, type Shape, type World } from "@mark1russell7/coeval";
 import { View, WorldContext } from "../glyphs/View.tsx";
 import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const WORLD: World = {
   kinds: {
@@ -102,7 +103,7 @@ function KindDiagram() {
                 : "The classifier put each copy in an envelope with the type box."}
             </p>
           </div>
-          <div className="ce-scroll scroll-cue">
+          <ScrollBox label="The kind, the evaluator and the result of each list">
             <table className="ce-table">
               <thead>
                 <tr>
@@ -139,7 +140,7 @@ function KindDiagram() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         </div>
       </div>
       <figcaption className="ce-caption" aria-live="polite">
