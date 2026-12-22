@@ -20,13 +20,14 @@ import { Port } from "./Card.tsx";
 import { valueText } from "./Value.tsx";
 import { ContextStrip, EffectsLog, LadderGlyph, SealedPart, TypeIssues } from "./Panels.tsx";
 import { View, SITE_WORLD, WorldContext } from "./View.tsx";
-import { OverlayContext, pathKey, type Overlay } from "./overlay.ts";
+import { OverlayContext, type Overlay } from "./overlay.ts";
 import { useReducedMotion, prettyJson } from "../lib/motion.ts";
 import { links } from "../lib/scope.ts";
 import { moveLinks } from "../lib/moves.ts";
 import { placeTypes } from "../lib/types.ts";
 import { TYPED_EVALUATORS } from "../lib/typedStd.ts";
 import RefArrows from "./RefArrows.tsx";
+import { pathKey } from "../lib/path-key.ts";
 
 /**
  * This function gives the address of the playground with a document in the hash.

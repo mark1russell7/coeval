@@ -1,7 +1,8 @@
 import { createContext, useContext, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { isHostThing, typeName, type Envelope, type Json, type Result, type Rung, type Side } from "@mark1russell7/coeval";
 import ValueGlyph, { valueText } from "./Value.tsx";
-import { pathKey, stateAt, useOverlay } from "./overlay.ts";
+import { stateAt, useOverlay } from "./overlay.ts";
+import { pathKey } from "../lib/path-key.ts";
 
 /** The letter of each rung, for the tab of a card when the picture shows the rungs. */
 export const RUNG_LETTER: Readonly<Record<Rung, string>> = { own: "O", kind: "K", default: "D" };

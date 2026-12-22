@@ -9,14 +9,15 @@ import Explorer, { SITE_MACHINE, pathText } from "../glyphs/Explorer.tsx";
 import { Port } from "../glyphs/Card.tsx";
 import { EffectsLog, TypeIssues } from "../glyphs/Panels.tsx";
 import { View, SITE_WORLD, WorldContext } from "../glyphs/View.tsx";
-import { OverlayContext, pathKey, type Overlay } from "../glyphs/overlay.ts";
+import { OverlayContext, type Overlay } from "../glyphs/overlay.ts";
 import ContractEditor from "./ContractEditor.tsx";
-import { editorOf, emptyDoc, isHole, kindsAt, namesAt, newHole } from "../lib/contract.ts";
+import { editorOf, emptyDoc, isHole, kindKey, kindsAt, namesAt, newHole } from "../lib/contract.ts";
 import { appendAt, declaredAt, getAt, removeAt, setAt } from "../lib/edit.ts";
 import { prettyJson } from "../lib/motion.ts";
 import { placeTypes } from "../lib/types.ts";
 import { PROGRAMS } from "../lib/programs.ts";
 import { SITE_SYNTAX, docText, markIssue, readText } from "../lib/syntax.ts";
+import { pathKey } from "../lib/path-key.ts";
 
 /** The wait after the last key, in milliseconds, before the text pane reads its text. */
 const TEXT_WAIT = 300;
@@ -137,15 +138,18 @@ export default function Playground() {
   const node = getAt(doc, selected);
   const envelope = node === undefined ? undefined : fromJson(node);
   const declared = declaredAt(SITE_WORLD, doc, selected);
-  const type = envelope === undefined ? (declared ?? "?") : typeName(envelope.type);
+  // The type finds the kind. Its text is only for a reader, because a type can be a path of keys.
+  const typeRef = envelope?.type ?? declared ?? "?";
+  const type = typeName(typeRef);
   const value = envelope === undefined ? node : envelope.value;
-  const kind = kindNamed(SITE_WORLD, type);
+  const kind = kindNamed(SITE_WORLD, typeRef);
   const parentValue = selected.length === 0 ? undefined : getAt(doc, selected.slice(0, -1));
   const inList = parentValue !== undefined && Array.isArray(fromJson(parentValue)?.value ?? parentValue);
 
   const hole = isHole(node);
-  const editor = editorOf(SITE_WORLD, type);
+  const editor = editorOf(SITE_WORLD, typeRef);
   const kinds = useMemo(() => kindsAt(SITE_WORLD, doc, selected), [doc, selected]);
+  const kindOption = kinds.map(kindKey).find((key) => key === pathKey([typeRef].flat()));
   const inScope = useMemo(() => [...new Set([...Object.keys(names), ...namesAt(SITE_WORLD, doc, selected)])], [doc, names, selected]);
   const fieldOf = (key: string): readonly string[] => [...selected, key];
 
@@ -190,18 +194,20 @@ export default function Playground() {
           <label className="cv-field-edit">
             <span>Kind</span>
             <select
-              value={hole || !kinds.includes(type) ? "" : type}
+              value={hole ? "" : (kindOption ?? "")}
               onChange={(event) => {
-                const next = emptyDoc(SITE_WORLD, event.target.value, SITE_SYNTAX);
+                const chosen = kinds.find((each) => kindKey(each) === event.target.value);
+                if (chosen === undefined) return;
+                const next = emptyDoc(SITE_WORLD, chosen, SITE_SYNTAX);
                 const keep = envelope?.name;
-                const withName = keep === undefined ? next : { ...(fromJson(next) ?? typed(event.target.value, null)), name: keep };
+                const withName = keep === undefined ? next : { ...(fromJson(next) ?? typed(chosen, null)), name: keep };
                 change(setAt(doc, selected, withName));
               }}
             >
-              {hole ? <option value="">Select a kind</option> : !kinds.includes(type) && <option value="">{type}</option>}
-              {kinds.map((name) => (
-                <option key={name} value={name}>
-                  {name}
+              {hole ? <option value="">Select a kind</option> : kindOption === undefined && <option value="">{type}</option>}
+              {kinds.map((each) => (
+                <option key={kindKey(each)} value={kindKey(each)}>
+                  {typeName(each)}
                 </option>
               ))}
             </select>
@@ -227,7 +233,7 @@ export default function Playground() {
               placeholder={envelope === undefined ? "needs an envelope" : "no name"}
               value={envelope?.name ?? ""}
               onChange={(event) => {
-                const base = envelope ?? typed(type, value ?? null);
+                const base = envelope ?? typed(typeRef, value ?? null);
                 const { name: _old, ...rest } = base;
                 const next = event.target.value === "" ? rest : { ...rest, name: event.target.value };
                 change(setAt(doc, selected, next as Json));

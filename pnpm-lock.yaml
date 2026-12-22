@@ -294,6 +294,12 @@ importers:
       '@mark1russell7/coeval':
         specifier: workspace:*
         version: link:../core
+      '@mark1russell7/rigor-generators':
+        specifier: ^0.2.0
+        version: 0.2.10
+      '@mark1russell7/rigor-statistics':
+        specifier: ^0.2.0
+        version: 0.2.43
       '@mark1russell7/site-pages':
         specifier: ^0.9.2
         version: 0.9.9(@types/react@19.3.3)(react@19.3.1)
@@ -1552,13 +1558,13 @@ packages:
       react:
         optional: true
 
-  '@mark1russell7/sqlite@0.3.12':
-    resolution: {integrity: sha512-LANgtuaGCvL1VGbU61F51sgd3ytmqrgMN3pSihPs5EdD1xq93te7rPllmyPV9mH7QetUabHlcVVUZsf+Ju98cA==}
-    engines: {node: '>=22.13'}
-
   '@mark1russell7/splay@0.2.9':
     resolution: {integrity: sha512-2i6+hUzgwG1inb4VojHGE5SSprOFihT8yzVB5XpZZWQuAR1P2hoXPqSo7BzodypmFjR4X3qB3THV/R/lKYVOuQ==}
     engines: {node: '>=22'}
+
+  '@mark1russell7/sqlite@0.3.12':
+    resolution: {integrity: sha512-LANgtuaGCvL1VGbU61F51sgd3ytmqrgMN3pSihPs5EdD1xq93te7rPllmyPV9mH7QetUabHlcVVUZsf+Ju98cA==}
+    engines: {node: '>=22.13'}
 
   '@mark1russell7/ste-lint@0.12.0':
     resolution: {integrity: sha512-zeD3SmwOtjOyM3BEfL2h1ltyU4BkYcZ4YoFgciHf/CgChaoCO74uUIjho3YKBC4agWrqiuQwrv91AvL3LeKu3g==}
@@ -4318,11 +4324,11 @@ snapshots:
       '@types/react': 19.3.3
       react: 19.3.1
 
-  '@mark1russell7/sqlite@0.3.12': {}
-
   '@mark1russell7/splay@0.2.9':
     dependencies:
       '@mark1russell7/optional': 1.8.0
+
+  '@mark1russell7/sqlite@0.3.12': {}
 
   '@mark1russell7/ste-lint@0.12.0':
     dependencies:

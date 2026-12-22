@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { STD_MACHINE, formulaMachine, type Json } from "@mark1russell7/coeval";
 import { placeTypes } from "./types.ts";
-import { pathKey } from "../glyphs/overlay.ts";
 import { PROGRAMS } from "./programs.ts";
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { readText } from "./syntax.ts";
+import { pathKey } from "./path-key.ts";
 
 const machine = formulaMachine({ ops: { add: (a: number, b: number) => a + b }, sigs: { add: { params: ["number", "number"], to: "number" } } });
 const add = (...value: Json[]): Json => ({ type: ["ops", "add"], value });

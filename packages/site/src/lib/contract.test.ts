@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { STD_CAPS, evaluate, makeContext, typed, walk, type Json, type World } from "@mark1russell7/coeval";
+import { STD_CAPS, evaluate, makeContext, typeName, typed, walk, type Json, type World } from "@mark1russell7/coeval";
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { SITE_WORLD } from "../glyphs/View.tsx";
-import { HOLE_CODE, editorOf, emptyDoc, isHole, kindsAt, namesAt, newHole } from "./contract.ts";
+import { HOLE_CODE, editorOf, emptyDoc, isHole, kindKey, kindsAt, namesAt, newHole } from "./contract.ts";
 import { SITE_SYNTAX, docText, readText } from "./syntax.ts";
 
 const evaluated = (doc: Json) => evaluate(SITE_MACHINE, doc, makeContext({}, STD_CAPS));
@@ -33,7 +33,8 @@ describe("the kind hole", () => {
 
 describe("the editors from the contracts", () => {
   it("gives each kind of the site world a document that evaluates, from its contract alone", () => {
-    const names = kindsAt(SITE_WORLD, newHole(), []);
+    const types = kindsAt(SITE_WORLD, newHole(), []);
+    const names = types.map(typeName);
     expect(names).toContain("if");
     expect(names).toContain("math.product");
     expect(names).toContain("tree.quote");
@@ -44,19 +45,20 @@ describe("the editors from the contracts", () => {
     // An empty document of these kinds has an empty place, or fewer parts than its evaluator needs. Its result tells that.
     const codes: Readonly<Record<string, string>> = { if: HOLE_CODE, handle: HOLE_CODE, write: HOLE_CODE, greater: "#VALUE!", pure: "#VALUE!" };
     const found = Object.fromEntries(
-      names.map((name) => {
-        const { result } = evaluated(emptyDoc(SITE_WORLD, name));
-        return [name, result.ok ? "a value" : result.error.code];
+      types.map((type) => {
+        const { result } = evaluated(emptyDoc(SITE_WORLD, type));
+        return [typeName(type), result.ok ? "a value" : result.error.code];
       }),
     );
     expect(found).toEqual(Object.fromEntries(names.map((name) => [name, codes[name] ?? "a value"])));
-    for (const name of names) expect(typeof editorOf(SITE_WORLD, name).form).toBe("string");
+    for (const type of types) expect(typeof editorOf(SITE_WORLD, type).form).toBe("string");
   });
 
   it("gives each document of an editor a text that reads back to it, thus the text pane follows each edit (C17b)", () => {
     const bad: string[] = [];
-    for (const name of kindsAt(SITE_WORLD, newHole(), [])) {
-      const doc = emptyDoc(SITE_WORLD, name, SITE_SYNTAX);
+    for (const type of kindsAt(SITE_WORLD, newHole(), [])) {
+      const name = typeName(type);
+      const doc = emptyDoc(SITE_WORLD, type, SITE_SYNTAX);
       const printed = docText(doc);
       if (!printed.ok) bad.push(`${name}: ${printed.reason}`);
       else if (JSON.stringify(readText(printed.text)) !== JSON.stringify({ ok: true, doc })) bad.push(`${name}: ${printed.text}`);
@@ -95,7 +97,7 @@ describe("the editors from the contracts", () => {
     expect(emptyDoc(SITE_WORLD, "add")).toEqual(typed("add", []));
     expect(emptyDoc(SITE_WORLD, "number")).toEqual(typed("number", 0));
     expect(emptyDoc(SITE_WORLD, "bool")).toEqual(typed("bool", true));
-    expect(emptyDoc(SITE_WORLD, "math.product")).toEqual(typed(["math", "product"], []));
+    expect(emptyDoc(SITE_WORLD, ["math", "product"])).toEqual(typed(["math", "product"], []));
   });
 
   it("gives a field of a list an empty list, a form with a least count its holes, and a path the root self (D178)", () => {
@@ -145,14 +147,32 @@ describe("the positions of a document", () => {
 
   it("[SHAPE.KINDS] lists only the kinds that a position permits", () => {
     const doc = typed("only", [newHole()]);
-    expect(kindsAt(world, doc, ["0"])).toEqual(["number", "math.sum", "math.product"]);
-    expect(kindsAt(world, doc, [])).toEqual(["number", "text", "math.sum", "math.product", "only", "rule"]);
+    expect(kindsAt(world, doc, ["0"])).toEqual(["number", ["math", "sum"], ["math", "product"]]);
+    expect(kindsAt(world, doc, [])).toEqual(["number", "text", ["math", "sum"], ["math", "product"], "only", "rule"]);
   });
 
   it("[SHAPE.KINDS] reads the position of a field", () => {
     const doc = typed("rule", { first: newHole(), free: newHole() });
     expect(kindsAt(world, doc, ["first"])).toEqual(["text"]);
     expect(kindsAt(world, doc, ["free"])).toHaveLength(6);
+  });
+
+  it("tells a key with a dot from a path of two keys", () => {
+    const dotted: World = {
+      defaults: {},
+      kinds: {
+        "a.b": { verbs: {}, parts: { shape: "text" } },
+        a: { kinds: { b: { verbs: {}, parts: { shape: "list" } } } },
+        only: { verbs: {}, parts: { shape: "list", item: { shape: "term", kinds: [["a"]] } } },
+      },
+    };
+    expect(kindsAt(dotted, newHole(), [])).toEqual(["a.b", ["a", "b"], "only"]);
+    expect(kindsAt(dotted, typed("only", [newHole()]), ["0"])).toEqual([["a", "b"]]);
+    expect(kindKey("a.b")).not.toBe(kindKey(["a", "b"]));
+    expect(editorOf(dotted, "a.b")).toEqual({ form: "text" });
+    expect(editorOf(dotted, ["a", "b"])).toEqual({ form: "list" });
+    expect(emptyDoc(dotted, "a.b")).toEqual(typed("a.b", ""));
+    expect(emptyDoc(dotted, ["a", "b"])).toEqual(typed(["a", "b"], []));
   });
 
   it("lists the names that the walk sees at a position", () => {

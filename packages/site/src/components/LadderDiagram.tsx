@@ -16,7 +16,7 @@ function holds(rung: Rung, header: Envelope | undefined, declared: string | unde
   if (rung === "own") return header?.own === undefined ? "No own entries." : verbsText(header.own);
   const name = header === undefined ? declared : typeName(header.type);
   if (name === undefined) return "No type is known.";
-  const kind = kindNamed(LADDER_WORLD, name);
+  const kind = kindNamed(LADDER_WORLD, header?.type ?? name);
   return kind === undefined ? `${name}: not a kind of this world.` : `${name}: ${verbsText(kind.verbs)}`;
 }
 

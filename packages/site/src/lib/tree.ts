@@ -1,5 +1,6 @@
 import type { Json } from "@mark1russell7/coeval";
 import { refTraces } from "./moves.ts";
+import { pathKey } from "./path-key.ts";
 
 /** A node of the example tree, with its kind and its position in the drawing. */
 export interface TreeNode {
@@ -53,7 +54,7 @@ const GOAL = "height";
 /** The example tree as a document, and the ID of the node at each place of the document. */
 export interface TreeDoc {
   readonly doc: Json;
-  /** The ID of each node, by its place. A place is its keys, joined with `/`. */
+  /** The ID of each node, by the key of its place (`pathKey`). */
   readonly places: ReadonlyMap<string, string>;
   /** The place of the reference of the move. */
   readonly goal: readonly string[];
@@ -71,7 +72,7 @@ export function treeDoc(focus: string, path: readonly Json[]): TreeDoc {
   const places = new Map<string, string>();
   let goal: readonly string[] = [];
   const build = (item: TreeNode, place: readonly string[]): Json => {
-    places.set(place.join("/"), item.id);
+    places.set(pathKey(place), item.id);
     const value: Record<string, Json> = {};
     const children = TREE.filter((child) => child.parent === item.id);
     if (children.length > 0) {
@@ -117,21 +118,24 @@ export interface MoveOutcome {
  */
 export function resolveMove(focus: string, move: TreeMove): MoveOutcome {
   const { doc, places, goal } = treeDoc(focus, move.path);
-  const trace = refTraces(doc).find((item) => item.ref.join("/") === goal.join("/"));
+  const trace = refTraces(doc).find((item) => pathKey(item.ref) === pathKey(goal));
   if (trace === undefined) return { ok: false, hops: [], targets: [] };
   // A place of a node gives that node. A place of a list `children` gives each item of the list.
   const nodesAt = (place: readonly string[]): readonly string[] => {
-    const key = place.join("/");
-    const id = places.get(key);
+    const id = places.get(pathKey(place));
     if (id !== undefined) return [id];
     if (place[place.length - 1] !== "children") return [];
     const items: string[] = [];
-    for (let index = 0; places.has(`${key}/${String(index)}`); index += 1) items.push(places.get(`${key}/${String(index)}`) as string);
+    for (let index = 0; ; index += 1) {
+      const item = places.get(pathKey([...place, index]));
+      if (item === undefined) break;
+      items.push(item);
+    }
     return items;
   };
   // A move from a list `children` starts at the node that holds the list.
   const ownerAt = (place: readonly string[]): string | undefined =>
-    places.get(place.join("/")) ?? (place[place.length - 1] === "children" ? places.get(place.slice(0, -1).join("/")) : undefined);
+    places.get(pathKey(place)) ?? (place[place.length - 1] === "children" ? places.get(pathKey(place.slice(0, -1))) : undefined);
   const hops: TreeHop[] = [];
   for (const step of trace.moves) {
     const from = ownerAt(step.from);

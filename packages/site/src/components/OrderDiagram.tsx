@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { dataEdges, effectEdges, isAllowedOrder, layers, type Edge, type StepSpec } from "@mark1russell7/coeval";
+import { permutations, trialOrder } from "../lib/orders.ts";
 
 const BASE = [
   { id: "a", text: "Load the prices", reads: [] },
@@ -8,18 +9,6 @@ const BASE = [
   { id: "d", text: "Write a log line", reads: [] },
   { id: "e", text: "Save c", reads: ["c"] },
 ] as const;
-
-function permutations(items: readonly string[]): string[][] {
-  if (items.length <= 1) return [[...items]];
-  return items.flatMap((item, index) =>
-    permutations([...items.slice(0, index), ...items.slice(index + 1)]).map((rest) => [item, ...rest]),
-  );
-}
-
-function randomOrder(items: readonly string[]): string[] {
-  const all = permutations(items);
-  return all[Math.floor(Math.random() * all.length)] ?? [...items];
-}
 
 const NODE_W = 116;
 const NODE_H = 36;
@@ -30,6 +19,7 @@ const NODE_H = 36;
  */
 export default function OrderDiagram() {
   const [effects, setEffects] = useState<Readonly<Record<string, boolean>>>({ d: true, e: true });
+  const [trials, setTrials] = useState(0);
   const [trial, setTrial] = useState<readonly string[] | undefined>(undefined);
 
   const steps: StepSpec[] = BASE.map((step) => ({ id: step.id, reads: step.reads, effect: effects[step.id] === true }));
@@ -66,7 +56,10 @@ export default function OrderDiagram() {
           type="button"
           className="ce-btn"
           data-variant="primary"
-          onClick={() => setTrial(randomOrder(ids))}
+          onClick={() => {
+            setTrials(trials + 1);
+            setTrial(trialOrder(ids, trials + 1));
+          }}
         >
           Try a random order
         </button>
@@ -189,6 +182,7 @@ export default function OrderDiagram() {
         </div>
         {trial !== undefined && (
           <div className="ce-result" data-state={broken === undefined ? "go" : "stop"} aria-live="polite">
+            <span className="ce-bar-label">Order {trials}</span>
             <ul className="ce-chips" aria-label="The random order">
               {trial.map((id) => (
                 <li key={id} className="ce-chip">

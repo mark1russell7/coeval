@@ -30,7 +30,7 @@ const typeText = (): string =>
     .find((each) => each.querySelector(".cv-panel-head")?.textContent?.trim() === "Its type")
     ?.querySelector(".ce-mono")?.textContent?.trim() ?? "";
 /** This function tells if the card at this path is the selected card. */
-const selectedAt = (path: string): boolean => $(`${PLAYGROUND} .cv-card[data-path="${path}"]`)?.getAttribute("data-selected") === "true";
+const selectedAt = (path: string): boolean => $(`${PLAYGROUND} .cv-card[data-path='${path}']`)?.getAttribute("data-selected") === "true";
 /** This function gives the text of the document. */
 const text = (): string => ($(TEXT) as HTMLTextAreaElement | null)?.value ?? "";
 /** This function gives the button of the playground with this text. */
@@ -80,14 +80,14 @@ check("a good text removes the problem", await until(() => $(PROBLEM) === null &
 // A card takes a new part. The new part is an empty place (D151). It gets the kind `number` and the value 1.
 click(button("Arithmetic") as Element);
 await until(() => result() === "14");
-click(`${PLAYGROUND} .cv-card[data-path="1"]`);
-check("a card shows in the panel", await until(() => $(`${PLAYGROUND} .cv-card[data-path="1"]`)?.getAttribute("data-selected") === "true"), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
+click(`${PLAYGROUND} .cv-card[data-path='["1"]']`);
+check("a card shows in the panel", await until(() => $(`${PLAYGROUND} .cv-card[data-path='["1"]']`)?.getAttribute("data-selected") === "true"), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
 click(button("Select the parent") as Element);
-check("the root card shows in the panel", await until(() => $(`${PLAYGROUND} .cv-card[data-path=""]`)?.getAttribute("data-selected") === "true"));
+check("the root card shows in the panel", await until(() => $(`${PLAYGROUND} .cv-card[data-path='[]']`)?.getAttribute("data-selected") === "true"));
 click(button("Add a part") as Element);
 check("a new part is an empty place with an error", await until(() => $(PORT)?.getAttribute("data-ok") === "false"), result());
 check("the text shows the empty place of an edit (C17b)", await until(() => text().includes("hole()")), text());
-click(`${PLAYGROUND} .cv-card[data-path="2"]`);
+click(`${PLAYGROUND} .cv-card[data-path='["2"]']`);
 check("the empty place shows in the panel", await until(() => field("Kind")?.value === ""), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
 set(field("Kind") as HTMLSelectElement, "number");
 check("the empty place takes a kind", await until(() => field("Value") !== undefined), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
@@ -103,15 +103,15 @@ check("a missing name gives an error", await until(() => $(PORT)?.getAttribute("
 click(button("Arithmetic") as Element);
 check("the root card shows its type", await until(() => result() === "14" && typeText() === "number"), typeText());
 check("a good document has no type issue", $(ISSUES) === null && $(`${PLAYGROUND} .cv-type-mark`) === null);
-click(`${PLAYGROUND} .cv-card[data-path="0"]`);
-await until(() => selectedAt("0"));
+click(`${PLAYGROUND} .cv-card[data-path='["0"]']`);
+await until(() => selectedAt('["0"]'));
 set(field("Kind") as HTMLSelectElement, "text");
 check("a text in place of a number gives one #TYPE! issue", await until(() => $$(`${ISSUES} button.cv-link`).length === 1), $(ISSUES)?.textContent);
-check("the card of the issue has the mark #TYPE!", await until(() => $(`${PLAYGROUND} .cv-card[data-path="0"] .cv-type-mark`) !== null));
+check("the card of the issue has the mark #TYPE!", await until(() => $(`${PLAYGROUND} .cv-card[data-path='["0"]'] .cv-type-mark`) !== null));
 click(button("Select the parent") as Element);
-await until(() => selectedAt(""));
+await until(() => selectedAt("[]"));
 click($(`${ISSUES} button.cv-link`) as Element);
-check("the button of an issue selects its card", await until(() => selectedAt("0")), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
+check("the button of an issue selects its card", await until(() => selectedAt('["0"]')), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
 
 // The steps of the evaluation move.
 click(button("Arithmetic") as Element);

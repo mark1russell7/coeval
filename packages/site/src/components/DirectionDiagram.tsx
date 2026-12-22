@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { Json } from "@mark1russell7/coeval";
 import Picture from "../glyphs/Picture.tsx";
 import TreeSvg, { FLOW_COLOR, FLOW_DASH, FlowKey, type TreeArrow } from "./TreeSvg.tsx";
+import { pathKey } from "../lib/path-key.ts";
 import { MOVES, TREE, resolveMove } from "../lib/tree.ts";
 
 type Tab = "sequence" | "moves" | "tree";
@@ -27,7 +28,7 @@ function SequenceTab() {
   const after = STEP_NAMES.slice(step + 1).filter((name): name is string => name !== undefined);
   return (
     <div className="ce-two">
-      <Picture doc={SEQUENCE} selected={selected.slice(0, 1).join("/")} onSelect={(path) => setSelected(path.slice(0, 1))} />
+      <Picture doc={SEQUENCE} selected={pathKey(selected.slice(0, 1))} onSelect={(path) => setSelected(path.slice(0, 1))} />
       <div>
         <p className="ce-panel-title">What step {step + 1} can name</p>
         <p style={{ margin: 0 }}>

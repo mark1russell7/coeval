@@ -58,13 +58,14 @@ describe("the text of the playground (C17)", () => {
   });
 
   it("writes each data envelope as its bare literal where a part takes a document, and evaluates a choice (D63, D65)", () => {
-    expect(VALUES.map((value) => docText(value))).toEqual([
+    const values: readonly Json[] = Object.values(VALUES);
+    expect(values.map((value) => docText(value))).toEqual([
       { ok: true, text: "42" },
       { ok: true, text: '"Notes"' },
       { ok: true, text: "true" },
-      { ok: true, text: "list(1, 2, 3)" },
+      { ok: true, text: "list(1, 2)" },
     ]);
-    for (const value of VALUES) {
+    for (const value of values) {
       const text = docText(value);
       if (text.ok) expect(readText(text.text)).toEqual({ ok: true, doc: value });
     }

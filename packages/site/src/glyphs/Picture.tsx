@@ -3,9 +3,10 @@ import { STD_CAPS, evaluate, flatten, makeContext, type Json, type TraceNode } f
 import { SITE_MACHINE } from "./Explorer.tsx";
 import RefArrows from "./RefArrows.tsx";
 import { View, SITE_WORLD, WorldContext } from "./View.tsx";
-import { OverlayContext, pathKey, type Overlay } from "./overlay.ts";
+import { OverlayContext, type Overlay } from "./overlay.ts";
 import { links } from "../lib/scope.ts";
 import { moveLinks } from "../lib/moves.ts";
+import { pathKey } from "../lib/path-key.ts";
 
 const NO_NAMES: Readonly<Record<string, Json>> = {};
 

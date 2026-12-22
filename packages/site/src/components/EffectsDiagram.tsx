@@ -1,37 +1,38 @@
 import { useEffect, useState } from "react";
 import { EFFECT_HOSTS, EFFECT_PROGRAMS, HOST_ANSWER, isRunner, resultText, runWithHost, type EffectProgram, type EffectRow, type HostKind, type HostRun } from "../lib/effects.ts";
+import { pathKey } from "../lib/path-key.ts";
 
 /** A node of the picture of a program: a kind with its place, or a plain value. */
 interface Spot {
-  /** The keys from the root, joined with a slash. */
-  readonly place: string;
+  /** The keys from the root. */
+  readonly place: readonly string[];
   readonly text: string;
   /** `true` for a kind, `false` for a plain value. */
   readonly kind: boolean;
   readonly x: number;
   readonly y: number;
-  readonly parent?: string;
+  readonly parent?: readonly string[];
 }
 
 /** The picture of each program. The places are the places that the kernel gives each effect. */
 const SPOTS: Readonly<Record<string, readonly Spot[]>> = {
   root: [
-    { place: "", text: "log", kind: true, x: 160, y: 110 },
-    { place: "0", text: '"x"', kind: false, x: 160, y: 200, parent: "" },
+    { place: [], text: "log", kind: true, x: 160, y: 110 },
+    { place: ["0"], text: '"x"', kind: false, x: 160, y: 200, parent: [] },
   ],
   "under-add": [
-    { place: "", text: "add", kind: true, x: 160, y: 50 },
-    { place: "0", text: "1", kind: false, x: 90, y: 140, parent: "" },
-    { place: "1", text: "log", kind: true, x: 230, y: 130, parent: "" },
-    { place: "1/0", text: '"x"', kind: false, x: 230, y: 215, parent: "1" },
+    { place: [], text: "add", kind: true, x: 160, y: 50 },
+    { place: ["0"], text: "1", kind: false, x: 90, y: 140, parent: [] },
+    { place: ["1"], text: "log", kind: true, x: 230, y: 130, parent: [] },
+    { place: ["1", "0"], text: '"x"', kind: false, x: 230, y: 215, parent: ["1"] },
   ],
   seq: [
-    { place: "", text: "seq", kind: true, x: 160, y: 45 },
-    { place: "0", text: "log", kind: true, x: 80, y: 130, parent: "" },
-    { place: "0/0", text: '"x"', kind: false, x: 80, y: 215, parent: "0" },
-    { place: "1", text: "add", kind: true, x: 250, y: 130, parent: "" },
-    { place: "1/0", text: "1", kind: false, x: 210, y: 215, parent: "1" },
-    { place: "1/1", text: "last", kind: false, x: 290, y: 215, parent: "1" },
+    { place: [], text: "seq", kind: true, x: 160, y: 45 },
+    { place: ["0"], text: "log", kind: true, x: 80, y: 130, parent: [] },
+    { place: ["0", "0"], text: '"x"', kind: false, x: 80, y: 215, parent: ["0"] },
+    { place: ["1"], text: "add", kind: true, x: 250, y: 130, parent: [] },
+    { place: ["1", "0"], text: "1", kind: false, x: 210, y: 215, parent: ["1"] },
+    { place: ["1", "1"], text: "last", kind: false, x: 290, y: 215, parent: ["1"] },
   ],
 };
 
@@ -39,8 +40,6 @@ const BOX_W = 92;
 const BOX_H = 42;
 const HOST = { x: 470, y: 70, w: 160, h: 120 } as const;
 const STOP_X = 420;
-
-const placeKey = (place: readonly (string | number)[]): string => place.join("/");
 
 const times = (count: number): string => (count === 1 ? "1 time" : `${String(count)} times`);
 
@@ -81,7 +80,7 @@ function EffectArrow({ row, from, index }: { readonly row: EffectRow; readonly f
 /** The picture of the program, the host and one arrow for each effect of the run. */
 function Picture({ program, host, out }: { readonly program: EffectProgram; readonly host: HostKind; readonly out: HostRun | undefined }) {
   const spots = SPOTS[program.id] ?? [];
-  const at = (place: string): Spot | undefined => spots.find((spot) => spot.place === place);
+  const at = (place: readonly (string | number)[]): Spot | undefined => spots.find((spot) => pathKey(spot.place) === pathKey(place));
   const calls = out?.calls.length ?? 0;
   return (
     <svg
@@ -100,14 +99,14 @@ function Picture({ program, host, out }: { readonly program: EffectProgram; read
       {spots.map((spot) => {
         const parent = spot.parent === undefined ? undefined : at(spot.parent);
         return parent === undefined ? null : (
-          <line key={`edge-${spot.place}`} className="ce-edge" x1={parent.x} y1={parent.y + BOX_H / 2} x2={spot.x} y2={spot.kind ? spot.y - BOX_H / 2 : spot.y - 12} />
+          <line key={`edge-${pathKey(spot.place)}`} className="ce-edge" x1={parent.x} y1={parent.y + BOX_H / 2} x2={spot.x} y2={spot.kind ? spot.y - BOX_H / 2 : spot.y - 12} />
         );
       })}
 
       {spots.map((spot) => {
         if (!spot.kind) {
           return (
-            <text key={spot.place} x={spot.x} y={spot.y} textAnchor="middle" fontSize="13" style={{ fontFamily: "var(--font-mono)" }}>
+            <text key={pathKey(spot.place)} x={spot.x} y={spot.y} textAnchor="middle" fontSize="13" style={{ fontFamily: "var(--font-mono)" }}>
               {spot.text}
             </text>
           );
@@ -117,7 +116,7 @@ function Picture({ program, host, out }: { readonly program: EffectProgram; read
         const left = spot.x - BOX_W / 2;
         const top = spot.y - BOX_H / 2;
         return (
-          <g key={spot.place}>
+          <g key={pathKey(spot.place)}>
             <rect x={left} y={top} width={BOX_W} height={BOX_H} rx="5" style={{ fill: runner ? "var(--ce-run-wash)" : "var(--ce-derive-wash)", stroke: color }} strokeWidth="1.5" />
             {runner ? (
               <path d={`M${left + 9} ${top + 9} L${left + 17} ${top + 14} L${left + 9} ${top + 19} Z`} style={{ fill: color }} />
@@ -151,7 +150,7 @@ function Picture({ program, host, out }: { readonly program: EffectProgram; read
       </g>
 
       {out?.effects.map((row, index) => {
-        const from = at(placeKey(row.place));
+        const from = at(row.place);
         return from === undefined ? null : <EffectArrow key={row.address} row={row} from={from} index={index} />;
       })}
     </svg>
