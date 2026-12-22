@@ -2843,7 +2843,7 @@ export declare function decodeDomain(data: Json, domains: Domains): Result;
 export declare function decodeLog(machine: Pick<Machine, "domains">, data: unknown): Result<ReplayLog>;
 
 ### build/index.d.ts#decodeValue
-export declare function decodeValue(machine: Machine, doc: unknown): Result;
+export declare function decodeValue(machine: Pick<Machine, "domains">, doc: unknown): Result;
 
 ### build/index.d.ts#defineLanguage
 export declare function defineLanguage(definition: LanguageDefinition): Language;

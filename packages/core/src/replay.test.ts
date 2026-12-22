@@ -168,6 +168,56 @@ function after(turns: number, answer: () => unknown): Promise<unknown> {
 /** A host whose slow effect settles after its fast effect. */
 const turns: Perform = (effect) => after(effect.payload === "slow" ? 6 : 1, () => String(effect.payload).toUpperCase());
 
+describe("the addresses of a log", () => {
+  const twice = async (): Promise<ReplayLog> => {
+    const first = recorder(host);
+    await run(machine, WRITE_THEN_LOG, makeContext({}, STD_CAPS), first);
+    const log = first.log();
+    return { ...log, effects: [...log.effects, ...log.effects.slice(1)] };
+  };
+
+  it("[RUN.REPLAY-ONCE] a recorder refuses the effects of a second run, and the host does not get them", async () => {
+    const asked: string[] = [];
+    const recording = recorder((effect) => {
+      asked.push(effect.kind);
+      return host(effect);
+    });
+    const first = await run(machine, WRITE_THEN_LOG, makeContext({}, STD_CAPS), recording);
+    expect(first.result.ok).toBe(true);
+    const log = recording.log();
+    const second = await run(machine, WRITE_THEN_LOG, makeContext({}, STD_CAPS), recording);
+    expect(second.result).toMatchObject({ ok: false, error: { code: "#CALC!", place: [0], reason: expect.stringContaining("A recorder serves one run") } });
+    expect(asked).toEqual(["write", "log"]);
+    expect(recording.log()).toEqual(log);
+    // Effects without an address have one address in the log, thus only the first one is recorded.
+    const bare = recorder();
+    const effect: Effect = { index: 0, kind: "log", path: ["log"], payload: 1, node: -1, at: 0, place: [], context: makeContext() };
+    expect(bare.perform(effect)).toBe(1);
+    expect(() => bare.perform(effect)).toThrow(TypeError);
+  });
+
+  it("[RUN.REPLAY-ONCE] a log with two effects at one address gives #VALUE! in decodeLog, and replayer and encodeLog throw", async () => {
+    const log = await twice();
+    const address = log.effects[1]?.address ?? "";
+    expect(() => replayer(log)).toThrow(`replayer cannot use the log: more than one effect has the address ${address}.`);
+    expect(() => encodeLog({}, log)).toThrow(`encodeLog cannot use the log: more than one effect has the address ${address}.`);
+    const json = encodeLog({}, { ...log, effects: log.effects.slice(0, 2) });
+    expect(decodeLog({}, json).ok).toBe(true);
+    expect(decodeLog({}, { ...json, effects: [...json.effects, ...json.effects.slice(1)] })).toEqual({
+      ok: false,
+      error: { code: "#VALUE!", place: ["effects", 2, "address"], reason: `decodeLog cannot read the log: an earlier effect has the address ${address}.` },
+    });
+  });
+
+  it("[EXT.DECODE] a log of another program causes no evaluation: a call, a closure and an effect give #VALUE!", () => {
+    const entry = (payload: Json): unknown => ({ version: 1, effects: [{ address: "0#0", kind: "log", payload, waited: false }], settles: [] });
+    const fn: Json = { type: "fn", value: { params: ["x"], body: ref("names", "x") } };
+    for (const payload of [fn, { type: "call", value: { fn, args: [1] } }, ref("caps"), log("x"), { type: "list", value: [fn] }]) {
+      expect(decodeLog({}, entry(payload)), JSON.stringify(payload)).toMatchObject({ ok: false, error: { code: "#VALUE!", place: ["effects", 0, "payload"] } });
+    }
+  });
+});
+
 describe("a replayer for more than one run", () => {
   it("[RUN.REPLAY-RUNS] one replayer serves runs after each other and at the same time, and a run with a mismatch does not change the next run", async () => {
     const ctx = makeContext({}, STD_CAPS);

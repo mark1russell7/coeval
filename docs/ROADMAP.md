@@ -256,7 +256,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K277 | The three tiers read a thenable, the concurrency of `all` and a held effect in one way. The docs of the stepper state its effects. From a review. | done (2026-12-22, D305) | D91 |
 | K278 | The three tiers share one function for the handled kinds, one for the meet of capabilities and one for the test of a key. `stepOf` does not read an unknown step as the lowest step. From a review. | done (2026-12-22, D306) | D53 |
 | K279 | An effect kind keeps its keys through `conforms`, `effectsOf` and the facts. A key with a dot stays one key, as CAP.KEYS states. From a review. | done (2026-12-22, D307) | D27 |
-| K280 | A log decodes with a reader for the grammar of `encodeValue`, not as a formula program. A replay refuses two entries with one address. From a review. | later | D75 |
+| K280 | A log decodes with a reader for the grammar of `encodeValue`, not as a formula program. A replay refuses two entries with one address. From a review. | done (2026-12-22, D308) | D75 |
 | K281 | `mapRefs` applies no change below a reference that got a change. `mapRefs` and `mapDocs` build the new document one time with a loop. `check` gives the JSON path of a step of a bare path. From a review. | later | D152 |
 | K282 | The type kit exports the readers that a type rule needs. `typeFromSamples` takes linear time with a work limit, and TYPE.SCHEMA states how a schema reads `-0`. From a review. | later | D28 |
 | K283 | The parser keeps the precedence in a flat chain, and `maxDepth` limits the depth of the document. Each span of an issue stays inside the text. From a review. | later | D41 |

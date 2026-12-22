@@ -7821,3 +7821,25 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 **Limits.** The field `kind` of an effect stays the text with dots, and its field `path` has the keys. A replay log keeps only that text.
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR: the type of two results changes before 1.0.0.
+
+## D308 (2026-12-22): a log decodes by its own grammar, and it has one entry for each address
+
+**Context.** `decodeValue` evaluated each document as a term of the formula kit. A log can come from another program. Each of its values then had the full work limit of an evaluation, and a value could be a closure. A replay read the last of two effects at one address and gave no report. Such a log comes from a recorder of two runs, from two joined logs, or from effects without an address.
+
+**The decision.**
+
+- `decodeValue` is a reader of the forms of `encodeValue` (EXT.DECODE). The forms are JSON, `lit`, `list`, `record`, `ext.undefined`, `ext.number` and `ext.domain`. The walk is a loop over the document, with no evaluation.
+- Each other document gives `#VALUE!`. A domain without a codec stays `#NAME?`, because the document is correct and the machine has no reader for it.
+- A document of `encodeValue` is still a term of the formula kit. The property test of EXT.ROUNDTRIP compares the reader with an evaluation.
+- A log has one entry for each address (RUN.REPLAY-ONCE). `decodeLog` reports a second entry as data, and the functions for a log in memory throw.
+- A recorder throws before the host gets the second effect. A run turns the exception into an error at the place of the effect.
+
+**Alternatives.**
+
+- Evaluate the document with a small work limit. Rejected. The limit then refuses a large correct log, and a closure is still a value.
+- Clear a recorder at each new run. Rejected. The function `perform` does not know that a run starts, and a run at the same time breaks it.
+- Refuse a form that is not the shortest, for example a `list` of only JSON. Rejected. Such a document has one clear value, and a writer in another language can give it.
+
+**Limits.** A recorder of two runs whose addresses are all different gives one log with no report.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: `decodeValue` and the recorder refuse more before 1.0.0.
