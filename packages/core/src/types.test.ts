@@ -1372,7 +1372,7 @@ describe("value types and value domains", () => {
       expect(join(type, "never", DOMAINS)).toBe(type);
       expect(join(type, type, DOMAINS)).toBe(type);
     }
-    // A union with `unknown` holds each value, thus a function type with such a parameter is one type with itself (D289).
+    // A union with `unknown` holds each value, thus a function type with such a parameter is one type with itself (D337).
     const taker: ValueType = { fn: [{ union: ["whole", "unknown", "length"] }], to: "text" };
     expect(join(taker, { fn: [{ union: ["whole", "unknown", "length"] }], to: "text" }, DOMAINS)).toEqual(taker);
     expect(join({ one: [1] }, { one: [2] })).toEqual({ one: [1, 2] });

@@ -345,7 +345,7 @@ function untyped(machine: Machine): Machine {
   return { ...machine, evaluators: strip(machine.evaluators), runners: strip(machine.runners) };
 }
 
-/** The corpora of the golden file. The standard code had no type rule before D292, thus its answers come without them. */
+/** The corpora of the golden file. The standard code had no type rule before D340, thus its answers come without them. */
 const GOLDEN_CORPORA: readonly Corpus[] = [{ ...SEQUENCES, machine: untyped(STD_MACHINE) }, BINDERS];
 
 /** The answers of the check, the references, the type check and three plans for one document, as one text. */

@@ -1,4 +1,4 @@
-# The property test of one meaning (K9, D15) and each other property suite (D289) with many documents: each night, and by hand.
+# The property test of one meaning (K9, D15) and each other property suite (D337) with many documents: each night, and by hand.
 # Each run of the schedule uses new seeds, thus the nights together examine new documents.
 # The summary of a job gives its seed and its scale. COEVAL_SEED and COEVAL_SCALE reproduce a failure in a local run.
 name: One meaning

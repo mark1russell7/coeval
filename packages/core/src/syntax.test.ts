@@ -954,7 +954,7 @@ describe("the syntax kit", () => {
     it("[SYNTAX.ISSUES-GENERATED] the parts of a generator give the pinned summary and digest", () => {
       expect(seeds.unfinished(), "parts that did not finish").toEqual([]);
       // A fault in a quote mark can pair with a mark inside a text that holds each mark (D138, Limits). The offsets and the
-      // messages of a digest are those of the parser before D138, and the lengths are those of D287. A change to a
+      // messages of a digest are those of the parser before D138, and the lengths are those of D335. A change to a
       // generator or to `print` changes a digest.
       if (DEFAULT_RUN) expect({ ...summary, quoteCascades: quoteCascades.length, digest }).toEqual(GENERATED_PINS[name]);
       else expect(summary.single).toBeGreaterThan(seeds.count / 2);

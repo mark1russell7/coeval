@@ -228,7 +228,7 @@ function changeInPlace(ctx: Context, rng: Random): boolean {
 /**
  * This function tells if a reference in the names reads a name that a `let` or an `fn` of the document binds. The
  * reference resolves in the context of its reader (DEREF.READER), and `verifyReads` resolves it at the root. Thus a new
- * reference can keep an old result (D290, Limits).
+ * reference can keep an old result (D338, Limits).
  */
 function capturesData(doc: unknown, ctx: Context): boolean {
   const bound = new Set<string>();

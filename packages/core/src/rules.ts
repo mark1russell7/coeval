@@ -5,7 +5,7 @@ import { type ValueType, HEADER_KEYS, holdsEnvelope, isUnknown, itemOf, join, st
 import type { Declared, PartType, TypeInput, TypeRule } from "./typing.ts";
 
 /*
- * The type rules that the formula kit and the standard world share, and the rules of the standard world (D25, D292).
+ * The type rules that the formula kit and the standard world share, and the rules of the standard world (D25, D340).
  * A sequence, a branch and a list have the same types with and without a wait. Thus a runner has a rule as an
  * evaluator has one.
  */

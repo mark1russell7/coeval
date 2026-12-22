@@ -1464,7 +1464,7 @@ function issueChecked(found: string[], counts: { certain: number }): ScheduleEng
         const got = s.read(id);
         if (checkCycles(s).some((issue) => issue.nodes.includes(id))) {
           counts.certain += 1;
-          // A failed binding of `let` fails only when a term reads it, thus such a node can give a value (D289, Limits).
+          // A failed binding of `let` fails only when a term reads it, thus such a node can give a value (D337, Limits).
           if (got.ok && !holdsLet([...s.graph()].flatMap(([key, info]) => (key === id ? [info.doc] : [])))) found.push(`node ${id} gives ${show(got)}\n  docs ${show([...s.graph()].map(([key, info]) => [key, info.doc]))}`);
         }
         return got;

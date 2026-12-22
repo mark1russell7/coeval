@@ -100,7 +100,7 @@ describe("the check of a syntax profile", () => {
 
   it("[SYNTAX.PROFILE-CHECK-SPELLING] examines the text of an operator that print does not write", () => {
     const and = (symbol: string, prec: number): SyntaxOperator => infix(symbol, prec, "and", "flat");
-    // The parser read a && a and a as one chain before D287, and this probe finds that.
+    // The parser read a && a and a as one chain before D335, and this probe finds that.
     expect(checkSyntax({ operators: [and("&&", 5), and("and", 1), infix("+", 3, "k.add")] })).toEqual([]);
     expect(checkSyntax({ operators: [prefix("not", 5, "k.not"), prefix("!", 7, "k.not"), postfix("%", 8, "k.part"), postfix("pct", 8, "k.part")] })).toEqual([]);
     const places = (...operators: SyntaxOperator[]): unknown => checkSyntax({ operators }).map((finding) => [finding.code, finding.place]);

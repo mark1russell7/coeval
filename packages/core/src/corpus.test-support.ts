@@ -10,7 +10,7 @@
  * The name of each test stays a literal at the call site: `it("[ID] text, " + part.name, ...)`. Thus the gate of
  * `spec.test.ts` finds the ID.
  *
- * Each property test takes its count from `scaled` and its seeds from `seedAt` (D289). Thus two variables of the
+ * Each property test takes its count from `scaled` and its seeds from `seedAt` (D337). Thus two variables of the
  * environment control all of them: `COEVAL_SCALE` and `COEVAL_SEED`. The night job sets both.
  */
 

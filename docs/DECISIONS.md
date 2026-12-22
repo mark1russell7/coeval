@@ -390,7 +390,7 @@ R5 also asks three open questions. Does a type rule live in the contract or in t
 
 - A type rule is code with two functions. `part` gives the type that a part must have, and the types of the names of the part. `synth` gives the type of the document from the types of its parts.
 - An evaluator object holds its rule in its field `type`. The rule of a document is the rule of the evaluator that the ladder gives for the verb of the check (TYPE.RULE). Thus an own entry gets the rule of its own evaluator.
-- A runner had no rule here. D292 gives a runner its rule.
+- A runner had no rule here. D340 gives a runner its rule.
 - The contract holds value types as data. `Kind.result` gives the type of each document of a kind. The `expect` of a shape gives the type that a part must have. They describe the verb `eval`, as `side` and `effects` do.
 - A formula profile gives a signature, or a list of overloads, for each operation (`sigs`). One signature gives the types of the arguments before their check, thus an issue goes to the wrong argument.
 - Overloads select after the check of the arguments, and the first overload that fits gives the result. When an argument has `unknown` in it and two results differ, the result is `unknown`.
@@ -7756,7 +7756,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
 
-## D285 (2026-12-22): the static kit builds a changed document one time, from the leaves
+## D333 (2026-12-22): the static kit builds a changed document one time, from the leaves
 
 **Context.** `mapRefs` and `mapDocs` applied each change from the root of the document. Thus many changes in one list made many copies of the list, and a deep change overflowed the stack. `mapRefs` also applied a change inside a reference that already had a new document, by a path of the old document.
 
@@ -7772,7 +7772,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: it corrects faults and adds no export.
 
-## D286 (2026-12-22): a host reads types with the readers of the kit, and samples and schemas read exactly
+## D334 (2026-12-22): a host reads types with the readers of the kit, and samples and schemas read exactly
 
 **Context.** A type rule of a host had no function to read a type, and the rules of the kit used four internal functions. `typeFromSamples` looked at each record one time for each key, and a sample with a shared object doubled its work at each level. The type of a schema with `const: 0` refused `-0`, but the schema accepts it.
 
@@ -7791,7 +7791,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: four new exports, and before 1.0.0 a feature is a PATCH.
 
-## D287 (2026-12-22): the parser keeps the precedence, the depth and the spans of a text
+## D335 (2026-12-22): the parser keeps the precedence, the depth and the spans of a text
 
 **Context.** A flat chain compared only the kind of two operators. Thus with `&&` over `+` over `and`, the text `a && b and c + d` read as one chain, and `+` lost its term. The limit `maxDepth` counted the calls of the parser. Thus `1 - 1 - ...` with 1001 terms had one level in the parser, and `check` gave `#DEPTH!`. Some spans went past the end of the text, or had the length of another token.
 
@@ -7812,7 +7812,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/coeval` gets MINOR: the default limit refuses a text that it read before.
 
-## D288 (2026-12-22): `agree` tells which tiers it compared
+## D336 (2026-12-22): `agree` tells which tiers it compared
 
 **Context.** `agree` permits one difference: a tier that overflows the stack of the host. It stopped at that tier and left the calls of the host observer in place. Thus the next tier disagreed for no reason. A result with `ok: true` did not tell that a tier was waived or skipped. One pattern in the tests waived each `#DEPTH!`, because it had `d+` in the place of `\d+`. Approximately 70 tests of an error examined only `ok: false`.
 
@@ -7830,7 +7830,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A rule of the linter. Rejected for one test, because the rule needs the lines that follow an assertion, and the linter has no local rules here.
 - A helper function for the assertions. Rejected. `toMatchObject` with the error is as short, and it shows the code, the place and the reason in the test.
 
-## D289 (2026-12-22): One seed and one scale for all property suites
+## D337 (2026-12-22): One seed and one scale for all property suites
 
 **Context.** The night job drew new documents only for `agree.test.ts`. Each other property suite had fixed seeds, or a variable of its own that no workflow set. Thus these suites examined the same documents each night.
 
@@ -7855,7 +7855,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A random seed for each run of a pull request. Rejected. A pull request then fails for a fault that it did not make.
 - One variable for each suite. Rejected. A new suite then needs a change of the workflow, and nobody sees when it is absent.
 
-## D290 (2026-12-22): The generator draws the dimensions of the documents and the limits
+## D338 (2026-12-22): The generator draws the dimensions of the documents and the limits
 
 **Context.** The generated documents of the agreement had one depth, one size, five names and no limit of work. Thus a fault at a limit, or a fault of a strange name, had no test with generated documents. The tests of the depth used a limit far from the depth of the document.
 
@@ -7877,7 +7877,7 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 - Random limits without a measure. Rejected. Most limits are then far from the need of the document, and a fault by one point stays hidden.
 - More configurations with fixed sizes. Rejected, because each one examines only one point.
 
-## D291 (2026-12-22): The functions of a sequence work by index, and two steps with one ID give a finding
+## D339 (2026-12-22): The functions of a sequence work by index, and two steps with one ID give a finding
 
 **Context.** The functions of `order.ts` searched each name in the list of the steps. Thus a sequence of 2000 steps cost 1000 searches for each step. `layers` gave each edge to `Math.max` as an argument, and a step with 300000 reads filled the stack. Two steps with one ID gave no finding.
 
@@ -7896,7 +7896,7 @@ The harness of `durable` found one fault that stays open. A reference in the dat
 - An error for a repeated ID. Rejected, because `checkSteps` gives findings as data.
 - `criticalPath` of `collections` for the layers. Rejected. It has times and finds cycles, and a written sequence has no cycle.
 
-## D292 (2026-12-22): The run side has types: a procedure has an input and a result, and a sequence gives each step its type
+## D340 (2026-12-22): The run side has types: a procedure has an input and a result, and a sequence gives each step its type
 
 **Context.** A check of types gave `unknown` to each document with a runner (D25). Thus a step that read a wrong field of an earlier call failed only in the run, after the first effects.
 

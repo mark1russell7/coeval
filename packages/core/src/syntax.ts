@@ -1865,7 +1865,7 @@ export function syntaxFormat(profile: SyntaxProfile): MachinePart {
  * - `invalid`: `parse` throws a `TypeError` for the profile. The reason is its message.
  * - `operator`: the document of one operator does not come back. A negative precedence stops an infix operator,
  *   because an expression starts at the precedence `0`. The kinds `ref`, `lit` and `ext.number` have their own text.
- *   A second symbol of one kind has no document of its own, thus the check reads its text (D287).
+ *   A second symbol of one kind has no document of its own, thus the check reads its text (D335).
  * - `grouping`: an operator with a second operator in a term does not come back. The parser reads a term from the
  *   precedence plus `1`, and the printer compares precedences, thus a gap under `1` loses the tree. A postfix operator
  *   at the precedence of a `right` infix operator loses it too.

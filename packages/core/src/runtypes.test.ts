@@ -29,7 +29,7 @@ import {
 import { scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
- * The types of the run side (K29, D292). A procedure is a kind with the type of its input, the type of its result and
+ * The types of the run side (K29, D340). A procedure is a kind with the type of its input, the type of its result and
  * its effects. A sequence gives each step the types of the steps before it.
  */
 
