@@ -950,6 +950,7 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.IDS-TEXT | After a rename, each text form of a stored query shows the new names and gives the same rows. |
 | QUERY.IDS-PROBLEMS | Each problem of the change has the JSON Pointer of its part in the document of the caller. A record that the catalog does not have is a problem, and so is a name that a query cannot write. |
 | QUERY.IDS-ANSWER | Each JSON value gives a query or one problem or more, and no throw. |
+| QUERY.IDS-READS | `readsOfQuery` gives each reference of the stored form to a table, a column or a link one time, with its place, also in `sets`. `readsOfProgram` gives exactly the places that `nameProgram` changes. Each JSON value gives a list, and no throw. |
 | QUERY.STEP | A step along a link gives the rows of a nested loop over the rows of the link, for each cardinality, each side and each kind of join. |
 | QUERY.STEP-HIDDEN | A step with no `pairs` gives no column of the join table in the result. |
 | QUERY.PROGRAM | A change of a formula to ids and back gives the same formula. A literal does not change. |

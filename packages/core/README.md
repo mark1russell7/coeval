@@ -468,6 +468,7 @@ Each change between names and ids makes one span and one point of the histogram 
 | `parseCypher`, `printCypher`, `checkCypher`, `CypherLabel` | The Cypher form of a query with steps, and the check of its names against a catalog |
 | `parseNamedQuery`, `nearNames` | The check of the form of a query with steps, and the near names of a name that does not exist |
 | `bindProgram`, `nameProgram` | The same change for the columns that a formula reads |
+| `readsOfQuery`, `readsOfProgram`, `QueryRead` | Each table, link and column that a stored query or a stored formula reads, with its place in the document |
 | `QueryCatalog` | The tables, columns and links of a store, with their ids and their current names |
 | `QUERY_NAMES_DURATION`, `QUERY_NAMES_FAILURE_EVENT` | The names of the histogram and of the log record of these changes |
 | `QUERY_SPAN`, `QUERY_COMPILE_SPAN`, `QUERY_ATTRIBUTES`, `QueryOutcome` | The names of the spans and their attributes |

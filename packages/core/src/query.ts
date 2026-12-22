@@ -6,6 +6,7 @@
  * - query-sql.ts and query-pipeline.ts have the text forms: SQL, and the aggregation pipeline of MongoDB.
  * - query-cypher.ts has a small part of openCypher as a text form of a query with steps along links.
  * - query-names.ts has the stored form of a document, with ids in the place of names, and the steps along links.
+ * - query-reads.ts gives the records that a stored query or a stored formula reads.
  * - query-sqlite.ts compiles a document to SQL text for SQLite, with parameters and the stored names of the tables.
  *
  * The entry has no I/O and no store. The fields of the tables, the rows, the catalog of the names and the filter language are inputs.
@@ -84,6 +85,7 @@ export type {
   StoredQueryStep,
   StoredQueryBody,
 } from "./query-names.ts";
+export { readsOfProgram, readsOfQuery, type QueryRead } from "./query-reads.ts";
 export { parsePipeline, printPipeline } from "./query-pipeline.ts";
 export { parseSql, printSql } from "./query-sql.ts";
 export { compileSqlite, readSqliteRows, sqliteCellOf, type CompiledSqlite, type SqliteNames, type SqliteParameter, type SqliteQuery, type SqliteTableNames } from "./query-sqlite.ts";

@@ -27,6 +27,7 @@
         "src/query-names.test.ts": "it does not load a mutated file",
         "src/query-pipeline.test.ts": "it does not load a mutated file",
         "src/query-properties.test.ts": "it does not load a mutated file",
+        "src/query-reads.test.ts": "it does not load a mutated file",
         "src/query-ref-join.test.ts": "it does not load a mutated file",
         "src/query-sets.test.ts": "it does not load a mutated file",
         "src/query-sql.test.ts": "it does not load a mutated file",
