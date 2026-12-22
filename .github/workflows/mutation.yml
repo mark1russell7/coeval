@@ -1,4 +1,4 @@
-# The mutation tests of the kernel (D276): reusable-mutation.yml of mark1russell7/template, its CI.md. The lane file
+# The mutation tests of the kernel (D312): reusable-mutation.yml of mark1russell7/template, its CI.md. The lane file
 # mutation.json names the three files that give a document its meaning: the plan, the reference and the standard kit.
 # Each file has its own runner. The lane has no gate yet: the first full runs give the baseline.
 # A pull request that changes the lane or the test config starts a dry run: the tests of each part under Stryker, with

@@ -308,7 +308,7 @@ async function main(): Promise<void> {
   if (results.outcome === "fail") process.exitCode = 1;
   // The gate of the replay from a checkpoint compares two arms of the head only, thus it needs no base (K320, D271).
   if (!(await checkpointGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
-  // The gate of the regions compares two plans of the head only (D280).
+  // The gate of the regions compares two plans of the head only (D316).
   if (!(await regionGate(REGION_ROUNDS, run, FLAGS))) process.exitCode = 1;
 }
 

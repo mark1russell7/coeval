@@ -107,7 +107,7 @@ describe("plans", () => {
 
   // The limit applies only in the job `measure`, because that job measured it (D104). The full suite of the job
   // `checks` gave 396.0 bytes in run 41442630692 and 418.5 bytes in run 41488821854. Without the variable, the test
-  // shows as skipped, and the reporter names the rule with the skipped test (D276).
+  // shows as skipped, and the reporter names the rule with the skipped test (D312).
   it.skipIf(process.env["COEVAL_MEASURE"] === undefined)("[PLAN.LEAN] a plan of one bare reference keeps less than 393.4 bytes of data", () => {
     setFlagsFromString("--expose-gc");
     const gc = runInNewContext("gc") as () => void;

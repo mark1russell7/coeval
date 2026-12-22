@@ -293,7 +293,7 @@ const WIDENING_OPTIONS: Omit<GenerateOptions, "seed"> = {
 };
 
 /*
- * Handlers of effects (GEN.CLAUSES, D277). The kind `trace` causes an effect with two keys, thus a clause can name the
+ * Handlers of effects (GEN.CLAUSES, D313). The kind `trace` causes an effect with two keys, thus a clause can name the
  * kind above it. Most documents are handlers and effects.
  */
 
@@ -1015,11 +1015,24 @@ describe("one meaning", () => {
     });
   }
 
+  // The documents of one contract took 3.3 s in CI at COUNT 2000, thus each test examines one part of 1000 documents.
+  const contractParts = Math.ceil(COUNT / 1000);
   for (const config of TREE_CONFIGS) {
-    it("[TREE.GRAPH-AGREES] each read of a reference and of an equation along a static edge is an edge of the graph: " + config.name, () => {
-      const outcome = graphHarness(config, 0, COUNT);
-      expect(outcome.misses.slice(0, 5)).toEqual([]);
-      const { misses: _none, ...counts } = outcome;
+    const totals = { reads: 0, values: 0, cycles: 0, equations: 0, parts: 0 };
+    for (let part = 0; part < contractParts; part += 1) {
+      it(`[TREE.GRAPH-AGREES] each read of a reference and of an equation along a static edge is an edge of the graph: ${config.name}, part ${part + 1} of ${contractParts}`, () => {
+        const outcome = graphHarness(config, part * 1000, Math.min(COUNT, (part + 1) * 1000));
+        expect(outcome.misses.slice(0, 5)).toEqual([]);
+        totals.reads += outcome.reads;
+        totals.values += outcome.values;
+        totals.cycles += outcome.cycles;
+        totals.equations += outcome.equations;
+        totals.parts += 1;
+      });
+    }
+    it(`[TREE.GRAPH-AGREES] the parts of the graph are not empty: ${config.name}`, () => {
+      const { parts, ...counts } = totals;
+      expect(parts, "parts that finished").toBe(contractParts);
       for (const [name, total] of Object.entries(counts)) expect(total, `${name}: ${show(counts)}`).toBeGreaterThan(name === "cycles" ? 0 : COUNT / 10);
     });
   }

@@ -36,7 +36,7 @@ import {
 } from "./index.ts";
 
 /*
- * No walk of a host value uses the stack of the host for the depth of the value (D279). Each public entry that walks a
+ * No walk of a host value uses the stack of the host for the depth of the value (D315). Each public entry that walks a
  * value gets one of 100,000 levels, and small random values give the answer of a recursive walk.
  */
 

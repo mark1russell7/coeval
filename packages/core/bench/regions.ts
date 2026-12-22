@@ -1,5 +1,5 @@
 /*
- * The speed gate of the regions of generated JavaScript (PLAN.REGION, D280).
+ * The speed gate of the regions of generated JavaScript (PLAN.REGION, D316).
  *
  *   node packages/core/bench/regions.ts                              the gate
  *   node packages/core/bench/regions.ts child <arm> <index of part>  one arm of one hot part, for the fresh runner
@@ -8,6 +8,7 @@
  * evaluate the same document with the same names. The arm `closures` is the plan without the option `regions`. The arm
  * `regions` has `jsRegions`. The claim of each case is a limit of the ratio `regions / closures`. The two arms are in
  * one run on one machine, thus the claim does not depend on the machine. The A/A pair (closures, closures) gives the noise.
+ * Each limit is approximately two times the ratio of the first two CI jobs, thus the gate finds the loss of half of the gain.
  *
  * Each case also has a pair of compilations, with no limit. Its times tell after how many evaluations the region repays
  * its compilation.
@@ -59,12 +60,12 @@ const total = op("mul", ref("price"), ref("count"));
 
 /** The hot pure parts of the gate, from the smallest formula to a formula of approximately 60 documents. */
 export const PARTS: readonly HotPart[] = [
-  { name: "a sum of two names", doc: op("add", ref("price"), ref("count")), names: ORDERS, limit: 1 },
+  { name: "a sum of two names", doc: op("add", ref("price"), ref("count")), names: ORDERS, limit: 0.7 },
   {
     name: "a price with a discount",
     doc: when(op("gt", total, 40), op("sub", total, op("mul", total, ref("rate"))), op("add", total, 5)),
     names: ORDERS,
-    limit: 0.8,
+    limit: 0.4,
   },
   {
     name: "a rule with and, or and texts",
@@ -76,14 +77,14 @@ export const PARTS: readonly HotPart[] = [
       ],
     },
     names: ORDERS,
-    limit: 0.8,
+    limit: 0.4,
   },
-  { name: "paths of three and four steps", doc: op("add", op("mul", ref("row", "weight"), 3), op("add", ref("row", "cells", 0, "value"), ref("row", "cells", 1, "value"))), names: ORDERS, limit: 0.9 },
+  { name: "paths of three and four steps", doc: op("add", op("mul", ref("row", "weight"), 3), op("add", ref("row", "cells", 0, "value"), ref("row", "cells", 1, "value"))), names: ORDERS, limit: 0.55 },
   {
     name: "a sum of 20 products",
     doc: Array.from({ length: 20 }, (_, n) => op("mul", ref(n % 2 === 0 ? "price" : "count"), n + 1)).reduce((sum, each) => op("add", sum, each)),
     names: ORDERS,
-    limit: 0.8,
+    limit: 0.2,
   },
 ];
 
@@ -139,7 +140,7 @@ export async function regionGate(rounds: number, run: string, flags: readonly st
     return [median(own.map((record) => record.a)) * 1e6, median(own.map((record) => record.b)) * 1e6];
   };
   const lines = [
-    `The regions of generated JavaScript against the closures (D280), ${String(rounds)} rounds, run ${run}.`,
+    `The regions of generated JavaScript against the closures (D316), ${String(rounds)} rounds, run ${run}.`,
     "",
     "| Hot part | Closures (ns) | Regions (ns) | Ratio | Limit | Outcome | Compilation, closures (ns) | Compilation, regions (ns) | Evaluations that repay |",
     "| --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |",

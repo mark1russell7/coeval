@@ -1845,7 +1845,7 @@ export interface PrepareOptions {
    */
   readonly guards?: readonly Boundary[];
   /**
-   * The compiler of regions, for example `jsRegions` (PLAN.REGION, D280). Formula documents that are next to each other
+   * The compiler of regions, for example `jsRegions` (PLAN.REGION, D316). Formula documents that are next to each other
    * then go into one function of generated JavaScript. The default is none, and each document then keeps its closure.
    *
    * Give it only to a plan that evaluates many times, because each region costs a compilation of the host. A plan with a

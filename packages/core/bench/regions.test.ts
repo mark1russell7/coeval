@@ -11,7 +11,7 @@ const records = (ratioOf: (part: HotPart) => number): PairedTime[] =>
 const aa = records(() => 1);
 const outcomes = (ratioOf: (part: HotPart) => number): readonly string[] => rungReads(records(ratioOf), aa, PARTS).map((read) => read.outcome);
 
-describe("the speed gate of the regions (D280)", () => {
+describe("the speed gate of the regions (D316)", () => {
   it("gives the two arms the same results for each hot part, and each result is a value", () => {
     for (const part of PARTS) {
       expect(resultsOf("regions", part)).toBe(resultsOf("closures", part));
@@ -40,8 +40,8 @@ describe("the speed gate of the regions (D280)", () => {
     expect(outcomes((part) => part.limit * 0.5)).toEqual(PARTS.map(() => "within"));
   });
 
-  it("fails when the gain goes: a region with the speed of its closures is beyond each limit below 1, and no part passes", () => {
-    expect(outcomes(() => 1)).toEqual(PARTS.map((part) => (part.limit < 1 ? "beyond" : "cannot decide")));
+  it("fails when the gain goes: a region with the speed of its closures is beyond each limit", () => {
+    expect(outcomes(() => 1)).toEqual(PARTS.map(() => "beyond"));
   });
 
   it("does not pass a hot part with no times", () => {

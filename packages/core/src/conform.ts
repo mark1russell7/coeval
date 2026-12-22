@@ -88,7 +88,7 @@ import { type Kind, type LazyRule, type Shape, type World, type WorldEntry, effe
  * - `has`: the function `has` of the code of a `deref` gives a truth, and `true` for each key that the code answers (D137).
  * - `typed`: a walker keeps its type rule, an operation its signatures and an extension its entry in `extTypes` (D137).
  * - `samples`: the check `typed` has at least one member of each parameter of each signature. Without a member, the check
- *   of that signature proves nothing (D275).
+ *   of that signature proves nothing (D311).
  */
 export type Obligation = "C1" | "C2" | "C3" | "C4" | "C5" | "C6" | "C7" | "C8" | "local" | "agree" | "parallel" | "truth" | "cover" | "result" | "ladder" | "hops" | "has" | "typed" | "samples";
 
@@ -245,7 +245,7 @@ const PLACE: readonly Key[] = [];
 /** No capabilities: the context of half of the probes. */
 const NO_CAPS: readonly Cap[] = [];
 
-/** A capability that no probe needs. The check C4 adds it to the context of a probe that has no capabilities (D275). */
+/** A capability that no probe needs. The check C4 adds it to the context of a probe that has no capabilities (D311). */
 const OTHER_CAP: Cap = "conform.other";
 
 /** The code under test, in one of its four forms. */
@@ -1121,7 +1121,7 @@ function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scena
 /**
  * This function gives a context with another value in each name and each root that no resolution read (C4). A value that
  * the code resolves keeps its value, because the list of reads holds that read. The capabilities are not a root of a
- * path, thus they always change (D275). A context with capabilities gets none. A context without them gets the
+ * path, thus they always change (D311). A context with capabilities gets none. A context without them gets the
  * capabilities of the other probes, and one that no probe needs.
  */
 function variedContext(machine: Machine, ctx: Context, asked: readonly Asked[], caps: readonly Cap[]): Context {
@@ -1536,7 +1536,7 @@ function examineDeref(env: BaseEnv, code: DerefCode, sample: Sample, contract: C
 
 /**
  * This function gives the argument lists of a signature, from the members of each parameter. Up to `MAX_ARGUMENTS`
- * combinations, it gives each of them. Above that count, it gives a covering array and then random lists (D275). Each
+ * combinations, it gives each of them. Above that count, it gives a covering array and then random lists (D311). Each
  * member of each parameter is in one list or more. Each pair of members is in one too, when a full table of the two
  * longest lists of members fits in `MAX_ARGUMENTS`.
  */

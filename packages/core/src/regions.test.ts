@@ -23,7 +23,7 @@ import {
 } from "./index.ts";
 import { type MakeFunction, regionsWith } from "./regions.ts";
 
-/* The regions of generated JavaScript (PLAN.REGION, D280). */
+/* The regions of generated JavaScript (PLAN.REGION, D316). */
 
 const ref = (...path: readonly unknown[]): unknown => ({ type: "ref", value: ["names", ...path] });
 const op = (name: string, ...args: readonly unknown[]): unknown => ({ type: ["ops", name], value: args });

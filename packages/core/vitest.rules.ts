@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { Reporter, TestCase, TestSpecification, Vitest } from "vitest/node";
 
 /*
- * The gate of the rules (D276). Each rule of `docs/SPEC.md` has an ID, and the title of a test names the IDs that it
+ * The gate of the rules (D312). Each rule of `docs/SPEC.md` has an ID, and the title of a test names the IDs that it
  * tests. A title alone proves nothing: a test can be skipped. Thus this reporter counts an ID only when a test with that
  * ID ran and passed. The config requires an assertion in each test, thus a test that passed also asserted.
  *
@@ -118,8 +118,8 @@ export class RuleReporter implements Reporter {
       const place = RUNS_IN[id];
       return `  ${id}: ${count} skipped${place === undefined ? "" : `, all in ${place.workflow}`}`;
     });
-    if (lines.length > 0) process.stdout.write(`\nThe rules with a skipped test (D276):\n${lines.join("\n")}\n`);
-    for (const id of untested) process.stdout.write(`::error::The rule ${id} has no test that ran, passed and asserted (D276).\n`);
+    if (lines.length > 0) process.stdout.write(`\nThe rules with a skipped test (D312):\n${lines.join("\n")}\n`);
+    for (const id of untested) process.stdout.write(`::error::The rule ${id} has no test that ran, passed and asserted (D312).\n`);
     for (const id of unknown) process.stdout.write(`::error::A test names the rule ${id}, and docs/SPEC.md does not have it.\n`);
     if (untested.length > 0 || unknown.length > 0) process.exitCode = 1;
   }

@@ -1,5 +1,5 @@
 /*
- * Regions of generated JavaScript (PLAN.REGION, D280).
+ * Regions of generated JavaScript (PLAN.REGION, D316).
  *
  * A plan is a tree of closures. Each document costs one call of its code, one result object and one test of the
  * result. A region joins the documents of the formula kit that are next to each other into one function. The values
@@ -391,7 +391,7 @@ export function regionsWith(make: MakeFunction): RegionCompiler {
 const ROOT: Site = /* @__PURE__ */ Object.freeze({ who: "the region", place: /* @__PURE__ */ Object.freeze([]) });
 
 /**
- * The compiler of regions that writes JavaScript (PLAN.REGION, D280). Give it to `prepare` for a plan that evaluates many
+ * The compiler of regions that writes JavaScript (PLAN.REGION, D316). Give it to `prepare` for a plan that evaluates many
  * times. The host must permit code from a text. A page with a content security policy without `unsafe-eval` refuses it,
  * and the plan then uses its closures.
  */

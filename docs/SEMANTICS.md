@@ -764,7 +764,7 @@ The checks of a walker examine the rule R-WALKER (D137). The check `result` test
 
 The checks of the code of a `deref` are `result`, `local` and `has` (CONFORM.DEREF-RESULT, CONFORM.DEREF-LOCAL, CONFORM.DEREF-HAS). This code gets no context, thus C1 and the roots do not apply to it.
 
-The checks `typed` and `result` call the functions of a formula profile directly (CONFORM.PROFILE-SIGNATURE, CONFORM.PROFILE-EXT, CONFORM.PROFILE-FORM, D137). An operation keeps each signature, and an extension keeps its entry in `extTypes`. Each function gives the form of its type. The check `samples` gives a finding for a parameter of a signature with no member (CONFORM.PROFILE-MEMBERS, D275).
+The checks `typed` and `result` call the functions of a formula profile directly (CONFORM.PROFILE-SIGNATURE, CONFORM.PROFILE-EXT, CONFORM.PROFILE-FORM, D137). An operation keeps each signature, and an extension keeps its entry in `extTypes`. Each function gives the form of its type. The check `samples` gives a finding for a parameter of a signature with no member (CONFORM.PROFILE-MEMBERS, D311).
 
 ## Facts that SPEC did not state
 

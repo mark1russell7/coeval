@@ -7756,7 +7756,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
 
-## D275 (2026-12-22): `conforms` changes each root and the capabilities, and each member of a parameter gets a test
+## D311 (2026-12-22): `conforms` changes each root and the capabilities, and each member of a parameter gets a test
 
 **Context.** From a review. The check C4 changed the names, `self` and `event`, and it kept the world and the capabilities. Thus code of a pure kind that read `context.world` or `context.caps` got no finding, and a schedule kept an old result. The check of a signature made no call when a parameter had no member. With more than 64 combinations it used the first 64, in which the first parameter changes fastest. Thus most members of the last parameter got no test. The seed of the orders was a local copy of FNV-1a.
 
@@ -7776,7 +7776,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** MINOR: the type `Obligation` has the new member `samples`, and `conforms` gives findings for code that passed before.
 
-## D276 (2026-12-22): a rule counts only when its test ran, passed and asserted, and the kernel has a mutation lane
+## D312 (2026-12-22): a rule counts only when its test ran, passed and asserted, and the kernel has a mutation lane
 
 **Context.** From a review. The gate of the specification read the titles of the tests as text. A test that returned early, or that did not run, thus counted as the test of its rule. AGREE.LEAN returned with no comparison when the variable of the model was absent. PLAN.LEAN examined its limit only in the job `measure`, and showed as passed in each other run. PLAN.TRACE examined only a plan with a trace. No run told which changes of the kernel the tests detect.
 
@@ -7794,7 +7794,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** No release: only tests and CI change.
 
-## D277 (2026-12-22): the generator gives a clause of a handler an effect kind of the world
+## D313 (2026-12-22): the generator gives a clause of a handler an effect kind of the world
 
 **Context.** From a review. The value at `op` of `handle` has no shape, thus `generate` gave it any JSON. Such a value names no effect kind, and only the empty list answers an effect. Most clauses also had both `do` and `abort`, or neither. The test GEN.REACH counted the kind `handle` as reached, but in the generated documents almost no clause answered an effect.
 
@@ -7812,7 +7812,7 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **SemVer.** PATCH: `generate` gives other documents for a world with a handler. The signature does not change.
 
-## D278 (2026-12-22): The property gates of trees use generated tree contracts
+## D314 (2026-12-22): The property gates of trees use generated tree contracts
 
 **Context.** From a review. The gates TREE.ORDER-FREE, TREE.GRAPH-AGREES and PLAN.AGREES generated trees of the standard kinds `panel` and `box`. These kinds have no tree contract. Thus only written examples covered the circular attributes, the collections, the attributes with parameters, the generated subtrees and `forwards`. No test counted the evaluations in an open fixed point.
 
@@ -7845,7 +7845,7 @@ The seeds 4, 5 and 13 are in the set because they find these changes.
 
 **SemVer.** PATCH: a new function and a new option of `generate`. The documents without the option stay the same.
 
-## D279 (2026-12-22): A walk of a host value keeps its own stack
+## D315 (2026-12-22): A walk of a host value keeps its own stack
 
 **Context.** From a review. D216 gave the walks of a fold their own stack. Other walks still called themselves for each level of a value. They were `encodeValue`, the JSON of a tree in each tier, the values of the stepper for host code, and the data of a language. A deep value of a host gave a `RangeError`, or a tier gave an error with the text of that exception.
 
@@ -7870,7 +7870,7 @@ The seeds 4, 5 and 13 are in the set because they find these changes.
 
 **SemVer.** PATCH: a call that gave a `RangeError` gives its result.
 
-## D280 (2026-12-22): Hot pure parts can run as generated JavaScript
+## D316 (2026-12-22): Hot pure parts can run as generated JavaScript
 
 **Context.** The research of the staging tiers proposed a tier of generated JavaScript (R1, P5). A plan is a tree of closures. Each document costs one call, one result object and one test of the result. The proposal had a condition: a benchmark in CI shows a real gain first.
 
@@ -7882,9 +7882,21 @@ The seeds 4, 5 and 13 are in the set because they find these changes.
 - **The text of a region holds no data of a document.** Each text, key and function is an argument (PLAN.REGION-TEXT).
 - **One `try` and `catch` serves a region.** A local variable holds the site of the current host call, thus an exception gets the reason and the place of its closure.
 - **`agree` has the default tier `regions`.** Thus each corpus of generated documents compares the regions with the plan and the reference.
-- **A speed gate holds the gain.** `bench/regions.ts` compares the two plans for five hot parts, in each job of `bench.yml`. The limit of the ratio is 1 for a sum of two names, 0.9 for long paths and 0.8 for the other three. The two arms are in one run on one machine. The table of the gate also gives the number of evaluations that repay the compilation.
+- **A speed gate holds the gain.** `bench/regions.ts` compares the two plans for five hot parts, in each job of `bench.yml`. The limit of the ratio is 0.7 for a sum of two names, 0.55 for long paths and 0.4 for a price and a rule. It is 0.2 for a sum of 20 products. The two arms are in one run on one machine. The table of the gate also gives the number of evaluations that repay the compilation.
 
-**Proof.** The tests compare each result, error, read and host call with the closures. Six wrong compilers, for example one that turns the branches of an `if`, each make a disagreement. The new tier found one fault: a table of operations that throws stopped the compilation. A test of the gate shows that it fails when the gain goes.
+**Proof.** Two CI jobs measured the ratio of the times of one evaluation, regions divided by closures, each with 8 rounds. Each cell gives the two jobs.
+
+| Hot part | Ratio | Evaluations that repay the compilation |
+| --- | --- | --- |
+| A sum of two names | 0.344, 0.358 | 53, 72 |
+| A price with a discount | 0.179, 0.174 | 175, 72 |
+| A rule with `and`, `or` and texts | 0.195, 0.200 | 95, 96 |
+| Paths of three and four steps | 0.275, 0.273 | 54, 46 |
+| A sum of 20 products | 0.088, 0.087 | 51, 54 |
+
+The compilation of a region took 2.0 to 4.4 times the time of the closures. Each limit of the gate is approximately two times the measured ratio.
+
+The tests compare each result, error, read and host call with the closures. Six wrong compilers, for example one that turns the branches of an `if`, each make a disagreement. The new tier found one fault: a table of operations that throws stopped the compilation. A test of the gate shows that it fails when the gain goes.
 
 **Alternatives.**
 
