@@ -174,7 +174,8 @@ describe("a document that holds one object at more than one place", () => {
   const ctx: Context = makeContext({ x: 1 });
 
   it("[PLAN.SHARED-WORK] a shared part that is not closed counts each compilation again, and past the limit the plan gives #WORK!", () => {
-    const open = (levels: number): unknown => chain(levels, add(ref("names", "x"), 1));
+    // A reference reads the context, thus no part of the chain is closed. It is the leaf that compiles fastest.
+    const open = (levels: number): unknown => chain(levels, ref("names", "x"));
     expect(prepare(limited, open(10)).evaluate(ctx).ok).toBe(true);
     expect(errorOf(prepare(limited, open(60)).evaluate(ctx))).toBe("#WORK!");
   });

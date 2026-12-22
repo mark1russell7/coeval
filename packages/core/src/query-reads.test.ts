@@ -35,7 +35,7 @@ function idsIn(value: unknown, path: readonly (string | number)[] = []): string[
   return Object.entries(value).flatMap(([key, one]) => [...idIn(key, [...path, key]), ...(key === "of" ? [] : idsIn(one, [...path, key]))]);
 }
 
-const textOf = (reads: readonly query1.QueryRead[]): string[] => reads.map(({ kind, id, path }) => `${kind} ${id} ${pathText(path)}`);
+const readTexts = (reads: readonly query1.QueryRead[]): string[] => reads.map(({ kind, id, path }) => `${kind} ${id} ${pathText(path)}`);
 
 /** This function gives the place of each value that two documents of one form do not share. */
 function changedPlaces(before: unknown, after: unknown, path: readonly (string | number)[] = []): string[] {
@@ -65,7 +65,7 @@ describe.each(SEEDS)("the reads of a stored document, seed %i", (seed) => {
         if (!stored.ok) throw new Error(JSON.stringify(stored.problems));
         const reads = query1.readsOfQuery(stored.query);
         if (reads.some(({ path }) => path[0] === "sets")) inSets++;
-        expect(textOf(reads).toSorted()).toEqual(idsIn(stored.query).toSorted());
+        expect(readTexts(reads).toSorted()).toEqual(idsIn(stored.query).toSorted());
       }),
       { seed, numRuns: scaled(400) },
     );
