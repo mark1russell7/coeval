@@ -1,6 +1,6 @@
 import { shortestPath, stronglyConnectedComponents } from "@mark1russell7/collections/graph";
 import { isEnvelope, isRecord } from "@mark1russell7/coeval";
-import { refsIn } from "./check.ts";
+import { recursionDepthOf, refsIn } from "./check.ts";
 import { pathOfWorkflow } from "./procedure.ts";
 
 type Rec = Readonly<Record<string, unknown>>;
@@ -18,6 +18,11 @@ export interface WorkflowOfSet {
 export interface WorkflowCallOptions {
   /** The first segments of the path of each workflow procedure, as in `procedureOfWorkflow`. The default is `["workflow"]`. */
   readonly prefix?: readonly string[];
+  /**
+   * Only for `workflowCallCycles`. With `true`, the result has only the cycles with no limit: no workflow on such a cycle states a
+   * recursion limit (`recursionDepthOf`). A host refuses the save of a workflow on one of them. The default is `false`: each cycle is in the result.
+   */
+  readonly unlimited?: boolean;
 }
 
 /** One workflow that calls a given workflow, as `workflowDependents` gives it. */
@@ -162,6 +167,7 @@ export function workflowDependents(workflows: Iterable<WorkflowOfSet>, id: strin
  * - To get a cycle through the edited workflow, put it first in the set. The first workflow with an id counts.
  * - A call of a procedure that is not a workflow of the set is not part of a cycle.
  * - The function does not evaluate a condition. A cycle that a condition stops is in the result.
+ * - With the option `unlimited`, a workflow that states a recursion limit is on no cycle, because its limit stops each cycle through it.
  *
  * The function is pure, and it does not throw for a document of another form.
  *
@@ -176,7 +182,8 @@ export function workflowCallCycles(workflows: Iterable<WorkflowOfSet>, options: 
     const key = procedureKey(id, doc, options);
     if (key !== undefined) ids.set(key, id);
   }
-  const callees = new Map([...docs].map(([id, doc]) => [id, [...callsOf(doc).keys()].flatMap((key) => ids.get(key) ?? [])]));
+  const limited = new Set(options.unlimited === true ? [...docs].flatMap(([id, doc]) => (recursionDepthOf(doc) === undefined ? [] : [id])) : []);
+  const callees = new Map([...docs].map(([id, doc]) => [id, limited.has(id) ? [] : [...callsOf(doc).keys()].flatMap((key) => ids.get(key) ?? [])]));
   const calleesOf = (id: string): readonly string[] => callees.get(id) ?? [];
   const order = new Map([...docs.keys()].map((id, index) => [id, index]));
   return stronglyConnectedComponents(docs.keys(), calleesOf)

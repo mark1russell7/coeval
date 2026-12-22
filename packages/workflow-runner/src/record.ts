@@ -4,6 +4,9 @@ export type RunStatus = "succeeded" | "failed" | "refused" | "invalid" | "in-dou
 /** The final status of a step. */
 export type StepStatus = "succeeded" | "skipped" | "failed" | "timed-out" | "refused" | "in-doubt" | "cancelled";
 
+/** The codes of the refusals that the runner gives to a caller. `#RECURSION!`: the run is over the recursion limit of its workflow. */
+export type RefusalCode = "#RECURSION!";
+
 /** The event that started a run. `id` makes the run id: the same event gives the same run. */
 export interface TriggerEvent {
   /** The kind of the trigger: `manual`, `schedule`, `event`, `feed` or `call`. */
@@ -121,6 +124,8 @@ export type RunEntry =
       readonly type: "end";
       readonly status: RunStatus;
       readonly why: string;
+      /** The code of a refusal that a caller can read, for example `#RECURSION!`. A step that called the run gets this code. */
+      readonly code?: RefusalCode;
       /** The outputs of the workflow, from its field `outputs`. Only a run that succeeded has them. */
       readonly outputs?: Readonly<Record<string, unknown>>;
       readonly time: number;
