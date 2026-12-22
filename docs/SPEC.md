@@ -260,6 +260,7 @@ A reference interpreter reads the rules of this file directly and compiles nothi
 | AGREE.ERRORS | Two errors agree when they have the same code, and the same place when both have one. With `strict`, they also have the same reason, and each has a place. An overflow of the stack of the host is the one permitted difference. |
 | AGREE.COMPLETE | The result of `agree` lists the tiers that it compared, the tiers whose difference an overflow of the stack permits, and the tiers that it did not run. With `complete`, a tier that is not compared is a disagreement (D288). |
 | AGREE.FAILURES-NAMED | Each test of this repository that expects a failure examines its code and place, its issue or its reason. A test that examines only `ok: false` fails (D288). |
+| SPEC.SEEDS | Each test file that draws documents takes its seed from `COEVAL_SEED`, and no test file reads a count or a seed of its own. A list names each file that keeps fixed seeds, with the reason (D289). |
 | AGREE.EFFECTS | Two tiers agree only when they cause the same effects in the same order, with the same kinds, places and payloads. The host also sees the same calls. |
 | AGREE.TIER | A language gives `agree` its second tier as a function. `agree` names the first tier that disagrees with the plan, and the reason. |
 | AGREE.LEAN | The Lean model in `proofs/` gives the result of the plan for each generated document of the formula kit: the value, or the code of the error. The workflow `lean.yml` runs it. |

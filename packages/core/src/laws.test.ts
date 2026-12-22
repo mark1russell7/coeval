@@ -49,7 +49,7 @@ import {
   typesOf,
   walk,
 } from "./index.ts";
-import { corpus } from "./corpus.test-support.ts";
+import { corpus, floorOf, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
  * The law tests of the semantics (K93, R7 P4, D37). Each law follows from rules of docs/SEMANTICS.md, and each test
@@ -57,9 +57,8 @@ import { corpus } from "./corpus.test-support.ts";
  * condition skips. The equations of effects come with S4.
  */
 
-/** The number of documents for each law and configuration. CI raises it with COEVAL_AGREE_COUNT, as for the agreement harness. */
-const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
-const SEED = Number(process.env["COEVAL_AGREE_SEED"] ?? 1);
+/** The number of documents for each law and configuration. */
+const COUNT = scaled(300, 2000);
 
 /* The values of the contexts: hard leaves, an envelope, a reference, a cycle, host things and a host function. */
 
@@ -549,7 +548,7 @@ function report(findings: readonly Finding[]): readonly string[] {
 }
 
 function seedOf(index: number): number {
-  return SEED * 1_000_003 + index;
+  return seedAt(1_000_003, index);
 }
 
 /* The changes of a document. */
@@ -1023,8 +1022,8 @@ describe("the laws of the semantics", () => {
     }
     it("[CAP.MONOTONE] the parts of " + config.name + " have enough pairs that split and pairs with the same effects", () => {
       expect(docs.unfinished(), `${config.name}: parts that did not finish`).toEqual([]);
-      expect(totals.split, `${config.name}: pairs that split at a refused effect`).toBeGreaterThan(COUNT / 10);
-      expect(totals.same, `${config.name}: pairs with the same effects`).toBeGreaterThan(COUNT / 20);
+      expect(totals.split, `${config.name}: pairs that split at a refused effect`).toBeGreaterThan(floorOf(COUNT / 10));
+      expect(totals.same, `${config.name}: pairs with the same effects`).toBeGreaterThan(floorOf(COUNT / 20));
       expect(totals.skipped, `${config.name}: documents that read the root caps`).toBeLessThan(COUNT / 2);
     });
   }
@@ -1053,7 +1052,7 @@ describe("the laws of the semantics", () => {
       expect(report(findings), config.name).toEqual([]);
       expect(compared, `${config.name}: ${skipped} documents read a changed entry of the world`).toBeGreaterThan(COUNT * 0.7);
     }
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 
   it("[TREE.ORDER-FREE] another order of the attributes of each node gives each document of a tree without a cycle the same result", () => {
     const findings: Finding[] = [];
@@ -1088,8 +1087,8 @@ describe("the laws of the semantics", () => {
       if (why !== undefined) findings.push({ config: "trees", seed, reason: `the tree: ${why}`, doc });
     }
     expect(report(findings)).toEqual([]);
-    expect(compared, `${skipped} documents with a cycle`).toBeGreaterThan(COUNT / 4);
-  }, 120_000);
+    expect(compared, `${skipped} documents with a cycle`).toBeGreaterThan(floorOf(COUNT / 4));
+  }, 120_000 * RUN_SCALE);
 
   const seqDocs = corpus(COUNT, 400);
   const reached = new Map<string, number>();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { corpus } from "./corpus.test-support.ts";
+import { corpus, DEFAULT_RUN, scaled, seedAt } from "./corpus.test-support.ts";
 import {
   type Json,
   type Random,
@@ -215,9 +215,9 @@ describe("the syntax kit", () => {
     let bad = 0;
     for (let index = 0; index < 400; index += 1) {
       for (const [name, gen] of [...Object.entries(GENERATORS), ["steps", { ...(GENERATORS["standard"] as Generator), profile: { ...STD_SYNTAX, refs: { index: "ops.at", filter: "ops.pluck" } } }] as const]) {
-        const printed = print(gen.profile, generateDoc(gen, random(index + 1), 0));
+        const printed = print(gen.profile, generateDoc(gen, random(seedAt(1, index)), 0));
         if (!printed.ok) continue;
-        const rng = random(index * 11 + 3);
+        const rng = random(seedAt(3, index * 11));
         for (const made of [printed.value.slice(0, rng.int(printed.value.length + 1)), `${printed.value.slice(0, rng.int(printed.value.length + 1))}\\`, damaged(rng, printed.value, 2), damaged(rng, `${printed.value}\u{1F600}`, 3)]) {
           const result = parse(gen.profile, made);
           if (result.ok) continue;
@@ -769,8 +769,8 @@ describe("the syntax kit", () => {
     expect(doc(STD_SYNTAX, "let(1, 2)")).toEqual(op("let", 1, 2));
     // Each generated document of the profile of before has one text, and two profiles read it to one document.
     const gen: Generator = { ...(GENERATORS["standard"] as Generator), profile: before };
-    for (let seed = 1; seed <= 300; seed += 1) {
-      const made = generateDoc(gen, random(seed), 0);
+    for (let seed = 1; seed <= scaled(300); seed += 1) {
+      const made = generateDoc(gen, random(seedAt(seed)), 0);
       const source = text(before, made);
       expect(text(STD_SYNTAX, made), source).toBe(source);
       expect(doc(STD_SYNTAX, source), source).toEqual(doc(before, source));
@@ -801,8 +801,8 @@ describe("the syntax kit", () => {
   it("[SYNTAX.ROUNDTRIP] parse(print(doc)) gives each generated document of a profile again", () => {
     const bad: string[] = [];
     for (const [name, gen] of Object.entries(GENERATORS)) {
-      for (let seed = 1; seed <= 300; seed += 1) {
-        const made = generateDoc(gen, random(seed), 0);
+      for (let seed = 1; seed <= scaled(300); seed += 1) {
+        const made = generateDoc(gen, random(seedAt(seed)), 0);
         const original = gen.envelopes === true ? withEnvelopes(gen.profile, made, true) : made;
         const printed = print(gen.profile, original);
         if (!printed.ok) {
@@ -920,7 +920,7 @@ describe("the syntax kit", () => {
   // One test for each part of each generator, because one generator took 3.0 s on a slow runner (K230, D96). The parts
   // give the same seeds in the same order as one loop, thus the last test reads the same pins.
   describe.each(Object.entries(GENERATORS))("with the generator %s", (name, gen) => {
-    const seeds = corpus(2000, 500);
+    const seeds = corpus(scaled(2000), 500);
     const summary = { texts: 0, most: 0, single: 0 };
     const cascades: string[] = [];
     const quoteCascades: string[] = [];
@@ -928,7 +928,7 @@ describe("the syntax kit", () => {
     for (const part of seeds.parts) {
       it("[SYNTAX.ISSUES-GENERATED] a damaged text gives a first issue as before, rising offsets and no cascade, " + part.name, () => {
         for (const index of part) {
-          const seed = index + 1;
+          const seed = seedAt(1, index);
           const made = generateDoc(gen, random(seed), 0);
           const printed = print(gen.profile, gen.envelopes === true ? withEnvelopes(gen.profile, made, true) : made);
           if (!printed.ok) continue;
@@ -947,7 +947,8 @@ describe("the syntax kit", () => {
             if (result.issues.length > 1) (quoteMarks(bad) === quoteMarks(printed.value) ? cascades : quoteCascades).push(`${name} ${String(seed)}: ${bad}`);
           }
         }
-        expect(cascades.slice(0, 3)).toEqual([]);
+        // One fault can make a separator out of a letter, and two parts of the text are then bad. No default seed does this.
+        if (cascades.length > (DEFAULT_RUN ? 0 : summary.single / 100)) expect(cascades.slice(0, 3)).toEqual([]);
       });
     }
     it("[SYNTAX.ISSUES-GENERATED] the parts of a generator give the pinned summary and digest", () => {
@@ -955,7 +956,8 @@ describe("the syntax kit", () => {
       // A fault in a quote mark can pair with a mark inside a text that holds each mark (D138, Limits). The offsets and the
       // messages of a digest are those of the parser before D138, and the lengths are those of D287. A change to a
       // generator or to `print` changes a digest.
-      expect({ ...summary, quoteCascades: quoteCascades.length, digest }).toEqual(GENERATED_PINS[name]);
+      if (DEFAULT_RUN) expect({ ...summary, quoteCascades: quoteCascades.length, digest }).toEqual(GENERATED_PINS[name]);
+      else expect(summary.single).toBeGreaterThan(seeds.count / 2);
     });
   });
 });
@@ -1401,8 +1403,8 @@ describe("the index and filter steps of a profile", () => {
       return pluck(sub(), ...["k", "full-name"].slice(0, rng.int(3)));
     };
     let printed = 0;
-    for (let seed = 1; seed <= 2000; seed += 1) {
-      const made = build(random(seed), 0);
+    for (let seed = 1; seed <= scaled(2000); seed += 1) {
+      const made = build(random(seedAt(seed)), 0);
       if (typeof made !== "object" || made === null || Array.isArray(made)) continue;
       const result = print(STEPS, made);
       if (!result.ok) continue;

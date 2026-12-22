@@ -26,9 +26,10 @@ import {
   sameResult,
   typesOf,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of runs for each configuration of the property test. CI can raise it with COEVAL_DURABLE_COUNT. */
-const COUNT = Number(process.env["COEVAL_DURABLE_COUNT"] ?? 200);
+/** The number of runs for each configuration of the property test. */
+const COUNT = scaled(200);
 
 /** The number of commands in one run: reads, changes of data, edits and new machines. */
 const STEPS = 40;
@@ -289,7 +290,7 @@ function harness(config: Config, mutant = false, total: number = COUNT): Outcome
   };
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < total; index += 1) {
-    const seed = 7_000_003 + index;
+    const seed = seedAt(7_000_003, index);
     const rng = random(seed);
     let at = 0;
     let machine = config.machines[0] as Machine;
@@ -553,5 +554,5 @@ describe("two levels of durability with generated documents", () => {
     }
     // A host that does not tell the cache a change of data gets stale results, and the harness finds them.
     expect(harness(CONFIGS[0] as Config, true, COUNT / 2).stale.length).toBeGreaterThan(0);
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 });

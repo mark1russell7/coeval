@@ -30,12 +30,14 @@ import {
   refsOf,
   run,
   sameResult,
+  sameValue,
   typesOf,
   verifyReads,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of documents for each configuration of the property tests. CI can raise it with COEVAL_READS_COUNT. */
-const COUNT = Number(process.env["COEVAL_READS_COUNT"] ?? 1000);
+/** The number of documents for each configuration of the property tests. */
+const COUNT = scaled(1000);
 
 /** The number of new contexts for each document. */
 const CHANGES = 3;
@@ -347,7 +349,7 @@ function harness(config: Config, keep: (read: Read) => boolean = () => true, tot
   const machine = config.machine;
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < total; index += 1) {
-    const seed = 9_000_011 + index;
+    const seed = seedAt(9_000_011, index);
     const doc = generate(machine.world, { ...config.options, seed });
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const facts = factsOf(machine, doc, declared);
@@ -439,7 +441,7 @@ describe("the reads of generated documents", () => {
     // A list without the reads of whole roots keeps stale results of trees, and the harness finds them. The root of a
     // tree reads the whole root self (TREE.SELF), and the kernel adds the kept reads.
     expect(harness(CONFIGS[1] as Config, (read) => read.path.length > 1).stale.length).toBeGreaterThan(0);
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 
   it("[READS.SUBSET] each free read of an evaluation has a static read of factsOf with its root and the start of its path", () => {
     for (const config of CONFIGS) {
@@ -447,19 +449,19 @@ describe("the reads of generated documents", () => {
       expect(outcome.uncovered.slice(0, 3), `${config.name}: ${show(outcome.counts)}`).toEqual([]);
       expect(outcome.counts["reads"] ?? 0, config.name).toBeGreaterThan(COUNT / 5);
     }
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 
   it("[PLAN.PATH-SAME] a plan with compiled paths gives the result and the reads of a traced evaluation, which resolves each path again", () => {
     // A node of a tree is a new thing in each evaluation, thus two host things compare by their labels.
     const same = (a: unknown, b: unknown): boolean | undefined =>
-      equal(a, b) ?? (isHostThing(a) && isHostThing(b) ? a.label === b.label && (a.label.startsWith("node") || Object.is(a.toJson(), b.toJson())) : undefined);
+      equal(a, b) ?? (isHostThing(a) && isHostThing(b) ? a.label === b.label && (a.label.startsWith("node") || sameValue(a.toJson(), b.toJson(), equal)) : undefined);
     const differences: string[] = [];
     let reads = 0;
     for (const config of CONFIGS) {
       const machine = config.machine;
       const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
       for (let index = 0; index < Math.ceil(COUNT / 2); index += 1) {
-        const seed = 9_100_003 + index;
+        const seed = seedAt(9_100_003, index);
         const doc = generate(machine.world, { ...config.options, seed });
         const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
         const compiled: Read[] = [];
@@ -485,7 +487,7 @@ describe("the reads of generated documents", () => {
     }
     expect(differences.slice(0, 3)).toEqual([]);
     expect(reads).toBeGreaterThan(COUNT);
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 });
 
 /* The rules on small documents. */

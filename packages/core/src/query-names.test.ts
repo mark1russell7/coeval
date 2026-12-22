@@ -13,13 +13,14 @@ import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { isDeepStrictEqual } from "node:util";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { scaled } from "./corpus.test-support.ts";
 import { documentArb, keysIn, type Form } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
 import { CATALOG, choicesArb, idOf, renamedArb, rowsArb, stepsAfter, tablesFor, withSteps, type Rows } from "./query-names.test-support.ts";
 import * as query1 from "./query.ts";
 
-/** The seeds of the properties: `SEED=<n>` gives other seeds, and a failure prints its seed. */
-const SEEDS = seedsFrom(process.env["SEED"], [seedOf("query/1 names and ids") | 0]);
+/** The seeds of the properties: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
+const SEEDS = seedsFrom(process.env["COEVAL_SEED"], [seedOf("query/1 names and ids") | 0]);
 
 type Answer<T> = { readonly ok: true; readonly query: T } | { readonly ok: false; readonly problems: readonly unknown[] };
 
@@ -82,7 +83,7 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
         for (const ref of refsOf(stored)) expect(ref).toMatch(/^(_id|(tbl|col|lnk)-[a-z0-9]{10})$/);
         expect(good(query1.nameQuery(stored, CATALOG))).toEqual(query);
       }),
-      { seed, numRuns: 400 },
+      { seed, numRuns: scaled(400) },
     );
   });
 
@@ -106,7 +107,7 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
           expect(again).toEqual(stored);
         }
       }),
-      { seed, numRuns: 300, endOnFailure: true },
+      { seed, numRuns: scaled(300), endOnFailure: true },
     );
     // Results with no row show nothing, and a rename with only new short names does not show the second property.
     expect(found).toBeGreaterThan(60);
@@ -122,7 +123,7 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
         const plain = good(query1.expandQuery(good(query1.nameQuery(good(query1.bindQuery(query, CATALOG)), renamed)), renamed));
         expect(cellsOf(query1.evaluateQuery(good(parse(print(plain))), tablesFor(renamed, rows, "names"), filters))).toEqual(runNamed(query, CATALOG, rows));
       }),
-      { seed, numRuns: 150 },
+      { seed, numRuns: scaled(150) },
     );
   });
 
@@ -135,7 +136,7 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
         expect(sql).toMatchObject({ ok: true });
         expect(sqlOf(stored, renamed)).toEqual(sql);
       }),
-      { seed, numRuns: 150, endOnFailure: true },
+      { seed, numRuns: scaled(150), endOnFailure: true },
     );
   });
 
@@ -179,7 +180,7 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
         const query: query1.NamedQuery = { format: "query/1", from: { table: from.name, as: "f" }, joins: steps.map((one) => one.step), select: aliases.map((alias, i) => ({ column: `${alias}._id`, as: `c${i}` })) };
         expect(runNamed(query, CATALOG, rows)).toEqual({ types: aliases.map(() => "text"), rows: tuples.map((tuple) => aliases.map((alias) => tuple[alias]?.id ?? null)) });
       }),
-      { seed, numRuns: 400 },
+      { seed, numRuns: scaled(400) },
     );
     expect(found).toBeGreaterThan(100);
   });
@@ -192,7 +193,7 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
           expect(answer.ok || answer.problems.length > 0).toBe(true);
         }
       }),
-      { seed, numRuns: 300 },
+      { seed, numRuns: scaled(300) },
     );
   });
 });

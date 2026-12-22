@@ -694,7 +694,8 @@ function fitsRules(
   const b = formOf(expected, domains);
   const next = depth + 1;
   if (b.t === "top" || a.t === "bottom") return true;
-  if (a.t === "top") return gradual;
+  // A union with `unknown` holds each value, thus `unknown` fits it in the strict form too (D289).
+  if (a.t === "top") return gradual || (b.t === "union" && b.members.some((item) => fitsAt(found, item, domains, next, gradual, false, budget, w)));
   if (a.t === "union") return a.members.every((item) => fitsAt(item, expected, domains, next, gradual, true, budget, w));
   if (a.t === "one") return a.values.every((item) => memberAt(item, expected, domains, next, w));
   if (b.t === "union" ? b.members.some((item) => fitsAt(found, item, domains, next, gradual, false, budget, w)) : b.t !== "bottom" && shapeFits(a, b, domains, next, gradual, budget, w)) return true;

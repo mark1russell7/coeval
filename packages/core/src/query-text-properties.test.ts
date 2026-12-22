@@ -13,12 +13,13 @@ import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { openDatabase } from "@mark1russell7/sqlite";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { RUN_SCALE, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
 import { documentArb, FIELDS, filtersOf, keysIn, TABLES, tablesArb, VALUES } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
 
-/** The seeds of the properties: `SEED=<n>` gives other seeds, and a failure prints its seed. */
-const SEEDS = seedsFrom(process.env["SEED"], [seedOf("query/1") | 0]);
+/** The seeds of the properties: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
+const SEEDS = seedsFrom(process.env["COEVAL_SEED"], [seedOf("query/1") | 0]);
 
 const FORMS = {
   SQL: { print: query1.printSql, parse: query1.parseSql },
@@ -53,7 +54,7 @@ function placed(problems: readonly query1.QueryTextProblem[], text: string): voi
 
 describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
   // A search for a smaller document takes minutes, so a failure gives the first one.
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns = 500): void => fc.assert(property, { seed, numRuns, endOnFailure: true });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns = scaled(500)): void => fc.assert(property, { seed, numRuns, endOnFailure: true });
 
   it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-ROUND] (a) gives the document of a printed document in %s", (form) => {
     const { print, parse } = FORMS[form];
@@ -170,6 +171,10 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
       const bodies: query1.QueryBody[] = [query, ...(query.sets ?? []).map((set) => set.query)];
       return (query.sets !== undefined || query.distinct === true) && bodies.some((body) => body.select === undefined && body.group === undefined);
     };
+    /** This function tells if a query adds numbers. */
+    const adds = (query: query1.QueryDocument): boolean => [query, ...(query.sets ?? []).map((set) => set.query)].some((body) => body.group?.totals?.some((one) => one.fn === "sum" || one.fn === "mean") === true);
+    /** This function tells if a table has a number above 2^53. A sum of such numbers loses the small ones, and the order of the terms decides which. */
+    const huge = (tables: ReturnType<typeof tablesArb> extends fc.Arbitrary<infer T> ? T : never): boolean => [...tables.values()].some(({ rows }) => JSON.stringify(rows, (_, value: unknown) => (typeof value === "number" && Math.abs(value) > Number.MAX_SAFE_INTEGER ? "huge number" : value)).includes("huge number"));
     /** The comparisons that have a row, for each kind of computed column and each part of more than one row set. */
     const covered = { rows: 0, groups: 0, divisions: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0 };
     holds(
@@ -177,7 +182,7 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
         const { limit: _, ...full } = query;
         const { from, joins = [] } = full;
         const text = query1.printSql(full);
-        fc.pre(!comparesIds(full) && ![full, ...(full.sets ?? []).map((set) => set.query)].some(isFixedGroup) && small(query, 32));
+        fc.pre(!comparesIds(full) && ![full, ...(full.sets ?? []).map((set) => set.query)].some(isFixedGroup) && small(query, 32) && !(adds(full) && huge(tables)));
         const result = query1.evaluateQuery(full, tables, filters);
         if (!result.ok) throw new Error(JSON.stringify(result.problems));
         const db = openDatabase(":memory:");
@@ -215,5 +220,5 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     expect(found).toBeGreaterThan(300);
     for (const [kind, count] of Object.entries(covered)) expect(count, kind).toBeGreaterThan(3);
     // Each comparison makes a database, and a run with coverage is slower.
-  }, 30_000);
+  }, 30_000 * RUN_SCALE);
 });

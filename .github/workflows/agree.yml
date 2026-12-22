@@ -1,6 +1,6 @@
-# The property test of one meaning (K9, D15) with many documents: each night, and by hand.
+# The property test of one meaning (K9, D15) and each other property suite (D289) with many documents: each night, and by hand.
 # Each run of the schedule uses new seeds, thus the nights together examine new documents.
-# A failure names the seed and the document. COEVAL_AGREE_SEED reproduces it in a local run.
+# The summary of a job gives its seed and its scale. COEVAL_SEED and COEVAL_SCALE reproduce a failure in a local run.
 name: One meaning
 
 on:
@@ -8,9 +8,12 @@ on:
     - cron: "46 3 * * *"
   workflow_dispatch:
     inputs:
-      count:
-        description: The number of documents for each configuration
-        default: "20000"
+      scale:
+        description: The number of documents of each suite, as a multiple of the number in CI
+        default: "10"
+      seed:
+        description: The seed of the run. An empty text gives the number of the run.
+        default: ""
 
 permissions:
   contents: read
@@ -24,12 +27,17 @@ concurrency:
 jobs:
   agree:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix:
-        part: [1, 2, 3, 4]
+        # The parts of agree have different seeds. The shards of the other suites have different files.
+        part: [agree 1, agree 2, agree 3, agree 4, suites 1, suites 2, suites 3, suites 4]
+    env:
+      PART: ${{ matrix.part }}
+      COEVAL_SCALE: ${{ inputs.scale || '10' }}
+      SEED: ${{ inputs.seed || github.run_number }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The pnpm version comes from "packageManager" in package.json
@@ -39,8 +47,25 @@ jobs:
           node-version: 26
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run src/agree.test.ts
-        working-directory: packages/core
-        env:
-          COEVAL_AGREE_COUNT: ${{ inputs.count || '20000' }}
-          COEVAL_AGREE_SEED: ${{ github.run_number }}${{ matrix.part }}
+      - name: Run the part
+        shell: bash
+        run: |
+          kind=${PART% *} number=${PART#* }
+          if [ "$kind" = agree ]; then
+            export COEVAL_SEED="$SEED$number"
+            files=(packages/core/src/agree.test.ts)
+          else
+            export COEVAL_SEED="$SEED"
+            # Each suite that reads the seed of the run is in the list. seeds.test.ts refuses a suite that does not read it.
+            mapfile -t files < <(grep -lE 'seedAt\(|"COEVAL_SEED"' packages/*/src/*.test.ts | grep -vE '/(agree|seeds)\.test\.ts$' | awk "NR % 4 == $number - 1")
+          fi
+          echo "COEVAL_SEED=$COEVAL_SEED COEVAL_SCALE=$COEVAL_SCALE ($PART)" >> "$GITHUB_STEP_SUMMARY"
+          # A test has ten times the documents of CI, thus it has more time.
+          # Vitest finds the tests of the package in its folder.
+          status=0
+          for package in packages/*; do
+            own=()
+            for file in "${files[@]}"; do if [[ $file == "$package"/* ]]; then own+=("${file#"$package"/}"); fi; done
+            if [ ${#own[@]} -gt 0 ]; then (cd "$package" && pnpm exec vitest run --testTimeout=600000 "${own[@]}") || status=1; fi
+          done
+          exit $status

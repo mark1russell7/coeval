@@ -75,12 +75,11 @@ import {
   verifyReads,
   walk,
 } from "./index.ts";
-import { corpus } from "./corpus.test-support.ts";
+import { corpus, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 import { CALL_DEPTH_REASON } from "./formula.ts";
 
-/** The number of documents for each configuration. CI and a nightly run can raise it with COEVAL_AGREE_COUNT. */
-const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
-const SEED = Number(process.env["COEVAL_AGREE_SEED"] ?? 1);
+/** The number of documents for each configuration. */
+const COUNT = scaled(300, 2000);
 
 /* The values of the contexts: hard leaves, an envelope, a reference, a cycle, and host things with and without resolve. */
 
@@ -660,7 +659,7 @@ function harness(config: Config, total: number): Outcome {
   const codes = new Map<string, number>();
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < total; index += 1) {
-    const seed = SEED * 1_000_003 + index;
+    const seed = seedAt(1_000_003, index);
     const doc = generate(config.machine.world, { ...config.options, seed });
     walk(config.machine.world, doc, (visit) => count(kinds, typeName(visit.doc.type)), declared);
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
@@ -777,7 +776,7 @@ async function harnessRun(config: Config, total: number): Promise<RunOutcome> {
   let reordered = 0;
   let reads = 0;
   for (let index = 0; index < total; index += 1) {
-    const seed = SEED * 1_000_003 + index;
+    const seed = seedAt(1_000_003, index);
     const doc = generate(config.machine.world, { ...config.options, seed });
     const contexts = config.contexts ?? CONTEXTS;
     const ctx = contexts[index % contexts.length] as Context;
@@ -800,7 +799,7 @@ describe.each(CONFIGS.filter((config) => config.agree.profile !== undefined).map
   it("[AGREE.STEPPER] the stepper gives the result of the plan for each generated document", () => {
     const findings: unknown[] = [];
     for (let index = 0; index < COUNT; index += 1) {
-      const seed = SEED * 1_000_003 + index;
+      const seed = seedAt(1_000_003, index);
       const doc = generate(config.machine.world, { ...config.options, seed });
       const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
       const outcome = agree(config.machine, doc, ctx, { ...config.agree, tiers: ["stepper"] });
@@ -832,7 +831,7 @@ describe("one meaning", () => {
       expect(report(outcome.findings), `results ${show(Object.fromEntries(outcome.codes))}`).toEqual([]);
       // Each tier compared each document, thus the agreement is not empty (AGREE.COMPLETE).
       expect(outcome.waived).toBe(0);
-    }, 300_000);
+    }, 300_000 * RUN_SCALE);
   }
 
   it("[MACHINE.AGREES] a merged machine of two languages evaluates through the plan, the reference and agree, on generated documents", () => {
@@ -852,7 +851,7 @@ describe("one meaning", () => {
     const leaks: string[] = [];
     let refused = 0;
     for (let index = 0; index < COUNT; index += 1) {
-      const seed = SEED * 1_000_003 + index;
+      const seed = seedAt(1_000_003, index);
       const doc = generate(widening.world, { ...WIDENING_OPTIONS, seed });
       const wide: (readonly Key[])[] = [];
       walk(widening.world, doc, (visit) => {
@@ -1009,7 +1008,7 @@ function graphHarness(config: Config, from: number, to: number): GraphOutcome {
   let values = 0;
   let cycles = 0;
   for (let index = from; index < to; index += 1) {
-    const seed = SEED * 1_000_003 + index;
+    const seed = seedAt(1_000_003, index);
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const generated = generate(config.machine.world, { ...config.options, seed });
     // A tree around three generated documents gives their references a tree to read. Few of these runs give a value.
@@ -1080,7 +1079,7 @@ describe("one meaning of runs", () => {
       if (config.options === RUN_OPTIONS) expect(outcome.reordered, `results ${show(Object.fromEntries(outcome.codes))}`).toBeGreaterThan(0);
       // The reference run and the plan give the same free reads (RUN.AGREES-READS), thus the comparison is not empty.
       expect(outcome.reads, config.name).toBeGreaterThan(0);
-    }, 300_000);
+    }, 300_000 * RUN_SCALE);
   }
 
   it("[RUN.AGREES] agreeRun finds a tier that settles the waits of a replay in another order, also when the result and the effects agree", async () => {
@@ -1409,7 +1408,7 @@ function equationKind(seed: number): Kind {
 
 /** This function gives the machine of a group of the corpus: the standard machine with the kinds node and leaf. */
 function equationMachine(group: number): Machine {
-  const seed = SEED * 7_919 + group;
+  const seed = seedAt(7_919, group);
   const kinds = { ...STD_MACHINE.world.kinds, node: equationKind(seed * 2), leaf: equationKind(seed * 2 + 1) };
   return { ...STD_MACHINE, world: { ...STD_MACHINE.world, kinds } };
 }
@@ -1468,7 +1467,7 @@ async function harnessEquations(indexes: Iterable<number>): Promise<EquationOutc
       group = Math.floor(index / EQUATION_GROUP);
       machine = equationMachine(group);
     }
-    const seed = SEED * 1_000_003 + index;
+    const seed = seedAt(1_000_003, index);
     const doc = treeDoc(random(seed), 2);
     const ctx = EQUATION_CONTEXTS[index % EQUATION_CONTEXTS.length] as Context;
     add("docs");

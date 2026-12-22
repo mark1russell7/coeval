@@ -25,6 +25,7 @@ import {
   typeCheck,
   walk,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
 /*
  * The scale of the scope rules (K257, D201). A wide sequence of named steps and a deep nest of binders take time and
@@ -265,8 +266,8 @@ describe("the names of each visit", () => {
       let visits = 0;
       let scoped = 0;
       let shadowed = 0;
-      for (let seed = 1; seed <= COUNT; seed += 1) {
-        const doc = generate(corpus.machine.world, { ...corpus.options, seed });
+      for (let index = 1; index <= scaled(COUNT); index += 1) {
+        const doc = generate(corpus.machine.world, { ...corpus.options, seed: seedAt(index) });
         const seen = new Map<DocVisit, Expected>();
         const declared = corpus.options.declaredType === undefined ? {} : { declaredType: corpus.options.declaredType };
         walk(
@@ -305,7 +306,7 @@ describe("the names of each visit", () => {
       expect(visits).toBeGreaterThan(COUNT * 3);
       expect(scoped).toBeGreaterThan(COUNT / 3);
       expect(shadowed).toBeGreaterThan(0);
-    }, 120_000);
+    }, 120_000 * RUN_SCALE);
   }
 });
 

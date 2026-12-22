@@ -56,11 +56,10 @@ import {
   typesOf,
   type Result,
 } from "./index.ts";
-import { corpus, inOrder } from "./corpus.test-support.ts";
+import { corpus, inOrder, RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of documents for each property. CI and a nightly run can raise it with COEVAL_AGREE_COUNT. */
-const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
-const SEED = Number(process.env["COEVAL_AGREE_SEED"] ?? 1);
+/** The number of documents for each property. */
+const COUNT = scaled(300, 2000);
 
 const LIT = { declaredType: "lit" } as const;
 const op = (name: string, ...args: Json[]): Json => ({ type: ["ops", ...name.split(".")], value: args });
@@ -387,7 +386,7 @@ describe("signatures and the check of types", () => {
     const machines = [typed, formulaMachine({ ops: LOOSE_OPS, sigs }), formulaMachine({ ops: LOOSE_OPS })];
     let issues = 0;
     for (let index = 0; index < COUNT; index += 1) {
-      const doc = generate(typed.world, { ...OPTIONS, seed: SEED * 1_000_003 + index });
+      const doc = generate(typed.world, { ...OPTIONS, seed: seedAt(1_000_003, index) });
       const counts = machines.map((machine) => typeIssuesOf(machine, doc).length);
       issues += counts[0] ?? 0;
       expect(counts[1] ?? 0, JSON.stringify(doc)).toBeLessThanOrEqual(counts[0] ?? 0);
@@ -418,9 +417,9 @@ describe("signatures and the check of types", () => {
     const machine = formulaMachine(profile);
     // The odd documents share one stream of random numbers. docAt makes each document one time, in the order of the
     // indexes, thus a part that starts later gets the same documents as one loop.
-    const rng = random(SEED);
+    const rng = random(seedAt(1));
     // The even documents come from the contracts (generate), and the odd documents from the signatures.
-    const docAt = inOrder((index): unknown => (index % 2 === 0 ? generate(machine.world, { ...OPTIONS, seed: SEED * 1_000_003 + index }) : typedDoc(rng, "any", 4, [])));
+    const docAt = inOrder((index): unknown => (index % 2 === 0 ? generate(machine.world, { ...OPTIONS, seed: seedAt(1_000_003, index) }) : typedDoc(rng, "any", 4, [])));
     const docs = corpus(2 * COUNT, 1000);
     const totals = { accepted: 0, precise: 0, nodes: 0 };
     for (const part of docs.parts) {
@@ -954,7 +953,7 @@ describe("the types of the roots, of the names and of the paths", () => {
   });
 
   it("[TYPE.SCHEMA] each value that a generated schema accepts is a member of the type of the schema", () => {
-    const rng = random(SEED * 11 + 5);
+    const rng = random(seedAt(16));
     let values = 0;
     for (let index = 0; index < COUNT; index += 1) {
       // Half of the schemas hold a definition, and a leaf can refer to it, also from inside the definition.
@@ -987,7 +986,7 @@ describe("the types of the roots, of the names and of the paths", () => {
     expect(typeIssuesOf(rooted, ref("event", "targt"), { ...LIT, rootTypes: { event: typeFromSamples(events, { closed: true }) } })).toHaveLength(1);
     expect(typeCheck(rooted, ref("event", "at"), { ...LIT, rootTypes: { event: typeFromSamples(events) } }).type).toBe("number");
     // Each sample is a member of the type, also for generated samples.
-    const rng = random(SEED * 13 + 1);
+    const rng = random(seedAt(14));
     for (let index = 0; index < COUNT; index += 1) {
       const samples = Array.from({ length: 1 + rng.int(4) }, () => jsonValue(rng, 3));
       for (const closed of [false, true]) {
@@ -1006,7 +1005,7 @@ describe("the types of the roots, of the names and of the paths", () => {
     expect(type.optional).toHaveLength(count);
     const rows = Array.from({ length: count }, (_, index) => ({ [`r${index}`]: index }));
     expect(typeFromSamples(rows)).toMatchObject({ record: { r0: "number", [`r${count - 1}`]: "number" } });
-  }, 20_000);
+  }, 20_000 * RUN_SCALE);
 
   it("[TYPE.SAMPLES-SHARED] a host object at many places has one reading for each group", () => {
     let shared: unknown = 1;
@@ -1035,7 +1034,7 @@ describe("the types of the roots, of the names and of the paths", () => {
     const type = typeFromSamples([nodes[0]]);
     expect(type).toMatchObject({ record: { a: { list: { record: {} } }, b: "unknown" } });
     expect(member(nodes[0], type)).toBe(true);
-  }, 20_000);
+  }, 20_000 * RUN_SCALE);
 
   it("[TYPE.SAMPLES] a field that one record hides from its keys is still a part of the type", () => {
     const hidden = Object.defineProperty({ b: 1 }, "a", { value: "text", enumerable: false });
@@ -1158,7 +1157,7 @@ describe("the types of the roots, of the names and of the paths", () => {
 
   it("[TYPE.ROOTS-SOUND] for generated root types and contexts of their members, a document that checks evaluates to members of its types", () => {
     const machine = swapMachine({ ops: GUARDED, sigs: SIGS });
-    const rng = random(SEED * 7 + 3);
+    const rng = random(seedAt(10));
     let checked = 0;
     let accepted = 0;
     let precise = 0;

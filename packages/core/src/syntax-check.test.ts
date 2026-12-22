@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Json, type Random, type SyntaxFindingCode, type SyntaxForm, type SyntaxOperator, type SyntaxProfile, STD_SYNTAX, checkSyntax, docEquals, parse, print, random } from "./index.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const a = ref("names", "a");
@@ -180,8 +181,8 @@ describe("the check of a syntax profile", () => {
   it("[SYNTAX.PROFILE-CHECK-LAW] keeps the law over generated profiles with no finding", () => {
     const misses: string[] = [];
     let clean = 0;
-    for (let seed = 1; seed <= 1500; seed += 1) {
-      const rng = random(seed);
+    for (let seed = 1; seed <= scaled(1500); seed += 1) {
+      const rng = random(seedAt(seed));
       const profile = profileOf(rng);
       if (checkSyntax(profile).length > 0) continue;
       clean += 1;

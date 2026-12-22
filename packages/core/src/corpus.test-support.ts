@@ -9,7 +9,63 @@
  *
  * The name of each test stays a literal at the call site: `it("[ID] text, " + part.name, ...)`. Thus the gate of
  * `spec.test.ts` finds the ID.
+ *
+ * Each property test takes its count from `scaled` and its seeds from `seedAt` (D289). Thus two variables of the
+ * environment control all of them: `COEVAL_SCALE` and `COEVAL_SEED`. The night job sets both.
  */
+
+/**
+ * This function reads a whole number, 1 or more, from the environment. A bad text throws an error. Thus a wrong value
+ * does not give a run with no documents.
+ */
+function wholeOf(name: string): number {
+  const text = process.env[name];
+  if (text === undefined || text === "") return 1;
+  const value = Number(text);
+  if (!Number.isSafeInteger(value) || value < 1) throw new RangeError(`${name} must be a whole number, 1 or more. It is ${text}.`);
+  return value;
+}
+
+/** The seed of the run, from `COEVAL_SEED`. The default is 1. A failure occurs again with the same seed and scale. */
+export const RUN_SEED: number = wholeOf("COEVAL_SEED");
+
+/** The scale of the run, from `COEVAL_SCALE`. The default is 1. */
+export const RUN_SCALE: number = wholeOf("COEVAL_SCALE");
+
+/** `true` when the run has the default seed and scale. A test with an exact count of its corpus examines it only then. */
+export const DEFAULT_RUN: boolean = RUN_SEED === 1 && RUN_SCALE === 1;
+
+/**
+ * This function gives the floor of a count that a corpus reaches. With the default run, it is the floor itself. With
+ * other seeds the counts differ, thus the floor is a quarter of it.
+ */
+export function floorOf(floor: number): number {
+  return DEFAULT_RUN ? floor : Math.floor(floor / 4);
+}
+
+/** The distance between the seeds of two runs. It is a prime number, larger than each corpus of one run. */
+const RUN_STEP = 1_000_003;
+
+/**
+ * This function gives the count of documents of a property test, times `COEVAL_SCALE`.
+ *
+ * @param local - The count of a local run.
+ * @param ci - The count in CI. The default is the local count.
+ */
+export function scaled(local: number, ci: number = local): number {
+  return (process.env["GITHUB_ACTIONS"] === "true" ? ci : local) * RUN_SCALE;
+}
+
+/**
+ * This function gives the seed of one document. With the default seed of the run, it is `base` plus `index`. Another
+ * seed of the run gives other documents.
+ *
+ * @param base - The first seed of the property test.
+ * @param index - The index of the document in its corpus. The default is 0.
+ */
+export function seedAt(base: number, index = 0): number {
+  return base + index + (RUN_SEED - 1) * RUN_STEP;
+}
 
 /** One part of a corpus: the indexes from `start` up to `end`, without `end`, in order. */
 export interface CorpusPart {

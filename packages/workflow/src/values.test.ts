@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { seedOf } from "@mark1russell7/rigor-generators";
+import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { describe, expect, it } from "vitest";
 import {
   type Catalog,
@@ -229,7 +229,7 @@ describe("the pick of a value of another workflow of the workspace", () => {
         }
         return true;
       }),
-      { seed: seedOf("workflow value edges"), numRuns: 60 },
+      { seed: seedsFrom(process.env["COEVAL_SEED"], [seedOf("workflow value edges")])[0] as number, numRuns: 60 },
     );
   });
 });

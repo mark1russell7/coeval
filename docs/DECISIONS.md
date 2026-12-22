@@ -7829,3 +7829,28 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - `complete` as the default. Rejected. A deep document on a small stack is a permitted difference, and a caller with such documents then gets a failure.
 - A rule of the linter. Rejected for one test, because the rule needs the lines that follow an assertion, and the linter has no local rules here.
 - A helper function for the assertions. Rejected. `toMatchObject` with the error is as short, and it shows the code, the place and the reason in the test.
+
+## D289 (2026-12-22): One seed and one scale for all property suites
+
+**Context.** The night job drew new documents only for `agree.test.ts`. Each other property suite had fixed seeds, or a variable of its own that no workflow set. Thus these suites examined the same documents each night.
+
+**The decision.**
+
+- Two variables control all property suites: `COEVAL_SEED` and `COEVAL_SCALE`. The test support has `seedAt` for the seed of a document and `scaled` for the count.
+- The defaults keep the documents of each suite, thus the digests and the exact counts stay.
+- An exact count and a digest apply only to the default run. Other seeds have a floor of a quarter of the default floor.
+- A test that plants a fault keeps its seeds, because only few documents show the fault.
+- The workflow `agree.yml` runs all suites each night. The seed is the number of the run, and the scale is 10. The summary of each job gives the two values.
+- One test refuses a suite that draws documents without `COEVAL_SEED`.
+
+**What the new seeds found.**
+
+- The strict `fits` was not reflexive for a function type whose parameter is a union with `unknown`. Thus `join` of a type with itself gave a union of two equal types. With the correction, `unknown` in a parameter fits a union that has `unknown`.
+- Five tests had a fault: `facts`, `reads`, `compose`, the comparison with SQLite, and `syntax`. Examples are nested host objects, the text of a closure and the sum of very large numbers.
+
+**Limits.** `checkCycles` calls a cycle certain when the read is in a binding of `let` that no term reads. The evaluation gives a value for such a node, because a failed binding fails only when a term reads it (FORMULA.LET). The test does not examine a node with a `let` in this direction.
+
+**Alternatives.**
+
+- A random seed for each run of a pull request. Rejected. A pull request then fails for a fault that it did not make.
+- One variable for each suite. Rejected. A new suite then needs a change of the workflow, and nobody sees when it is absent.

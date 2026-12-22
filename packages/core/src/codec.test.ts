@@ -15,6 +15,7 @@ import {
   sameValue,
   typeCheck,
 } from "./index.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 const DOMAINS: Readonly<Record<string, Domain>> = {
   big: {
@@ -164,8 +165,8 @@ describe("the codec of values", () => {
       return record;
     };
     const bad: string[] = [];
-    for (let seed = 1; seed <= 300; seed += 1) {
-      const original = value(random(seed), 0);
+    for (let seed = 1; seed <= scaled(300); seed += 1) {
+      const original = value(random(seedAt(seed)), 0);
       const doc = encodeValue(machine, original);
       const back = decodeValue(machine, doc);
       if (!back.ok || !sameValue(back.value, original, sameDate)) bad.push(`seed ${seed}: ${JSON.stringify(doc)}`);
