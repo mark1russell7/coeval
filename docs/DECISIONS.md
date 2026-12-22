@@ -7755,3 +7755,19 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D285 (2026-12-22): the static kit builds a changed document one time, from the leaves
+
+**Context.** `mapRefs` and `mapDocs` applied each change from the root of the document. Thus many changes in one list made many copies of the list, and a deep change overflowed the stack. `mapRefs` also applied a change inside a reference that already had a new document, by a path of the old document.
+
+**The decision.**
+
+- The walk collects the changes. One function then builds the new document with two loops, and each list and record on the way gets one copy.
+- `mapRefs` does not go into the steps of a reference that got a change, as `mapDocs` does with `{ to }`.
+- `check` finds the JSON path inside a value with one function. A bare path has no field `value`, thus its path goes directly to the step.
+
+**Alternatives.**
+
+- The changes from the parts to the root. Rejected. The function `change` then runs for a reference that the new document of its parent removes.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: it corrects faults and adds no export.

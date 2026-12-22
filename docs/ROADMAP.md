@@ -257,7 +257,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K278 | The three tiers share one function for the handled kinds, one for the meet of capabilities and one for the test of a key. `stepOf` does not read an unknown step as the lowest step. From a review. | later | D53 |
 | K279 | An effect kind keeps its keys through `conforms`, `effectsOf` and the facts. A key with a dot stays one key, as CAP.KEYS states. From a review. | later | D27 |
 | K280 | A log decodes with a reader for the grammar of `encodeValue`, not as a formula program. A replay refuses two entries with one address. From a review. | later | D75 |
-| K281 | `mapRefs` applies no change below a reference that got a change. `mapRefs` and `mapDocs` build the new document one time with a loop. `check` gives the JSON path of a step of a bare path. From a review. | later | D152 |
+| K281 | `mapRefs` applies no change below a reference that got a change. `mapRefs` and `mapDocs` build the new document one time with a loop. `check` gives the JSON path of a step of a bare path. From a review. | done (2026-12-22, D285) | D152 |
 | K282 | The type kit exports the readers that a type rule needs. `typeFromSamples` takes linear time with a work limit, and TYPE.SCHEMA states how a schema reads `-0`. From a review. | later | D28 |
 | K283 | The parser keeps the precedence in a flat chain, and `maxDepth` limits the depth of the document. Each span of an issue stays inside the text. From a review. | later | D41 |
 | K284 | `agree` drains the host observer on a waived tier, and its result lists the tiers that it compared, waived and skipped. Each test of an error names its code and its place. From a review. | later | D15 |
