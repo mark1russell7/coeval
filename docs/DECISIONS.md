@@ -7755,3 +7755,21 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 - A span for each recorded step at a resume. Rejected. The work did not run two times.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D276 (2026-12-22): the shared bench core decides the hold of Speed and reads its records
+
+**Context.** K240. D173 put the records of an accepted slower case in this repository: `bench/accepted.ts` read the folder and decided the hold. The bench core `@mark1russell7/rigor-bench` has the same gate since 0.3.8: `readHoldAcceptances`, `holdGate` and `holdPasses`. Two copies of one rule can change at different times.
+
+**Decision.**
+
+- `merge.ts` takes the hold from the bench core, and `bench/accepted.ts` goes away. The folder `bench/accepted` and the format of its files do not change.
+- The rule of D173 does not change. A record accepts one case on the head arm whose hash starts with the hash of the record, in each run.
+- The hold starts only for a slower case on different arms (D166). `heldCases` gives each slower case to `holdGate` as a block.
+- The lines of a hold have the words of the bench core: `Accepted: <case>, <cost>, by <owner>: <reason> (<file>)` and `Held: <case> is slower, and no record accepts its cost on the head <hash>`.
+- A test reads each committed record of `bench/accepted` with the bench core. Thus a record that is not correct fails before a hold needs it.
+
+**Alternatives.** Keep the local file and compare it with the bench core in a test. That keeps the second copy, and a test then holds two rules equal that one import makes one rule.
+
+**Limits.** An earlier log has the old words, `Accepted (K239)` and `Not accepted (K239)`. A search of old logs needs both forms.
+
+**SemVer.** No export of the package changes. The dependency is a development dependency.

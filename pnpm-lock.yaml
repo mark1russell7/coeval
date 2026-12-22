@@ -241,7 +241,7 @@ importers:
         specifier: ^2.1.1
         version: 2.1.5
       '@mark1russell7/rigor-bench':
-        specifier: ^0.3.1
+        specifier: ^0.3.8
         version: 0.3.32(esbuild@0.28.2)
       '@mark1russell7/rigor-testkit':
         specifier: ^0.2.14

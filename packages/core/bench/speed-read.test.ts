@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PairedTime } from "@mark1russell7/rigor-bench";
+import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
-import { speedState, type BenchCase, type BenchRun } from "./merge.ts";
+import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun } from "./merge.ts";
 
 const SCRIPT = fileURLToPath(new URL("./speed-read.ts", import.meta.url));
 const MERGE = fileURLToPath(new URL("./merge.ts", import.meta.url));
@@ -143,17 +143,17 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
     const read = verdict("held", ...slowRuns("held"));
     expect(read).toMatchObject({ status: 0, state: "held" });
     expect(read.reason).toContain("Hold (D117): hold. 1 slower, and the arms differ.");
-    expect(read.reason).toContain("Not accepted (K239): x has no record in bench/accepted for the head abcdef012345.");
+    expect(read.reason).toContain("Held: x is slower, and no record accepts its cost on the head abcdef012345.");
     expect(check(read.state, read.reason).status).toBe(1);
   });
 
   it("writes accepted on a hold when a record names the case and the head, and the check names the record", () => {
     const read = verdict("accepted", ...slowRuns("accepted"), acceptedDir("accepted", [record]));
     expect(read).toMatchObject({ status: 0, state: "accepted" });
-    expect(read.reason).toContain("Accepted (K239): x, +10 %, by coeval: a test of K239 (accepted/1.json).");
+    expect(read.reason).toContain("Accepted: x, +10 %, by coeval: a test of K239 (1.json).");
     const answer = check(read.state, read.reason);
     expect(answer.status).toBe(0);
-    expect(answer.text).toContain("accepted/1.json");
+    expect(answer.text).toContain("(1.json)");
   });
 
   it("writes held when the record has the hash of another head, so a record on main accepts no later change", () => {
@@ -166,10 +166,16 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
     expect(read.state).toBe("held");
   });
 
+  it("reads each committed record of bench/accepted with no fault (K240, D276)", () => {
+    const read = readHoldAcceptances(ACCEPTED_DIR);
+    expect(read.faults).toEqual([]);
+    expect(read.records.length).toBeGreaterThan(0);
+  });
+
   it("writes no read when a record has an empty field", () => {
     const read = verdict("empty", ...slowRuns("empty"), acceptedDir("empty", [{ ...record, owner: " " }]));
     expect(read).toMatchObject({ status: 1, state: "no read" });
-    expect(read.reason).toContain("The record 1 of accepted/1.json has no owner (K239).");
+    expect(read.reason).toContain("The record 1 of 1.json has no owner.");
   });
 
   it("keeps a slower case on equal arms report only, with no record (D166)", () => {
