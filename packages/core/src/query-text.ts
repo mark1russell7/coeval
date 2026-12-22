@@ -182,9 +182,9 @@ export class FreshNames {
     return name;
   }
 
-  /** This function gives a new name for a total, for example `sum_cost` or `count`. */
+  /** This function gives a new name for a total, for example `sum_cost` or `count`. Each other character than a letter, a digit or `_` becomes `_`. */
   total(fn: string, column: string | undefined): string {
-    return this.make(column === undefined ? fn : `${fn}_${column.split(".").at(-1)!.replace(/^_+/, "")}`);
+    return this.make(column === undefined ? fn : `${fn}_${column.split(".").at(-1)!.replaceAll(/[^A-Za-z0-9_]+/g, "_").replace(/^_+/, "")}`);
   }
 }
 

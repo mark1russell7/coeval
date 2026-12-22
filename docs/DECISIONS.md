@@ -7787,6 +7787,6 @@ Six empty fields and the run rules showed on an empty workflow. The card of the 
 
 **Alternatives.** The filter `packages/core/src/**`. It starts the Lean job for each change of the query and lens modules, which the model does not read. A count of workflow runs for the limits. It throws away half of the records, and the two jobs of a run have different runners.
 
-**Limits.** The Lean job adds about 2 minutes to a pull request that changes the kernel. The noise caps of the plan and tree families stay near 30 %, because one noisy job gives each of them (D117). A lower cap and a rule for more runs are decisions of the owner of the gate.
+**Limits.** The Lean job adds approximately 2 minutes to a pull request that changes the kernel. The noise caps of the plan and tree families stay near 30 %, because one noisy job gives each of them (D117). A lower cap and a rule for more runs are decisions of the owner of the gate.
 
 **SemVer.** No export of the package changes.

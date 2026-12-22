@@ -262,7 +262,7 @@ describe("the names of a Cypher text", () => {
 
   it("[QUERY.CYPHER-NAMES] (e) gives a column that a table does not have, with the near names", () => {
     const checked = query1.checkCypher("MATCH (o:orders) WHERE o.Sise > 1 RETURN o.word", CATALOG);
-    expect(checked.ok || checked.problems.map(({ problem, place }) => [problem, place.column])).toEqual([['the table "orders" has no column "Sise". The near names are: Size. Use one of: word, Size, order, day, done, main.', 24]]);
+    expect(checked.ok || checked.problems.map(({ problem, place }) => [problem, place.column])).toEqual([['the table "orders" has no column "Sise". The near names are: Size. Use one of: word, Size, order, day, done, $tag, main.', 24]]);
   });
 
   it("[QUERY.CYPHER-NAMES] (e) gives a label that is not the table of the step", () => {
