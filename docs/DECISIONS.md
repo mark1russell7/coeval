@@ -9867,3 +9867,32 @@ The band, the bounds, the count of the runs and the exit code 4 stay.
 **Limits.** The ladder does not read a function with more than 4000 parameters. The test of PLAN.WIDE with 40,000 parts holds that width (D278).
 
 **SemVer.** No release: only the bench, the tests, the workflow and the documents change.
+
+## D387 (2026-12-23): a run that a step calls is a junction, with a trace of its own
+
+**Context.** A run that the runner starts for a step was in the trace of that step (D274). The wait for such a run is in the record, and it can take hours or days (D266). Its trace then grows with each called run. The called run can also be of another workspace. The entry `/spans` of `@mark1russell7/otel-ts` has a third shape between a parent and a link: the junction.
+
+**Decision.**
+
+- The runner starts each called run as a junction, in the modes `call` and `start`. The trace of the step gets the short span `workflow.launch`. The called run is the root of a new trace.
+- The two spans link to each other at their start. The runner plans the ids of the new root before the span `workflow.launch` starts.
+- The span `workflow.launch` ends when the called run has its first entry. It is an error when the store does not take that entry.
+- The span `workflow.launch` has the id of the called run and the mode of the step. It has no name of the called workflow, because another workspace can own it.
+- The context keys and the baggage of the caller go into the called run, as before.
+- The `start` entry keeps the `traceparent` of the new root. Thus a resume of the called run continues its own trace, and it makes no second `workflow.launch`.
+- The option `callTraces` gives the shape of each mode. The value `parent` keeps the trace of D274.
+- The span `coeval.workflow.call` does not change. It gives the time from the call to its outcome.
+
+A run that the host starts in its port `call` does not change. The transport of that call picks the shape there.
+
+**Limits.** The called run gets the planned ids only from a tracer provider of `@mark1russell7/otel-ts`, or from one with `plannedIdGenerator()`. With another provider, the root has new ids. Then the link of `workflow.launch` finds no span, and the link back joins the two traces.
+
+**Alternatives.**
+
+- A link with no planned ids. Rejected, because the trace of the caller then does not name the trace of the called run.
+- A junction for the mode `start` only. Rejected. The mode `call` holds no process during its wait, and the wait has no limit.
+- The junction in the entry `child` of the record. Not necessary: one process writes `workflow.launch` and the first entry of the called run. After a stop between the two, the next runner makes a new junction.
+
+**The proof.** `telemetry.test.ts` reads the two traces and the links of each mode. It also has a stop during the wait, a store that fails, a host with no context manager and a host with no provider. The propagation gate finds only the two faults of the new trace.
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: the place of a called run in the traces changes by default. Before 1.0.0, a break is a MINOR.

@@ -219,10 +219,17 @@ workflow.run Build
 │  └─ workflow.step test      ← an event `exception` for each try that fails
 └─ workflow.job ship
    └─ workflow.step publish
-      └─ workflow.run Child   ← a workflow that the step starts
+      └─ workflow.launch      ← the runner starts a workflow for the step: a link to workflow.run Child
+
+workflow.run Child            ← a trace of its own: a link back to workflow.launch
+└─ workflow.job inner
 ```
 
-- A run is a child of the active span at `start`. The host does each call with the span of the step as the active span. Thus a child run is in the trace of its parent.
+- A run is a child of the active span at `start`. The host does each call with the span of the step as the active span. Thus a run that the host starts in its port `call` is in the trace of the step.
+- A run that the runner starts through the port `workflow` has a trace of its own (a junction). The short span `workflow.launch` stays in the trace of the step, and it ends when the run has its first entry.
+- The two spans of a junction link to each other. Thus a run of hours makes no large trace, and each side keeps its own sampling.
+- The option `callTraces: { call: "parent", start: "parent" }` puts the called run below the span of the step. Each mode has its own value.
+- The called run gets the planned ids of its junction from a tracer provider of `@mark1russell7/otel-ts`. With another provider, only the link back joins the two traces.
 - A child run in another process needs the trace context in the call. The transport of the host carries it.
 - Each pass of a group of jobs has its own job spans, with `workflow.group.id` and `workflow.group.pass`.
 - Each pass of a repeated step has a span below the span of the step. Each row of a matrix has its own `workflow.step.instance`.
@@ -239,10 +246,12 @@ workflow.run Build
 | `cicd.pipeline.task.run.result` | job | The result of the job, in the same words, with `skip` and `timeout` |
 | `workflow.workspace`, `workflow.document.id`, `workflow.trigger.kind`, `workflow.run.resumed` | run | The facts of the start |
 | `workflow.step.id`, `workflow.step.instance`, `workflow.step.tries`, `workflow.step.pass` | step | The step, its key in the record, its last try and its pass |
+| `coeval.workflow.call.mode` | launch | The mode of the step: `call` or `start` |
+| `junction.role` | launch, called run | `stub` or `root` |
 | `workflow.status` | all | The final status, as in the record |
 | `error.type` | all | The code of the error, for example `#CALL!`, or the final status |
 
-`WORKFLOW_ATTRIBUTES` and `WORKFLOW_SPANS` export these names. The decision D274 in `docs/DECISIONS.md` gives the reasons.
+`WORKFLOW_ATTRIBUTES` and `WORKFLOW_SPANS` export these names. The decisions D274 and D387 in `docs/DECISIONS.md` give the reasons.
 
 ## The run graph
 

@@ -4,13 +4,16 @@
  *
  * - The tracer comes from the global provider of `@opentelemetry/api`. A host starts the provider, for example with `@mark1russell7/otel-ts`.
  *   With no provider, the spans do nothing. This module registers nothing.
- * - The span of a run is a child of the active span at its start. A step that starts a workflow thus has the child run in its trace.
+ * - The span of a run is a child of the active span at its start.
+ * - A run that the runner starts for a step is a junction (`CallTraces`). The trace of the step has a short span `workflow.launch`,
+ *   and the called run has a trace of its own. The two spans link to each other.
  * - The host does each call with the span of the step as the active span, so the spans of the call are below the step.
  * - Each error of a step is an event on its span. Its text is the text of the record, after the redaction of the host.
  */
 
-import { type Attributes, type Context, SpanStatusCode, context, trace } from "@opentelemetry/api";
-import { captureLink, parseTraceparent } from "@mark1russell7/otel-ts/spans";
+import { type Attributes, type Context, type Span, SpanKind, SpanStatusCode, context, trace } from "@opentelemetry/api";
+import { type Junction, captureLink, continueJunction, parseTraceparent, runInJunction } from "@mark1russell7/otel-ts/spans";
+import { WORKFLOW_CALL_ATTRIBUTES } from "./call-telemetry.ts";
 import { type RunEntry, type RunStatus, type StepStatus, RunnerClosed } from "./record.ts";
 
 /** The name of the tracer of the runner. */
@@ -20,7 +23,20 @@ const SCOPE = "@mark1russell7/workflow-runner";
  * The first word of the name of each span. The name of the workflow, the id of the job or the id of the step follows it,
  * for example `workflow.step test`.
  */
-export const WORKFLOW_SPANS = { run: "workflow.run", job: "workflow.job", step: "workflow.step", settle: "workflow.settle", close: "workflow.close" } as const;
+export const WORKFLOW_SPANS = { run: "workflow.run", job: "workflow.job", step: "workflow.step", settle: "workflow.settle", close: "workflow.close", launch: "workflow.launch" } as const;
+
+/**
+ * The place of a called run in the traces.
+ * - `junction`: the called run has a trace of its own. The span `workflow.launch` in the trace of the step and the span of the run link to each other.
+ * - `parent`: the called run is in the trace of the step, below the span of the step.
+ */
+export type CallTrace = "junction" | "parent";
+
+/** The place of a called run in the traces, for each mode of a step that calls a workflow. A mode that is not given is a `junction`. */
+export interface CallTraces {
+  readonly call?: CallTrace;
+  readonly start?: CallTrace;
+}
 
 /** The names of the attributes of the spans. The names of `cicd.*` and `error.type` are the names of the semantic conventions of OpenTelemetry. */
 export const WORKFLOW_ATTRIBUTES = {
@@ -122,6 +138,27 @@ interface Place {
   readonly causes?: readonly (string | undefined)[];
   /** The attribute of the result in the words of the conventions. The conventions have no such attribute for a step. */
   readonly result?: string;
+  /** The junction of a called run. The span is then the root of a new trace, and `parent` gives only its context keys and its baggage. */
+  readonly junction?: Junction;
+}
+
+/**
+ * This function starts the root span of a called run with the planned ids of its junction. `continueJunction` ends its span at
+ * the end of its work. The runner ends the span of a run itself, thus the work here has no end.
+ */
+function junctionRoot(name: string, attributes: Attributes, parent: Context, junction: Junction): Span {
+  const tracer = trace.getTracer(SCOPE);
+  let root = trace.wrapSpanContext({ traceId: "", spanId: "", traceFlags: 0 });
+  void context.with(parent, () =>
+    continueJunction(name, junction, () => new Promise<never>(() => undefined), {
+      attributes,
+      kind: SpanKind.CONSUMER,
+      // The two sides are this runner, so the sampler can use the planned trace id.
+      trust: "all",
+      tracer: { startSpan: (...start) => (root = tracer.startSpan(...start)), startActiveSpan: tracer.startActiveSpan.bind(tracer) },
+    }),
+  );
+  return root;
 }
 
 function open(name: string, attributes: Attributes, place: Place, text: (why: string) => string): WorkflowSpan {
@@ -129,7 +166,7 @@ function open(name: string, attributes: Attributes, place: Place, text: (why: st
     const parsed = cause === undefined ? undefined : parseTraceparent(cause);
     return parsed === undefined ? [] : [{ context: parsed }];
   });
-  const span = trace.getTracer(SCOPE).startSpan(name, { attributes, links }, place.parent);
+  const span = place.junction === undefined ? trace.getTracer(SCOPE).startSpan(name, { attributes, links }, place.parent) : junctionRoot(name, attributes, place.parent, place.junction);
   const active = trace.setSpan(place.parent, span);
   let last: { readonly type: string; readonly why: string } | undefined;
   const error = (type: string, why: string, attempt?: number): void => {
@@ -188,16 +225,17 @@ export function activeContext(): Context {
 /**
  * This function starts the span of a run.
  *
- * - A new run is a child of the span that was active at the call of `start`.
+ * - A new run is a child of the span that was active at the call of `start`. With a junction, it is the root of a new trace.
  * - A resume is in the trace of the first span of the run, from the field `traceparent` of the record. It has a link to
  *   the span that was active at the resume. A record with no trace gives a child of that active span.
  */
-export function runSpan(start: RunEntry & { readonly type: "start" }, name: unknown, from: Context, resumed: boolean, redact: (value: unknown) => unknown): WorkflowSpan {
+export function runSpan(start: RunEntry & { readonly type: "start" }, name: unknown, from: Context, resumed: boolean, redact: (value: unknown) => unknown, junction?: Junction): WorkflowSpan {
   const first = resumed && typeof start.traceparent === "string" ? parseTraceparent(start.traceparent) : undefined;
   const place: Place = {
     parent: first === undefined ? from : trace.setSpanContext(from, first),
     causes: first === undefined ? [] : [captureLink(from)],
     result: WORKFLOW_ATTRIBUTES.result,
+    ...(junction === undefined ? {} : { junction }),
   };
   const attributes: Attributes = {
     ...(typeof name === "string" ? { [WORKFLOW_ATTRIBUTES.name]: name } : {}),
@@ -208,6 +246,21 @@ export function runSpan(start: RunEntry & { readonly type: "start" }, name: unkn
     [WORKFLOW_ATTRIBUTES.resumed]: resumed,
   };
   return open(typeof name === "string" ? `${WORKFLOW_SPANS.run} ${name}` : WORKFLOW_SPANS.run, attributes, place, errorText(redact));
+}
+
+/**
+ * This function runs the start of a called run in the span `workflow.launch` below the active span of `from`. It gives the junction
+ * to `fn` for the span of the run. The span ends when the run has its first entry, thus a run of hours adds one short span
+ * to the trace of the step. The span has no name of the called workflow: another workspace can own it.
+ */
+export function launchSpan<T>(run: string, mode: string, from: Context, fn: (junction: Junction) => Promise<T>): Promise<T> {
+  return context.with(from, () =>
+    runInJunction(WORKFLOW_SPANS.launch, fn, {
+      attributes: { [WORKFLOW_ATTRIBUTES.run]: run, [WORKFLOW_CALL_ATTRIBUTES.mode]: mode },
+      kind: SpanKind.PRODUCER,
+      tracer: trace.getTracer(SCOPE),
+    }),
+  );
 }
 
 /** This function starts the span of a call of `settle` below the active span. It has a link to the first span of the run. */

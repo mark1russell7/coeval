@@ -3,11 +3,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { fakeClock } from "@mark1russell7/algebra/clock";
 import { contextValue, contextValues, withContext } from "@mark1russell7/otel-ts/context";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
-import { formatPropagationReport, propagationGate } from "@mark1russell7/rigor-testkit/propagation";
-import { type Context, type ContextManager, ROOT_CONTEXT, SpanStatusCode, context, trace } from "@opentelemetry/api";
+import { type PropagationTransport, formatPropagationReport, losingContext, propagationGate } from "@mark1russell7/rigor-testkit/propagation";
+import { type Context, type ContextManager, ROOT_CONTEXT, SpanKind, SpanStatusCode, context, trace } from "@opentelemetry/api";
+import { plannedIdGenerator } from "@mark1russell7/otel-ts/spans";
+import { SimpleSpanProcessor, type SpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { createDenyListAttributesProcessor } from "@opentelemetry/sdk-metrics";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { type ProcedureCall, type RunEntry, type RunStore, type RunnerOptions, type RunnerProcedure, RecordConflict, RunHeld, WORKFLOW_ATTRIBUTES as A, memoryStore, workflowRunner } from "./index.ts";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { type CallTraces, type ProcedureCall, type RunEntry, type RunStore, type RunnerOptions, type RunnerProcedure, RecordConflict, RunHeld, WORKFLOW_ATTRIBUTES as A, WORKFLOW_CALL_ATTRIBUTES, memoryStore, workflowRunner } from "./index.ts";
 
 const CANARY = "s3cr3t-CANARY-7d1f";
 
@@ -24,9 +26,12 @@ function asyncContextManager(): ContextManager {
   return manager;
 }
 
+/** The processor that copies the ids of the context to each span, as the start of otel-ts does. */
+const contextIds: SpanProcessor = { onStart: (span, parent) => void span.setAttributes(contextValues(parent)), onEnd: () => undefined, forceFlush: async () => undefined, shutdown: async () => undefined };
+
 // The processors copy the ids of the context to each span and each log record, as the start of otel-ts does. No metric gets an id.
 const capture = captureTelemetry({
-  spanProcessors: [{ onStart: (span, parent) => void span.setAttributes(contextValues(parent)), onEnd: () => undefined, forceFlush: async () => undefined, shutdown: async () => undefined }],
+  spanProcessors: [contextIds],
   views: [{ instrumentName: "*", attributesProcessors: [createDenyListAttributesProcessor(["request.id"])] }],
   logProcessors: [{ onEmit: (record, active) => void record.setAttributes(contextValues(active)), forceFlush: async () => undefined, shutdown: async () => undefined }],
 });
@@ -295,19 +300,20 @@ describe("one trace across processes and workflows", () => {
   });
 
   /** A host whose runner starts each called workflow itself, through the port `workflow`. */
-  function caller(mode: "call" | "start", store: RunStore = memoryStore()) {
+  function caller(mode: "call" | "start", store: RunStore = memoryStore(), callTraces?: CallTraces, work: () => unknown = () => 1) {
     const inner = flow({ inner: job([step("work", { do: call("b.work") })]) }, "Child", [{ type: ["trigger", "call"], value: {} }]);
-    const { runner } = host({ "b.work": () => 1 }, {
+    const { runner } = host({ "b.work": work }, {
       store,
+      ...(callTraces === undefined ? {} : { callTraces }),
       procedures: { "b.work": { idempotent: true }, "flow.child": { workflow: true } },
       workflow: () => ({ doc: inner, owner: "technical" }),
     });
     return { runner, doc: flow({ outer: job([step("call", { do: call("flow.child"), mode })]) }, "Parent") };
   }
 
-  test.each(["call", "start"] as const)("a run that the runner starts for a step in the mode %s is below that step", async (mode) => {
+  test.each(["call", "start"] as const)("with the call trace parent, a run that the runner starts for a step in the mode %s is below that step", async (mode) => {
     const store = memoryStore();
-    const { runner, doc } = caller(mode, store);
+    const { runner, doc } = caller(mode, store, { [mode]: "parent" });
     const result = await runner.start(manual(doc));
     expect(result.status, result.why).toBe("succeeded");
     // In the mode `start`, the called run goes on after the end of its caller.
@@ -328,9 +334,9 @@ describe("one trace across processes and workflows", () => {
     expect(start).toMatchObject({ type: "start", traceparent: expect.stringContaining(named(spans, "workflow.run Child").spanContext().spanId) as string });
   });
 
-  test("after a stop in the wait for a called run, the recovery stays in the trace of the caller", async () => {
+  test("with the call trace parent, the recovery after a stop in the wait for a called run stays in the trace of the caller", async () => {
     const full = memoryStore();
-    const first = caller("call", full);
+    const first = caller("call", full, { call: "parent" });
     const before = await first.runner.start(manual(first.doc));
     const root = named(await capture.spans(), "workflow.run Parent").spanContext();
     const child = before.entries.flatMap((entry) => (entry.type === "child" ? [entry.run] : []))[0]!;
@@ -338,12 +344,155 @@ describe("one trace across processes and workflows", () => {
     // The stop: the caller has its entry `child`, and the called run has only its start.
     const store = await stopped(before.run, before.entries.slice(0, before.entries.findIndex((entry) => entry.type === "child") + 1));
     await store.append(child, 0, (await full.read(child))[0]!);
-    const again = caller("call", store);
+    const again = caller("call", store, { call: "parent" });
     expect((await again.runner.resume(before.run)).status).toBe("succeeded");
     const spans = await capture.spans();
     const runs = spans.filter((span) => span.name.startsWith("workflow.run")).map((span) => [span.name, span.attributes[A.resumed]]);
     expect(runs.sort()).toEqual([["workflow.run Child", true], ["workflow.run Parent", true]]);
     expect(new Set(spans.map((span) => span.spanContext().traceId))).toEqual(new Set([root.traceId]));
+  });
+
+  describe("a junction of a called run", () => {
+    /** The tracer provider of the junction tests, with the planned ids, as a registration of otel-ts has them. The spans go to the same capture. */
+    const planned = new TracerProvider({ idGenerator: plannedIdGenerator(), spanProcessors: [contextIds, new SimpleSpanProcessor({ exporter: capture.spanExporter })] });
+    beforeEach(() => {
+      trace.disable();
+      trace.setGlobalTracerProvider(planned);
+    });
+    afterEach(() => {
+      unregister();
+      unregister = capture.register();
+      context.setGlobalContextManager(asyncContextManager());
+    });
+    /** The links of a span as pairs of the span id and the direction. */
+    const linksOf = (span: Span) => span.links.map((link) => [link.context.traceId, link.context.spanId, link.attributes?.["junction.link"]]);
+    const childOf = (entries: readonly RunEntry[]) => entries.flatMap((entry) => (entry.type === "child" ? [entry.run] : []))[0]!;
+
+    test.each(["call", "start"] as const)("a run that the runner starts for a step in the mode %s has its own trace, with links in the two directions", async (mode) => {
+      const store = memoryStore();
+      const { runner, doc } = caller(mode, store);
+      const result = await runner.start(manual(doc));
+      expect(result.status, result.why).toBe("succeeded");
+      const child = childOf(result.entries);
+      expect((await runner.resume(child)).status).toBe("succeeded");
+      const spans = await capture.spans();
+      expect(tree(spans)).toEqual([
+        "- > workflow.run Child",
+        "- > workflow.run Parent",
+        "workflow.job inner > workflow.step work",
+        "workflow.job outer > workflow.step call",
+        "workflow.run Child > workflow.job inner",
+        "workflow.run Parent > workflow.job outer",
+        "workflow.step call > coeval.workflow.call",
+        "workflow.step call > workflow.launch",
+      ]);
+      const stub = named(spans, "workflow.launch");
+      const root = named(spans, "workflow.run Child");
+      expect(stub.kind).toBe(SpanKind.PRODUCER);
+      expect(root.kind).toBe(SpanKind.CONSUMER);
+      expect(stub.attributes).toEqual({ [A.run]: child, [WORKFLOW_CALL_ATTRIBUTES.mode]: mode, "junction.role": "stub" });
+      expect(root.attributes).toMatchObject({ [A.run]: child, [A.trigger]: "call", [A.status]: "succeeded", [A.result]: "success", "junction.role": "root" });
+      expect(linksOf(stub)).toEqual([[root.spanContext().traceId, root.spanContext().spanId, "forward"]]);
+      expect(linksOf(root)).toEqual([[stub.spanContext().traceId, stub.spanContext().spanId, "back"]]);
+      expect(stub.spanContext().traceId).toBe(named(spans, "workflow.run Parent").spanContext().traceId);
+      expect(named(spans, "workflow.step work").spanContext().traceId).toBe(root.spanContext().traceId);
+      expect(root.spanContext().traceId).not.toBe(stub.spanContext().traceId);
+      expect((await store.read(child))[0]).toMatchObject({ type: "start", traceparent: expect.stringContaining(root.spanContext().spanId) as string });
+    });
+
+    test("each mode has its own shape", async () => {
+      const { runner, doc } = caller("call", memoryStore(), { start: "parent" });
+      await runner.start(manual(doc));
+      expect(tree(await capture.spans())).toContain("workflow.step call > workflow.launch");
+    });
+
+    test("the launch ends before the work of the called run ends", async () => {
+      let finish: () => void = () => undefined;
+      const working = new Promise<void>((resolve) => (finish = resolve));
+      let began: () => void = () => undefined;
+      const reached = new Promise<void>((resolve) => (began = resolve));
+      const { runner, doc } = caller("call", memoryStore(), undefined, () => {
+        began();
+        return working;
+      });
+      const pending = runner.start(manual(doc));
+      await reached;
+      expect((await capture.spans()).map((span) => span.name)).toEqual(["workflow.launch"]);
+      finish();
+      expect((await pending).status).toBe("succeeded");
+    });
+
+    test("with no context manager, the called run is still the root of its own trace", async () => {
+      context.disable();
+      const { runner, doc } = caller("call");
+      await runner.start(manual(doc));
+      const spans = await capture.spans();
+      expect(tree(spans)).toContain("- > workflow.run Child");
+      expect(linksOf(named(spans, "workflow.run Child"))).toHaveLength(1);
+      expect(spans.filter((span) => span.name === "workflow.run Child")).toHaveLength(1);
+    });
+
+    test("after a stop in the wait for a called run, each run goes on in its own trace, with no second launch", async () => {
+      const full = memoryStore();
+      const first = caller("call", full);
+      const before = await first.runner.start(manual(first.doc));
+      const spansBefore = await capture.spans();
+      const child = childOf(before.entries);
+      await capture.reset();
+      const store = await stopped(before.run, before.entries.slice(0, before.entries.findIndex((entry) => entry.type === "child") + 1));
+      await store.append(child, 0, (await full.read(child))[0]!);
+      expect((await caller("call", store).runner.resume(before.run)).status).toBe("succeeded");
+      const spans = await capture.spans();
+      for (const name of ["workflow.run Parent", "workflow.run Child"]) {
+        expect(named(spans, name).attributes[A.resumed]).toBe(true);
+        expect(named(spans, name).spanContext().traceId, name).toBe(named(spansBefore, name).spanContext().traceId);
+      }
+      expect(spans.some((span) => span.name === "workflow.launch")).toBe(false);
+    });
+
+    test("a called run that the store does not take ends its launch with the error", async () => {
+      const store = memoryStore();
+      const { runner, doc } = caller("call", { ...store, append: async (run, seq, entry) => {
+        if (entry.type === "start" && entry.trigger.kind === "call") throw new Error("the disk is full");
+        return store.append(run, seq, entry);
+      } });
+      expect((await runner.start(manual(doc))).status).toBe("failed");
+      const spans = await capture.spans();
+      expect(named(spans, "workflow.launch").status.code).toBe(SpanStatusCode.ERROR);
+      expect(named(spans, "workflow.run Child").status.code).toBe(SpanStatusCode.ERROR);
+    });
+
+    test("with no provider, a called run gives the same record and no trace field", async () => {
+      trace.disable();
+      const store = memoryStore();
+      const { runner, doc } = caller("call", store);
+      const result = await runner.start(manual(doc));
+      expect(result.status, result.why).toBe("succeeded");
+      expect((await store.read(childOf(result.entries)))[0]).not.toHaveProperty("traceparent");
+    });
+
+    test.each(["call", "start"] as const)("the propagation gate passes the context of the caller into a called run in the mode %s", async (mode) => {
+      let handler: () => Promise<void> = async () => undefined;
+      const transport: PropagationTransport = {
+        name: `workflow ${mode}`,
+        call: async (run) => {
+          handler = run;
+          const { runner, doc } = caller(mode, memoryStore(), undefined, () => handler());
+          const result = await runner.start(manual(doc));
+          if (result.status !== "succeeded") throw new Error(result.why);
+          await runner.resume(childOf(result.entries));
+        },
+      };
+      const gate = (one: PropagationTransport) =>
+        propagationGate({ key: "request.id", capture, flip: false, transports: [one], withValue: (key, value, fn) => withContext({ [key]: value }, fn), readValue: (key) => contextValue(key) });
+      // The gate asks for one trace, and a junction gives two. Thus the two faults of the trace are correct, and each other fault is not.
+      const twoTraces = ["the span of the handler is not in the trace of the client", "the log record of the handler is not in the trace of the client"];
+      const report = await gate(transport);
+      expect(report.lines.map((line) => line.faults), formatPropagationReport(report)).toEqual([twoTraces]);
+      // A copy that loses the context has more faults, so the gate can find a lost id here too.
+      const broken = await gate(losingContext(transport));
+      expect(broken.lines[0]!.faults.length).toBeGreaterThan(twoTraces.length);
+    });
   });
 
   test("the propagation gate passes across a workflow call", async () => {
