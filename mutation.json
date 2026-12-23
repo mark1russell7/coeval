@@ -12,6 +12,7 @@
         "bench/checkpoints.test.ts": "it does not load a mutated file",
         "bench/esbuild.test.ts": "it does not load a mutated file",
         "bench/inline.test.ts": "it reads the size of the bytecode, and Stryker adds code to each mutated file",
+        "bench/ladder.test.ts": "it reads a workflow file, which is not in the copy of Stryker",
         "bench/limits.test.ts": "it does not load a mutated file",
         "bench/memory.test.ts": "it does not load a mutated file",
         "bench/merge.test.ts": "it does not load a mutated file",

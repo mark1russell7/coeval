@@ -11,6 +11,6 @@ export default defineConfig({
   test: {
     expect: { requireAssertions: true },
     include: ["src/**/*.test.ts", "bench/**/*.test.ts"],
-    exclude: [...configDefaults.exclude, "bench/inline.test.ts", "src/invariants.test.ts", "src/semantics.test.ts"],
+    exclude: [...configDefaults.exclude, "bench/inline.test.ts", "bench/ladder.test.ts", "src/invariants.test.ts", "src/semantics.test.ts"],
   },
 });
