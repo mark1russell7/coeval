@@ -26,7 +26,7 @@
     "@mark1russell7/cue": "^2.1.1",
     "@mark1russell7/rigor-mutation": "^0.2.28",
     "@mark1russell7/ste-lint": "^0.12.0",
-    "@mark1russell7/template-cli": "^0.1.0",
+    "@mark1russell7/template-cli": "^0.2.0",
     "publint": "^0.3.25",
     "tsdown": "^0.23.0",
     "tsx": "^4.23.15",
