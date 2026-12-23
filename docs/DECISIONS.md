@@ -5851,7 +5851,7 @@ A host thing can also answer the keys with a reference. The short path then stop
 
 **Decision.**
 
-- The test `mayBeRef` of the short path accepts the text type `ref`, and the collapse tests the rest. For each type that is not a text, `isRef` decides.
+- The test `endsAtRef` of the short path accepts the text type `ref`, and the collapse tests the rest. For each type that is not a text, `isRef` decides.
 - A reference at the end of the short path goes to the full algorithm, with the thing that the short path reached. The full algorithm only follows it (collapse). It does not walk the path again.
 - Thus one resolution without hops asks a host thing one time for the keys of its path. A reference in the answer has its own path, and the resolution asks for those keys one time.
 - `resolveQuick` and each compiled path keep one step function, `walkQuick`. Thus the two get the rule together.

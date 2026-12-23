@@ -18,6 +18,9 @@ const dir = mkdtempSync(join(tmpdir(), "coeval-inline-"));
  */
 const MOST_BYTES = 275;
 
+/** The case whose short walk ends at the answer of a host thing. */
+const HOST_CASE = "a reference into a host thing with resolve";
+
 /** The case that calls the code of an envelope from the evaluation of a plan. */
 const ENVELOPE_CASE = "a reference through an envelope";
 /**
@@ -67,6 +70,14 @@ describe("the size of the hot functions of a resolution", () => {
     const sizes = sizesOf(bytecodeOf("collapse", CASE));
     expect(sizes).toHaveLength(1);
     expect(sizes[0]).toBeLessThanOrEqual(MOST_BYTES);
+  }, 30000);
+});
+
+describe("the end of a short walk", () => {
+  it("has the test for a reference in `endsAtRef`, thus V8 examines one function at each end and not two", () => {
+    const bytecode = bytecodeOf("endsAtRef", HOST_CASE);
+    expect(sizesOf(bytecode)).toHaveLength(1);
+    expect(bytecode).toContain("TestTypeOf");
   }, 30000);
 });
 

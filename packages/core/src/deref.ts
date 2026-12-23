@@ -477,19 +477,15 @@ function takeQuickThing(): Thing {
 }
 
 /**
- * This function tells if the short path gives a value to the collapse of the full algorithm (DEREF.QUICK). The text
- * type `ref` is enough, and the collapse tests the rest. A type that is not a text can also give the path `ref`, for
- * example `["ref"]`. Then `isRef` decides.
+ * This function tells if a walk ends at a thing that can be a reference, and it keeps that thing in `quickThing`
+ * (DEREF.QUICK). The text type `ref` is enough, and the collapse of the full algorithm tests the rest. A type that is
+ * not a text can also give the path `ref`, for example `["ref"]`. Then `isRef` decides. The test is a part of this
+ * function, because each short walk ends here, and V8 examines the identity of each function that it copies.
  */
-function mayBeRef(thing: unknown): boolean {
+function endsAtRef(thing: unknown): boolean {
   if (typeof thing !== "object" || thing === null) return false;
   const type = (thing as { readonly type?: unknown }).type;
-  return type === "ref" || (type !== undefined && typeof type !== "string" && isRef(thing));
-}
-
-/** This function tells if a walk ends at a thing that can be a reference, and it keeps that thing in `quickThing`. */
-function endsAtRef(thing: unknown): boolean {
-  if (!mayBeRef(thing)) return false;
+  if (type !== "ref" && (type === undefined || typeof type === "string" || !isRef(thing))) return false;
   quickThing = thing as Thing;
   return true;
 }
