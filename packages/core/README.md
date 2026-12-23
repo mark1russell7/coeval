@@ -404,7 +404,12 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - A query has inner, left, right and full joins, and `distinct` (D268).
 - `sets` joins the result with other queries: `union`, `union-all`, `intersect` and `except`, from left to right.
 - A total is `count`, `sum`, `min`, `max`, `mean`, `median` or `percentile`. `percentile` has a `percent` from 0 to 100.
-- The pipeline form does not have each part. The SQL form has each part.
+- `with` gives names to queries, and the other parts read them as tables (D341). A recursive part walks a tree. It has a limit on its steps.
+- `from`, a join, `$in` and `$nin` take a query in the place of a table or of a list.
+- `windows` adds a cell to each row (D342): `rank`, a running total with `sum`, or the row before with `lag`. Rows with equal values in the order are ties.
+- `unwind` gives a row for each element of a list. The field has the type `list`, with the type of its elements in `items`. `sqliteListOf` makes the stored text of a list.
+- `startIncremental` keeps the result of a query with joins and groups (D370). `apply` takes the changed rows, and computes only their groups again. `incrementalFit` tells if a query fits.
+- The SQL form has each part but `unwind` and `windows`. The pipeline form has these two parts, and does not have each other part.
 
 ```ts
 import * as filters from "@procedures/client/query";
@@ -440,6 +445,19 @@ if (compiled.ok) {
 
 SQLite gives the rows of the evaluator, except for the parts that differ by design. These parts are the order of ties, the collation of text and the last bits of a sum with a fraction. A stored cell of a wrong type and the limits also differ. The module comment of `query-sqlite.ts` tells each one.
 
+`explainSqlite` tells how SQLite runs a query, in plain words (D363). It proposes an index for each table that SQLite reads as a whole:
+
+```ts
+import { explainSqlite, sqliteIndexText, sqlitePlanText } from "@mark1russell7/coeval/query";
+
+const plan = db.prepare(sqlitePlanText(compiled.sql)).all(...compiled.sql.parameters);
+const explained = explainSqlite(compiled.sql, plan, names, { rows: new Map([["orders", 1200]]) });
+explained.steps[0]?.text; // => 'Read each row of "orders" (1,200 rows).'
+for (const index of explained.proposals) db.exec(sqliteIndexText(index, names));
+```
+
+A host that made indexes gives them in `indexes`, and each step then names its index. With the statistics of `ANALYZE`, a step also has the mean count of rows for each value.
+
 A join through a `ref` column reads the columns of the linked row:
 
 ```ts
@@ -456,6 +474,24 @@ const query = {
 evaluateQuery(query, tables, filters);
 // => the row { part: "bolt" }
 ```
+
+A live query keeps its result while the rows change (D362). Each change gives the rows that leave a place and the rows that get one:
+
+```ts
+import { applyLivePatch, crossingsOf, liveQuery } from "@mark1russell7/coeval/query";
+
+const start = liveQuery(query, tables, filters, { position: 41 });
+if (start.ok) {
+  let shown = start.live.rows();
+  const change = start.live.apply([{ table: "orders", id: "d", values: { part: "bolt", count: 9 } }], 42);
+  if (change.ok) {
+    shown = applyLivePatch(shown, change);
+    crossingsOf(change).entered; // => the keys of the rows that are new in the result
+  }
+}
+```
+
+The result is always that of `evaluateQuery` over the same rows. A change reads only the changed rows, their matches in the joins and the totals of their groups. A query with `distinct`, `sets`, `with`, `unwind`, `windows` or a query in a query evaluates in full for each change. A host that reads a log gives the position of each batch, and an old batch does nothing.
 
 A saved query has ids, so a rename does not change it. A step follows a link by its name, and `expandQuery` gives its joins:
 
@@ -493,15 +529,20 @@ Each change between names and ids makes one span and one point of the histogram 
 | `QueryField`, `QUERY_COLUMN_TYPES` | A field of a table, and the types that a query can read. A field of another type is not a column |
 | `FilterLanguage`, `FILTER_OPERATORS`, `FILTER_POLICY` | The filter language as an input, and the operators that a query uses |
 | `evaluateQuery`, `QueryTableData`, `QueryLimits`, `QueryResult` | The evaluator, its rows, its limits on rows and time, and its result |
+| `liveQuery`, `LiveQuery`, `IncrementalRowChange`, `LiveChange` | A query that keeps its result while the rows change, and the changes that it takes and gives |
+| `applyLivePatch`, `crossingsOf` | A list of shown rows after a change, and the rows that enter and leave it |
 | `parseSql`, `printSql`, `parsePipeline`, `printPipeline` | The text forms |
 | `problemsInText`, `QueryTextProblem`, `TextPlace` | The place in a text of each problem of its document |
 | `compileSqlite`, `SqliteNames`, `SqliteQuery` | The SQL text for SQLite, with parameters and the stored names of a name map |
+| `sqliteIndexText`, `sqliteIndexName` | The SQL and the name of an index |
+| `sqlitePlanText`, `explainSqlite` | The question for the plan of SQLite, and the plan in plain words with its proposals of indexes |
 | `sqliteCellOf`, `readSqliteRows` | The stored form of a cell, and the rows of the evaluator from the rows of SQLite |
 | `bindQuery`, `nameQuery`, `StoredQuery`, `NamedQuery`, `QueryStep` | The stored form of a query with ids, the form with the current names, and a step along a link |
 | `expandQuery`, `tablesOfCatalog` | The plain joins of a query with steps, and the fields of the tables of a catalog, with names or with ids |
 | `parseCypher`, `printCypher`, `checkCypher`, `CypherLabel` | The Cypher form of a query with steps, and the check of its names against a catalog |
 | `parseNamedQuery`, `nearNames` | The check of the form of a query with steps, and the near names of a name that does not exist |
 | `bindProgram`, `nameProgram` | The same change for the columns that a formula reads |
+| `readsOfQuery`, `readsOfProgram`, `QueryRead` | Each table, link and column that a stored query or a stored formula reads, with its place in the document |
 | `QueryCatalog` | The tables, columns and links of a store, with their ids and their current names |
 | `QUERY_NAMES_DURATION`, `QUERY_NAMES_FAILURE_EVENT` | The names of the histogram and of the log record of these changes |
 | `QUERY_SPAN`, `QUERY_COMPILE_SPAN`, `QUERY_ATTRIBUTES`, `QueryOutcome` | The names of the spans and their attributes |

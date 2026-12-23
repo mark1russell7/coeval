@@ -28,6 +28,8 @@ export interface Observed {
 /** The facts of an operation that came to its end. The counts go to the span only. */
 export interface ObservedFacts {
   readonly outcome: string;
+  /** More attributes of the span and of the point, for example a mode. They have few values. */
+  readonly attributes?: Attributes;
   readonly counts: Attributes;
 }
 
@@ -72,8 +74,8 @@ export function observe<T>(names: Observed, run: () => T, factsOf: (value: T) =>
   try {
     // The span of an operation in the run, for example the expand of a check, is a child of this span.
     const value = context.with(active, run);
-    const { outcome, counts } = factsOf(value);
-    point = { ...point, [names.outcome]: outcome };
+    const { outcome, attributes, counts } = factsOf(value);
+    point = { ...point, [names.outcome]: outcome, ...attributes };
     span.setAttributes({ ...point, ...counts });
     return value;
   } catch (error) {

@@ -55,10 +55,12 @@ export {
   workspaceDefaultOf,
   workspaceInputsOfSchema,
 } from "./catalog.ts";
+export { type WorkflowGroup, groupOfJobs, groupsOf } from "./groups.ts";
 export { type InputCheck, type InputProblem, inputProblems, knownInputs } from "./input-schema.ts";
 export { BASE_STARTS, STARTS_FORMAT, STARTS_LIMIT, type StartEntry, type StartKind, type Starts, startKey, startKeyOf, startsOf } from "./starts.ts";
+export { type CronHome, type CronRead, type NextFires, SCHEDULE_ZONE, type ScheduleProblem, type WorkflowSchedule, nextFires, schedulesOf } from "./schedule.ts";
 export { CATALOG_NAMES, type CatalogChange, type CatalogHashes, catalogDiff, catalogHash, catalogsOf, procedureKeysOf, startsHash, withCatalogs } from "./stamp.ts";
-export { addJob, addStep, freeId, getIn, moveStep, outputChoices, refChoices, removeJob, renameJob, setIn, setNeed, takeOutput, takeWorkflowValue, workflowValueChoices } from "./edit.ts";
+export { addJob, addStep, callableEntries, freeId, getIn, moveStep, outputChoices, refChoices, removeJob, renameJob, setIn, setNeed, takeOutput, takeWorkflowValue, workflowValueChoices } from "./edit.ts";
 export type { EditResult, OutputChoice, OutputEdit, RefChoice, WorkflowValueChoice, WorkflowValueOptions } from "./edit.ts";
 export { type JobOutput, type OutputTypeOf, jobOutputs, outputTypesOfCatalog } from "./values.ts";
 export { OPERATIONS, applyOperation, applyOperations } from "./operations.ts";

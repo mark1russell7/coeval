@@ -6,7 +6,7 @@ import { type Domain, type ValueType, member, typeText } from "./types.ts";
 import type { Boundary, TypeRule } from "./typing.ts";
 import type { StaticRead } from "./facts.ts";
 import { isThenable, limitOf, unread } from "./waits.ts";
-import { type ErrorCode, type EvalError, type Result, Failure, fail, ok, placed, thrown, describe } from "./errors.ts";
+import { type ErrorCode, type EvalError, type Result, Failure, WORK_LIMIT, effectFailed, fail, ok, overflowCount, placed, thrown, describe, workFailure } from "./errors.ts";
 import {
   type Cap,
   type CompiledPath,
@@ -30,7 +30,7 @@ import {
 
 export type { Context } from "./deref.ts";
 export type { ErrorCode, EvalError, Result } from "./errors.ts";
-export { fail, ok } from "./errors.ts";
+export { WORK_LIMIT, fail, ok, workFailure } from "./errors.ts";
 
 /**
  * This function makes a context with names and capabilities. The other roots are empty, and an evaluation sets
@@ -594,8 +594,9 @@ function isFree(root: Context, ctx: Context, path: readonly unknown[]): boolean 
 
 /**
  * The host side of a run: it does one effect, and gives its result. A promise or another thenable makes the run wait
- * (RUN.THENABLE). A throw or a rejection is an error value, and a `Failure` gives its own error value. In an evaluation, this function is a mock: it answers at once, and a promise
- * from it gives `#CALC!` (RUN.MOCK).
+ * (RUN.THENABLE). A throw or a rejection is an error value. A `Failure` gives its own error value, and a stack overflow
+ * gives `#DEPTH!`. In an evaluation, this function is a mock: it answers at once, and a promise from it gives `#CALC!`
+ * (RUN.MOCK).
  */
 export type Perform = (effect: Effect) => unknown;
 
@@ -632,16 +633,6 @@ function journalOf(perform: Perform | undefined): Journal | undefined {
 }
 
 /**
- * This function gives the outcome of an effect that the host failed. A `Failure` gives its own error value, for
- * example the recorded error of a replay or `#REPLAY!`. Each other exception gives `#CALC!`, with the exception as the
- * cause (RUN.CAUSE).
- */
-function hostFailed(kind: string, place: readonly Key[], error: unknown): Result {
-  if (error instanceof Failure) return placed({ ok: false, error: error.error }, place);
-  return fail("#CALC!", `The host failed the effect ${kind}: ${describe(error)}`, { place, cause: error });
-}
-
-/**
  * The scope of the addresses of effects (RUN.ADDRESS). The root of an evaluation is one scope, and each item of `all`
  * is a scope. The code of one scope does not interleave with itself, thus its counts do not depend on the host.
  */
@@ -674,26 +665,12 @@ export function placeText(place: readonly Key[]): string {
 /** An effect while the kernel waits for its outcome. */
 type Recorded = { -readonly [K in keyof Effect]: Effect[K] };
 
-/**
- * The most work of one evaluation for a machine without its own `maxWork` (WORK.LIMIT, D134). One application of a
- * closure is one point.
- */
-export const WORK_LIMIT = 200000;
-
 /** The work of one node that an equation makes (WORK.NODE, D134). A node costs more than an application. */
 export const NODE_WORK = 8;
 
 /**
- * This function gives the error of the limit of work. Each tier gives this error (WORK.AGREES).
- *
- * @param limit - The limit of the machine.
- * @returns The error.
+ * The count of the work of one evaluation: an object of the evaluation that keeps the count between two entries.
  */
-export function workFailure(limit: number): EvalError {
-  return fail("#WORK!", `The work of one evaluation is more than ${limit} points. The field maxWork of the machine sets the limit.`).error;
-}
-
-/** The count of the work of one evaluation: an object of the evaluation that keeps the count between two entries. */
 export interface WorkCount {
   work?: number;
 }
@@ -1091,7 +1068,8 @@ export type Runner = RunFn | CompiledRunner;
  * A machine: a world of kinds, and the code of each evaluator name, of each `deref` and of each walker.
  *
  * - `maxDepth`: the deepest nesting of documents. The default is 1000.
- * - `maxWork`: the most work of one evaluation (WORK.LIMIT, D134). The default is `WORK_LIMIT`.
+ * - `maxWork`: the most work of one evaluation (WORK.LIMIT, D134) and of one check of types (TYPE.WORK, D207). The
+ *   default is `WORK_LIMIT`.
  * - `permits`: the rule of the host for an effect. The default is the function `permits` on the capabilities. A run,
  *   `check` and `effectsOf` ask it (CAP.PERMITS). In a check, its context has only the capabilities and the world.
  * - `known`: the names that the evaluators know, for `check`. Without it, `check` does not check such names.
@@ -1347,6 +1325,48 @@ function keptPath(nav: Navigator, root: Context, path: readonly unknown[]): Kept
   }
 }
 
+/** The largest count of values that `leavesRoot` reads. A root with more values keeps each whole root. */
+const LEAVES_LIMIT = 1000;
+
+/**
+ * This function tells if a walk in a root can reach another root (READS.CLOSURE-WALK). A step document can walk to each
+ * part of the root, thus a reference at each place of the data counts. A reference to the same root with keys only
+ * stays in the root. The function does not run code of a host. A host thing, a getter and a document whose kind has a
+ * `deref` can give a reference, thus they count as one.
+ *
+ * @param nav - The world and the code of the evaluators.
+ * @param value - The thing at the root.
+ * @param root - The name of the root.
+ * @returns `true` when a walk can leave the root, or when the root has too many values to tell.
+ */
+function leavesRoot(nav: Navigator, value: Thing, root: Root): boolean {
+  if (nav.plain === true) return false;
+  const adopt = nav.adopt ?? ((item: unknown): Thing => item);
+  const seen = new Set<object>();
+  const stack: unknown[] = [value];
+  let count = 1;
+  while (stack.length > 0) {
+    const item = adopt(stack.pop());
+    if (typeof item !== "object" || item === null || seen.has(item)) continue;
+    seen.add(item);
+    if (isHostThing(item)) return true;
+    if (isRef(item)) {
+      if (item.value[0] !== root || !item.value.every(isKey)) return true;
+      continue;
+    }
+    if (nav.derefs !== undefined && isEnvelope(item)) return true;
+    const names = Object.keys(item);
+    count += names.length;
+    if (count > LEAVES_LIMIT) return true;
+    for (const name of names) {
+      const field = Object.getOwnPropertyDescriptor(item, name);
+      if (field?.get !== undefined) return true;
+      stack.push(field?.value);
+    }
+  }
+  return false;
+}
+
 /**
  * This function resolves the path of a kept read. A reference on the path can reach a node of a schedule, thus the
  * resolution goes through `keeping` of the root `world` (SCHED.OWN-NODE).
@@ -1474,6 +1494,11 @@ class Session implements Runtime {
     this.list = effects;
     this.holder = traced ? holderNode() : undefined;
     this.current = this.holder;
+  }
+
+  /** This getter gives the count of the effects. It makes no list. */
+  get caused(): number {
+    return this.list?.length ?? 0;
   }
 
   /** This getter gives `true` for the runtime of an equation of a tree (WORK.NODE). */
@@ -1616,7 +1641,7 @@ class Session implements Runtime {
    * context at the root, one time in an evaluation. A name that a kind binds in the kept context gives no read,
    * because the reads of its binding are already in the list.
    *
-   * @returns `false` when the path meets a reference in the data. Then the closure keeps each whole root.
+   * @returns `false` when the read can meet a reference to another root in the data. Then the closure keeps each whole root.
    */
   private keepRead(reading: Reading, ctx: Context, read: StaticRead): boolean {
     const root = read.root;
@@ -1631,6 +1656,8 @@ class Session implements Runtime {
     // A step document can walk outside the keys of its path, thus such a read keeps the whole root.
     const walk = keptPath(this.machine, reading.root, read.exact ? exact : [root]);
     if (walk === undefined) return false;
+    // Such a step can also reach a reference to another root, thus the closure then keeps each whole root (READS.CLOSURE-WALK).
+    if (!read.exact && leavesRoot(this.machine, reading.root[root], root)) return false;
     const path = walk.path;
     const paths = (reading.paths ??= new Set());
     const text = JSON.stringify(path);
@@ -1703,7 +1730,7 @@ class Session implements Runtime {
       done = perform(effect);
       if (!isThenable(done)) return (effect.outcome = ok(done));
     } catch (error) {
-      return (effect.outcome = hostFailed(effect.kind, place, error));
+      return (effect.outcome = effectFailed(effect.kind, place, error));
     }
     // The evaluation does not read the promise, thus its rejection must not be unhandled.
     unread(done);
@@ -1760,11 +1787,11 @@ class Session implements Runtime {
       done = perform(made);
       if (!isThenable(done)) return (made.outcome = ok(done));
     } catch (error) {
-      return (made.outcome = hostFailed(made.kind, place, error));
+      return (made.outcome = effectFailed(made.kind, place, error));
     }
     const result = (yield Promise.resolve(done).then(
       (value: unknown) => ok(value),
-      (error: unknown) => hostFailed(made.kind, place, error),
+      (error: unknown) => effectFailed(made.kind, place, error),
     )) as Result;
     // A run that stops at this wait does not reach this line, thus the effect keeps no outcome (RUN.OUTCOME).
     return (made.outcome = result);
@@ -2224,8 +2251,32 @@ interface Compiler {
   probe?: Probe;
   /** `true` when a document of this compilation can use its runtime after the end of the evaluation (WORK.KEEPS). */
   keeps?: boolean;
+  /**
+   * Each object with parts that this compilation read, with its shared code when it has one (PLAN.SHARED-PART). The
+   * value `null` marks an object without shared code.
+   */
+  readonly seen: Map<object, SharedPart | null>;
+  /** The count of the objects with parts that compiled again (PLAN.SHARED-WORK). */
+  again: number;
+  /** The most objects with parts that can compile again (PLAN.SHARED-WORK). */
+  readonly maxAgain: number;
+  /** The count of the open second compilations. Inside one, the compiler watches each place and each region (PLAN.SHARED-PART). */
+  watching: number;
+  /** The deepest document of the subtree that compiles at this time. */
+  deepest: number;
+  /** `true` when a document of the subtree that compiles at this time read its place, or has an error with a place. */
+  placed: boolean;
   /** `true` when a document of this compilation can add work or apply a closure (WORK.QUIET). */
   counts?: boolean;
+}
+
+/** The code of an object that a document holds at more than one place (PLAN.SHARED-PART). */
+interface SharedPart {
+  /** The declared type of the object. Another declared type reads the object as another document. */
+  readonly declared: string | undefined;
+  readonly compiled: Compiled;
+  /** The count of the levels of documents under the object. */
+  readonly height: number;
 }
 
 /**
@@ -2259,6 +2310,7 @@ function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode
 
 /** This function gives the code of a document that fails with one result at each evaluation. */
 function failingWith(c: Compiler, meta: Meta, result: Result): Compiled {
+  c.placed = true;
   const plain: Code = () => result;
   return finish(c, meta, plain, undefined);
 }
@@ -2354,7 +2406,41 @@ const UNWOUND: Result = /* @__PURE__ */ fail("#ABORT", "The parent stopped the d
 /** The meta of a node of a compilation without a trace. Only a trace reads the meta of a node. */
 const NO_META: Meta = /* @__PURE__ */ Object.freeze({ path: [], doc: { type: "?", value: null }, declared: false, answer: NO_ANSWER, side: "derive" });
 
-function compileNode(c: Compiler, value: unknown, place: readonly Key[], declared: string | undefined, depth: number, address = false): Compiled {
+/**
+ * This function compiles an object again, at one more place. An object that the document holds at more than one place
+ * compiles two times at most, when its code does not depend on its place. The second compilation finds this. Thus an
+ * object at one place costs only its entry in the map (PLAN.SHARED-PART). Each other compilation again adds to one
+ * count (PLAN.SHARED-WORK). The first compilation does not call the function, thus the stack gets no frame for it.
+ *
+ * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
+ */
+function compileAgain(c: Compiler, value: object, shared: SharedPart | null, place: readonly Key[], declared: string | undefined, depth: number, address: boolean): Compiled {
+  if (shared !== null && shared.declared === declared && depth + shared.height <= c.maxDepth) {
+    c.deepest = Math.max(c.deepest, depth + shared.height);
+    return shared.compiled;
+  }
+  c.again += 1;
+  if (c.again > c.maxAgain) throw new Failure(workFailure(c.maxAgain));
+  // A trace, a guard, an address and a counter have the place of the document in them.
+  if (!c.fold || c.guards !== undefined || address || c.watch !== undefined) return compileNode(c, value, place, declared, depth, address);
+  const { deepest, placed: before } = c;
+  c.deepest = depth;
+  c.placed = false;
+  c.watching += 1;
+  // The compilation goes on after an exception in a part (PLAN.FAIL-PART), thus the state comes back in each case.
+  try {
+    const compiled = compileNode(c, value, place, declared, depth, address, true);
+    if (!c.placed && compiled.fixed === true) c.seen.set(value, { declared, compiled, height: c.deepest - depth });
+    return compiled;
+  } finally {
+    c.watching -= 1;
+    c.deepest = Math.max(c.deepest, deepest);
+    c.placed ||= before;
+  }
+}
+
+function compileNode(c: Compiler, value: unknown, place: readonly Key[], declared: string | undefined, depth: number, address = false, again = false): Compiled {
+  if (depth > c.deepest) c.deepest = depth;
   const world = c.machine.world;
   const read = partsOf(world, value, declared);
   if (!read.ok) {
@@ -2393,16 +2479,20 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   if (!split.ok) return failing(c, meta, place, "#VALUE!", split.reason);
   // The free names of each part, for the fold of this document (PLAN.FOLD). A plan without folds does not collect them.
   const frees: (readonly string[] | undefined)[] | undefined = c.fold ? [] : undefined;
+  if (split.parts.length > 0 && !again && typeof value === "object" && value !== null) c.seen.set(value, null);
   // The compiled parts, for the regions of this document (PLAN.REGION). A plan without regions does not collect them.
   const owns: Compiled[] | undefined = c.regions === undefined ? undefined : [];
   let parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const at = place.concat(slot.path);
+    const at = slot.path.length === 0 ? place : place.concat(slot.path);
+    const shared = typeof item === "object" && item !== null ? c.seen.get(item) : undefined;
     let own: Compiled;
     try {
-      own = compileNode(c, item, at, slot.of, depth + 1, slot.address === true);
+      own = shared === undefined ? compileNode(c, item, at, slot.of, depth + 1, slot.address === true) : compileAgain(c, item as object, shared, at, slot.of, depth + 1, slot.address === true);
     } catch (error) {
+      // Past its limit of work, the compilation stops, and the plan fails (PLAN.SHARED-WORK).
+      if (c.again > c.maxAgain) throw error;
       own = broken(c, item, at, slot.of, error);
     }
     own = watched(c, own, at);
@@ -2443,6 +2533,8 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
     });
     input = inputOf(parts);
   }
+  // A region uses its place only for an error, and `watchFailure` tells the probe about each error.
+  if (c.watching > 0) watchPlace(c, input);
   // A compiler that throws fails its own document when that document evaluates, with its place (PLAN.FAIL-LATE).
   if (runner !== undefined) {
     c.keeps = true;
@@ -2570,6 +2662,8 @@ class Probe implements Runtime {
   readonly nested = true;
   /** The count of the names that the part read. */
   reads = 0;
+  /** `true` after a document in the part gave an error. The value of the part can then hold the place of the error. */
+  failed = false;
   /**
    * The context of the folded part. Its roots `self`, `event` and `names` are traps: a direct read of a field
    * refuses the fold, as a resolution of these roots does. A copy of the record of the names reads no field.
@@ -2680,25 +2774,34 @@ function folded(c: Compiler, done: Compiled, fixed: readonly string[] | undefine
   const probe = (c.probe ??= new Probe(c.machine));
   probe.refused = false;
   probe.reads = 0;
+  probe.failed = false;
   let constant: Result | undefined;
+  let clean = false;
+  const before = overflowCount();
   try {
     const root = fixed === undefined ? probe.root : probe.fixedRoot(c.fixed as Readonly<Record<string, unknown>>);
     const result = done.code(root, probe);
-    if (!probe.refused && (result.ok || result.error.code !== "#DEPTH!")) constant = sharedCopy(result) as Result | undefined;
+    // A part that caught a stack overflow gives a value of the depth of the stack, thus it does not fold (D208).
+    const whole = overflowCount() === before;
+    clean = result.ok && whole;
+    if (!probe.refused && whole && (result.ok || result.error.code !== "#DEPTH!")) constant = sharedCopy(result) as Result | undefined;
   } catch {
     constant = undefined;
   }
+  // The part is pure and closed, thus each evaluation takes the way of this one. Without an error, no place can show.
+  const steady = fixed === undefined && !probe.refused && !probe.failed && clean;
   // A cancelled fold keeps the closure, thus the document stays outside each region.
-  if (constant === undefined) return { code: done.code, run: done.run };
+  if (constant === undefined) return steady ? { code: done.code, run: done.run, fixed: true } : { code: done.code, run: done.run };
   const value = constant;
+  if (!value.ok) c.placed = true;
   const original = done.code;
   if (fixed !== undefined) return { code: fixedCode(fixed, c.fixed as Readonly<Record<string, unknown>>, value, original), run: undefined, free: fixed };
   if (probe.reads === 0) {
     const code: Code = () => value;
-    return withNode({ code, run: undefined, free: CLOSED }, value.ok ? c.regions?.constant(value.value, code) : undefined);
+    return withNode({ code, run: undefined, free: CLOSED, fixed: steady }, value.ok ? c.regions?.constant(value.value, code) : undefined);
   }
   // The part reads its own names. A list of reads gets each read, thus the code evaluates again (READS.RECORD).
-  return { code: (ctx, rt) => (rt instanceof Session && !rt.traced && !rt.recording ? value : original(ctx, rt)), run: undefined, free: CLOSED };
+  return { code: (ctx, rt) => (rt instanceof Session && !rt.traced && !rt.recording ? value : original(ctx, rt)), run: undefined, free: CLOSED, fixed: steady };
 }
 
 /**
@@ -2925,15 +3028,51 @@ export function totalCode(code: Code): Code {
 /**
  * This function gives the code of a document: the code of its evaluator, with the place of each error and of each
  * exception. The code gets the context that its grant permits, thus a compiled parent cannot widen it (CAP.NARROW-CODE).
+ *
+ * Each document of a plan calls `placedCall`. The first optimizing compiler of V8 puts a function into its caller only
+ * below 100 bytes of bytecode. Thus `placedCall` has only the path of a value, and one call for all other paths.
+ * `bench/inline.test.ts` holds the size.
  */
 function placedCode(inner: Code, place: readonly Key[], name: string): Code {
-  return (ctx, rt) => {
+  const placedCall: Code = (ctx, rt) => {
+    let result: Result | undefined;
+    let caught: unknown;
     try {
-      return placed(inner(granted(ctx), rt), place);
+      result = inner(granted(ctx), rt);
+      if (result.ok) return result;
     } catch (error) {
-      return placed(thrown(error, `the evaluator ${name}`), place);
+      result = undefined;
+      caught = error;
     }
+    return failedCall(result, caught, rt, place, name);
   };
+  return placedCall;
+}
+
+/**
+ * This function is the path of `placedCode` for all that is not a value: an error, or an exception when `result` is
+ * `undefined`. A bad result of a host, for example a failure with no error, is an exception too.
+ */
+function failedCall(result: Result | undefined, caught: unknown, rt: Runtime, place: readonly Key[], name: string): Result {
+  if (result === undefined) return threwAt(caught, name, rt, place);
+  try {
+    return failedAt(result, rt, place);
+  } catch (error) {
+    return threwAt(error, name, rt, place);
+  }
+}
+
+/** This function changes an exception into an error with its place. */
+function threwAt(error: unknown, name: string, rt: Runtime, place: readonly Key[]): Result {
+  return failedAt(thrown(error, `the evaluator ${name}`), rt, place);
+}
+
+/**
+ * This function gives an error its place. It also tells the probe of a fold about the error (PLAN.SHARED-PART).
+ */
+function failedAt(result: Result, rt: Runtime, place: readonly Key[]): Result {
+  if (rt instanceof Probe) rt.failed = true;
+  return placed(result, place);
 }
 
 /** This function narrows a context with clause kinds by capability rules. The rules narrow the clause kinds as they narrow the capabilities (HANDLE.NARROW). */
@@ -3039,8 +3178,20 @@ interface Compiled {
    * `undefined` marks a document that cannot fold, or a plan without folds (PLAN.FOLD).
    */
   readonly free?: readonly string[];
+  /** `true` for a closed pure document that gave a value with no error in its fold (PLAN.SHARED-PART). */
+  readonly fixed?: boolean;
   /** The node of the document in a region, when the plan has regions and the document can join one (PLAN.REGION). */
   readonly node?: RegionNode | undefined;
+}
+
+/** This function tells the compiler when the code of a document reads its place (PLAN.SHARED-PART). */
+function watchPlace(c: Compiler, input: CompileInput): void {
+  const place = input.place;
+  const get = (): readonly Key[] => {
+    c.placed = true;
+    return place;
+  };
+  Object.defineProperty(input, "place", { enumerable: true, configurable: true, get });
 }
 
 /** This function gives a compiled document with its node. A plan without regions makes no new object. */
@@ -3048,11 +3199,21 @@ function withNode(own: Compiled, node: RegionNode | undefined): Compiled {
   return node === undefined ? own : { ...own, node };
 }
 
+/** This function gives the code of a region that tells the probe of a fold about each error (PLAN.SHARED-PART). The code of a document does the same. */
+function watchFailure(code: Code): Code {
+  return (ctx, rt) => {
+    const result = code(ctx, rt);
+    if (!result.ok && rt instanceof Probe) rt.failed = true;
+    return result;
+  };
+}
+
 /** This function gives a compiled document whose code is its region, for a parent that calls its closure (PLAN.REGION). */
 function regioned(c: Compiler, own: Compiled): Compiled {
   if (c.regions === undefined || own.node === undefined) return own;
   const code = c.regions.code(own.node, c.machine);
-  return code === own.code ? own : { ...own, code, node: undefined };
+  if (code === own.code) return own;
+  return { ...own, code: c.watching > 0 ? watchFailure(code) : code, node: undefined };
 }
 
 /**
@@ -3088,6 +3249,28 @@ export const RUNTIME: unique symbol = /* @__PURE__ */ Symbol("coeval.runtime") a
 /** The input of an evaluator, with the runtime of its evaluation. */
 export interface InputWithRuntime extends EvalInput {
   readonly [RUNTIME]?: Runtime;
+}
+
+/**
+ * This function gives the runtime of the root of an evaluation. A tree and its equations have one root, and an
+ * evaluation that a host operation starts has its own root (TREE.CIRCULAR-NESTED).
+ *
+ * @param runtime - The runtime of a document or of an equation, or `undefined`.
+ * @returns The runtime of the root, or the argument when it has no root.
+ */
+export function rootRuntime(runtime: Runtime | undefined): Runtime | undefined {
+  return runtime instanceof Session ? (runtime.top ?? runtime) : runtime;
+}
+
+/**
+ * This function gives the count of the effects of an evaluation. The kit of the tree evaluates a tree a second time only
+ * when the first time caused no effect (TREE.LONG-CHAIN).
+ *
+ * @param runtime - The runtime of a document or of an equation, or `undefined`.
+ * @returns The count.
+ */
+export function effectCount(runtime: Runtime | undefined): number {
+  return runtime instanceof Session ? runtime.caused : 0;
 }
 
 /**
@@ -3264,7 +3447,34 @@ function positionsOf(root: Context): (self: unknown) => Context {
  * @returns The plan.
  */
 export function prepare(machine: Machine, doc: unknown, options: PrepareOptions = {}): Plan {
-  return prepareWatched(machine, doc, options, undefined);
+  return planOf(machine, doc, options, undefined);
+}
+
+/**
+ * This function gives the most objects with parts that a compilation of a machine can compile again (PLAN.SHARED-WORK).
+ * A small `maxWork` limits the closures of an evaluation. It must not stop the compilation of a usual document. The
+ * package does not export the function.
+ *
+ * @param machine - The machine.
+ * @returns The field `maxWork` of the machine, or `WORK_LIMIT` when it is larger.
+ */
+export function compileLimit(machine: Machine): number {
+  return Math.max(machine.maxWork ?? WORK_LIMIT, WORK_LIMIT);
+}
+
+/**
+ * This function is `prepare` with a limit of its own for the compilations again (PLAN.SHARED-WORK). The tests use it:
+ * a compilation up to the usual limit takes seconds. The package does not export it.
+ *
+ * @param machine - The world and the code of the evaluators.
+ * @param doc - The document, as JSON.
+ * @param options - The options of `prepare`.
+ * @param maxAgain - The most objects with parts that can compile again.
+ * @param watch - The watch of the parts, for a counting plan (TUNE.COUNT).
+ * @returns The plan.
+ */
+export function prepareWithin(machine: Machine, doc: unknown, options: PrepareOptions, maxAgain: number, watch?: PartWatch): Plan {
+  return planOf(machine, doc, options, watch, maxAgain);
 }
 
 /**
@@ -3272,17 +3482,23 @@ export function prepare(machine: Machine, doc: unknown, options: PrepareOptions 
  * not export it.
  */
 export function prepareWatched(machine: Machine, doc: unknown, options: PrepareOptions, watch: PartWatch | undefined): Plan {
+  return planOf(machine, doc, options, watch);
+}
+
+function planOf(machine: Machine, doc: unknown, options: PrepareOptions, watch: PartWatch | undefined, maxAgain = compileLimit(machine)): Plan {
   const verb = options.verb ?? "eval";
   const noAnswer: Answer = verb === "eval" ? NO_ANSWER : { verb, error: "no-answer", steps: [] };
   const traced = options.trace === true;
   const fold = !traced && options.fold !== false;
   const fixed = fold ? fixedNamesOf(options.fixed?.names) : undefined;
   const guards = options.guards === undefined || options.guards.length === 0 ? undefined : new Map(options.guards.map((each) => [guardKey(each.place), each.type]));
-  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, watch, regions: traced || watch !== undefined ? undefined : options.regions };
+  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, watch, regions: traced || watch !== undefined ? undefined : options.regions, seen: new Map(), again: 0, maxAgain, watching: 0, deepest: 0, placed: false };
   let root: Compiled;
   try {
     root = watched(c, regioned(c, compileNode(c, doc, [], options.declaredType, 0)), []);
   } catch (error) {
+    // Counters keep the code of each place apart. Past the limit, the plan has no counters, and its result stays (TUNE.SAME).
+    if (watch !== undefined && c.again > maxAgain) return planOf(machine, doc, options, undefined, maxAgain);
     root = broken(c, doc, [], options.declaredType, error);
   }
   const code = c.keeps === true ? endingCode(root.code) : root.code;
@@ -3405,7 +3621,8 @@ class CountingPlan extends CompiledPlan {
 
 /**
  * This function makes a cache of plans for one machine. A document object compiles one time. Use it only for
- * documents that do not change after they are made.
+ * documents that do not change after they are made. The plan of a compilation with a stack overflow depends on the
+ * depth of the stack. Thus the cache does not keep that plan (PLAN.CACHE-OVERFLOW, D208).
  *
  * @param machine - The machine.
  * @param options - The options of each compilation.
@@ -3418,8 +3635,9 @@ export function planner(machine: Machine, options: PrepareOptions = {}): (doc: u
     if (typeof doc === "object" && doc !== null) {
       let plan = objects.get(doc);
       if (plan === undefined) {
+        const before = overflowCount();
         plan = prepare(machine, doc, options);
-        objects.set(doc, plan);
+        if (overflowCount() === before) objects.set(doc, plan);
       }
       return plan;
     }
@@ -3427,7 +3645,9 @@ export function planner(machine: Machine, options: PrepareOptions = {}): (doc: u
     if (Object.is(doc, -0)) return prepare(machine, doc, options);
     let plan = values.get(doc);
     if (plan === undefined) {
+      const before = overflowCount();
       plan = prepare(machine, doc, options);
+      if (overflowCount() !== before) return plan;
       if (values.size > 1000) values.clear();
       values.set(doc, plan);
     }

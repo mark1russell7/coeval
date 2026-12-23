@@ -1,11 +1,13 @@
 import { transitionOn } from "@mark1russell7/algebra";
 import type { Clock } from "@mark1russell7/algebra/clock";
 import { readRecord } from "@mark1russell7/optional/read";
+import { diagnostics } from "@mark1russell7/otel-ts/log";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
 import { type FormulaEngine, type ProcedureInfo, checkWorkflow, formulaLanguage, inputProblems, inputTargets, recursionDepthOf, triggersOf, workflowMachine, workspaceDefaultOf } from "@mark1russell7/workflow";
 import { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
+import { type GroupRun, type JobEnd, type JobUnit, groupRuns, passKey, passOfKey } from "./job-groups.ts";
 import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts";
 import { type RunDoubt, doubtsOf, reopening } from "./doubt.ts";
 import { type ReconcileMoment, observeReconcile } from "./doubt-telemetry.ts";
@@ -187,6 +189,12 @@ export interface RunnerLimits {
    * `passes` above it is an error of the check. The default is 100.
    */
   readonly repeatPasses?: number;
+  /**
+   * The most bytes of the record of one run, as the length of the JSON text of its entries (D364). A run at the limit starts no
+   * more work, and it ends as `failed` with the two numbers. An effect that started still writes its outcome. Thus the
+   * record can pass the limit by the outcomes of the open effects. The default is 100000000.
+   */
+  readonly recordBytes?: number;
 }
 
 /**
@@ -279,7 +287,7 @@ export interface RunnerOptions {
   readonly holder?: string;
   /**
    * The warning port. The runner calls it when a live lease has the id of this runner and another nonce. A throw of the
-   * port changes nothing. The default is `console.warn`.
+   * port changes nothing. The default gives a log record with the severity WARN to the global logger provider.
    */
   readonly warn?: (warning: RunnerWarning) => void;
 }
@@ -421,6 +429,12 @@ class Halt extends Error {
   }
 }
 
+/** The code of the outcome of an effect that the grant check refused. */
+const REFUSED = "#GRANT!";
+
+/** The statuses of a job that do not fail its run. */
+const RESULTS_GOOD: ReadonlySet<StepStatus> = new Set(["succeeded", "skipped"]);
+
 /** The error of a document part that the runner cannot evaluate. */
 class PartError extends Error {
   override readonly name = "PartError";
@@ -479,7 +493,7 @@ type LeaseEntry = RunEntry & { readonly type: "lease" };
 /** The entry that ends one pass of a repeated step. */
 type PassEntry = RunEntry & { readonly type: "pass" };
 
-/** This function gives the job id of a step instance: `build`, `build[a1b2]` and `build/test#2` all give `build`. */
+/** This function gives the job instance of a step instance: `build`, `build[a1b2]` and `build/test#2` all give `build`. A pass of a group stays: `draft#2/write` gives `draft#2`. */
 function jobOfInstance(instance: string): string {
   return /^[^/[]*/.exec(instance)?.[0] ?? instance;
 }
@@ -508,6 +522,10 @@ function priorOf(entries: readonly RunEntry[]): Prior {
     if (was === undefined || time < was) jobStarts.set(job, time);
   };
   const passes = new Map<string, Map<number, PassEntry>>();
+  /** The jobs of the groups: each job with a pass in the record. */
+  const grouped = new Set<string>();
+  /** The ends of these jobs after a doubt. The group stopped by the doubt, so its jobs go on after `settle` (D361). */
+  const stopped = new Set<string>();
   const children = new Map<string, ChildEntry>();
   let end: EndEntry | undefined;
   for (const entry of entries) {
@@ -519,8 +537,12 @@ function priorOf(entries: readonly RunEntry[]): Prior {
       if (entry.again === true) again.add(entry.at);
     } else if (entry.type === "child") children.set(entry.key, entry);
     else if (entry.type === "step-end") steps.set(entry.instance, entry);
-    else if (entry.type === "job-end") jobs.set(entry.instance, entry);
-    else if (entry.type === "rows") rows.set(entry.job, entry.rows);
+    else if (entry.type === "job-end") {
+      jobs.set(entry.instance, entry);
+      const pass = passOfKey(entry.instance);
+      if (pass !== undefined) grouped.add(pass.job);
+      else if (halts.size > 0 && grouped.has(entry.instance)) stopped.add(entry.instance);
+    } else if (entry.type === "rows") rows.set(entry.job, entry.rows);
     else if (entry.type === "pass") passes.set(entry.instance, (passes.get(entry.instance) ?? new Map<number, PassEntry>()).set(entry.pass, entry));
     else if (entry.type === "transition" && entry.machine === "workflow.step") {
       const was = states.get(entry.instance) ?? { state: "pending", runs: 0 };
@@ -536,7 +558,8 @@ function priorOf(entries: readonly RunEntry[]): Prior {
       }
     } else if (entry.type === "end") end = entry;
     else if (isReopen(entry)) {
-      for (const [job, was] of jobs) if (was.status === "in-doubt" || was.status === "cancelled") jobs.delete(job);
+      for (const [job, was] of jobs) if (was.status === "in-doubt" || was.status === "cancelled" || stopped.has(job)) jobs.delete(job);
+      stopped.clear();
       if (end !== undefined) pauses.push({ from: end.time, to: entry.time });
       end = undefined;
     }
@@ -762,6 +785,14 @@ interface RunWait {
   readonly children?: readonly string[];
 }
 
+/** The logger of the warnings of a runner with no port `warn`. Its records go to the global logger provider, in the active context. */
+const log = /* @__PURE__ */ diagnostics("@mark1russell7/workflow-runner");
+
+/** This function gives a warning as a log record. The run id is in an attribute, so a query finds the warnings of a run. */
+function logWarning(warning: RunnerWarning): void {
+  log.warn(warning.message, { "coeval.workflow.warning.kind": warning.kind, "coeval.workflow.run.id": warning.run });
+}
+
 /** The end of one try of a step. */
 type TryEnd =
   | { readonly kind: "ok"; readonly value: unknown }
@@ -809,7 +840,7 @@ const ASK_AGAIN = { base: 1000, factor: 2 } as const;
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, reconcileGrace: 5000, releaseWait: 60_000, repeatPasses: 100 };
+const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, reconcileGrace: 5000, releaseWait: 60_000, repeatPasses: 100, recordBytes: 100_000_000 };
 
 /** The most bytes of the value `carry` of one pass of a repeated step, as JSON text (D254). */
 const CARRY_BYTES = 10_000;
@@ -849,7 +880,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
   function warn(run: string, until: number): void {
     const message = `A live lease of the run ${run} has the holder id ${holder} and another nonce. A second process uses this id, or this process started again before the end of its old lease. This runner does not take the run before ${new Date(until).toISOString()}.`;
     try {
-      (options.warn ?? ((warning: RunnerWarning) => console.warn(warning.message)))({ kind: "holder-in-use", run, holder, until, message });
+      (options.warn ?? logWarning)({ kind: "holder-in-use", run, holder, until, message });
     } catch {
       // A throw of the warning port changes nothing.
     }
@@ -1354,8 +1385,12 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     });
     private readonly event: unknown;
     private readonly doc: unknown;
-    /** The count of the passes of the repeated steps of the run that started, for the limit `repeatPasses`. */
+    /** The count of the passes of the repeated steps and groups of the run that started, for the limit `repeatPasses`. */
     private passCount: number;
+    /** The bytes of the entries of the record, for the limit `recordBytes`. A resume counts the entries that it reads. */
+    private bytes: number;
+    /** The groups of jobs that repeat, by the id of each of their jobs. */
+    private readonly groups: ReadonlyMap<string, GroupRun>;
 
     private readonly id: string;
     private readonly first: RunEntry & { readonly type: "start" };
@@ -1383,6 +1418,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       this.first = first;
       this.document = first.document ?? first.docHash;
       this.entries = entries;
+      this.bytes = entries.reduce((sum, entry) => sum + JSON.stringify(entry).length, 0);
       this.prior = prior;
       this.span = span;
       this.doc = first.doc;
@@ -1393,8 +1429,11 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       this.halt = prior.halt;
       this.ends = new Map(prior.ends);
       this.again = new Set(prior.again);
-      // A job id and a step id have no `#`, thus only the instance of a pass has one.
-      this.passCount = [...prior.states.keys()].filter((instance) => instance.includes("#")).length;
+      // A job id and a step id have no `#`, thus only the instance of a pass has one. A pass of a step has it at its end.
+      this.groups = groupRuns(this.doc, entries, (since) => pausedAfter(prior, since));
+      this.passCount = [...prior.states.keys()].filter((instance) => /#\d+$/.test(instance)).length + [...new Set(this.groups.values())].reduce((sum, group) => sum + group.recorded, 0);
+      // A job that failed before a stop fails the run also after it.
+      this.failed = [...prior.jobs.values()].some((end) => !RESULTS_GOOD.has(end.status));
     }
 
     /**
@@ -1421,7 +1460,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         observeLease("landed", this.span);
         if (earlier === undefined) return;
         // The store wrote an earlier entry after its error. This entry goes after it.
-        this.entries.push(earlier);
+        this.keep(earlier);
         this.unsure = [];
         try {
           await options.store.append(this.id, this.entries.length, entry);
@@ -1430,6 +1469,12 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           error = next;
         }
       }
+    }
+
+    /** This function adds an entry of the store to the entries of this process, and counts its bytes. */
+    private keep(entry: RunEntry): void {
+      this.entries.push(entry);
+      this.bytes += JSON.stringify(entry).length;
     }
 
     /** This function writes one entry. The appends of one run go in one order, and a conflict stops the run. `then` runs before the next write. */
@@ -1443,13 +1488,23 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         } catch (error) {
           await this.landed(entry, error);
         }
-        this.entries.push(entry);
+        this.keep(entry);
         this.unsure = [];
         if (entry.type === "end") this.ended = true;
         then?.();
       });
       this.tail = next.catch(() => undefined);
       return next;
+    }
+
+    /** This function tells if the record is at the limit `recordBytes`. The run then starts no more work. A record only grows, so a resume gets the same answer. */
+    private full(): boolean {
+      return this.bytes >= limits.recordBytes;
+    }
+
+    /** The reason of a run whose record is at its limit. */
+    private fullWhy(): string {
+      return `The record of the run has ${String(this.bytes)} bytes. The limit recordBytes is ${String(limits.recordBytes)} bytes, so the run started no more work.`;
     }
 
     private async move(event: string): Promise<void> {
@@ -1463,6 +1518,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       await this.move(event);
       // The span of the run gets the code as the class of its error.
       if (code !== undefined) this.span.error(code, why);
+      this.span.set({ [WORKFLOW_ATTRIBUTES.recordBytes]: this.bytes });
       await this.write({ type: "end", status, why, ...(code === undefined ? {} : { code }), ...(outputs === undefined ? {} : { outputs }), time: wall() });
       return { run: this.id, status, why, entries: this.entries, ...(outputs === undefined ? {} : { outputs }) };
     }
@@ -1473,7 +1529,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
      */
     private async workflowOutputs(done: ReadonlyMap<string, { readonly status: StepStatus; readonly outputs?: unknown }>): Promise<Readonly<Record<string, unknown>> | string> {
       const jobs: Record<string, unknown> = {};
-      for (const [id, end] of done) jobs[id] = { result: end.status, outputs: end.outputs ?? {} };
+      for (const [id, end] of done) if (passOfKey(id) === undefined) jobs[id] = { result: end.status, outputs: end.outputs ?? {} };
       try {
         return fieldsOrEmpty(options.redact(await this.terms(valueOf(this.doc)["outputs"], { inputs: this.first.inputs, jobs })));
       } catch (error) {
@@ -1705,29 +1761,61 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       }
       const jobs = fieldsOrEmpty(valueOf(this.doc)["jobs"]);
       const order = jobOrder(jobs) ?? [];
-      const done = new Map<string, { status: StepStatus; outputs: unknown }>();
+      const done = new Map<string, JobEnd>();
       const running = new Map<string, Promise<void>>();
-      const waiting = [...order];
+      const waiting: JobUnit[] = order.map((id) => {
+        const group = this.groups.get(id);
+        return group === undefined ? { key: id, job: id } : { key: passKey(id, 1), job: id, group, pass: 1 };
+      });
+      const run = <T>(key: string, work: Promise<T>, after: (value: T) => void): void => {
+        this.tasks += 1;
+        const task = work.then((value) => {
+          after(value);
+          running.delete(key);
+          this.tasks -= 1;
+        });
+        running.set(key, task);
+      };
+      /** The work after a pass of a group: the next pass, or the end of each job of the group. */
+      const turn = (group: GroupRun): void =>
+        run(group.group.id, this.turn(group, done), (again) => {
+          // The order of the needs stays, thus a pass runs its jobs as the first pass did.
+          if (again) waiting.push(...order.filter((id) => group.group.jobs.includes(id)).map((id) => ({ key: passKey(id, group.pass), job: id, group, pass: group.pass })));
+        });
       while (waiting.length > 0 || running.size > 0) {
-        for (const id of [...waiting]) {
+        for (const unit of [...waiting]) {
           if (running.size >= limits.jobs) break;
+          const { key, job: id, group } = unit;
+          if (!waiting.includes(unit)) continue;
+          if (group?.pass === 0) {
+            // A group starts as one unit, after all the needs of its jobs.
+            if (!group.group.needs.every((need) => done.has(need))) continue;
+            if (!this.open(group, done)) {
+              waiting.splice(0, waiting.length, ...waiting.filter((one) => one.group !== group));
+              turn(group);
+              continue;
+            }
+          }
           const needs = listOf(valueOf(jobs[id])["needs"]) as readonly string[];
-          if (!needs.every((need) => done.has(need))) continue;
-          waiting.splice(waiting.indexOf(id), 1);
-          this.tasks += 1;
-          const task = this.job(id, jobs[id], needs, done).then((end) => {
-            done.set(id, end);
-            running.delete(id);
-            this.tasks -= 1;
+          const ends = group === undefined ? done : new Map([...done, ...group.ends]);
+          if (!needs.every((need) => ends.has(need))) continue;
+          waiting.splice(waiting.indexOf(unit), 1);
+          run(key, this.job(unit, jobs[id], needs, ends), (end) => {
+            if (group === undefined) return void done.set(id, end);
+            group.ends.set(id, end);
+            if (group.ends.size === group.group.jobs.length) turn(group);
           });
-          running.set(id, task);
         }
+        if (running.size === 0 && waiting.length > 0) throw new Error(`The jobs ${waiting.map((unit) => unit.key).join(", ")} of the run ${this.id} cannot start.`);
         // A job that ended can leave only long waits: the check of a release comes after the start of the next jobs.
         this.idle();
         if (running.size > 0) await Promise.race(running.values());
       }
       if (this.halt !== undefined) return this.finish(this.halt.status === "refused" ? "refuse" : "doubt", this.halt.status, this.halt.why);
-      if (this.failed) return this.finish("fail", "failed", "A job failed.");
+      if (this.failed) {
+        if (this.full()) this.span.error("record-bytes", this.fullWhy());
+        return this.finish("fail", "failed", this.full() ? this.fullWhy() : "A job failed.");
+      }
       const outputs = await this.workflowOutputs(done);
       if (typeof outputs === "string") return this.finish("fail", "failed", `The outputs of the workflow failed: ${outputs}`);
       return this.finish("succeed", "succeeded", "Each job succeeded or was skipped.", outputs);
@@ -1837,32 +1925,119 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       return out;
     }
 
-    /** One job in its span. A job with a recorded end does no work, so it gets no span. */
-    private job(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>): Promise<{ status: StepStatus; outputs: unknown }> {
-      const recorded = this.prior.jobs.get(id);
-      if (recorded !== undefined) {
-        // A job that did not succeed fails the run also when an earlier process recorded its end.
-        if (isError(recorded.status)) this.failed = true;
-        return Promise.resolve({ status: recorded.status, outputs: recorded.outputs ?? {} });
-      }
-      const span = jobSpan(this.span, this.id, id);
-      return inSpan(span, () => this.jobBody(id, job, needs, done, span), ({ status }) => ({ status }));
+    /**
+     * This function starts a group of jobs at its first pass. It gives `false` when no pass starts: a need of the group did not succeed,
+     * or the run has no passes left.
+     */
+    private open(group: GroupRun, done: ReadonlyMap<string, JobEnd>): boolean {
+      if (this.halt !== undefined || group.group.needs.some((need) => done.get(need)?.status !== "succeeded")) return false;
+      group.begun ??= wall();
+      if (!this.countPass(group)) return false;
+      group.pass = 1;
+      return true;
     }
 
-    private async jobBody(id: string, job: unknown, needs: readonly string[], done: ReadonlyMap<string, { status: StepStatus; outputs: unknown }>, span: WorkflowSpan): Promise<{ status: StepStatus; outputs: unknown }> {
-      const end = async (status: StepStatus, outputs: unknown = {}): Promise<{ status: StepStatus; outputs: unknown }> => {
+    /** This function counts the next pass of a group. It gives `false` when the run has no passes left. A pass of the record counts already. */
+    private countPass(group: GroupRun): boolean {
+      if (group.pass < group.recorded) return true;
+      if (this.passCount >= limits.repeatPasses) return false;
+      this.passCount += 1;
+      return true;
+    }
+
+    /**
+     * This function ends a pass of a group (D361). It evaluates `until` and `carry` one time, and the entry `pass` with the id of
+     * the group keeps them for a resume. It gives `true` after the wait for the next pass. Else each job of the group gets
+     * its own end: the end of the last pass, or `failed` with the reason of the group. The jobs after the group read these ends.
+     */
+    private async turn(run: GroupRun, done: Map<string, JobEnd>): Promise<boolean> {
+      const { id, jobs, repeat } = run.group;
+      const close = async (endOf: (job: string) => JobEnd): Promise<false> => {
+        for (const job of jobs) {
+          const recorded = this.prior.jobs.get(job);
+          const end = recorded === undefined ? endOf(job) : { status: recorded.status, outputs: recorded.outputs ?? {} };
+          if (recorded === undefined) await this.write({ type: "job-end", instance: job, status: end.status, outputs: end.outputs, time: wall() });
+          done.set(job, end);
+        }
+        return false;
+      };
+      const own = (job: string): JobEnd => run.ends.get(job) ?? { status: "skipped", outputs: {} };
+      const fail = (why: string): Promise<false> => {
+        this.failed = true;
+        this.span.error("group", `The group ${id} failed. ${why}`);
+        return close(() => ({ status: "failed", outputs: { error: why } }));
+      };
+      const spent = `The run has no passes left. The limit repeatPasses is ${String(limits.repeatPasses)} passes for all the loops of one run.`;
+      if (this.halt !== undefined) return close((job) => (run.ends.has(job) ? own(job) : { status: "cancelled", outputs: {} }));
+      if (run.pass === 0) return run.group.needs.some((need) => done.get(need)?.status !== "succeeded") ? close(own) : fail(spent);
+      const n = run.pass;
+      const pass = `the pass ${String(n)}`;
+      let entry = this.prior.passes.get(id)?.get(n);
+      if (entry === undefined) {
+        const end = run.end(wall());
+        if (run.broken.length > 0) return fail(end !== undefined && wall() >= end ? `The time limit within of the group ended during ${pass}.` : `The job ${run.broken.join(", ")} failed in ${pass}.`);
+        const results = Object.fromEntries(jobs.map((job) => [job, { result: own(job).status, outputs: own(job).outputs }]));
+        const names = { inputs: this.first.inputs, jobs: results, pass: { number: n, carry: run.carry } };
+        let until: boolean;
+        let next: unknown = null;
+        try {
+          until = (await this.part(repeat["until"], names)) === true;
+          if (repeat["carry"] !== undefined) next = options.redact(await this.part(repeat["carry"], names)) ?? null;
+        } catch (error) {
+          if (!(error instanceof PartError)) throw error;
+          return fail(`The repeat rule failed after ${pass}: ${error.message}`);
+        }
+        const bytes = JSON.stringify(next).length;
+        if (bytes > CARRY_BYTES) return fail(`The carry of ${pass} has ${String(bytes)} bytes. The limit is ${String(CARRY_BYTES)}.`);
+        const every = run.time("every") ?? 0;
+        const due = !until && n < run.passes && every > 0 ? wall() + every : undefined;
+        entry = { type: "pass", instance: id, pass: n, until, ...(repeat["carry"] === undefined ? {} : { carry: next }), ...(due === undefined ? {} : { due }), time: wall() };
+        await this.write(entry);
+      }
+      if (entry.until) return close(own);
+      if (n >= run.passes) return fail(`The last pass ${String(n)} ended, and until is false.`);
+      run.carry = entry.carry ?? null;
+      const end = run.end(wall());
+      const next = `The time limit within of the group ended before the pass ${String(n + 1)}.`;
+      if (n >= run.recorded && end !== undefined && Math.max(entry.due ?? 0, wall()) >= end) return fail(next);
+      // The durable wait of a retry: a resume waits only the rest of the time.
+      if (entry.due !== undefined) await this.wait(entry.due - wall());
+      if (n >= run.recorded && end !== undefined && wall() >= end) return fail(next);
+      if (!this.countPass(run)) return fail(spent);
+      run.pass = n + 1;
+      run.ends = new Map();
+      return true;
+    }
+
+    /** One job in its span. A job with a recorded end does no work, so it gets no span. */
+    private job(unit: JobUnit, job: unknown, needs: readonly string[], done: ReadonlyMap<string, JobEnd>): Promise<JobEnd> {
+      const recorded = this.prior.jobs.get(unit.key);
+      if (recorded !== undefined) return Promise.resolve({ status: recorded.status, outputs: recorded.outputs ?? {} });
+      const span = jobSpan(this.span, this.id, unit.job, unit.group === undefined ? undefined : { group: unit.group.group.id, pass: unit.pass ?? 1 });
+      return inSpan(span, () => this.jobBody(unit, job, needs, done, span), ({ status }) => ({ status }));
+    }
+
+    private async jobBody(unit: JobUnit, job: unknown, needs: readonly string[], done: ReadonlyMap<string, JobEnd>, span: WorkflowSpan): Promise<JobEnd> {
+      const id = unit.key;
+      const end = async (status: StepStatus, outputs: unknown = {}): Promise<JobEnd> => {
         await this.write({ type: "job-end", instance: id, status, ...(outputs === undefined ? {} : { outputs }), time: wall() });
         return { status, outputs };
       };
       const j = valueOf(job);
       if (this.halt !== undefined) return end("cancelled");
+      // A job that started before a stop goes on: its open effects keep their rules.
+      if (this.full() && !this.prior.jobStarts.has(id)) {
+        this.failed = true;
+        return end("cancelled");
+      }
       const needNames: Record<string, unknown> = {};
       for (const need of needs) needNames[need] = { result: done.get(need)?.status, outputs: done.get(need)?.outputs ?? {} };
       if (needs.some((need) => done.get(need)?.status !== "succeeded")) return end("skipped");
       const inputs = this.first.inputs;
       try {
         const workflowEnv = await this.terms(valueOf(this.doc)["env"], { inputs });
-        const base = { inputs, needs: needNames };
+        // A job of a group reads the number of the pass and the carry of the pass before.
+        const base = { inputs, needs: needNames, ...(unit.group === undefined ? {} : { pass: { number: unit.pass ?? 1, carry: unit.group.carry } }) };
         if (j["if"] !== undefined && (await this.part(j["if"], { ...base, env: workflowEnv })) !== true) return end("skipped");
         let rows = this.prior.rows.get(id);
         if (rows === undefined && j["matrix"] !== undefined) {
@@ -1887,9 +2062,16 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         // The time limit of the job counts from its recorded start, also across a resume. Each step of the job ends by it.
         // The record keeps wall times, and the deadline is on the clock of the timers: the rest of the limit joins the two.
         const started = this.prior.jobStarts.get(id) ?? wall();
-        const deadline = typeof j["timeout"] === "number" ? options.clock.now() + Math.max(0, started + pausedAfter(this.prior, started) + j["timeout"] * 1000 - wall()) : undefined;
+        const limit = typeof j["timeout"] === "number" ? started + pausedAfter(this.prior, started) + j["timeout"] * 1000 : undefined;
+        const ends = [limit, unit.group?.end(wall())].filter((time): time is number => time !== undefined);
+        const deadline = ends.length > 0 ? options.clock.now() + Math.max(0, Math.min(...ends) - wall()) : undefined;
         for (const instance of instances) {
-          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline, { job: id, span });
+          // A row that did not start writes nothing when the record is at its limit. Thus a large matrix adds no entries.
+          if (this.full() && ![...this.prior.states.keys()].some((step) => step.startsWith(`${instance.key}/`))) {
+            status = "cancelled";
+            continue;
+          }
+          const ended = await this.instance(instance.key, j, { ...base, ...(instance.row === undefined ? {} : { matrix: instance.row }) }, workflowEnv, deadline, { job: unit.job, span });
           if (ended.status !== "succeeded") status = ended.status;
           outputs = ended.outputs;
         }
@@ -1966,7 +2148,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], names)) };
       const scope = { ...names, env };
       // A step in the state running can have an open call, so it goes on after a refusal or a doubt of another step.
-      if ((this.halt !== undefined && (state.value === "pending" || state.value === "waiting")) || (state.value === "pending" && deadline !== undefined && options.clock.now() >= deadline)) {
+      const stopped = this.halt !== undefined && (state.value === "pending" || state.value === "waiting");
+      if (stopped || (state.value === "pending" && (this.full() || (deadline !== undefined && options.clock.now() >= deadline)))) {
         await this.stepMove(instance, state, "cancel");
         return this.stepEnd(instance, "cancelled");
       }
@@ -2016,7 +2199,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           await this.stepMove(instance, state, outcome.status === "refused" ? "refuse" : "doubt");
           return this.stepEnd(instance, outcome.status, { why: outcome.why });
         }
-        if (attempt >= tries || this.halt !== undefined) {
+        if (attempt >= tries || this.halt !== undefined || this.full()) {
           await this.stepMove(instance, state, outcome.kind === "expired" ? "expire" : "fail");
           return this.stepEnd(instance, outcome.kind === "expired" ? "timed-out" : "failed", { why: outcome.why });
         }
@@ -2052,13 +2235,14 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         // The first pass did not start: the condition, the cancel and the skip of the step, as for a step with no repeat.
         const state = { value: this.prior.states.get(instance)?.state ?? "pending" };
         if (state.value !== "pending") return this.lateEnd(instance, state.value as StepStatus, place.span);
-        if (this.halt !== undefined || (deadline !== undefined && options.clock.now() >= deadline)) {
+        if (this.halt !== undefined || this.full() || (deadline !== undefined && options.clock.now() >= deadline)) {
           await this.stepMove(instance, state, "cancel");
           return this.stepEnd(instance, "cancelled");
         }
         const first = { ...names, pass: { number: 1, carry: null } };
         const env = { ...fieldsOrEmpty(names["env"]), ...(await this.terms(s["env"], first)) };
-        const go = s["if"] === undefined ? !failedBefore : (await this.part(s["if"], { ...first, env })) === true;
+        // The condition reads the pass of the group of the job, when the job is in one. It reads no pass of the step.
+        const go = s["if"] === undefined ? !failedBefore : (await this.part(s["if"], { ...names, env })) === true;
         if (!go) {
           await this.stepMove(instance, state, "skip");
           return this.stepEnd(instance, "skipped");
@@ -2444,13 +2628,13 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         if (this.again.has(at)) return this.effect(instance, attempt, effect, signal, open, mode, effects, number + 1);
         if (ended.ok) return ended.value;
         // A refused grant with no start is a refusal of the runner. A call that gives this code has a start.
-        if (ended.code === "#GRANT!" && !this.prior.starts.has(at)) throw new Halt("refused", ended.why);
+        if (ended.code === REFUSED && !this.prior.starts.has(at)) throw new Halt("refused", ended.why);
         throw new Failure({ code: ended.code as `#${string}`, reason: ended.why });
       }
       const refuse = async (why: string): Promise<never> => {
         // An effect that started before can have happened. A refusal now writes no outcome for it, so the record stays true.
         if (this.prior.starts.has(at)) throw new Halt("refused", `${why} The effect ${at} started before, and its outcome is not known.`);
-        await this.write({ type: "effect-end", at, outcome: { ok: false, code: "#GRANT!", why }, time: wall() });
+        await this.write({ type: "effect-end", at, outcome: { ok: false, code: REFUSED, why }, time: wall() });
         throw new Halt("refused", why);
       };
       const namespace = String(effect.path[0]);
@@ -2508,6 +2692,8 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       const started = question.started;
       if (before === undefined) {
         try {
+          // No outcome goes into the record: the same record gives the same answer at a resume.
+          if (this.full()) throw new Failure({ code: "#SIZE!", reason: this.fullWhy() });
           await this.write({ type: "effect-start", at, key, try: attempt, procedure: name, payload: options.redact(payload), time: started, ...(number === 1 ? {} : { call: number }) });
         } catch (error) {
           this.rest(at);

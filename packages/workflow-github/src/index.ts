@@ -4,7 +4,7 @@ import { githubContextIssues } from "./contexts.ts";
 import { scriptInjections } from "./inject.ts";
 import { GITHUB_CALLS, GITHUB_NAMES, githubMachine } from "./language.ts";
 
-export { type ContextRule, type ScriptOutputs, GITHUB_CONTEXT_TABLE, contextKeyAt, githubChoicesAt, githubContextIssues, scriptOutputs } from "./contexts.ts";
+export { type ContextRule, type ScriptOutputs, GITHUB_CONTEXT_TABLE, contextKeyAt, githubChoicesAt, githubContextIssues, githubOutputChoicesAt, scriptOutputs } from "./contexts.ts";
 export { type ReadTrust, moveToEnv, readTrust, scriptInjections } from "./inject.ts";
 export { GITHUB_OPERATIONS } from "./operations.ts";
 export { GITHUB_FUNCTIONS, GITHUB_SYNTAX, parseExpression, printExpression, splitText } from "./expression.ts";
@@ -24,7 +24,7 @@ const NAME_CODES: ReadonlySet<string> = new Set(["ref-name", "ref-step", "secret
  * - A script that reads an untrusted value with `${{ }}` is an error (`scriptInjections`).
  * - A context or a special function that GitHub does not give at a key is an error (`githubContextIssues`).
  * - A read of a GitHub step that the step does not give is an error or a warning (`githubContextIssues`).
- * - A step with a repeat rule is an error (`github-repeat`), because GitHub Actions has no loop.
+ * - A step with a repeat rule and a group of jobs that repeats are errors (`github-repeat`), because GitHub Actions has no loop.
  *
  * @param doc - The workflow document.
  * @param options - More options of `checkWorkflow`.
@@ -42,7 +42,7 @@ export function checkGitHub(doc: unknown, options: WorkflowCheckOptions = {}): r
   // The core check already tells about a name at these paths. One problem at a path is enough.
   const told = new Set(issues.filter((issue) => NAME_CODES.has(issue.code)).map((issue) => JSON.stringify(issue.at)));
   const contexts = githubContextIssues(doc).filter((issue) => !told.has(JSON.stringify(issue.at)));
-  return [...issues, ...contexts, ...scriptInjections(doc), ...procedureSteps(doc), ...repeatSteps(doc)];
+  return [...issues, ...contexts, ...scriptInjections(doc), ...procedureSteps(doc), ...repeatSteps(doc), ...repeatGroups(doc)];
 }
 
 /**
@@ -60,6 +60,13 @@ function repeatSteps(doc: unknown): readonly WorkflowIssue[] {
       return [{ level: "error" as const, code: "github-repeat", at, message: "GitHub Actions has no loop, thus a step of a GitHub workflow cannot repeat. Remove the repeat rule." }];
     });
   });
+}
+
+/** This function finds each group of jobs that repeats (D361). GitHub Actions has no such group, thus it is an error of the code `github-repeat`. */
+function repeatGroups(doc: unknown): readonly WorkflowIssue[] {
+  const groups = getIn(doc, ["value", "groups"]);
+  if (!isRecord(groups)) return [];
+  return Object.keys(groups).map((id) => ({ level: "error" as const, code: "github-repeat", at: ["value", "groups", id], message: `GitHub Actions has no loop, thus the jobs of the group ${id} cannot repeat. Remove the group.` }));
 }
 
 /**

@@ -1,10 +1,11 @@
 /*
  * A speed gate of two arms of the head (K320, K17, K16). Each rung has a limit of the ratio `candidate / base`. The two arms
  * are in one run on one machine, thus the claim does not depend on the machine. The A/A pair (base, base) gives the
- * noise. `checkpoints.ts`, `positions.ts` and `tune.ts` use it, and `paths.ts` starts them after its table.
+ * noise. `checkpoints.ts`, `incremental.ts`, `positions.ts` and `tune.ts` use it, and `paths.ts` starts them after its table.
+ * Each run also writes the record of the gate: the ratio and the limit of each rung.
  */
 import { fileURLToPath } from "node:url";
-import { gateLine, limitVerdict, timeArm, writeGateLine, type LimitOutcome, type PairedTime } from "@mark1russell7/rigor-bench";
+import { gateLine, gateRecord, gateRunPlace, limitVerdict, timeArm, writeGateLine, writeGateRecord, type GateRecordCase, type LimitOutcome, type PairedTime } from "@mark1russell7/rigor-bench";
 import { freshRun } from "@mark1russell7/rigor-bench/fresh";
 import { SAMPLES, TARGET_MS } from "./settings.ts";
 
@@ -38,12 +39,19 @@ export function limitReads(candidate: readonly PairedTime[], aa: readonly Paired
   });
 }
 
+/** This function gives the cases of the gate record: the ratio and the limit of each rung. A rung with no times has no value. */
+export function gateCases(reads: readonly RungRead[]): GateRecordCase[] {
+  return reads.map((read) => ({ case: read.case, outcome: read.outcome, ...(Number.isFinite(read.ratio) ? { value: read.ratio } : {}), limit: read.limit, unit: "ratio" }));
+}
+
 /** The parts of a gate. `file` is the URL of the script that measures one arm as `child <arm> <index of rung>`. */
 export interface LimitGate {
   readonly file: string;
   readonly base: string;
   readonly candidate: string;
   readonly rungs: readonly LimitRung[];
+  /** The name of the gate in its record. */
+  readonly id: string;
   /** The name of the gate in the summary of the job. */
   readonly title: string;
   /** The sentence before the lines of the rungs. */
@@ -66,9 +74,11 @@ export async function limitGate(gate: LimitGate, rounds: number, run: string, fl
   });
   const reads = limitReads(fresh.pairs[candidate] ?? [], fresh.pairs[`${base}~aa`] ?? [], rungs);
   console.log(`${gate.intro}, ${String(rounds)} rounds:`);
-  for (const read of reads) console.log(`  ${read.case}: ${read.outcome}, ratio ${read.ratio.toFixed(4)}, limit ${String(read.limit)}.`);
-  const line = gateLine(reads, { title: gate.title, enforced: true });
+  for (const read of reads) console.log(`  ${read.case}: ${read.outcome}, ratio ${read.ratio.toFixed(5)}, limit ${String(read.limit)}.`);
+  const { id, title } = gate;
+  const line = gateLine(reads, { title, enforced: true });
   writeGateLine(line);
+  writeGateRecord(gateRecord({ gate: id, title, enforced: true, at: new Date(), ...gateRunPlace(process.env), cases: gateCases(reads) }));
   return line === undefined;
 }
 

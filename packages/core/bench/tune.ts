@@ -78,7 +78,7 @@ export function rowsOf(arm: TuneArm, rung: TuneRung): () => readonly Result[] {
 /** This function runs the gate. The result is `true` when each rung is within its limit. */
 export function tuneGate(rounds: number, run: string, flags: readonly string[] = []): Promise<boolean> {
   const intro = `A plan that tuned itself against the plan of prepare, on ${String(ROWS)} rows (K16, D310)`;
-  return limitGate({ file: import.meta.url, base: "plain", candidate: "tuned", rungs: FORMULAS, title: "Tune gate", intro }, rounds, run, flags);
+  return limitGate({ file: import.meta.url, base: "plain", candidate: "tuned", rungs: FORMULAS, id: "tune", title: "Tune gate", intro }, rounds, run, flags);
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

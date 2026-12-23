@@ -46,7 +46,7 @@ export function columnOf(arm: ColumnArm, rung: ColumnRung): () => readonly Resul
 /** This function runs the gate. The result is `true` when each rung is within its limit. */
 export function positionsGate(rounds: number, run: string, flags: readonly string[] = []): Promise<boolean> {
   const intro = `One plan at ${String(ROWS)} positions with evaluateEach against one evaluate for each position (K17, D309)`;
-  return limitGate({ file: import.meta.url, base: "one", candidate: "each", rungs: COLUMNS, title: "Positions gate", intro }, rounds, run, flags);
+  return limitGate({ file: import.meta.url, base: "one", candidate: "each", rungs: COLUMNS, id: "positions", title: "Positions gate", intro }, rounds, run, flags);
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

@@ -33,7 +33,28 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 | `reconcile` | Optional. The host tells if a call in doubt happened, and its outcome. |
 | `clock` | The clock of the time limits and the retry waits. |
 | `formulas` | Optional. The engines of the formulas in the conditions, the inputs and the outputs, for example `vexFormulas(vex, domains)`. |
-| `warn` | Optional. The runner tells the host that a second process uses its `holder` id. The default is `console.warn`. |
+| `warn` | Optional. The runner tells the host that a second process uses its `holder` id. The default is a log record with the severity WARN. |
+
+## The schedules
+
+A document tells its times in a trigger `schedule`. The entry `/service` has the scheduler that starts the runs.
+
+```ts
+import * as cron from "@mark1russell7/algebra/cron";
+import { runQueue, scheduler } from "@mark1russell7/workflow-runner/service";
+import { loop } from "@mark1russell7/service/loop";
+
+const queue = runQueue(runner, 100);
+const schedules = scheduler({ cron, workflows: () => store.workflows(), offer: queue.offer });
+loop(schedule, schedules.round, { name: "schedules" }).start(); // `schedule` is a period of 15 s, for example
+```
+
+- Each due time starts one run. The due time is in the id of the event, so a second offer gives the same run.
+- A full queue keeps the due time, and the next tick offers it again.
+- Give the field `since` of each workflow from the store. The scheduler then takes the due times of the time when no process ran.
+- After missed due times, one run starts, and `event.data.missed` has the count of the others. The option `missed: "all"` starts each one.
+- `cron` is a port. The entry `/cron` of `@mark1russell7/algebra` fits it. Until its release, give functions of the type `CronHome`.
+- Each due time gives a span `coeval.workflow.schedule` and a point of `coeval.workflow.schedule.lateness`. A bad schedule gives one log record.
 
 ## The lease of a run
 
@@ -109,6 +130,21 @@ A store that gives the port `starts` makes the budget cover each runner of the s
 The record of a run is also the log of its resume. `runner.resume(run)` answers each recorded effect from the record, then it runs live. A call with a start and no end calls again only for an idempotent procedure. Else the run ends as `in-doubt`. `runner.settle` opens such a run again after an answer.
 
 The decision D225 in `docs/DECISIONS.md` gives the reasons and the case against.
+
+`sweepBlobs` removes the blobs that no record names, for example the blob of an append that stopped before its entry (D365). A blob goes only after a grace time, one day by default. Use a blob store that has blobs of the runs only.
+
+```ts
+import { blobStore, folderBytes } from "@mark1russell7/backup";
+import { blobRecords, sweepBlobs } from "@mark1russell7/workflow-runner";
+
+const bytes = folderBytes("data/run-blobs");
+const blobs = blobStore(bytes);
+const store = blobRecords(records, blobs);
+const report = await sweepBlobs({ blobs, bytes, records: { runs: listRuns, stored: store.stored }, state, now: Date.now() });
+// Keep report.state for the next sweep.
+```
+
+The limit `recordBytes` bounds the record of one run (default 100,000,000 bytes of JSON text). A run at the limit starts no more work and ends as `failed`. Its reason gives the bytes of the record and the limit. An effect that started still writes its outcome. The decision D364 gives the reasons.
 
 ## The reconcile port
 
@@ -188,6 +224,7 @@ workflow.run Build
 
 - A run is a child of the active span at `start`. The host does each call with the span of the step as the active span. Thus a child run is in the trace of its parent.
 - A child run in another process needs the trace context in the call. The transport of the host carries it.
+- Each pass of a group of jobs has its own job spans, with `workflow.group.id` and `workflow.group.pass`.
 - Each pass of a repeated step has a span below the span of the step. Each row of a matrix has its own `workflow.step.instance`.
 - Each error of a step is an event `exception` on its span, with the text after `redact` and the number of the try. The span is an error only when the step ends with an error.
 - The `start` entry keeps the `traceparent` of the first span of the run. A resume continues that trace, with `workflow.run.resumed` and a link to the span of its caller.

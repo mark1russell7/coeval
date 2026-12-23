@@ -7,7 +7,7 @@ import { GITHUB_OPERATIONS } from "../index.ts";
 const source = readFileSync(new URL("./WorkflowBuilder.tsx", import.meta.url), "utf8");
 
 /** The edit functions of the core and of this package. The builder uses an operation in place of each one. */
-const EDITS = ["setIn", "addJob", "addStep", "moveStep", "removeJob", "renameJob", "setNeed", "takeOutput", "moveToEnv", "procedureStep", "freeId"];
+const EDITS = ["setIn", "addJob", "addStep", "moveStep", "removeJob", "renameJob", "setNeed", "takeOutput", "takeWorkflowValue", "moveToEnv", "procedureStep", "freeId"];
 
 describe("the builder changes a document only through the operations", () => {
   it("imports no edit function", () => {

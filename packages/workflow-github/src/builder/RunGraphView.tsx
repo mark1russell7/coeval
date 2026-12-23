@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type JSX } from "react";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
-import { type RunFold, type RunGraph, type RunGraphNode, type RunState, type StepRun, foldRunRecord, runFold, runGraph, runGraphOf } from "@mark1russell7/workflow-runner/graph";
+import { type PassRun, type RunFold, type RunGraph, type RunGraphNode, type RunState, type StepRun, foldRunRecord, runFold, runGraph, runGraphOf } from "@mark1russell7/workflow-runner/graph";
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
 
 const NO_ISSUES: readonly never[] = [];
@@ -66,6 +66,36 @@ function StateTag({ state }: { readonly state: RunState }): JSX.Element {
   );
 }
 
+/**
+ * The passes of a loop (D254, D361). Each pass has its status, its time and the answer of its condition. A wait has the start of
+ * the next pass.
+ */
+function Passes({ passes, label }: { readonly passes: readonly PassRun[] | undefined; readonly label: string }): JSX.Element | null {
+  if (passes === undefined || passes.length === 0) return null;
+  return (
+    <ol className="wfb-run-passes" aria-label={label}>
+      {passes.map((one) => (
+        <li key={one.pass} data-state={one.state}>
+          <span>Pass {one.pass}</span> <StateTag state={one.state} />{" "}
+          <span className="wfb-run-span">
+            {one.status === undefined || one.status === RUN_STATE_WORDS[one.state] ? "" : one.status}
+            {one.ended === undefined || one.started === undefined ? "" : ` ${spanText(one.started, one.ended)}`}
+            {one.until === undefined ? "" : one.until ? " · the condition is true" : " · the condition is false"}
+            {one.due === undefined ? "" : ` · the next pass at ${clockText(one.due)}`}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** This function gives the number of the pass in the address of an effect, for example 2 for `build/poll#2@1/do`. */
+function passOfEffect(at: string): number | undefined {
+  const instance = at.slice(0, Math.max(0, at.indexOf("@")));
+  const pass = /#(\d+)$/u.exec(instance)?.[1];
+  return pass === undefined ? undefined : Number(pass);
+}
+
 /** The inputs and the output of each run of a step. */
 function StepDetails({ node }: { readonly node: RunGraphNode }): JSX.Element {
   return (
@@ -78,16 +108,19 @@ function StepDetails({ node }: { readonly node: RunGraphNode }): JSX.Element {
       {node.runs.map((run: StepRun) => (
         <div key={run.instance} className="wfb-run-instance">
           <p className="wfb-note">
+            {run.groupPass === undefined ? "" : `Pass ${String(run.groupPass)} of the group · `}
             {run.row === undefined ? "" : `Row ${run.row} · `}
             {run.status ?? RUN_STATE_WORDS[run.state]} · {run.tries} {run.tries === 1 ? "try" : "tries"}
             {run.started === undefined ? "" : ` · from ${clockText(run.started)}`}
             {run.ended === undefined ? "" : ` · ${spanText(run.started ?? run.ended, run.ended)}`}
-            {run.due === undefined ? "" : ` · next try at ${clockText(run.due)}`}
+            {run.due === undefined ? "" : ` · ${run.passes?.some((one) => one.due === run.due) === true ? "next pass" : "next try"} at ${clockText(run.due)}`}
           </p>
+          <Passes passes={run.passes} label={`The passes of ${node.label}`} />
           {run.effects.map((effect) => (
             <div key={`${effect.at}:${String(effect.started ?? effect.ended)}`} className="wfb-run-effect">
               <h5 className="wfb-run-effect-title">
                 {effect.procedure ?? "No call"}
+                {passOfEffect(effect.at) === undefined ? "" : `, pass ${String(passOfEffect(effect.at))}`}
                 {effect.try === undefined ? "" : `, try ${String(effect.try)}`}
               </h5>
               {effect.payload === undefined ? null : <Json value={effect.payload} label={`The inputs of ${effect.procedure ?? "the call"}`} />}
@@ -123,6 +156,7 @@ function JobSteps({ graph, job, open, onOpen }: { readonly graph: RunGraph; read
         {job.started === undefined ? "" : ` · from ${clockText(job.started)}`}
         {job.ended === undefined ? "" : ` · ${spanText(job.started ?? job.ended, job.ended)}`}
       </p>
+      <Passes passes={job.passes} label={`The passes of the job ${job.label}`} />
       {steps.length === 0 ? <p className="wfb-hint">The job has no step.</p> : null}
       <ol className="wfb-run-steps">
         {steps.map((node) => (
@@ -255,6 +289,16 @@ export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
           </svg>
         </div>
       )}
+      {(graph.groups ?? []).map((group) => (
+        <section key={group.id} className="wfb-card" aria-label={`The group ${group.name ?? group.id}`}>
+          <div className="wfb-card-head">
+            <h3 className="wfb-panel-title">{group.name ?? group.id}</h3>
+            <StateTag state={group.state} />
+          </div>
+          <p className="wfb-note">These jobs repeat as one unit: {group.jobs.join(", ")}.</p>
+          <Passes passes={group.passes} label={`The passes of the group ${group.name ?? group.id}`} />
+        </section>
+      ))}
       {openJob === undefined ? null : <JobSteps graph={graph} job={openJob} open={step} onOpen={(id) => setStep(id === step ? undefined : id)} />}
     </figure>
   );

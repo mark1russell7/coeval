@@ -1,5 +1,68 @@
 # @mark1russell7/workflow-runner
 
+## 0.8.0
+
+### Minor Changes
+
+- c1a0dd0: The limit `recordBytes` bounds the record of one run (D364). The default is 100,000,000 bytes of JSON text. A run at the limit starts no more work and ends as `failed`. Its reason gives the bytes of the record and the limit. An effect that started still writes its outcome. The span of the run has the bytes in `workflow.record.bytes`.
+  
+  MINOR: a run with a record above the default limit ended as `succeeded` before. Set a higher `recordBytes` to keep that result.
+- c1a0dd0: A runner with no port `warn` gives each warning as a log record with the severity `WARN`. The record goes to the global logger provider of `@opentelemetry/api`, with the kind of the warning and the run id. Before, the default was `console.warn`.
+  
+  MINOR: the default no longer writes to the console. Give the port `warn` to keep a line on the console.
+
+### Patch Changes
+
+- c1a0dd0: `sweepBlobs` removes the blobs that no run record names (D365). An append that stops between its blob and its entry leaves such a blob. The sweep waits for a grace time, one day by default, and gives its state as data for the next sweep. A runner in another process can append during a sweep. For that, give a blob store with the method `has`: `blobRecords` then looks for each blob after the entry.
+  
+  PATCH: new exports, and an optional method of the blob port.
+- c1a0dd0: A named group of jobs repeats as one unit until a condition (D361). A workflow gets the optional field `groups`, with the jobs and a rule `{ until, passes, every, within, carry }`. Each pass runs each job of the group one time, and the jobs after the group read the last pass. The check gives `group-cycle` when a job outside the group is between two of its jobs. The run graph has the passes of each repeated step and each group. The GitHub mode refuses a group with `github-repeat`.
+  
+  PATCH: an optional field, new exports and optional fields of the graph. Before 1.0.0, a feature is a PATCH.
+- c1a0dd0: A schedule trigger starts its runs (D360). The entry `/service` of the runner has `scheduler`: its `tick` offers one run for each due time, and a full queue loses no due time. A second offer of a due time gives the same run id, thus one run. The host gives the cron functions as a port, and `@mark1russell7/algebra/cron` fits it. `@mark1russell7/workflow` has `nextFires` and `schedulesOf`. The builder has the prop `nextFires`: a schedule shows its next starts, or the reason that it has none.
+  
+  PATCH: new exports and one optional prop. Before 1.0.0, a feature is a PATCH.
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+  - @mark1russell7/coeval@0.42.0
+  - @mark1russell7/workflow@0.4.5
+
 ## 0.7.0
 
 ### Minor Changes

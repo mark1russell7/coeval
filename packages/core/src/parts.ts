@@ -195,6 +195,147 @@ function kindFault(kinds: readonly (readonly Key[])[], item: Json, of: string | 
   throw new Bad(`${what} The permitted kinds are ${names}.`, path);
 }
 
+/** The path of the value itself. Each split of a value that is one part shares it. */
+const NO_PATH: readonly Key[] = /* @__PURE__ */ Object.freeze([]);
+
+/** The template of a value that is one part. */
+const ONE_SLOT: Template = /* @__PURE__ */ Object.freeze({ t: "slot", index: 0 });
+
+/**
+ * This function makes the record of a part. An optional field is present only when the position declares it. The functions
+ * of a split are module functions, thus a split makes no function for each value (K297).
+ */
+function slotOf(item: Json, path: readonly Key[], of: string | undefined, address: boolean, expect: ValueType | undefined): PartSlot {
+  const slot: { -readonly [K in keyof PartSlot]: PartSlot[K] } = { path, key: path.length === 1 ? String(path[0]) : path.join("."), item };
+  if (of !== undefined) slot.of = of;
+  if (address) slot.address = true;
+  if (expect !== undefined) slot.expect = expect;
+  return slot;
+}
+
+/** This function adds a part to the parts of a split, and gives its place in the template. */
+function addSlot(parts: PartSlot[], slot: PartSlot): Template {
+  parts.push(slot);
+  return { t: "slot", index: parts.length - 1 };
+}
+
+/** This function gives the path of a child. */
+function childPath(path: readonly Key[], key: Key): readonly Key[] {
+  return path.length === 0 ? [key] : [...path, key];
+}
+
+/**
+ * The shape of each field of a record shape whose `fields` is a list of names, by the record shape (K297). Each name
+ * gets a part with the type `of` and the value type `expect` of the record. A split reads the table of its shape, thus
+ * it does not make the table again for each value. The shapes of a world do not change, thus a table stays correct.
+ */
+const NAMED_FIELDS = /* @__PURE__ */ new WeakMap<Shape, Readonly<Record<string, Shape>>>();
+
+/** This function gives the shape of each field of a record shape, by the name of the field. */
+function namedFields(spec: Extract<Shape, { readonly shape: "record" }>): Readonly<Record<string, Shape>> {
+  if (!Array.isArray(spec.fields)) return spec.fields as Readonly<Record<string, Shape>>;
+  let named = NAMED_FIELDS.get(spec);
+  if (named === undefined) {
+    named = Object.fromEntries((spec.fields as readonly string[]).map((name) => [name, termOf(spec.of, spec.expect)]));
+    NAMED_FIELDS.set(spec, named);
+  }
+  return named;
+}
+
+/** This function gives the template of the value of a deep shape, and adds its parts to `parts`. */
+function walkDeep(parts: PartSlot[], spec: Extract<Shape, { readonly shape: "deep" }>, item: Json, path: readonly Key[]): Template {
+  return deepTemplate(item, path, (part, at) => addSlot(parts, slotOf(part, at, spec.of, false, spec.expect)));
+}
+
+/**
+ * This function gives the template of a value by its shape, and adds its parts to `parts`.
+ *
+ * Each compilation of a plan calls this function for each document. So it makes no function, and its lists come from
+ * loops. The engine gives the list of a `map` a different hidden class after it optimizes the caller. The optimized
+ * code of `splitParts`, `strip` and `fillWith` then stops, and the engine compiles it again (PLAN.COMPILE-SPEED).
+ */
+function walkShape(parts: PartSlot[], spec: Shape | undefined, item: Json, path: readonly Key[]): Template {
+  if (spec === undefined || spec.shape === "none") return { t: "data", value: item };
+  if (spec.shape === "text" || spec.shape === "number" || spec.shape === "one") {
+    const reason = dataFault(spec, item);
+    if (reason !== undefined) throw new Bad(reason, path);
+    return { t: "data", value: item };
+  }
+  if (spec.shape === "term") {
+    if (spec.kinds !== undefined) kindFault(spec.kinds, item, spec.of, path);
+    return addSlot(parts, slotOf(item, path, spec.of, spec.address === true, spec.expect));
+  }
+  if (spec.shape === "deep") return walkDeep(parts, spec, item, path);
+  if (spec.shape === "list") {
+    if (!Array.isArray(item)) throw new Bad("The value must be a list.", path);
+    const list = item as readonly Json[];
+    const each: Shape = spec.item ?? termOf(spec.of, spec.expect);
+    // A hole of the list is not a part, and it stays a hole.
+    const items: Template[] = [];
+    for (let index = 0; index < list.length; index += 1) {
+      const child = list[index];
+      if (child === undefined && !(index in list)) items.length = index + 1;
+      else items[index] = walkShape(parts, each, child as Json, childPath(path, index));
+    }
+    // The shape of each item comes first: an item of a wrong shape is the first fault (SHAPE.DISTINCT).
+    const twice = spec.distinct === true ? firstRepeat(list) : -1;
+    if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
+    // A list of data is data, also when it is empty. Only a list that can hold parts gives null in the data.
+    return isData(each) ? { t: "data", value: item } : { t: "list", items };
+  }
+  if (!isRecord(item)) throw new Bad("The value must be a record.", path);
+  if (spec.shape === "map") {
+    const each: Shape = spec.item ?? termOf(spec.of, spec.expect);
+    const fields: (readonly [string, Template])[] = [];
+    for (const key of Object.keys(item)) fields.push([key, walkShape(parts, each, item[key] as Json, childPath(path, key))]);
+    return { t: "record", fields };
+  }
+  if (spec.required !== undefined) {
+    for (const name of spec.required) {
+      if (!Object.hasOwn(item, name)) throw new Bad(`The field ${name} is missing.`, path);
+    }
+  }
+  const named = namedFields(spec);
+  const fields: (readonly [string, Template])[] = [];
+  for (const key of Object.keys(item)) {
+    const known = Object.hasOwn(named, key);
+    if (spec.closed === true && !known) throw new Bad(`The field ${key} is not a field of this kind.`, [...path, key]);
+    fields.push([key, walkShape(parts, known ? named[key] : spec.rest, item[key] as Json, childPath(path, key))]);
+  }
+  return { t: "record", fields };
+}
+
+/** This function gives the value of a template without its parts, or `undefined` for a part. */
+function strip(node: Template): Json | undefined {
+  if (node.t === "data") return node.value as Json;
+  if (node.t === "slot") return undefined;
+  if (node.t === "deep") return rebuild(node.of, undefined) as Json;
+  if (node.t === "list") return node.items.every((child) => child.t === "slot") ? null : (node.items.map((child) => strip(child) ?? null) as Json);
+  const out: Record<string, Json> = {};
+  // Each compilation of a plan calls this function. An index loop gives the engine less code to optimize than a loop that
+  // takes each pair apart, thus the first compilations cost less (PLAN.COMPILE-SPEED).
+  for (let index = 0; index < node.fields.length; index += 1) {
+    const field = node.fields[index] as readonly [string, Template];
+    const kept = strip(field[1]);
+    if (kept !== undefined) setOwn(out, field[0], kept);
+  }
+  return out;
+}
+
+/** This function gives the value of a template with a handle in the place of each part. */
+function fillWith<P>(node: Template, handles: readonly P[]): unknown {
+  if (node.t === "data") return node.value;
+  if (node.t === "slot") return handles[node.index];
+  if (node.t === "deep") return rebuild(node.of, handles);
+  if (node.t === "list") return node.items.map((child) => fillWith(child, handles));
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of node.fields) setOwn(out, key, fillWith(child, handles));
+  return out;
+}
+
+/** The fill of a value that is one part. */
+const fillOne = <P>(handles: readonly P[]): unknown => fillWith(ONE_SLOT, handles);
+
 /**
  * This function splits a value into its parts, by the shape that its kind declares. The evaluator, the view and
  * the static kit use the same split, thus each one sees the same parts.
@@ -206,93 +347,18 @@ function kindFault(kinds: readonly (readonly Key[])[], item: Json, of: string | 
 export function splitParts(shape: Shape | undefined, value: Json): Split {
   // A value without parts is data: the split needs no template.
   if (shape === undefined || shape.shape === "none") return { ok: true, parts: NO_SLOTS, data: value, fill: () => value };
+  // A value that is one part has one template, thus its split makes only the record of the part.
+  if (shape.shape === "term" && shape.kinds === undefined) {
+    return { ok: true, parts: [slotOf(value, NO_PATH, shape.of, shape.address === true, shape.expect)], data: null, fill: fillOne };
+  }
   const parts: PartSlot[] = [];
-  const slot = (item: Json, path: readonly Key[], of: string | undefined, address = false, expect?: ValueType): Template => {
-    parts.push({
-      path,
-      key: path.join("."),
-      item,
-      ...(of === undefined ? {} : { of }),
-      ...(address ? { address: true as const } : {}),
-      ...(expect === undefined ? {} : { expect }),
-    });
-    return { t: "slot", index: parts.length - 1 };
-  };
-
-  const walk = (spec: Shape | undefined, item: Json, path: readonly Key[]): Template => {
-    if (spec === undefined || spec.shape === "none") return { t: "data", value: item };
-    if (spec.shape === "text" || spec.shape === "number" || spec.shape === "one") {
-      const reason = dataFault(spec, item);
-      if (reason !== undefined) throw new Bad(reason, path);
-      return { t: "data", value: item };
-    }
-    if (spec.shape === "term") {
-      if (spec.kinds !== undefined) kindFault(spec.kinds, item, spec.of, path);
-      return slot(item, path, spec.of, spec.address === true, spec.expect);
-    }
-    if (spec.shape === "deep") return deepTemplate(item, path, (part, at) => slot(part, at, spec.of, false, spec.expect));
-    if (spec.shape === "list") {
-      if (!Array.isArray(item)) throw new Bad("The value must be a list.", path);
-      const list = item as readonly Json[];
-      const each: Shape = spec.item ?? termOf(spec.of, spec.expect);
-      const items = list.map((child, index) => walk(each, child, [...path, index]));
-      // The shape of each item comes first: an item of a wrong shape is the first fault (SHAPE.DISTINCT).
-      const twice = spec.distinct === true ? firstRepeat(list) : -1;
-      if (twice !== -1) throw new Bad("The items of the list must be different.", [...path, twice]);
-      // A list of data is data, also when it is empty. Only a list that can hold parts gives null in the data.
-      return isData(each) ? { t: "data", value: item } : { t: "list", items };
-    }
-    if (!isRecord(item)) throw new Bad("The value must be a record.", path);
-    if (spec.shape === "map") {
-      const each: Shape = spec.item ?? termOf(spec.of, spec.expect);
-      return { t: "record", fields: Object.keys(item).map((key) => [key, walk(each, item[key] as Json, [...path, key])] as const) };
-    }
-    for (const name of spec.required ?? []) {
-      if (!Object.hasOwn(item, name)) throw new Bad(`The field ${name} is missing.`, path);
-    }
-    const named: Readonly<Record<string, Shape>> = Array.isArray(spec.fields)
-      ? Object.fromEntries((spec.fields as readonly string[]).map((name) => [name, termOf(spec.of, spec.expect)]))
-      : (spec.fields as Readonly<Record<string, Shape>>);
-    const fields: (readonly [string, Template])[] = [];
-    for (const key of Object.keys(item)) {
-      if (spec.closed === true && !Object.hasOwn(named, key)) throw new Bad(`The field ${key} is not a field of this kind.`, [...path, key]);
-      const fieldShape = Object.hasOwn(named, key) ? named[key] : spec.rest;
-      fields.push([key, walk(fieldShape, item[key] as Json, [...path, key])]);
-    }
-    return { t: "record", fields };
-  };
-
   let template: Template;
   try {
-    template = walk(shape, value, []);
+    template = walkShape(parts, shape, value, NO_PATH);
   } catch (error) {
     if (error instanceof Bad) return { ok: false, reason: error.reason, at: error.at };
     throw error;
   }
-
-  const strip = (node: Template): Json | undefined => {
-    if (node.t === "data") return node.value as Json;
-    if (node.t === "slot") return undefined;
-    if (node.t === "deep") return rebuild(node.of, undefined) as Json;
-    if (node.t === "list") return node.items.every((child) => child.t === "slot") ? null : (node.items.map((child) => strip(child) ?? null) as Json);
-    const out: Record<string, Json> = {};
-    for (const [key, child] of node.fields) {
-      const kept = strip(child);
-      if (kept !== undefined) setOwn(out, key, kept);
-    }
-    return out;
-  };
-
-  const fillWith = <P>(node: Template, handles: readonly P[]): unknown => {
-    if (node.t === "data") return node.value;
-    if (node.t === "slot") return handles[node.index];
-    if (node.t === "deep") return rebuild(node.of, handles);
-    if (node.t === "list") return node.items.map((child) => fillWith(child, handles));
-    const out: Record<string, unknown> = {};
-    for (const [key, child] of node.fields) setOwn(out, key, fillWith(child, handles));
-    return out;
-  };
-
   return { ok: true, parts, data: strip(template) ?? null, fill: (handles) => fillWith(template, handles) };
 }
 

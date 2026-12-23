@@ -289,6 +289,9 @@ const WORDS: ConditionWords = {
   distinct: (column, cell) => `coalesce(${column} <> ${cell}, true)`,
   notTrue: (condition) => `NOT coalesce(${condition}, false)`,
   notIn: (column, list) => `NOT ${column} IN ${list}`,
+  query: () => {
+    throw new TypeError("the Cypher form has no query in a filter. Use the SQL form for this query.");
+  },
 };
 
 /** One `MATCH` or `OPTIONAL MATCH` of the printed text, with the text of its paths. */
@@ -300,11 +303,11 @@ interface MatchText {
 /**
  * This function gives the Cypher text of a query. The query must be good: `parseNamedQuery`, `parseCypher` or `nameQuery` gives such a query.
  *
- * @throws TypeError when the query has a part that the Cypher form does not have. These parts are a plain join, a step of the kind `right` or `full`,
- * `compute`, `group` and `sets`. The SQL form has each part.
+ * @throws TypeError when the query has a part that the Cypher form does not have. These parts are a plain join, and a step of the kind `right` or `full`.
+ * They are also `with`, a query in a query, `unwind`, `compute`, `group`, `windows` and `sets`. The SQL form has each part.
  */
 export function printCypher(query: NamedQuery): string {
-  for (const [part, value] of [["compute", query.compute], ["group", query.group], ["sets", query.sets]] as const) {
+  for (const [part, value] of [["with", query.with], ["query", query.from.query], ["unwind", query.unwind], ["compute", query.compute], ["group", query.group], ["windows", query.windows], ["sets", query.sets]] as const) {
     if (value !== undefined) throw new TypeError(`the Cypher form has no "${part}". Use the SQL form for this query.`);
   }
   const clauses: MatchText[] = [{ optional: false, paths: [`(${cypherName(aliasOf(query.from))}:${cypherName(query.from.table)})`] }];

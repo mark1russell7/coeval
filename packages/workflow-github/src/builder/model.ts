@@ -1,7 +1,7 @@
 import { isRecord } from "@mark1russell7/coeval";
-import { type Catalog, getIn, type RefChoice, refChoices, setIn, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
+import { type Catalog, getIn, groupsOf, type Operation, type OutputChoice, outputChoices, type RefChoice, refChoices, setIn, workflowValueChoices, type ValueType, STARTS_FORMAT, type StartEntry, type Starts, startKeyOf, startsOf, type WorkflowIssue } from "@mark1russell7/workflow";
 import { printExpression } from "../index.ts";
-import { githubChoicesAt } from "../contexts.ts";
+import { githubChoicesAt, githubOutputChoicesAt } from "../contexts.ts";
 import { GITHUB_CONTEXT_CHOICES } from "../language.ts";
 
 /**
@@ -366,6 +366,51 @@ export function retryText(retry: unknown): string {
   return parts.join(" ");
 }
 
+/** The first repeat rule of a step or of a group. Its condition is true, thus the loop ends after one pass until a person writes the condition. */
+export const NEW_REPEAT = { until: true, passes: 10 } as const;
+
+/**
+ * This function gives the words of a repeat rule (D254): its limits, and the time between two passes.
+ *
+ * @param repeat - The rule `{ until, passes, every, within, carry }`.
+ * @param what - The thing that repeats, for example `The step`.
+ * @returns The words, as sentences.
+ */
+export function repeatText(repeat: unknown, what: string): string {
+  const passes = getIn(repeat, ["passes"]);
+  const every = getIn(repeat, ["every"]);
+  const within = getIn(repeat, ["within"]);
+  const parts = [`${what} runs again until the condition is true.`];
+  parts.push(typeof passes === "number" ? `It fails when the condition is false after ${String(passes)} ${passes === 1 ? "pass" : "passes"}.` : "It has no limit of passes, thus only the limit of the runner stops it.");
+  if (typeof every === "number" && every > 0) parts.push(`The next pass starts ${timeText(every)} after the end of the last one.`);
+  if (typeof within === "number") parts.push(`All the passes together have ${timeText(within)}.`);
+  return parts.join(" ");
+}
+
+/** A group of jobs that repeats, as the builder shows it: its id and its jobs. */
+export interface GroupView {
+  readonly id: string;
+  readonly jobs: readonly string[];
+}
+
+/** This function gives the groups of jobs of a workflow document (D361). */
+export function jobGroups(doc: unknown): readonly GroupView[] {
+  return groupsOf(doc).map(({ id, jobs }) => ({ id, jobs }));
+}
+
+/**
+ * This function gives the map `groups` of a workflow with one changed group. The jobs `undefined` remove the group. A map
+ * with no group is `undefined`, thus the document has no empty field.
+ */
+export function withGroupJobs(doc: unknown, id: string, jobs: readonly string[] | undefined): Readonly<Record<string, unknown>> | undefined {
+  const groups = getIn(doc, ["value", "groups"]);
+  const known = groups !== null && typeof groups === "object" && !Array.isArray(groups) ? (groups as Readonly<Record<string, unknown>>) : {};
+  const { [id]: was, ...rest } = known;
+  if (jobs === undefined) return Object.keys(rest).length === 0 ? undefined : rest;
+  const group = was !== null && typeof was === "object" ? was : { repeat: { ...NEW_REPEAT } };
+  return { ...known, [id]: { ...group, jobs } };
+}
+
 /** The core gives a new general workflow. The builder exports it again, for the callers of this package. */
 export { newGeneralWorkflow } from "@mark1russell7/workflow";
 
@@ -462,4 +507,84 @@ export function hostChoicesOf(mode: "general" | "github"): readonly RefChoice[] 
  */
 export function choicesAt(doc: unknown, at: readonly (string | number)[], mode: "general" | "github", catalog?: Catalog): readonly RefChoice[] {
   return mode === "github" ? githubChoicesAt(doc, at) : refChoices(doc, at, hostChoicesOf(mode), catalog);
+}
+
+/** This function gives the values of the other jobs for a position, in scope or not. A GitHub key gives only its own contexts. */
+function jobValuesAt(doc: unknown, at: Path, mode: BuilderMode, catalog: Catalog): readonly OutputChoice[] {
+  return mode === "github" ? githubOutputChoicesAt(doc, at) : outputChoices(doc, at, catalog);
+}
+
+/** This function gives the labels of the values of the jobs with a matrix. Such a value comes from the last row, also when it is in scope. */
+export function lastRowLabels(doc: unknown, at: Path, mode: BuilderMode, catalog: Catalog): ReadonlySet<string> {
+  return new Set(jobValuesAt(doc, at, mode, catalog).flatMap((choice) => (choice.lastRow === true ? [choice.label] : [])));
+}
+
+/** A value of another job or of another workflow that a person takes with one click: its text, its edits and its operation. */
+export interface FarPick {
+  /** The text of the reference, for example `needs.build.outputs.folder`. */
+  readonly label: string;
+  readonly type?: ValueType;
+  /** The words of the edits that the pick makes before the reference, in their order. */
+  readonly edits: readonly string[];
+  /** The operation that makes the edits and writes the reference. */
+  readonly operation: Operation;
+  /** The place of the value after the pick. A new call step before the place moves it down. Without it, the place stays. */
+  readonly moved?: Path;
+}
+
+/** The values of one source: another job, or another workflow of the workspace. */
+export interface FarSource {
+  readonly key: string;
+  /** The words of the source, for example `The job build`. */
+  readonly title: string;
+  readonly picks: readonly FarPick[];
+}
+
+/** This function gives the words of the edits of a value of another job. */
+function editWords(choice: OutputChoice): readonly string[] {
+  const edits = choice.edits.map((one) => (one.kind === "need" ? `${one.job} waits for ${one.need}` : `${one.job} gives the output ${one.name} from ${choice.source ?? "its step"}`));
+  return choice.lastRow === true ? [...edits, "the value of the last row of the matrix"] : edits;
+}
+
+/**
+ * This function gives the values that are not in scope at a JSON path, by their source. A person picks the job or the
+ * workflow first, then the value. Each pick is one operation: it makes the edits that bring the value into scope, and it
+ * writes the reference. A value in scope with no edit is in `choicesAt`, thus it is not in this list.
+ *
+ * @param doc - The workflow document.
+ * @param at - The JSON path of the expression.
+ * @param mode - The mode of the builder. A GitHub workflow calls no workflow of the workspace.
+ * @param catalog - The catalog of procedures.
+ * @param self - The id of the edited workflow in its store. Its own outputs are not a source.
+ * @returns The sources: the jobs in the order of the document, then the workflows in the order of the catalog.
+ */
+export function farSources(doc: unknown, at: Path, mode: BuilderMode, catalog: Catalog, self?: string): readonly FarSource[] {
+  const sources = new Map<string, { title: string; picks: FarPick[] }>();
+  const add = (key: string, title: string, pick: FarPick): void => {
+    const source = sources.get(key) ?? { title, picks: [] };
+    source.picks.push(pick);
+    sources.set(key, source);
+  };
+  for (const choice of jobValuesAt(doc, at, mode, catalog)) {
+    if (choice.edits.length === 0) continue;
+    add(`job:${choice.job}`, `The job ${choice.job}`, {
+      label: choice.label,
+      ...(choice.type === undefined ? {} : { type: choice.type }),
+      edits: editWords(choice),
+      operation: { op: "takeOutput", at: [...at], label: choice.label },
+    });
+  }
+  if (mode === "general") {
+    for (const choice of workflowValueChoices(doc, at, catalog, self === undefined ? {} : { self })) {
+      if (choice.adds === undefined) continue;
+      add(`workflow:${choice.procedure}`, `The workflow ${choice.workflow.id}`, {
+        label: choice.label,
+        ...(choice.type === undefined ? {} : { type: choice.type }),
+        edits: [`a new step ${choice.step} calls ${choice.procedure}`],
+        operation: { op: "takeWorkflowValue", at: [...at], procedure: choice.procedure, output: choice.output, ...(self === undefined ? {} : { self }) },
+        ...(at[4] === "steps" && typeof at[5] === "number" ? { moved: [...at.slice(0, 5), at[5] + 1, ...at.slice(6)] } : {}),
+      });
+    }
+  }
+  return [...sources].map(([key, source]) => ({ key, ...source }));
 }

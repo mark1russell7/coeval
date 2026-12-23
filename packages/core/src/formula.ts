@@ -4,7 +4,8 @@ import { type CompiledPath, type Context, type Resolution, type Root, compilePat
 import { type EvalError, type Failed, type Result, Failure, fail, ok, thrown } from "./errors.ts";
 import { type Code, type CompileInput, type CompiledEvaluator, type CompiledPart, type Evaluator, type Machine, type QuietEvaluator, type Runtime, RUNNING, resolveCompiled, totalCode } from "./evaluate.ts";
 import { type MachinePart, mergeMachines } from "./merge.ts";
-import { type Domain, type Proof, type ValueType, STD_DOMAINS, callable, fieldTypeOf, fits, fnOf, isPrecise, isUnknown, join, member, typeIssues, typeText } from "./types.ts";
+import { expectedArgument, hidingVar, isGeneric, isOptional, openSignature, paramAt, solveSignature, trialsOf, waits } from "./generics.ts";
+import { type Domain, type Proof, type ValueType, STD_DOMAINS, callable, fieldTypeOf, fits, fnOf, isPrecise, isUnknown, join, typeIssues, typeText } from "./types.ts";
 import { LIST_RULE, REF_RULE, ifRule } from "./rules.ts";
 import type { Declared, PartType, Proven, TypeInput, TypeRule } from "./typing.ts";
 import { decodeDomain, domainTypeOf, decodeNumber } from "./codec.ts";
@@ -56,7 +57,8 @@ export type ExtFn = (data: Json, context: Context, domains?: Readonly<Record<str
  *   evaluation.
  * - `volatile`: the operations whose results can change while their arguments stay the same, for example a clock.
  * - `sigs`: the signatures of the operations, by their name, for a check of types (TYPE.SIGNATURE). A list gives
- *   overloads. An operation without a signature takes and gives `unknown` (TYPE.GRADUAL).
+ *   overloads. An operation without a signature takes and gives `unknown` (TYPE.GRADUAL). A signature can have type
+ *   variables, for example for `map` (TYPE.GENERIC).
  *
  * A check of types trusts the signatures. Each operation must give a member of the result of each signature that
  * its arguments match. The hook `check` must keep each result in that type. The function `truthy` must give a truth
@@ -87,6 +89,13 @@ export interface FormulaProfile {
  * the end of `params` is optional when `undefined` is a member of its type, for example `unknown`. A later version can add a key.
  */
 export interface Signature {
+  /**
+   * The names of the type variables, for example `["A", "B"]` (TYPE.GENERIC). A text of this list in `params`, `rest` or
+   * `to` is the variable, not a base type. The operation keeps the signature for each type in the place of each variable.
+   * The check finds the types from the arguments. Thus it knows the parameter types of a function argument: `map` has the
+   * parameters `{ list: "A" }` and `{ fn: ["A"], to: "B" }`, and the result `{ list: "B" }`.
+   */
+  readonly vars?: readonly string[];
   /** The types of the parameters, in order. */
   readonly params: readonly ValueType[];
   /** The type of each argument after the parameters. Without it, the operation takes no more arguments. */
@@ -269,9 +278,11 @@ function valueType(value: unknown): ValueType {
   return typeof value === "function" ? "unknown" : { one: [value as Json] };
 }
 
-/** This function tells if a value has the form of a signature: a record with `params` as a list, and `to`. */
+/** This function tells if a value has the form of a signature: a record with `params` as a list, and `to`. Its `vars` is a list of texts. */
 function isSignature(value: unknown): value is Signature {
-  return typeof value === "object" && value !== null && Array.isArray((value as { readonly params?: unknown }).params) && Object.hasOwn(value, "to");
+  if (typeof value !== "object" || value === null || !Array.isArray((value as { readonly params?: unknown }).params) || !Object.hasOwn(value, "to")) return false;
+  const vars = (value as { readonly vars?: unknown }).vars;
+  return vars === undefined || (Array.isArray(vars) && vars.every((name) => typeof name === "string"));
 }
 
 /** This function gives the signatures of an operation as the profile holds them, or `undefined` for no entry. */
@@ -293,20 +304,20 @@ function rawSignatures(profile: FormulaProfile, name: string): readonly unknown[
 }
 
 /**
- * This function gives each signature of an operation that has the form of a signature, for `conforms` (D137). The
- * kernel does not export the function.
+ * This function gives each signature of an operation that has the form of a signature, for `conforms` (D137). A
+ * signature with type variables gives some signatures without them. The kernel does not export the function.
  *
  * @param profile - The profile.
  * @param name - The name of the operation.
  * @returns The signatures.
  */
 export function signaturesOf(profile: FormulaProfile, name: string): readonly Signature[] {
-  return (rawSignatures(profile, name) ?? []).filter(isSignature);
+  return (rawSignatures(profile, name) ?? []).filter(isSignature).flatMap((sig) => trialsOf(sig));
 }
 
 /** This function tells if two signatures have the same parameters and the same rest parameter. */
 function sameParams(a: Signature, b: Signature): boolean {
-  if (!docEquals(a.params, b.params)) return false;
+  if (!docEquals(a.params, b.params) || !docEquals([...(a.vars ?? [])], [...(b.vars ?? [])])) return false;
   return a.rest === undefined ? b.rest === undefined : b.rest !== undefined && docEquals(a.rest, b.rest);
 }
 
@@ -314,7 +325,8 @@ function sameParams(a: Signature, b: Signature): boolean {
 function signatureText(sig: Signature): string {
   const params = sig.params.map(typeText);
   if (sig.rest !== undefined) params.push(`...${typeText(sig.rest)}`);
-  return `(${params.join(", ")}) => ${typeText(sig.to)}`;
+  const vars = isGeneric(sig) ? `<${(sig.vars ?? []).join(", ")}>` : "";
+  return `${vars}(${params.join(", ")}) => ${typeText(sig.to)}`;
 }
 
 function argumentsText(count: number): string {
@@ -329,11 +341,25 @@ function argumentsText(count: number): string {
  */
 function arityOf(sig: Signature, count: number, domains: Machine["domains"]): string | undefined {
   let least = sig.params.length;
-  while (least > 0 && member(undefined, sig.params[least - 1] as ValueType, domains)) least -= 1;
+  while (least > 0 && isOptional(sig, sig.params[least - 1] as ValueType, domains)) least -= 1;
   const most = sig.rest === undefined ? sig.params.length : Number.POSITIVE_INFINITY;
   if (count >= least && count <= most) return undefined;
   if (most === Number.POSITIVE_INFINITY) return `at least ${argumentsText(least)}`;
   return least === most ? argumentsText(most) : `${least} to ${argumentsText(most)}`;
+}
+
+/**
+ * This function gives the types of the arguments that the check typed before an argument (TYPE.GENERIC). The arguments
+ * that do not wait come first. The arguments that wait follow, by their index.
+ */
+function typedArguments(input: TypeInput, sig: Signature, index: number): readonly (ValueType | undefined)[] {
+  const domains = input.machine.domains;
+  const late = (at: number): boolean => {
+    const param = paramAt(sig, at);
+    return param !== undefined && waits(sig, param, domains);
+  };
+  if (!late(index)) return [];
+  return input.paths.map((path, at) => (at !== index && (at < index || !late(at)) ? input.typeOf(path) : undefined));
 }
 
 /** This function gives the parameters of a document of `fn`: the texts of its list `params`. */
@@ -373,9 +399,10 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
     const sigs: Signature[] = [];
     for (const sig of raw) {
       if (!isSignature(sig)) continue;
-      sig.params.forEach((param, index) => input.contract(param, `parameter ${index + 1} of a signature of ops.${name}`));
-      if (sig.rest !== undefined) input.contract(sig.rest, `rest parameter of a signature of ops.${name}`);
-      input.contract(sig.to, `result of a signature of ops.${name}`);
+      const open = openSignature(sig);
+      open.params.forEach((param, index) => input.contract(param, `parameter ${index + 1} of a signature of ops.${name}`));
+      if (open.rest !== undefined) input.contract(open.rest, `rest parameter of a signature of ops.${name}`);
+      input.contract(open.to, `result of a signature of ops.${name}`);
       sigs.push(sig);
     }
     return { sigs, bad: sigs.length !== raw.length };
@@ -397,9 +424,12 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
           out.push({ at, problem: `A signature of ops.${name} is not a record with params and to. The check does not read it.` });
           return;
         }
-        sig.params.forEach((param, position) => out.push({ at: [...at, "params", position], type: param, what: `parameter ${position + 1} of a signature of ops.${name}` }));
-        if (sig.rest !== undefined) out.push({ at: [...at, "rest"], type: sig.rest, what: `rest parameter of a signature of ops.${name}` });
-        out.push({ at: [...at, "to"], type: sig.to, what: `result of a signature of ops.${name}` });
+        const hiding = hidingVar(sig);
+        if (hiding !== undefined) out.push({ at: [...at, "vars"], problem: `The type variable ${hiding} of a signature of ops.${name} hides the base type ${hiding}.` });
+        const open = openSignature(sig);
+        open.params.forEach((param, position) => out.push({ at: [...at, "params", position], type: param, what: `parameter ${position + 1} of a signature of ops.${name}` }));
+        if (open.rest !== undefined) out.push({ at: [...at, "rest"], type: open.rest, what: `rest parameter of a signature of ops.${name}` });
+        out.push({ at: [...at, "to"], type: open.to, what: `result of a signature of ops.${name}` });
         if (sig.proves !== undefined) out.push({ at: [...at, "proves"], type: sig.proves, what: `proved type of a signature of ops.${name}` });
         const earlier = list.slice(0, index).findIndex((other) => isSignature(other) && sameParams(other, sig));
         if (earlier >= 0) out.push({ at, problem: `The overload ${index + 1} of ops.${name} has the parameters of the overload ${earlier + 1}. Thus the check never selects it.` });
@@ -517,6 +547,13 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
 
     "formula.op": {
       declared: sigsDeclared,
+      // A function argument waits for the arguments that give the types of its parameters (TYPE.GENERIC).
+      waits: (input, path) => {
+        const sigs = lookup(nameOf(input));
+        const sig = sigs?.length === 1 ? sigs[0] : undefined;
+        const param = isSignature(sig) && isGeneric(sig) ? paramAt(sig, Number(path[0])) : undefined;
+        return param !== undefined && waits(sig as Signature, param, input.machine.domains);
+      },
       proves: (input) => {
         // Overloads select after the check of the arguments, thus only one signature proves.
         const sigs = signatures(input)?.sigs;
@@ -542,7 +579,7 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
         if (read === undefined || read.sigs.length !== 1) return {};
         const sig = read.sigs[0] as Signature;
         const index = Number(path[0]);
-        const want = index < sig.params.length ? sig.params[index] : sig.rest;
+        const want = isGeneric(sig) ? expectedArgument(sig, index, typedArguments(input, sig, index), input.machine.domains) : paramAt(sig, index);
         return want === undefined ? {} : { expect: want, what: `argument ${index + 1} of ops.${nameOf(input)}` };
       },
       synth: (input, report) => {
@@ -558,10 +595,20 @@ function formulaTypes(profile: FormulaProfile): Readonly<Record<string, TypeRule
           const sig = sigs[0] as Signature;
           const takes = arityOf(sig, args.length, domains);
           if (takes !== undefined) report({ reason: `The operation ops.${name} takes ${takes}. It gets ${args.length}.` });
-          return sig.to;
+          if (!isGeneric(sig)) return sig.to;
+          // The signature holds only when each argument fits it, thus a wrong solution gives an issue, not a wrong type.
+          const solved = solveSignature(sig, args, domains);
+          const wrong = args.findIndex((arg, index) => !fits(arg, paramAt(solved, index) ?? "unknown", domains));
+          if (wrong === -1) return solved.to;
+          const expected = paramAt(solved, wrong) as ValueType;
+          const found = args[wrong] as ValueType;
+          report({ path: input.paths[wrong] as readonly Key[], reason: `The argument ${wrong + 1} of ops.${name} has the type ${typeText(found)}. The other arguments need the type ${typeText(expected)}.`, expected, found });
+          return "unknown";
         }
-        const paramAt = (sig: Signature, index: number): ValueType => sig.params[index] ?? sig.rest ?? "unknown";
-        const fitting = sigs.filter((sig) => arityOf(sig, args.length, domains) === undefined && args.every((arg, index) => fits(arg, paramAt(sig, index), domains)));
+        const fitting = sigs
+          .filter((sig) => arityOf(sig, args.length, domains) === undefined)
+          .map((sig) => solveSignature(sig, args, domains))
+          .filter((sig) => args.every((arg, index) => fits(arg, paramAt(sig, index) ?? "unknown", domains)));
         if (fitting.length === 0) {
           const given = args.map(typeText).join(", ");
           report({ reason: `No signature of ops.${name} fits the arguments (${given}). The signatures are ${sigs.map(signatureText).join(" and ")}.` });

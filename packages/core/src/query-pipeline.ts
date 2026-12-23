@@ -21,17 +21,23 @@
  * - The first `$project` puts each row of the first table below its short name. With no such stage, `count` is a column of the first table.
  * - `$lookup` and the `$unwind` after it are one join. `preserveNullAndEmptyArrays: true` makes it a left join.
  * - `$lookup`, `$addFields` (or `$set`) and `$match` come before `$group` in each order. After `$group`, `$addFields` and `$match` read the groups.
+ * - `{ $addFields: { tag: "$o.tags" } }` and the `$unwind` of `$tag` after it are one item of `unwind`. `{ $unwind: "$o.tags" }` is one too:
+ *   it replaces the list with its element, so each later `$o.tags` is the element.
+ * - `$setWindowFields` gives the items of `windows`: `$rank`, `$shift` with `by: -1` for `lag`, and `$sum`. It comes after the last `$match` and before `$sort`.
+ *   `$sum` with `window: { range: ["unbounded", "current"] }` is a running total, and with no `window` it is the total of the partition.
  * - `$sort`, `$limit` and the last `$project` come at the end, in this order.
  * - `$unionWith` is a `union-all` of `sets`. It comes after the `$project` of the first query, and its pipeline has a `$project` with the same
  *   fields. `$sort` and `$limit` then come after it.
  * - `$median` and `$percentile` of `$group` are the totals `median` and `percentile`.
  *
- * The form has no `distinct`, no `right` or `full` join, and no `union`, `intersect` or `except`. `printPipeline` refuses a document with one.
+ * The form has no `distinct`, no `right` or `full` join, and no `union`, `intersect` or `except`.
+ * `$rank` and a running total have one sort field in MongoDB, so the form has no such window with more columns in `order`. `printPipeline` refuses a document with one.
  *
  * The evaluator of `query/1` decides the result of a document. MongoDB gives another result for these cells:
  * - A `$lookup` of a cell with no value finds the rows of the other table with no value. A join of `query/1` finds nothing.
  * - `$sum` of no values is 0, and here it is no value. A division by 0 is an error, and here it gives no value.
  * - `$group` with `_id: null` gives no row for a table with no rows, and here it gives one row.
+ * - `$shift` gives `null` for the first row, and here it gives no value. MongoDB does not tell the order of the ties of `$shift`.
  * - `$median` and `$percentile` of MongoDB give an approximate quantile of the data, and `$percentile` gives a list of one value.
  *
  * The text does not keep each spelling of a document. These parts come back in one normal form, with the same result:
@@ -46,6 +52,7 @@ import {
   QUERY_FORMAT,
   ROW_ID_COLUMN,
   type ComputeOperation,
+  queriesIn,
   type QueryBody,
   type QueryCompute,
   type QueryDocument,
@@ -58,6 +65,8 @@ import {
   type QuerySet,
   type QueryTable,
   type QueryTotal,
+  type QueryUnwind,
+  type QueryWindow,
   type TotalFunction,
 } from "./query-document.ts";
 import { readPipeline, type PipelineField, type PipelineNode, type PipelineObject, type PipelineText } from "./query-pipeline-syntax.ts";
@@ -74,7 +83,7 @@ const OPERATION_OF: ReadonlyMap<string, ComputeOperation> = /* @__PURE__ */ (() 
 const TOTAL_OF: ReadonlyMap<string, TotalFunction> = /* @__PURE__ */ (() => new Map(Object.entries(TOTALS).map(([fn, name]) => [name, fn as TotalFunction])))();
 
 /**
- * The steps of a pipeline: 0 is before `$group`, 2 is after it, and the last stages come after the two. `$group` goes from step 0 to step 2.
+ * The steps of a pipeline: 0 is before `$group`, 2 is after it, 2.5 is after `$setWindowFields`, and the last stages come after them. `$group` goes from step 0 to step 2.
  * This map gives the steps where each stage is good, with the step after it.
  */
 const STEPS: ReadonlyMap<string, readonly [from: readonly number[], to?: number]> = /* @__PURE__ */ new Map([
@@ -84,9 +93,10 @@ const STEPS: ReadonlyMap<string, readonly [from: readonly number[], to?: number]
   ["$set", [[0, 2]]],
   ["$match", [[0, 2]]],
   ["$group", [[0], 2]],
-  ["$sort", [[0, 2], 3]],
-  ["$limit", [[0, 2, 3], 4]],
-  ["$project", [[0, 2, 3, 4], 5]],
+  ["$setWindowFields", [[0, 2, 2.5], 2.5]],
+  ["$sort", [[0, 2, 2.5], 3]],
+  ["$limit", [[0, 2, 2.5, 3], 4]],
+  ["$project", [[0, 2, 2.5, 3, 4], 5]],
   ["$unionWith", [[5], 5]],
 ]);
 
@@ -155,6 +165,10 @@ class PipelineMeaning {
   /** Each name of the query in small letters. */
   private readonly used = new Set<string>();
   private readonly joins: QueryJoin[] = [];
+  private readonly unwind: QueryUnwind[] = [];
+  /** The columns with the elements of the lists that `$unwind` replaced, by the paths of the lists. */
+  private readonly elements = new Map<string, string>();
+  private readonly windows: QueryWindow[] = [];
   private readonly compute: QueryCompute[] = [];
   private readonly filters: { readonly filter: QueryFilter; readonly at: Span }[] = [];
   private readonly having: { readonly filter: QueryFilter; readonly at: Span }[] = [];
@@ -200,9 +214,10 @@ class PipelineMeaning {
       if (steps === undefined) throw key.startsWith("$") ? unsupported(at, key, OTHER_STAGES.get(key)) : new TextFault(at, `"${key}" is not a stage. The name of a stage starts with $, for example $match.`);
       const [from, to = step] = steps;
       if (key === "$unionWith" && step !== 5) throw unsupported(at, "$unionWith with no $project before it", "Name the columns of the first query in $project, and put $sort and $limit after $unionWith.");
-      if (!from.includes(step)) throw unsupported(at, `${key} after ${before}`, "Use this order: $lookup, $addFields and $match, then $group, then $addFields and $match, then $sort, $limit, $project.");
+      if (!from.includes(step)) throw unsupported(at, `${key} after ${before}`, "Use this order: $lookup, $addFields and $match, then $group, then $addFields and $match, then $setWindowFields, $sort, $limit, $project.");
       try {
         if (key === "$lookup") this.lookup(value, at, this.stages[++i]);
+        else if (this.list(key, value, this.stages[i + 1])) i++;
         else this.stage(key, value, at);
       } catch (error) {
         // Each problem names its stage.
@@ -211,7 +226,7 @@ class PipelineMeaning {
       step = to;
       before = key;
     }
-    const { marks, from, joins, compute, totals, groupCompute, order, limit, select } = this;
+    const { marks, from, joins, unwind, compute, windows, totals, groupCompute, order, limit, select } = this;
     const where = this.together(this.filters);
     const having = this.together(this.having);
     const group: QueryGroup = {
@@ -224,9 +239,11 @@ class PipelineMeaning {
       format: QUERY_FORMAT,
       from,
       ...(joins.length > 0 && { joins }),
+      ...(unwind.length > 0 && { unwind }),
       ...(compute.length > 0 && { compute }),
       ...(where !== undefined && { where }),
       ...(this.keys !== undefined && { group }),
+      ...(windows.length > 0 && { windows }),
       ...(order !== undefined && { order }),
       ...(limit !== undefined && { limit: limit as number }),
       ...(select !== undefined && { select }),
@@ -266,8 +283,17 @@ class PipelineMeaning {
       case "$unionWith":
         if (this.order !== undefined || this.limit !== undefined) throw unsupported(at, "$sort or $limit before $unionWith", "Put them after $unionWith.");
         return this.unionWith(objectOf(node, stage));
-      default:
-        throw unsupported(at, "$unwind with no $lookup before it", "A cell is not a list. Put $unwind after the $lookup of its table.");
+      case "$setWindowFields":
+        return this.window(objectOf(node, stage));
+      default: {
+        const { path, pathAt, keep } = unwindOf(node);
+        if (path === undefined || this.aliases.has(path) || this.names.has(path)) throw unsupported(at, "$unwind with no $lookup before it", "Put $unwind after the $lookup of its table, or after a $addFields with only the list. $unwind also takes the path of a list, for example $o.tags.");
+        const column = this.column(path, pathAt);
+        const as = this.fresh.make(path.slice(path.indexOf(".") + 1));
+        this.addUnwind({ column, as, ...(keep !== undefined && { keep }) }, { column: pathAt, as: pathAt, keep: node });
+        this.elements.set(path, as);
+        return undefined;
+      }
     }
   }
 
@@ -283,6 +309,8 @@ class PipelineMeaning {
   /** This function gives the column of a path, for example `o.part`, `cost` or `_id.part`. */
   private column(path: string, at: Span): string {
     if (this.names.has(path)) return path;
+    const element = this.keys === undefined ? this.elements.get(path) : undefined;
+    if (element !== undefined) return element;
     if (this.keys !== undefined) {
       const column = this.keys.get(path);
       if (column !== undefined) return column;
@@ -353,6 +381,81 @@ class PipelineMeaning {
       if (leftPath === undefined) throw new TextFault(left, `"${name}" of let needs a field, for example "$o.part".`);
       return { left, leftPath, right, rightPath: foreignOf(right)! };
     });
+  }
+
+  /** This function reads a `$addFields` of one path with the `$unwind` of its field after it. Each other stage gives false. */
+  private list(stage: string, node: PipelineNode, next: PipelineNode | undefined): boolean {
+    const [field, ...more] = (stage === "$addFields" || stage === "$set") && node.kind === "object" ? node.fields : [];
+    const [after, ...others] = next?.kind === "object" ? next.fields : [];
+    const path = field && pathOf(field.value);
+    if (field === undefined || path === undefined || after?.key !== "$unwind" || more.length + others.length > 0) return false;
+    const { path: list, keep } = unwindOf(after.value);
+    if (list !== field.key) return false;
+    // The element is a new column of each row, so a stage after $group cannot make it.
+    if (this.keys !== undefined) throw unsupported(after.at, "$unwind after $group", "Put it before $group.");
+    this.addUnwind({ column: this.column(path, field.value), as: field.key, ...(keep !== undefined && { keep }) }, { column: field.value, as: field.at, keep: after.value });
+    return true;
+  }
+
+  private addUnwind(one: QueryUnwind, spans: Readonly<Record<string, Span>>): void {
+    this.claim(one.as, spans["as"]!);
+    this.unwind.push(this.marks.set(one, spans));
+    this.marks.set(this.unwind, { [String(this.unwind.length - 1)]: spans["keep"]! });
+    this.names.add(one.as);
+  }
+
+  /** This function reads `$setWindowFields`: one window for each field of its output. */
+  private window(node: PipelineObject): void {
+    const { marks } = this;
+    const fields = new Map(node.fields.map((one) => [one.key, one]));
+    for (const { key, at } of node.fields) if (key !== "partitionBy" && key !== "sortBy" && key !== "output") throw new TextFault(at, `$setWindowFields has no field "${key}".`);
+    const output = fields.get("output")?.value;
+    if (output === undefined) throw new TextFault(node, "$setWindowFields needs the field output.");
+    const part = fields.get("partitionBy")?.value;
+    const isObject = part?.kind === "object" && !part.fields.some(({ key }) => key.startsWith("$"));
+    const keys = part === undefined || (part.kind === "value" && part.value === null) ? [] : isObject ? part.fields.map((one) => one.value) : [part];
+    const by = marks.set(keys.map((key) => this.target(key)), Object.fromEntries(keys.map((key, i) => [String(i), key])));
+    const sort = fields.get("sortBy")?.value;
+    const order = sort === undefined ? [] : this.orderOf("sortBy", objectOf(sort, "sortBy"));
+    const windows = objectOf(output, "output").fields.map(({ key, at, value }) => {
+      if (key.includes(".")) throw unsupported(at, "a window in a table", "Give the new field a name with no dot.");
+      const { fn, column, columnAt } = this.windowOf(key, value, order.length);
+      const ordered = order.length > 0 && !(fn === "sum" && objectOf(value, key).fields.length === 1);
+      return { at, value, one: marks.set({ as: key, fn, ...(column !== undefined && { column }), ...(by.length > 0 && { by }), ...(ordered && { order }) }, { as: at, fn: value, column: columnAt, by: part, order: sort }) };
+    });
+    // The fields of one stage do not see one another. Thus the new names come after the last value.
+    for (const { at, value, one } of windows) {
+      this.claim(one.as, at);
+      this.windows.push(one);
+      marks.set(this.windows, { [String(this.windows.length - 1)]: value });
+      this.names.add(one.as);
+    }
+  }
+
+  /** This function reads the function of one window, with its column. `sorts` is the count of the sort fields. */
+  private windowOf(name: string, node: PipelineNode, sorts: number): { readonly fn: QueryWindow["fn"]; readonly column?: string; readonly columnAt?: Span } {
+    const { fields } = objectOf(node, `the window "${name}"`);
+    const [field, ...more] = fields.filter(({ key }) => key !== "window");
+    const frame = fields.find(({ key }) => key === "window");
+    if (field === undefined || more.length > 0) throw new TextFault(more[0]?.at ?? node, `the window "${name}" needs one function, not ${more.length + (field === undefined ? 0 : 1)}.`);
+    const { key, at, value } = field;
+    if (key === "$sum") {
+      if (frame !== undefined && !isRunning(frame.value)) throw unsupported(frame.value, "a window of $sum with other bounds", 'Use window: { range: ["unbounded", "current"] } for a running total, or no window for the total of the partition.');
+      if (frame !== undefined && sorts !== 1) throw new TextFault(frame.at, `a window with range needs one field in sortBy, not ${sorts}.`);
+      return { fn: "sum", column: this.target(value), columnAt: value };
+    }
+    if (key !== "$rank" && key !== "$shift") throw unsupported(at, `${key} in $setWindowFields`, "Use one of: $rank, $sum, $shift.");
+    if (frame !== undefined) throw new TextFault(frame.at, `${key} has no window. Remove it.`);
+    if (key === "$rank") {
+      if (objectOf(value, "$rank").fields.length > 0) throw new TextFault(value, "$rank needs an empty object: { $rank: {} }.");
+      if (sorts !== 1) throw new TextFault(at, `$rank needs one field in sortBy, not ${sorts}.`);
+      return { fn: "rank" };
+    }
+    const shift = new Map(objectOf(value, "$shift").fields.map((one) => [one.key, one]));
+    for (const other of shift.values()) if (other.key !== "output" && other.key !== "by") throw unsupported(other.at, `${other.key} of $shift`, "Remove it. The first row has no value.");
+    const [output, by] = [shift.get("output")?.value, shift.get("by")?.value];
+    if (output === undefined || by?.kind !== "value" || by.value !== -1) throw unsupported(by ?? value, "$shift of another row than the row before", "Give it output, and by: -1.");
+    return { fn: "lag", column: this.target(output), columnAt: output };
   }
 
   private addFields(stage: string, { fields }: PipelineObject): void {
@@ -509,13 +612,19 @@ class PipelineMeaning {
     return found.column;
   }
 
-  private sort({ fields, start, end }: PipelineObject): void {
-    if (fields.length === 0) throw new TextFault({ start, end }, "$sort needs one field or more.");
+  private sort(node: PipelineObject): void {
+    const order = this.orderOf("$sort", node);
+    if (order.length > 0) this.order = order;
+  }
+
+  /** This function reads the columns of an order: a `$sort`, or the `sortBy` of a window. */
+  private orderOf(stage: string, { fields, start, end }: PipelineObject): QueryOrder[] {
+    if (fields.length === 0) throw new TextFault({ start, end }, `${stage} needs one field or more.`);
     const order: QueryOrder[] = [];
     const spans: Record<string, Span> = {};
     for (const { key, at, value } of fields) {
-      if (value.kind === "object") throw unsupported(value, `$sort of "${key}" with an object`, "Use 1 or -1.");
-      if (value.kind !== "value" || (value.value !== 1 && value.value !== -1)) throw new TextFault(value, `"${key}" of $sort needs 1 or -1, not ${kindOf(value)}.`);
+      if (value.kind === "object") throw unsupported(value, `${stage} of "${key}" with an object`, "Use 1 or -1.");
+      if (value.kind !== "value" || (value.value !== 1 && value.value !== -1)) throw new TextFault(value, `"${key}" of ${stage} needs 1 or -1, not ${kindOf(value)}.`);
       // The order of a full _id is the order of its fields.
       for (const column of key === "_id" && this.keys !== undefined && !this.keys.has(key) && this.sets.length === 0 ? this.by : [this.sortColumn(key, at)]) {
         if (order.some((one) => one.column === column)) continue;
@@ -523,7 +632,7 @@ class PipelineMeaning {
         order.push(this.marks.set({ column, ...(value.value === -1 && { direction: "desc" as const }) }, { column: at, direction: value }));
       }
     }
-    if (order.length > 0) this.order = this.marks.set(order, spans);
+    return this.marks.set(order, spans);
   }
 
   private project({ fields, start, end }: PipelineObject): void {
@@ -651,15 +760,25 @@ function unwindKind(alias: string, next: PipelineNode | undefined, lookup: Span)
   const absent = (at: Span): TextFault => unsupported(at, "$lookup with no $unwind after it", `A cell is not a list. Put { $unwind: "$${alias}" } after the $lookup.`);
   const stage = next?.kind === "object" && next.fields.length === 1 ? next.fields[0]! : undefined;
   if (stage?.key !== "$unwind") throw absent(lookup);
-  const { value } = stage;
-  const fields = value.kind === "object" ? value.fields : [];
+  const { path, pathAt, keep } = unwindOf(stage.value);
+  if (path !== alias) throw absent(pathAt);
+  return keep === undefined ? undefined : keep ? "left" : "inner";
+}
+
+/** This function reads a `$unwind`: its path, and the value of `preserveNullAndEmptyArrays` when the stage has it. */
+function unwindOf(node: PipelineNode): { readonly path: string | undefined; readonly pathAt: Span; readonly keep: boolean | undefined } {
+  const fields = node.kind === "object" ? node.fields : [];
   for (const { key, at } of fields) if (key !== "path" && key !== "preserveNullAndEmptyArrays") throw unsupported(at, `${key} of $unwind`);
-  const path = value.kind === "object" ? fields.find((one) => one.key === "path")?.value : value;
-  if (path === undefined || pathOf(path) !== alias) throw absent(path ?? value);
+  const path = node.kind === "object" ? fields.find((one) => one.key === "path")?.value : node;
   const keep = fields.find((one) => one.key === "preserveNullAndEmptyArrays")?.value;
-  if (keep === undefined) return undefined;
-  if (keep.kind !== "value" || typeof keep.value !== "boolean") throw new TextFault(keep, `preserveNullAndEmptyArrays needs true or false, not ${kindOf(keep)}.`);
-  return keep.value ? "left" : "inner";
+  if (keep !== undefined && (keep.kind !== "value" || typeof keep.value !== "boolean")) throw new TextFault(keep, `preserveNullAndEmptyArrays needs true or false, not ${kindOf(keep)}.`);
+  return { path: path && pathOf(path), pathAt: path ?? node, keep: keep?.kind === "value" ? (keep.value as boolean) : undefined };
+}
+
+/** This function tells if the bounds of a window are `{ range: ["unbounded", "current"] }`. */
+function isRunning(node: PipelineNode): boolean {
+  const range = node.kind === "object" && node.fields.length === 1 && node.fields[0]!.key === "range" ? node.fields[0]!.value : undefined;
+  return range?.kind === "list" && range.items.length === 2 && ["unbounded", "current"].every((word, i) => range.items[i]!.kind === "value" && (range.items[i] as { readonly value: unknown }).value === word);
 }
 
 /** This function gives the value that a total counts: `x` of `{ $cond: [{ $gt: [x, null] }, 1, 0] }`. `$ne` is good too. */
@@ -762,23 +881,46 @@ function totalOf({ fn, column, percent }: QueryTotal): unknown {
 }
 
 /** This function gives the error of a part of `query/1` that the pipeline form does not have. */
-function absentPart(part: string): RangeError {
-  return new RangeError(`the pipeline form of MongoDB does not have ${part}. Use the SQL form of the document.`);
+function absentPart(part: string, more = "Use the SQL form of the document."): RangeError {
+  return new RangeError(`the pipeline form of MongoDB does not have ${part}. ${more}`);
+}
+
+/** This function gives the two stages of one item of `unwind`. */
+const unwindStages = ({ column, as, keep }: QueryUnwind): unknown[] => [{ $addFields: { [as]: `$${column}` } }, { $unwind: keep === undefined ? `$${as}` : { path: `$${as}`, preserveNullAndEmptyArrays: keep } }];
+
+/** This function gives the `$setWindowFields` of one window. A window can read the window before it, so each one has its own stage. */
+function windowStage({ as, fn, column, by = [], order = [] }: QueryWindow, paths: Paths): unknown {
+  const place = (name: string): string => paths.get(name) ?? name;
+  const sort = new Map<string, number>();
+  for (const one of order) if (!sort.has(place(one.column))) sort.set(place(one.column), one.direction === "desc" ? -1 : 1);
+  if (fn !== "lag" && sort.size > 1) throw absentPart(`a window "${fn}" with more than one column in "order"`, "Join the columns of the order to one column in \"compute\".");
+  const parts = [...groupPaths(by)].map(([name, path]) => [path.slice("_id.".length), `$${place(name)}`]);
+  const value = `$${place(column ?? "")}`;
+  const output = fn === "rank" ? { $rank: {} } : fn === "lag" ? { $shift: { output: value, by: -1 } } : { $sum: value, ...(sort.size > 0 && { window: { range: ["unbounded", "current"] } }) };
+  return {
+    $setWindowFields: {
+      ...(parts.length > 0 && { partitionBy: parts.length === 1 ? parts[0]![1] : Object.fromEntries(parts) }),
+      ...(sort.size > 0 && { sortBy: Object.fromEntries(sort) }),
+      output: { [as]: output },
+    },
+  };
 }
 
 /** The stages of one query up to its order, and the path of each column after them. */
 function bodyStages(query: QueryBody): { readonly stages: unknown[]; readonly paths: Paths; readonly by: Paths } {
-  const { from, joins = [], compute = [], where, group } = query;
+  const { from, joins = [], unwind = [], compute = [], where, group, windows = [] } = query;
   if (query.distinct === true) throw absentPart("distinct");
+  if (queriesIn(query).length > 0) throw absentPart("a query in a query");
   const none: Paths = new Map();
   const by = groupPaths(group?.by ?? []);
   const paths: Paths = group === undefined ? none : by;
   const match = (filter: QueryFilter | undefined, at: Paths): unknown[] => (filter === undefined ? [] : [{ $match: matchOf(filter, at) }]);
-  const stages: unknown[] = [{ $project: { _id: 0, [aliasOf(from)]: "$$ROOT" } }, ...joins.flatMap(joinOf), ...addFieldsOf(compute, none), ...match(where, none)];
+  const stages: unknown[] = [{ $project: { _id: 0, [aliasOf(from)]: "$$ROOT" } }, ...joins.flatMap(joinOf), ...unwind.flatMap(unwindStages), ...addFieldsOf(compute, none), ...match(where, none)];
   if (group !== undefined) {
     const id = group.by === undefined ? null : Object.fromEntries([...by].map(([column, path]) => [path.slice("_id.".length), `$${column}`]));
     stages.push({ $group: { _id: id, ...Object.fromEntries((group.totals ?? []).map((total) => [total.as, totalOf(total)])) } }, ...addFieldsOf(group.compute ?? [], paths), ...match(group.having, paths));
   }
+  stages.push(...windows.map((one) => windowStage(one, paths)));
   return { stages, paths, by };
 }
 
@@ -793,7 +935,7 @@ function namedColumns(query: QueryBody): readonly QuerySelect[] {
   if (query.select !== undefined) return query.select;
   const { group } = query;
   if (group === undefined) throw absentPart('a "union-all" of a query with no "select" and no "group"');
-  return [...(group.by ?? []), ...[...(group.totals ?? []), ...(group.compute ?? [])].map((one) => one.as)].map((column) => ({ column }));
+  return [...(group.by ?? []), ...[...(group.totals ?? []), ...(group.compute ?? []), ...(query.windows ?? [])].map((one) => one.as)].map((column) => ({ column }));
 }
 
 /** This function gives the `$sort` and the `$limit` of the order of a document. `pathOfColumn` gives the field of a column. */
@@ -841,10 +983,11 @@ function queryStages(query: QueryDocument): unknown[] {
 /**
  * This function gives the pipeline text of a document. The document must be good: `checkQuery` gives such a document.
  *
- * @throws RangeError for a part that the form does not have, for example `distinct` or a `right` join.
+ * @throws RangeError for a part that the form does not have, for example `distinct`, a `right` join, or `rank` with two columns in its order.
  */
 export function printPipeline(query: QueryDocument): string {
   const { from } = query;
+  if (query.with !== undefined) throw absentPart('the named parts of "with"');
   const stages = query.sets === undefined ? queryStages(query) : unionStages(query, query.sets);
   const table = /^[a-z][a-z0-9]*$/.test(from.table) ? `db.${from.table}` : `db.getCollection(${JSON.stringify(from.table)})`;
   // Each stage has its own line.
