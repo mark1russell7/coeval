@@ -786,6 +786,18 @@ function failedAfter(hops: readonly Hop[], code: ResolveCode | ErrorCode, reason
 }
 
 /**
+ * This function gives the failure of a resolution that follows references without an end. It is not a part of
+ * `collapse`. The walk of a path has two places with `collapse`, and V8 copies only a small function into both. The
+ * test `bench/inline.test.ts` holds the size.
+ *
+ * @param hops - The hops before the failure.
+ * @param closed - `true` for a cycle that the resolution found, and `false` for a chain that is too long.
+ */
+function endlessAfter(hops: readonly Hop[], closed: boolean): Resolution {
+  return failedAfter(hops, "#CYCLE!", closed ? "The references form a cycle." : CHAIN_REASON);
+}
+
+/**
  * This function resolves a path with the full algorithm of `resolve`.
  *
  * @param nav - The world and the code of the evaluators.
@@ -804,11 +816,10 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
 
   const collapse = (thing: Thing): Resolution => {
     let here = thing;
-    if (nav.plain === true) return { ok: true, thing: here, hops: done };
-    while (isRef(here)) {
-      if (open?.includes(here) === true) return failedAfter(done, "#CYCLE!", "The references form a cycle.");
+    while (nav.plain !== true && isRef(here)) {
+      const closed = open?.includes(here) === true;
+      if (closed || collapses === MAX_COLLAPSE) return endlessAfter(done, closed);
       collapses += 1;
-      if (collapses > MAX_COLLAPSE) return failedAfter(done, "#CYCLE!", CHAIN_REASON);
       open ??= opened();
       open.push(here);
       const inner = walk(here.value, undefined);
