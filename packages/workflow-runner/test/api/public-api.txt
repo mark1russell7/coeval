@@ -24,6 +24,8 @@ type BlobSweepOptions: build/index.d.ts#BlobSweepOptions
 type BlobSweepOutcome: build/index.d.ts#BlobSweepOutcome
 type BlobSweepReport: build/index.d.ts#BlobSweepReport
 type BlobSweepState: build/index.d.ts#BlobSweepState
+type CallTrace: build/engine.chunk.d.ts#CallTrace
+type CallTraces: build/engine.chunk.d.ts#CallTraces
 type CloseOptions: build/engine.chunk.d.ts#CloseOptions
 type CloseReport: build/engine.chunk.d.ts#CloseReport
 type EndEntry: build/record.chunk.d.ts#EndEntry
@@ -160,6 +162,15 @@ export interface AccessRequest {
   readonly from: string;
   readonly access: "read" | "write";
   readonly target: string;
+}
+
+### build/engine.chunk.d.ts#CallTrace
+export type CallTrace = "junction" | "parent";
+
+### build/engine.chunk.d.ts#CallTraces
+export interface CallTraces {
+  readonly call?: CallTrace;
+  readonly start?: CallTrace;
 }
 
 ### build/engine.chunk.d.ts#CloseOptions
@@ -324,6 +335,7 @@ export interface RunnerOptions {
   readonly procedures: Readonly<Record<string, RunnerProcedure>>;
   readonly call: (call: ProcedureCall) => Promise<unknown>;
   readonly workflow?: (call: ProcedureCall) => WorkflowOfCall | undefined | Promise<WorkflowOfCall | undefined>;
+  readonly callTraces?: CallTraces;
   readonly access: (request: AccessRequest) => AccessAnswer | Promise<AccessAnswer>;
   readonly redact: (value: unknown) => unknown;
   readonly store: RunStore;
@@ -414,6 +426,7 @@ export declare const WORKFLOW_SPANS: {
   readonly step: "workflow.step";
   readonly settle: "workflow.settle";
   readonly close: "workflow.close";
+  readonly launch: "workflow.launch";
 };
 
 ### build/engine.chunk.d.ts#WorkflowOfCall

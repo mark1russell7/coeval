@@ -2,6 +2,7 @@ import { transitionOn } from "@mark1russell7/algebra";
 import type { Clock } from "@mark1russell7/algebra/clock";
 import { readRecord } from "@mark1russell7/optional/read";
 import { diagnostics } from "@mark1russell7/otel-ts/log";
+import type { Junction } from "@mark1russell7/otel-ts/spans";
 import { type Cap, type Effect, type Machine, Failure, context, isEnvelope, isRecord, run } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { backoffDelay } from "@mark1russell7/service/backoff";
@@ -13,7 +14,7 @@ import { type RunDoubt, doubtsOf, reopening } from "./doubt.ts";
 import { type ReconcileMoment, observeReconcile } from "./doubt-telemetry.ts";
 import { observeLease } from "./lease-telemetry.ts";
 import { type EndEntry, type Outcome, type RefusalCode, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, RunMoved, RunnerClosed, endOf, isReopen } from "./record.ts";
-import { type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, closeSpan, inSpan, isError, jobSpan, runSpan, settleSpan, stepSpan } from "./telemetry.ts";
+import { type CallTraces, type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, closeSpan, inSpan, isError, jobSpan, launchSpan, runSpan, settleSpan, stepSpan } from "./telemetry.ts";
 
 /** The facts of one procedure for the runner: the facts of the check, and the removal of a second call. */
 export interface RunnerProcedure extends ProcedureInfo {
@@ -242,6 +243,12 @@ export interface RunnerOptions {
    * step can have the mode `start`.
    */
   readonly workflow?: (call: ProcedureCall) => WorkflowOfCall | undefined | Promise<WorkflowOfCall | undefined>;
+  /**
+   * The place in the traces of a run that the runner starts through the port `workflow`, for each mode of the step. The default is
+   * `junction` for the two modes: a called run can take hours, and it can be of another workspace. Thus it has a trace of its own,
+   * with links to the trace of the step in the two directions.
+   */
+  readonly callTraces?: CallTraces;
   /** The grant check. A throw is a refusal. */
   readonly access: (request: AccessRequest) => AccessAnswer | Promise<AccessAnswer>;
   /**
@@ -952,9 +959,9 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
 
   /**
    * This function writes the first entry of a run that has no record. It gives the run id, and the open span of a new run.
-   * The resume that gets the span ends it. A run with a record gets no span here.
+   * The resume that gets the span ends it. A run with a record gets no span here. `called` is the mode of the step that calls the run.
    */
-  async function record(request: StartRequest): Promise<{ readonly run: string; readonly span?: WorkflowSpan }> {
+  async function record(request: StartRequest, called?: "call" | "start"): Promise<{ readonly run: string; readonly span?: WorkflowSpan }> {
     // The caller is the parent of the run, so the read comes before the first wait.
     const caller = activeContext();
     const id = runIdOf(request);
@@ -971,16 +978,22 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
       time: wall(),
       ...(request.document === undefined ? {} : { document: request.document }),
     };
-    const span = runSpan(facts, valueOf(request.doc)["name"], caller, false, options.redact);
-    const start: RunEntry & { readonly type: "start" } = { ...facts, ...(span.traceparent === undefined ? {} : { traceparent: span.traceparent }) };
+    const opened: { span?: WorkflowSpan } = {};
+    // Not an async function: each async layer delays the work of a run against its timers.
+    const begin = (junction?: Junction): Promise<void> => {
+      const span = runSpan(facts, valueOf(request.doc)["name"], caller, false, options.redact, junction);
+      opened.span = span;
+      return appendSure(id, 0, { ...facts, ...(span.traceparent === undefined ? {} : { traceparent: span.traceparent }) });
+    };
     try {
-      await appendSure(id, 0, start);
+      if (called === undefined || options.callTraces?.[called] === "parent") await begin();
+      else await launchSpan(id, called, caller, begin);
     } catch (error) {
-      span.fail(error);
+      opened.span?.fail(error);
       throw error;
     }
-    started.set(request.owner, [...(started.get(request.owner) ?? []), { run: id, time: start.time, document: start.document ?? start.docHash }]);
-    return { run: id, span };
+    started.set(request.owner, [...(started.get(request.owner) ?? []), { run: id, time: facts.time, document: facts.document ?? facts.docHash }]);
+    return { run: id, ...opened };
   }
 
   /** This function tells if the runner itself starts the workflow of a procedure. The record names the run, thus a second call gives the same run. */
@@ -2495,7 +2508,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         id = run;
         call.signal.throwIfAborted();
         try {
-          const { run: made, span } = await record(request);
+          const { run: made, span } = await record(request, mode);
           // The span of a new run ends with this resume. The wait below finds the same promise.
           if (span !== undefined) resume(made, true, span).catch(() => undefined);
         } catch (error) {
