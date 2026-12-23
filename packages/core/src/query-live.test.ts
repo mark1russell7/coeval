@@ -74,10 +74,11 @@ const changeArb: fc.Arbitrary<QueryRowChange> = fc.record({ table: fc.constantFr
 const batchesArb = fc.array(fc.array(changeArb, { minLength: 1, maxLength: 4 }), { minLength: 1, maxLength: 8 });
 
 describe.each(SEEDS)("a live query, seed %i", (seed) => {
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns: number): void => fc.assert(property, { seed, numRuns: scaled(numRuns) });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns: number, part = 0): void => fc.assert(property, { seed: (seed + part) | 0, numRuns: scaled(numRuns) });
+  const seen = { incremental: 0, full: 0, stopped: 0 };
 
-  it("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change, and its patches rebuild it", () => {
-    const seen = { incremental: 0, full: 0, stopped: 0 };
+  // The 500 sequences are in parts of a fixed size, so no part comes near its timeout on a slow runner (D96).
+  it.each([1, 2, 3, 4])("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change, and its patches rebuild it: part %i of 4", (part) => {
     holds(
       fc.property(documentArb(), tablesArb(), batchesArb, fc.boolean(), fc.option(fc.integer({ min: 4, max: 20 }), { nil: undefined, freq: 2 }), (query, first, batches, byId, rows) => {
         onlyGood(query);
@@ -98,8 +99,12 @@ describe.each(SEEDS)("a live query, seed %i", (seed) => {
         // A new query over the last tables has the same rows: the state has no trace of the path.
         expect(started(query, tables, options).result()).toEqual(live.result());
       }),
-      500,
+      125,
+      part - 1,
     );
+  });
+
+  it("[QUERY.LIVE-SAME] the four parts reach each mode", () => {
     // The property is empty if the documents never reach a mode.
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(floorOf(40));
   });
