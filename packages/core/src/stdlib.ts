@@ -467,9 +467,10 @@ interface NodeState extends LoopNode {
    * This function gives an attribute through its ladder (TREE.LADDER).
    *
    * @param key - The name of the attribute.
+   * @param walked - `true` when the walk of the demands ahead already counts this demand (TREE.LONG-CHAIN).
    * @returns The result, or `undefined` when no rung answers.
    */
-  read(key: string): Result | undefined;
+  read(key: string, walked?: boolean): Result | undefined;
   /**
    * This function evaluates an equation of the kind of the node, with the node as `self` and no capabilities. Its
    * reads go in the list of the evaluation that made the node (READS.EQUATION).
@@ -1333,6 +1334,23 @@ function aheadOf(ahead: Ahead, n: LoopNode, cells: Map<string, Cell>, key: strin
 }
 
 /**
+ * This function gives the part of a node with a key. The functions of a node call it, and they give no callback to a
+ * search of the list. V8 makes a context at each call of a function that has a callback with one of its variables.
+ */
+function partAt(parts: readonly Part[], key: string): Part | undefined {
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index] as Part;
+    if (part.key === key) return part;
+  }
+  return undefined;
+}
+
+/** This function reads an attribute in the walk of the demands ahead. The callbacks stay out of the code of each read. */
+function readAhead(ahead: Ahead, n: NodeState, key: string): Result | undefined {
+  return aheadOf(ahead, n, n.cells, key, () => n.read(key, true), () => n.read(key));
+}
+
+/**
  * This function evaluates a tree a second time, after an overflow of the stack (TREE.LONG-CHAIN). A chain of demands
  * stops at the limit of the level, and the walk demands its last attribute with an empty chain. The memo then has the
  * value of that attribute, and the walk demands the start of the chain again. The walk keeps its own stack.
@@ -1493,7 +1511,7 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
 
   /** This function visits the rungs of the ladder of an attribute in their order, until one answers. */
   const climb = (key: string): { readonly result: Result; readonly by: AttributeRung } | undefined => {
-    const part = parts.find((item) => item.key === key);
+    const part = partAt(parts, key);
     if (part !== undefined) return { result: part.evaluate({ ...context, self: node }), by: "own" };
     const equation = entryOf(tree?.equations, key);
     if (equation !== undefined) return { result: state.equation(equation, NO_NAMES), by: "kind" };
@@ -1524,7 +1542,7 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
       : (key: string): Result | undefined => {
           const text = attributeText(key, type, place);
           if (marks.has(key)) return busyAt(state, key);
-          if (tree === undefined && up?.tree === undefined && !parts.some((item) => item.key === key)) return undefined;
+          if (tree === undefined && up?.tree === undefined && partAt(parts, key) === undefined) return undefined;
           // Outside a fixed point, a plain attribute of a node with a circular attribute also takes the cell of the host.
           if (build.flow.point !== undefined || (circular && circularRule(tree, key) !== undefined)) return circularRead(state, key);
           marks.set(key, BUSY);
@@ -1553,18 +1571,13 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
           return answer.result;
         };
 
-  const read = (key: string): Result | undefined => {
+  const read = (key: string, walked = false): Result | undefined => {
     if (through !== undefined) return through(key);
     const cell = cells.get(key);
     if (cell !== undefined) return cell.busy ? busyAt(state, key) : cell.result;
     // A node without a contract has only its parts, as before D42. Thus a missing part needs no cell.
-    if (tree === undefined && up?.tree === undefined && !parts.some((item) => item.key === key)) return undefined;
-    const { ahead } = build;
-    return ahead === undefined || build.flow.point !== undefined ? demand(key) : aheadOf(ahead, state, cells, key, () => demand(key), () => read(key));
-  };
-
-  /** This function evaluates an attribute that the memo does not have. */
-  const demand = (key: string): Result | undefined => {
+    if (tree === undefined && up?.tree === undefined && partAt(parts, key) === undefined) return undefined;
+    if (build.ahead !== undefined && !walked && build.flow.point === undefined) return readAhead(build.ahead, state, key);
     // A circular attribute and each demand in an open fixed point take the code of D113 (TREE.CIRCULAR).
     if (circular || build.flow.point !== undefined) return circularRead(state, key);
     cells.set(key, BUSY);
@@ -1640,7 +1653,7 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
     },
     has(key: Key): boolean {
       // DEREF.HOST-UNDEFINED: an attribute with the value undefined is a field, not a missing step.
-      if (key === "parent" || key === "type" || parts.some((part) => part.key === String(key))) return true;
+      if (key === "parent" || key === "type" || partAt(parts, String(key)) !== undefined) return true;
       const cell = cells.get(String(key));
       return cell !== undefined && !cell.busy && cell.result !== undefined;
     },
@@ -1696,18 +1709,23 @@ function treeNode(input: EvalInput, host: AttributeCell | undefined): Result {
   const found = input.resolve(SELF_PATH, NO_HOPS);
   const outer = found.ok ? found.thing : undefined;
   const above = stateOf(outer);
-  const around = above?.build.open === true ? above.build : undefined;
-  const flow = around === undefined ? flowOf(rootRuntime(runtime)) : around.flow;
+  if (above?.build.open === true) {
+    const { build } = above;
+    // With the cells of a host, the key of a node holds its scope (D115). Without them, the place of the plan serves.
+    const cell = build.plain ? undefined : host;
+    return ok(treeThing(input, cell === undefined ? input.place : cellPlace(input.place, above), build, outer, cell));
+  }
+  return treeRoot(input, runtime, outer, above, host);
+}
+
+/** This function evaluates the root of a new tree, and gives the JSON of the tree. */
+function treeRoot(input: EvalInput, runtime: Runtime | undefined, outer: Thing | undefined, above: NodeState | undefined, host: AttributeCell | undefined): Result {
+  const flow = flowOf(rootRuntime(runtime));
   // A new tree in the fixed point of another evaluation can read an approximation. A cell of the host cannot keep it.
-  const plain = around === undefined ? openPoints > 0 && flow.point === undefined : around.plain;
+  const plain = openPoints > 0 && flow.point === undefined;
   const cell = plain ? undefined : host;
-  // With the cells of a host, the key of a node holds its scope (D115). Without them, the place of the plan serves.
   const place = cell === undefined ? input.place : cellPlace(input.place, above);
-  if (around !== undefined) return ok(treeThing(input, place, around, outer, cell));
-  // With the cells of a host, a kept value can hold a node of an earlier evaluation. Thus that node stays in the tree.
-  const build: TreeBuild = cell === undefined ? { open: true, ahead: undefined, flow, plain } : keptAt(buildsByPlace, place, () => ({ open: true, ahead: undefined, flow, plain }));
-  build.open = true;
-  build.flow = flow;
+  const build = cell === undefined ? newBuild(flow, plain) : keptBuild(place, flow, plain);
   const overflows = overflowCount();
   const effects = effectCount(runtime);
   const depth = demands.length;
@@ -1716,15 +1734,42 @@ function treeNode(input: EvalInput, host: AttributeCell | undefined): Result {
   try {
     result = jsonOf(treeThing(input, place, build, outer, cell));
   } catch (error) {
-    if (!isStackOverflow(error)) throw error;
-    failure = error;
+    failure = overflowIn(error);
   } finally {
     build.open = false;
   }
   if (result !== undefined && overflowCount() === overflows) return result;
-  const second = cell !== undefined || effectCount(runtime) !== effects ? undefined : longChain(input, place, { open: true, ahead: undefined, flow, plain }, outer, depth);
+  // A tree with the cells of a host, and a tree with an effect, get no second evaluation (TREE.LONG-CHAIN).
+  const once = cell !== undefined || effectCount(runtime) !== effects;
+  return afterOverflow(once ? undefined : longChain(input, place, newBuild(flow, plain), outer, depth), result, failure);
+}
+
+/** This function gives an overflow of the stack back, and it throws each other exception again. */
+function overflowIn(error: unknown): unknown {
+  if (!isStackOverflow(error)) throw error;
+  return error;
+}
+
+/** This function gives a new open tree of an evaluation. */
+function newBuild(flow: Flow, plain: boolean): TreeBuild {
+  return { open: true, ahead: undefined, flow, plain };
+}
+
+/**
+ * This function opens the tree of a place with the cells of a host. A kept value can hold a node of an earlier
+ * evaluation, thus that node stays in the tree.
+ */
+function keptBuild(place: readonly Key[], flow: Flow, plain: boolean): TreeBuild {
+  const build = keptAt(buildsByPlace, place, () => newBuild(flow, plain));
+  build.open = true;
+  build.flow = flow;
+  return build;
+}
+
+/** This function gives the value of the second evaluation of a tree, else the outcome of the first one. */
+function afterOverflow(second: Result | undefined, first: Result | undefined, failure: unknown): Result {
   // The count of the overflows stays. A schedule can keep a `#DEPTH!` of the first time, thus it must see the overflow (SCHED.DEEP-CYCLE).
-  if (second !== undefined) return second;
+  const result = second ?? first;
   if (result === undefined) throw failure;
   return result;
 }
