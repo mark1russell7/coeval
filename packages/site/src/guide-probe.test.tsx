@@ -57,6 +57,7 @@ describe("the probe of the guide", () => {
       [createElement("astro-island", null, <Broken />), "Broken: each of its buttons works"],
       [createElement("astro-island", null, <figure aria-label="B"><button type="button" /></figure>), "B: each control has a name"],
       [createElement("astro-island", null, <figure aria-label="C"><button type="button">x<span tabIndex={0} /></button></figure>), "C: no control is in a button"],
+      [createElement("astro-island", null, <figure aria-label="D"><div role="treeitem" aria-selected={false}><div role="group">a part</div></div></figure>), "D: each control has a name"],
     ];
     const page = render(<i />);
     for (const [figure, name] of cases) {

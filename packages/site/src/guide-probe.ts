@@ -22,6 +22,13 @@ const CONTROLS = 'button, input, select, textarea, [role="button"], [role="tree"
 /** This function gives the start of the HTML of an element, for the detail of a check. */
 const short = (element: Element | undefined): string => element?.outerHTML.slice(0, 160) ?? "";
 
+/** This function gives the text of a card of a tree, without the text of its parts. */
+const cardText = (card: Element): string => {
+  const own = card.cloneNode(true) as Element;
+  for (const parts of own.querySelectorAll('[role="group"]')) parts.remove();
+  return own.textContent;
+};
+
 /** This function gives the name of a control, as a screen reader finds it. */
 const nameOf = (control: Element): string =>
   [
@@ -29,7 +36,7 @@ const nameOf = (control: Element): string =>
     ...(control.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => (id === "" ? "" : document.getElementById(id)?.textContent)),
     control.closest("label")?.textContent,
     control.id === "" ? "" : document.querySelector(`label[for="${CSS.escape(control.id)}"]`)?.textContent,
-    control.matches('button, [role="button"]') ? control.textContent : "",
+    control.matches('button, [role="button"]') ? control.textContent : control.matches('[role="treeitem"]') ? cardText(control) : "",
   ]
     .join(" ")
     .trim();

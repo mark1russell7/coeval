@@ -27,6 +27,21 @@ describe("the tree of the cards", () => {
     }
   });
 
+  it("names each card by the text that it shows, without the text of its parts", () => {
+    const page = render(<Explorer doc={{ type: "seq", value: [{ type: "number", value: 5, name: "a" }, DOC] }} label="Test" />);
+    const nameOf = (path: string): string => {
+      const card = page.one(`[data-path='${path}']`);
+      expect(card.hasAttribute("aria-label")).toBe(false);
+      const own = card.cloneNode(true) as HTMLElement;
+      for (const hidden of own.querySelectorAll('[role="group"], [aria-hidden="true"]')) hidden.remove();
+      return own.textContent.replace(/\s+/g, " ").trim();
+    };
+    expect(nameOf('["0"]')).toBe("number name a 5 5");
+    expect(nameOf('["1"]')).toBe("if 3");
+    expect(nameOf('["1","then","1"]')).toBe("number 2 2");
+    expect(nameOf('["1","else"]')).toBe("text “no” not evaluated");
+  });
+
   it("moves the focus with the arrow keys, Home and End", () => {
     const page = render(<Explorer doc={DOC} label="Test" />);
     act(() => page.one('[role="treeitem"]').focus());
