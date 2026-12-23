@@ -530,7 +530,7 @@ Each change between names and ids makes one span and one point of the histogram 
 | `QueryField`, `QUERY_COLUMN_TYPES` | A field of a table, and the types that a query can read. A field of another type is not a column |
 | `FilterLanguage`, `FILTER_OPERATORS`, `FILTER_POLICY` | The filter language as an input, and the operators that a query uses |
 | `evaluateQuery`, `QueryTableData`, `QueryLimits`, `QueryResult` | The evaluator, its rows, its limits on rows and time, and its result |
-| `liveQuery`, `LiveQuery`, `IncrementalRowChange`, `LiveChange` | A query that keeps its result while the rows change, and the changes that it takes and gives |
+| `liveQuery`, `LiveQuery`, `QueryRowChange`, `LiveChange` | A query that keeps its result while the rows change, and the changes that it takes and gives |
 | `applyLivePatch`, `crossingsOf` | A list of shown rows after a change, and the rows that enter and leave it |
 | `parseSql`, `printSql`, `parsePipeline`, `printPipeline` | The text forms |
 | `problemsInText`, `QueryTextProblem`, `TextPlace` | The place in a text of each problem of its document |
