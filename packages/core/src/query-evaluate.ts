@@ -16,6 +16,8 @@
  *   Thus an inner join drops the row, and a left join keeps it with no values in the new columns.
  * - An operation on a cell with no value gives no value. A division by 0 and a result that is not a finite number also give no value.
  *   A division of two whole numbers keeps its fraction.
+ * - `bucket` is `floor(x / width) * width`. For a whole width, and a number from -2^53 to 2^53, it is the exact start of the bucket, also below 0.
+ *   With a width that has a fraction, for example 0.1, the start has the rounding of a product of two numbers.
  * - A total reads only the cells that have a value. With none, `count` gives 0 and each other total gives no value.
  * - With no `by`, all the rows are one group, also when there is no row.
  * - `median` and `percentile` are the quantiles of the linear method of `@mark1russell7/rigor-statistics`. `median` is the place 50.
@@ -36,6 +38,7 @@ import {
   MAX_QUERY_ROWS,
   ROW_ID_COLUMN,
   tablesOfQuery,
+  type ComputeOperation,
   type FilterLanguage,
   type QueryBody,
   type QueryCell,
@@ -127,12 +130,14 @@ function finite(value: number): number | undefined {
   return Number.isFinite(value) ? value + 0 : undefined;
 }
 
-const OPERATIONS: Readonly<Record<"add" | "subtract" | "multiply" | "divide", (a: number, b: number) => number>> = {
+const OPERATIONS: Readonly<Record<Exclude<ComputeOperation, "concat">, (a: number, b: number) => number>> = {
   add: (a, b) => a + b,
   subtract: (a, b) => a - b,
   multiply: (a, b) => a * b,
   // A division by 0 gives an infinity or NaN, and finite() makes it no value.
   divide: (a, b) => a / b,
+  // The steps are those of the SQL text, so each evaluator rounds in the same way. floor() goes down, also below 0.
+  bucket: (a, width) => Math.floor(a / width) * width,
 };
 
 /** This function gives the value of an expression for one row. */

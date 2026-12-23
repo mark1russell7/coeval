@@ -25,6 +25,7 @@
  * - `$unionWith` is a `union-all` of `sets`. It comes after the `$project` of the first query, and its pipeline has a `$project` with the same
  *   fields. `$sort` and `$limit` then come after it.
  * - `$median` and `$percentile` of `$group` are the totals `median` and `percentile`.
+ * - The operation `bucket` with the width 10 is `{ $multiply: [{ $floor: { $divide: ["$x", 10] } }, 10] }`. The parser refuses `$floor` in another form.
  *
  * The form has no `distinct`, no `right` or `full` join, and no `union`, `intersect` or `except`. `printPipeline` refuses a document with one.
  *
@@ -63,14 +64,14 @@ import {
 import { readPipeline, type PipelineField, type PipelineNode, type PipelineObject, type PipelineText } from "./query-pipeline-syntax.ts";
 import { columnsOf, FreshNames, MAX_TEXT_PARTS, parseText, sameExpression, TextFault, unsupported, type Marks, type ParsedQueryText, type Span } from "./query-text.ts";
 
-const OPERATIONS: Readonly<Record<ComputeOperation, string>> = { add: "$add", subtract: "$subtract", multiply: "$multiply", divide: "$divide", concat: "$concat" };
+const OPERATIONS: Readonly<Record<Exclude<ComputeOperation, "bucket">, string>> = { add: "$add", subtract: "$subtract", multiply: "$multiply", divide: "$divide", concat: "$concat" };
 const TOTALS: Readonly<Record<Exclude<TotalFunction, "count" | "median" | "percentile">, string>> = { sum: "$sum", min: "$min", max: "$max", mean: "$avg" };
 
 // =============================================================================
 // The parser
 // =============================================================================
 
-const OPERATION_OF: ReadonlyMap<string, ComputeOperation> = /* @__PURE__ */ (() => new Map(Object.entries(OPERATIONS).map(([op, name]) => [name, op as ComputeOperation])))();
+const OPERATION_OF: ReadonlyMap<string, keyof typeof OPERATIONS> = /* @__PURE__ */ (() => new Map(Object.entries(OPERATIONS).map(([op, name]) => [name, op as keyof typeof OPERATIONS])))();
 const TOTAL_OF: ReadonlyMap<string, TotalFunction> = /* @__PURE__ */ (() => new Map(Object.entries(TOTALS).map(([fn, name]) => [name, fn as TotalFunction])))();
 
 /**
@@ -123,6 +124,21 @@ function oneField(node: PipelineNode, what: string): PipelineField {
   const { fields } = objectOf(node, what);
   if (fields.length !== 1) throw new TextFault(fields[1]?.at ?? node, `${what} needs one field, not ${fields.length}.`);
   return fields[0]!;
+}
+
+/** This function gives the one value of an object with one field `key`. Another node gives undefined. */
+const valueAt = (node: PipelineNode | undefined, key: string): PipelineNode | undefined => (node?.kind === "object" && node.fields.length === 1 && node.fields[0]!.key === key ? node.fields[0]!.value : undefined);
+
+/** This function gives the number and the width of a bucket: the values `[{ $floor: { $divide: [x, 10] } }, 10]` of `$multiply`. Other values give undefined. */
+function bucketOf(items: readonly PipelineNode[]): readonly [number: PipelineNode, width: PipelineNode] | undefined {
+  const [first, width] = items;
+  if (items.length !== 2 || width?.kind !== "value" || typeof width.value !== "number" || width.value <= 0) return undefined;
+  const floor = valueAt(first, "$floor");
+  // MongoDB takes the one value of $floor with a list around it too.
+  const quotient = valueAt(floor?.kind === "list" && floor.items.length === 1 ? floor.items[0] : floor, "$divide");
+  if (quotient?.kind !== "list" || quotient.items.length !== 2) return undefined;
+  const [number, divisor] = quotient.items;
+  return divisor!.kind === "value" && divisor!.value === width.value ? [number!, width] : undefined;
 }
 
 /** This function gives the path of a field text, for example `o.part` of `"$o.part"`. Each other value gives undefined. */
@@ -391,9 +407,15 @@ class PipelineMeaning {
       if (value.kind !== "value" || value.value === null) throw unsupported(value, `$literal with ${kindOf(value)}`, "Give a text, a number, true or false.");
       return marks.set({ value: value.value }, { value });
     }
+    if (key === "$floor") throw unsupported(at, "$floor in another form than a bucket", 'Write { $multiply: [{ $floor: { $divide: ["$x", 10] } }, 10] }, with one number above 0 at the two places.');
     const op = OPERATION_OF.get(key);
     if (op === undefined) throw unsupported(at, TOTAL_OF.has(key) ? `${key} out of $group` : key, `Use one of: ${[...OPERATION_OF.keys()].join(", ")}.`);
     if (value.kind !== "list") throw new TextFault(value, `${key} needs a list of values, not ${kindOf(value)}.`);
+    const bucketed = op === "multiply" ? bucketOf(value.items) : undefined;
+    if (bucketed !== undefined) {
+      const [number, width] = bucketed;
+      return marks.set({ op: "bucket", args: marks.set([this.expression(number), this.expression(width)], { 0: number, 1: width }) }, { op: at, args: value });
+    }
     const two = op === "subtract" || op === "divide";
     if (two && value.items.length !== 2) throw new TextFault(value, `${key} needs two values, not ${value.items.length}.`);
     const args = marks.set(value.items.map((item) => this.expression(item)), Object.fromEntries(value.items.map((item, i) => [String(i), item])));
@@ -698,6 +720,7 @@ function expressionOf(value: QueryExpression, paths: Paths): unknown {
   if ("column" in value) return `$${paths.get(value.column) ?? value.column}`;
   if ("value" in value) return typeof value.value === "string" && value.value.startsWith("$") ? { $literal: value.value } : value.value;
   const args = value.args.map((arg) => expressionOf(arg, paths));
+  if (value.op === "bucket") return { $multiply: [{ $floor: { $divide: args } }, args[1]] };
   const name = OPERATIONS[value.op];
   return value.op === "subtract" || value.op === "divide" ? args.reduce((a, b) => ({ [name]: [a, b] })) : { [name]: args };
 }

@@ -3320,7 +3320,7 @@ declare function random(seed: number): Random;
 declare function typesOf(world: World): readonly (readonly Key[])[];
 
 ### build/query.d.ts#COMPUTE_OPERATIONS
-export declare const COMPUTE_OPERATIONS: readonly ["add", "subtract", "multiply", "divide", "concat"];
+export declare const COMPUTE_OPERATIONS: readonly ["add", "subtract", "multiply", "divide", "concat", "bucket"];
 
 ### build/query.d.ts#CheckedCypher
 type CheckedCypher = {

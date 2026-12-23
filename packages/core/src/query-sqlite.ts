@@ -27,6 +27,7 @@
  * - Each condition of a filter is 0 or 1, and not `NULL`. Thus `$not` and `$nor` keep the rules of the filter language: a cell with no value passes `$ne`, and fails `$gt`.
  * - A total with no `by` gives one row, also with no row. `count` of no cell is 0, and each other total of no cell is `NULL`.
  * - A `right` or `full` join needs SQLite 3.39 or newer.
+ * - `bucket` needs a SQLite with its mathematical functions, because it uses `FLOOR`. The SQLite of Node.js has them.
  *
  * These parts differ by design. A test shows each one:
  *
@@ -126,7 +127,7 @@ export function readSqliteRows(columns: readonly QueryColumn[], rows: readonly (
 const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
 /** The signs of the operations on numbers. */
-const SIGNS: Readonly<Record<Exclude<ComputeOperation, "concat">, string>> = { add: "+", subtract: "-", multiply: "*", divide: "/" };
+const SIGNS: Readonly<Record<Exclude<ComputeOperation, "concat" | "bucket">, string>> = { add: "+", subtract: "-", multiply: "*", divide: "/" };
 
 /** The signs of the order operators of a filter. */
 const ORDER_SIGNS: Readonly<Record<string, string>> = { $gt: ">", $gte: ">=", $lt: "<", $lte: "<=" };
@@ -194,6 +195,8 @@ class SqliteCompile {
     const { op } = value;
     if (op === "concat") return `(${value.args.map((arg) => this.expression(arg, scope)).join(" || ")})`;
     const real = value.args.map((arg) => `CAST(${this.expression(arg, scope)} AS REAL)`);
+    // The text has the width two times, so its value is a parameter two times.
+    if (op === "bucket") return finite(`(FLOOR(${real.join(" / ")}) * CAST(${this.expression(value.args[1]!, scope)} AS REAL))`);
     return finite(real.reduce((left, right) => `(${left} ${SIGNS[op]} ${right})`));
   }
 

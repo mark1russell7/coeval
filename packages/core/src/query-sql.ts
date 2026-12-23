@@ -25,6 +25,9 @@
  *
  * A division of `query/1` keeps its fraction, and SQL drops the fraction of two whole numbers. Thus the printer writes `a * 1.0 / b`, and the parser reads it as `a / b`.
  *
+ * SQL has no function for `bucket`. Thus the printer writes `FLOOR(a * 1.0 / 10) * 10`, and the parser reads this text and `FLOOR(a / 10) * 10` as a bucket with the width 10.
+ * The two numbers are equal. The parser refuses `FLOOR` in another form. Some databases do not have `FLOOR`, for example a SQLite with no mathematical functions.
+ *
  * The cells with no value follow SQL, and a filter of `query/1` follows MongoDB. Thus the two spell some conditions in different ways:
  *
  * | SQL | The filter | A cell with no value |
@@ -372,6 +375,8 @@ class SqlMeaning {
         const args = this.marks.set(node.args.map((arg) => this.argument(arg, reader, self)), Object.fromEntries(node.args.map((arg, i) => [String(i), arg])));
         return this.marks.set({ op: node.op, args }, { args: node });
       }
+      case "floor":
+        throw unsupported(node, "FLOOR in another form than a bucket", "Write FLOOR(x / 10) * 10, with one number above 0 at the two places.");
       case "null":
         throw unsupported(node, "NULL as a value", "Use IS NULL in a condition.");
       default:
@@ -600,6 +605,8 @@ const MATH: Readonly<Record<ComputeOperation, { readonly mark: string; readonly 
   subtract: { mark: "-", level: 1 },
   multiply: { mark: "*", level: 2 },
   divide: { mark: "/", level: 2 },
+  // The text of a bucket is a FLOOR times its width.
+  bucket: { mark: "*", level: 2 },
 };
 const SIGNS: Readonly<Record<string, string>> = { $gt: ">", $gte: ">=", $lt: "<", $lte: "<=" };
 
@@ -647,6 +654,10 @@ function valueText(value: QueryExpression, names: ValueTexts): ValueText {
   if ("column" in value) return namedText(value.column, names);
   if ("value" in value) return { text: cellText(value.value), fixed: value.value };
   const { op } = value;
+  if (op === "bucket") {
+    const { text, total } = valueText({ op: "divide", args: value.args }, names);
+    return { text: short(`FLOOR(${text}) * ${valueText(value.args[1]!, names).text}`), op, total };
+  }
   const { mark, level } = MATH[op];
   const args = value.args.map((arg) => valueText(arg, names));
   const texts = args.map(({ text, op: inner }, i) => {

@@ -52,6 +52,11 @@
  * - The checks refuse a `ref` column with the `_id` of another table, and a `ref` column whose field has no `table`.
  * - `linksOfQuery` gives the links of the tables of a query, and `joinOfLink` gives the join that follows one link. A form offers the columns of the linked tables with them.
  *
+ * A bucket of a number, for example of a time:
+ * - The operation `bucket` gives the start of the bucket of a number. For a count by hour, compute `{ "op": "bucket", "args": [{ "column": "o.at" }, { "value": 3600000 }] }`, and put its column in `by`.
+ * - The buckets start at 0. For a time in milliseconds since 1970 (UTC), a bucket of 86400000 is a day in UTC.
+ * - A day of another time zone is not a bucket, because some of its days have 23 or 25 hours. The source gives such a day as a column of the type `date`.
+ *
  * The rules of the values:
  * - A filter is a selector of a filter language, which the caller gives as a `FilterLanguage`. It uses the operators of `FILTER_OPERATORS`.
  * - A cell with no value is not equal to a value. In a filter, `null` agrees with a cell that has no value.
@@ -94,8 +99,11 @@ export const TOTAL_FUNCTIONS = ["count", "sum", "min", "max", "mean", "median", 
 /** One total of a group. */
 export type TotalFunction = (typeof TOTAL_FUNCTIONS)[number];
 
-/** The operations of a computed column. `concat` joins texts, and the others calculate with numbers from left to right. */
-export const COMPUTE_OPERATIONS = ["add", "subtract", "multiply", "divide", "concat"] as const;
+/**
+ * The operations of a computed column. `concat` joins texts, and the others calculate with numbers from left to right.
+ * `bucket` has two values, a number and a fixed width above 0. It gives the largest multiple of the width that is not above the number.
+ */
+export const COMPUTE_OPERATIONS = ["add", "subtract", "multiply", "divide", "concat", "bucket"] as const;
 
 /** One operation of a computed column. */
 export type ComputeOperation = (typeof COMPUTE_OPERATIONS)[number];
@@ -519,7 +527,13 @@ class QueryCheck {
       return undefined;
     }
     const numbers = value.op !== "concat";
+    const bucket = value.op === "bucket";
+    if (bucket && value.args.length !== 2) this.report([...path, "args"], `"bucket" needs two values, a number and its width, not ${value.args.length}.`);
     for (const [i, arg] of value.args.entries()) {
+      if (bucket && i > 0) {
+        if (i === 1 && !("value" in arg && isCellOf("number", arg.value) && (arg.value as number) > 0)) this.report([...path, "args", i], 'the width of "bucket" is a fixed number above 0, for example { "value": 3600000 }.');
+        continue;
+      }
       const type = this.expression(scope, arg, [...path, "args", i]);
       if (type === undefined) continue;
       if (numbers && type !== "number") this.report([...path, "args", i], `"${value.op}" needs numbers, and this value is of the type ${type}.`);
