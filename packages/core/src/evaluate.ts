@@ -3028,16 +3028,29 @@ export function totalCode(code: Code): Code {
 /**
  * This function gives the code of a document: the code of its evaluator, with the place of each error and of each
  * exception. The code gets the context that its grant permits, thus a compiled parent cannot widen it (CAP.NARROW-CODE).
+ *
+ * Each document of a plan calls `placedCall`. The first optimizing compiler of V8 puts a function into its caller only
+ * below 100 bytes of bytecode. Thus the rare paths are functions of their own. `bench/inline.test.ts` holds the size.
  */
 function placedCode(inner: Code, place: readonly Key[], name: string): Code {
-  return (ctx, rt) => {
+  const placedCall: Code = (ctx, rt) => {
     try {
-      const result = inner(granted(ctx), rt);
-      return result.ok ? result : failedAt(result, rt, place);
+      return settled(inner(granted(ctx), rt), rt, place);
     } catch (error) {
-      return failedAt(thrown(error, `the evaluator ${name}`), rt, place);
+      return threwAt(error, name, rt, place);
     }
   };
+  return placedCall;
+}
+
+/** This function gives a result with a value as it is, and it gives each error its place. */
+function settled(result: Result, rt: Runtime, place: readonly Key[]): Result {
+  return result.ok ? result : failedAt(result, rt, place);
+}
+
+/** This function is the path of `placedCode` for an exception: it changes the exception into an error with its place. */
+function threwAt(error: unknown, name: string, rt: Runtime, place: readonly Key[]): Result {
+  return failedAt(thrown(error, `the evaluator ${name}`), rt, place);
 }
 
 /**

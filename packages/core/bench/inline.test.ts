@@ -18,6 +18,15 @@ const dir = mkdtempSync(join(tmpdir(), "coeval-inline-"));
  */
 const MOST_BYTES = 275;
 
+/** The case that calls the code of an envelope from the evaluation of a plan. */
+const ENVELOPE_CASE = "a reference through an envelope";
+/**
+ * The most bytes of bytecode of `placedCall`, the function that calls the evaluator of each document of a plan. The
+ * first optimizing compiler of V8 (Maglev) puts a function into its caller only when the function has less than 100
+ * bytes. With 120 bytes, `evaluate` called it, and each evaluation of an envelope was slower.
+ */
+const MOST_CALL_BYTES = 99;
+
 /** The case that evaluates a tree and reads its attributes. */
 const TREE_CASE = "the same tree, with a list of reads";
 /**
@@ -58,6 +67,14 @@ describe("the size of the hot functions of a resolution", () => {
     const sizes = sizesOf(bytecodeOf("collapse", CASE));
     expect(sizes).toHaveLength(1);
     expect(sizes[0]).toBeLessThanOrEqual(MOST_BYTES);
+  }, 30000);
+});
+
+describe("the size of the call of an evaluator", () => {
+  it("keeps `placedCall` small enough for the first optimizing compiler of V8 to put it into its caller", () => {
+    const sizes = sizesOf(bytecodeOf("placedCall", ENVELOPE_CASE));
+    expect(sizes).toHaveLength(1);
+    expect(sizes[0]).toBeLessThanOrEqual(MOST_CALL_BYTES);
   }, 30000);
 });
 
