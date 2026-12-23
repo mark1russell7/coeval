@@ -1,5 +1,70 @@
 # @mark1russell7/workflow-github
 
+## 0.1.36
+
+### Patch Changes
+
+- c1a0dd0: The builder offers the values of the other jobs and of the other workflows of the workspace. Each pick shows its edits. The diagram shows the outputs and the routes of their values. The new function `callableEntries` gives the procedures that a workflow can call. The new function `githubOutputChoicesAt` gives the outputs of the other jobs at a key of GitHub (D347).
+- c1a0dd0: A named group of jobs repeats as one unit until a condition (D361). A workflow gets the optional field `groups`, with the jobs and a rule `{ until, passes, every, within, carry }`. Each pass runs each job of the group one time, and the jobs after the group read the last pass. The check gives `group-cycle` when a job outside the group is between two of its jobs. The run graph has the passes of each repeated step and each group. The GitHub mode refuses a group with `github-repeat`.
+  
+  PATCH: an optional field, new exports and optional fields of the graph. Before 1.0.0, a feature is a PATCH.
+- c1a0dd0: The builder edits the loops of a workflow (D254, D361). A step gets a rule with its condition, its limits and the value for the next pass. A part "Loops of jobs" makes a group of jobs that repeats. The editor tells that GitHub Actions has no loop, and a GitHub workflow with the rule shows the error in the editor. The run view shows each pass of a step, of a job and of a group. Each pass has its status, its time and the answer of its condition. The function `refChoices` offers the reads of a pass: `pass.number`, `pass.carry` and `pass.value` with the fields of the output.
+  
+  PATCH: more choices and more parts of the page. No export changes.
+- c1a0dd0: A value of a job with a matrix has the mark "last row" in the tray of a value. A host gives the id of the open workflow with the new prop `workflowId`, and a saved workflow has its own id. The builder does not offer a call of that workflow. It offers no workflow of another workspace, because a host refuses such a call.
+  
+  PATCH: a new optional prop and more parts of the page.
+- c1a0dd0: A schedule trigger starts its runs (D360). The entry `/service` of the runner has `scheduler`: its `tick` offers one run for each due time, and a full queue loses no due time. A second offer of a due time gives the same run id, thus one run. The host gives the cron functions as a port, and `@mark1russell7/algebra/cron` fits it. `@mark1russell7/workflow` has `nextFires` and `schedulesOf`. The builder has the prop `nextFires`: a schedule shows its next starts, or the reason that it has none.
+  
+  PATCH: new exports and one optional prop. Before 1.0.0, a feature is a PATCH.
+- c1a0dd0: The builder has the starters of a workspace (D366). Give the new prop `starters`, a store with `list`, `save` and `remove`. A person saves the open workflow as a starter and selects the values that become blanks. The gallery shows the starters of the workspace before the starters of the builder. A secret stops the save. Each save and each remove gives a span `workflow.builder.starter`.
+  
+  PATCH: a new optional prop and new types.
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+- Updated dependencies [7cd163f]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [c1a0dd0]
+- Updated dependencies [7cd163f]
+  - @mark1russell7/coeval@0.42.0
+  - @mark1russell7/workflow-runner@0.8.0
+  - @mark1russell7/workflow@0.4.5
+
 ## 0.1.35
 
 ### Patch Changes

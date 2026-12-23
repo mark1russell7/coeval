@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package",
   "name": "@mark1russell7/coeval-syntax",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The syntax kit of coeval with no dependencies: a parser and a printer from a syntax profile, and the reader of GitHub expressions.",
   "type": "module",
   "main": "./src/index.ts",
