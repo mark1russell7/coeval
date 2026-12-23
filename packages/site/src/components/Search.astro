@@ -1,0 +1,10 @@
+---
+/**
+ * The search of Starlight, with a button that has its own text as its name. The site config sets this component as the
+ * override of the Starlight search.
+ */
+import Default from "@astrojs/starlight/components/Search.astro";
+import NamedSearch from "./NamedSearch.astro";
+---
+
+<NamedSearch><Default {...Astro.props} /></NamedSearch>

@@ -158,3 +158,15 @@ header.header {
   font-size: var(--text-sm);
   line-height: 1.45;
 }
+
+/* The word of the search button. A narrow button shows only its icon, and the word stays in the button as its name. */
+@media (max-width: 49.99rem) {
+  .ce-search-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
