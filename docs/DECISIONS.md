@@ -9012,6 +9012,14 @@ Thus the counters cost a host with one formula approximately 18 % after the chan
 
 **The faults that it found.** On six pages, a heading skipped a level. The two views of the builder had the role of a tab and the state of a button. Two panels of one page had one name, and a table had an empty head. A quiet card had an opacity of 0.45 to 0.55, thus its text had a contrast below 3. A quiet card is gray, with a dashed border and full colors. Five light colors are darker.
 
+**The names of the controls.** The first run in a browser failed on 43 of 138 views, and 41 of them had one cause. The name of a control did not hold the text on the control, thus a voice command did not find it. The repairs are in the shared parts, and the check has no list of exceptions.
+
+- A card that a reader can select has no fixed name. Its name is the text that it shows: the type, the value and the result. The parts of a card are a group, thus their text is not in the name.
+- A button in a drawing keeps a fixed name, because it says more than the drawing. The name holds the text of the button, in the same order.
+- The search button of Starlight has its own text as its name. `nameSearchButton` changes the HTML at the build, and it stops the build when Starlight changes the button.
+- A hidden copy of a text is a `div` and not a `pre`, because the site gives each `pre` a place in the tab order.
+- `labels.test.tsx` holds these rules on each figure in a DOM with no browser. The rule of `axe-core` needs a layout.
+
 **Alternatives.** A report with no failure: the faults that a local run can find are corrected, thus the gate can fail from the start. A copy of `axe-core` in the public folder of the site: each reader can then load a file that no page uses. The package `@axe-core/playwright`: the site check has its own browser.
 
 **Limits.** A program finds only a part of the faults of accessibility. The contrast of a text above a gradient has no result, and `axe-core` gives it to a person. The pages of the design are not in the site check.
