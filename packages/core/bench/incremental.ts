@@ -14,8 +14,11 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { timeArm } from "@mark1russell7/rigor-bench";
+// These imports do not use `query.ts`. That entry also loads the text forms and SQLite, and the gate does not measure them.
+import type { QueryDocument, QueryResult } from "../src/query-document.ts";
+import { evaluateQuery, type QueryRow, type QueryTableData } from "../src/query-evaluate.ts";
 import { filters } from "../src/query-filters.test-support.ts";
-import { evaluateQuery, startIncremental, type QueryDocument, type QueryResult, type QueryRow, type QueryTableData } from "../src/query.ts";
+import { startIncremental } from "../src/query-incremental.ts";
 import { GATE_ROUNDS, limitGate, type LimitRung } from "./limit-gate.ts";
 import { SAMPLES, TARGET_MS } from "./settings.ts";
 

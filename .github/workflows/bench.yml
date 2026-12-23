@@ -79,9 +79,15 @@ jobs:
         !packages/core/src/query*.ts
         !packages/core/src/reactions*.ts
         !packages/core/src/reactive*.ts
+        packages/core/src/query-document.ts
+        packages/core/src/query-evaluate.ts
+        packages/core/src/query-filters.test-support.ts
+        packages/core/src/query-incremental.ts
+        packages/core/src/query-telemetry.ts
         packages/core/bench/cases.ts
         packages/core/bench/checkpoints.ts
         packages/core/bench/esbuild.ts
+        packages/core/bench/incremental.ts
         packages/core/bench/limit-gate.ts
         packages/core/bench/limits.ts
         packages/core/bench/merge.ts
