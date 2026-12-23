@@ -10,11 +10,14 @@
 name: Measure
 
 on:
-  # Each pull request starts this workflow, so its summary check is always there. Two jobs of the action "changes"
-  # skip the work when the pull request changes no file of a gate (CI.md of the template, "A gate with paths").
-  # The job "core-changes" starts the job "measure". The job "changes" starts the jobs "mode". The job "ladder-changes"
-  # starts the jobs "ladder", because a change of the kernel can change the slope of a walk (D164).
+  # Each pull request starts this workflow, so its summary check is always there. The job "changes" has one filter for
+  # each gate, and a gate with no changed file does not run (CI.md of the template, "A gate with paths").
+  # The filter "core" starts the job "measure", and the filter "mode" starts the jobs "mode". The filter "ladder" starts
+  # the jobs "ladder", because a change of the kernel can change the slope of a walk (D164).
+  # On a draft, each job is skipped and the summary check has another name. Thus "Measure OK" is not there, and no
+  # merge comes before the gates.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -29,104 +32,101 @@ defaults:
     shell: bash
 
 jobs:
+  # The four filters are in one job, because each further job waits in the queue again. The test gate-filter.test.ts
+  # calculates the files that each gate loads, and it compares them with these lists.
   changes:
+    # A draft starts no gate. The type ready_for_review starts them, and each later push starts them again.
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      match: ${{ steps.changes.outputs.match }}
+      mode: ${{ steps.mode.outputs.match }}
+      ladder: ${{ steps.ladder.outputs.match }}
+      plain: ${{ steps.plain.outputs.match }}
+      core: ${{ steps.core.outputs.match }}
     env:
-      GATE_PATHS: |
-        .github/workflows/measure.yml
-        packages/core/bench/ladder.ts
+      # A change of the kernel alone does not start the mode run (D98).
+      MODE_PATHS: |
         packages/core/bench/mode.ts
         packages/core/bench/merge.ts
         packages/core/bench/limits.ts
-        packages/core/bench/limits.json
         packages/core/bench/cases.ts
         packages/core/bench/paths.ts
         packages/core/bench/settings.ts
+        packages/core/bench/checkpoints.ts
+        packages/core/bench/limit-gate.ts
+        packages/core/bench/positions.ts
+        packages/core/bench/regions.ts
+        packages/core/bench/tune.ts
+        packages/core/bench/limits.json
+        .github/workflows/measure.yml
         pnpm-lock.yaml
         packages/core/package.json
         packages/core/tsconfig.json
         pnpm-workspace.yaml
-    steps:
-      - id: changes
-        uses: mark1russell7/template/.github/actions/changes@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
-        with:
-          paths: ${{ env.GATE_PATHS }}
-      # The action reads the files of a pull request from the API, so this step gives its rules a list of files.
-      # A list with no lock file reads false, so each line of the check can fail (K232, D166).
-      - name: The filter on fixtures (K232, D166)
-        run: |
-          rules=("${RUNNER_WORKSPACE%/*}"/_actions/mark1russell7/template/*/.github/actions/changes/match.jq)
-          if [ "${#rules[@]}" != 1 ] || [ ! -f "${rules[0]}" ]; then echo "::error::No single match.jq of the action changes."; exit 1; fi
-          check() {
-            got=$(printf '%s\n' "$3" | jq -R -s -r --arg paths "$2" --arg ignore "" -f "${rules[0]}")
-            echo "FIXTURE $1: $got"
-            if [ "$got" != "$4" ]; then echo "::error::The filter reads $got for $1, not $4."; exit 1; fi
-          }
-          check "the lock file" "$GATE_PATHS" pnpm-lock.yaml true
-          check "a docs file" "$GATE_PATHS" docs/ROADMAP.md false
-          check "the lock file with no lock line" "$(printf '%s\n' "$GATE_PATHS" | grep -v '^pnpm-lock.yaml$')" pnpm-lock.yaml false
-
-  # Two filters in one job, because each further job waits in the queue again.
-  ladder-changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      match: ${{ steps.changes.outputs.match }}
-      plain: ${{ steps.plain.outputs.match }}
-    steps:
-      - id: changes
-        uses: mark1russell7/template/.github/actions/changes@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
-        with:
-          paths: |
-            packages/core/src/**
-            packages/core/bench/ladder.ts
-            pnpm-lock.yaml
-            packages/core/package.json
-            packages/core/tsconfig.json
-            pnpm-workspace.yaml
-            .github/workflows/measure.yml
-      - id: plain
-        uses: mark1russell7/template/.github/actions/changes@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
-        with:
-          paths: |
-            packages/core/bench/ladder.ts
-            .github/workflows/ladder-plain.yml
-            .github/workflows/measure.yml
-
-  # The job "checks" of ci.yml does not apply the limit of PLAN.LEAN. Thus the job "measure" is its gate (K211, D104).
-  core-changes:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      match: ${{ steps.changes.outputs.match }}
-    env:
-      GATE_PATHS: |
+      LADDER_PATHS: |
         packages/core/src/**
+        !packages/core/src/**/*.test.ts
+        !packages/core/src/**/*.test-support.ts
+        !packages/core/src/layers.ts
+        !packages/core/src/query*.ts
+        !packages/core/src/reactions*.ts
+        !packages/core/src/reactive*.ts
+        packages/core/bench/ladder.ts
+        packages/core/bench/memory.ts
+        pnpm-lock.yaml
+        packages/core/package.json
+        packages/core/tsconfig.json
+        pnpm-workspace.yaml
+        .github/workflows/measure.yml
+      PLAIN_PATHS: |
+        packages/core/bench/ladder.ts
+        packages/core/bench/memory.ts
+        .github/workflows/ladder-plain.yml
+        .github/workflows/measure.yml
+      # The job "checks" of ci.yml does not apply the limit of PLAN.LEAN. Thus the job "measure" is its gate (K211, D104).
+      CORE_PATHS: |
+        packages/core/src/**
+        !packages/core/src/**/*.test.ts
+        !packages/core/src/**/*.test-support.ts
+        !packages/core/src/layers.ts
+        !packages/core/src/query*.ts
+        !packages/core/src/reactions*.ts
+        !packages/core/src/reactive*.ts
+        packages/core/src/plan.test.ts
+        packages/core/src/merge.test.ts
+        packages/core/src/corpus.test-support.ts
+        packages/core/vitest.config.ts
+        packages/core/vitest.rules.ts
+        packages/core/vitest.share.ts
         packages/core/package.json
         packages/core/tsconfig.json
         pnpm-lock.yaml
         pnpm-workspace.yaml
         .github/workflows/measure.yml
     steps:
-      - id: changes
+      - id: mode
         uses: mark1russell7/template/.github/actions/changes@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
         with:
-          paths: ${{ env.GATE_PATHS }}
+          paths: ${{ env.MODE_PATHS }}
+      - id: ladder
+        uses: mark1russell7/template/.github/actions/changes@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
+        with:
+          paths: ${{ env.LADDER_PATHS }}
+      - id: plain
+        uses: mark1russell7/template/.github/actions/changes@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
+        with:
+          paths: ${{ env.PLAIN_PATHS }}
+      - id: core
+        uses: mark1russell7/template/.github/actions/changes@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
+        with:
+          paths: ${{ env.CORE_PATHS }}
       # The action reads the files of a pull request from the API, so this step gives its rules a list of files.
       # A list with no lock file reads false, so each line of the check can fail (K232, D166).
-      - name: The filter on fixtures (K232, D166)
+      - name: The filters on fixtures (K232, D166)
         run: |
           rules=("${RUNNER_WORKSPACE%/*}"/_actions/mark1russell7/template/*/.github/actions/changes/match.jq)
           if [ "${#rules[@]}" != 1 ] || [ ! -f "${rules[0]}" ]; then echo "::error::No single match.jq of the action changes."; exit 1; fi
@@ -135,13 +135,19 @@ jobs:
             echo "FIXTURE $1: $got"
             if [ "$got" != "$4" ]; then echo "::error::The filter reads $got for $1, not $4."; exit 1; fi
           }
-          check "the lock file" "$GATE_PATHS" pnpm-lock.yaml true
-          check "a docs file" "$GATE_PATHS" docs/ROADMAP.md false
-          check "the lock file with no lock line" "$(printf '%s\n' "$GATE_PATHS" | grep -v '^pnpm-lock.yaml$')" pnpm-lock.yaml false
+          for paths in "$MODE_PATHS" "$LADDER_PATHS" "$CORE_PATHS"; do
+            check "the lock file" "$paths" pnpm-lock.yaml true
+            check "a docs file" "$paths" docs/ROADMAP.md false
+            check "the lock file with no lock line" "$(printf '%s\n' "$paths" | grep -v '^pnpm-lock.yaml$')" pnpm-lock.yaml false
+          done
+          for paths in "$LADDER_PATHS" "$CORE_PATHS"; do
+            check "a file of the kernel" "$paths" packages/core/src/static.ts true
+            check "a file that the kernel does not load" "$paths" packages/core/src/query-sql.ts false
+          done
 
   measure:
-    needs: core-changes
-    if: needs.core-changes.outputs.match == 'true'
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     name: measure (run ${{ matrix.run }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -198,8 +204,8 @@ jobs:
           grep -q 'bytes of data for each plan' out.txt
 
   ladder:
-    needs: ladder-changes
-    if: needs.ladder-changes.outputs.match == 'true'
+    needs: changes
+    if: needs.changes.outputs.ladder == 'true'
     name: ladder (run ${{ matrix.run }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -231,8 +237,8 @@ jobs:
           retention-days: 90
 
   ladder-verdict:
-    needs: [ladder-changes, ladder]
-    if: ${{ !cancelled() && needs.ladder-changes.outputs.match == 'true' }}
+    needs: [changes, ladder]
+    if: ${{ !cancelled() && needs.changes.outputs.ladder == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -260,15 +266,15 @@ jobs:
 
   # A change of the code of the gate that breaks this flip does not merge. A weekly read comes after the merge (D164).
   ladder-plain:
-    needs: ladder-changes
-    if: needs.ladder-changes.outputs.plain == 'true'
+    needs: changes
+    if: needs.changes.outputs.plain == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/ladder-plain.yml
 
   ladder-flip:
-    needs: ladder-changes
-    if: needs.ladder-changes.outputs.match == 'true'
+    needs: changes
+    if: needs.changes.outputs.ladder == 'true'
     runs-on: ubuntu-latest
     # Three rows of up to 3 runs each took 9 min 40 s in the Measure run 43635689656 (K302). A full collection before
     # each timed pass adds 2,100 collections to each run. The memory phase makes 2,160 of them, and it took 36 to 117 s
@@ -344,7 +350,7 @@ jobs:
 
   mode:
     needs: changes
-    if: needs.changes.outputs.match == 'true'
+    if: needs.changes.outputs.mode == 'true'
     name: mode (part ${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -378,7 +384,7 @@ jobs:
 
   mode-verdict:
     needs: [changes, mode]
-    if: ${{ !cancelled() && needs.changes.outputs.match == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.mode == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -400,43 +406,51 @@ jobs:
         run: node packages/core/bench/mode.ts merge "$RUNNER_TEMP"/mode/mode-*.json
 
   measure-ok:
-    name: Measure OK
-    if: ${{ !cancelled() }}
-    needs: [changes, core-changes, ladder-changes, measure, ladder, ladder-verdict, ladder-flip, ladder-plain, mode, mode-verdict]
+    name: ${{ github.event.pull_request.draft && 'The gates wait for ready' || 'Measure OK' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
+    needs: [changes, measure, ladder, ladder-verdict, ladder-flip, ladder-plain, mode, mode-verdict]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
-    # The action "gate-summary" reads one job of the action "changes". Thus each step gets one filter and its jobs.
+    # The action "gate-summary" reads the output "match" of one job. Each filter is an output of the job "changes", so
+    # each step names its filter as a job of its own.
     steps:
-      - name: The jobs of the filter "changes"
+      - name: The jobs of the filter "mode"
         uses: mark1russell7/template/.github/actions/gate-summary@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
         with:
+          changes: mode-changes
           needs: >-
-            {"changes": ${{ toJSON(needs.changes) }}, "mode": ${{ toJSON(needs.mode) }},
+            {"mode-changes": {"result": ${{ toJSON(needs.changes.result) }},
+            "outputs": {"match": ${{ toJSON(needs.changes.outputs.mode) }}}},
+            "mode": ${{ toJSON(needs.mode) }},
             "mode-verdict": ${{ toJSON(needs.mode-verdict) }}}
       # The next steps also run when an earlier step failed, thus the summary shows each verdict.
-      - name: The jobs of the filter "ladder-changes"
+      - name: The jobs of the filter "ladder"
         if: ${{ !cancelled() }}
         uses: mark1russell7/template/.github/actions/gate-summary@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
         with:
           changes: ladder-changes
           needs: >-
-            {"ladder-changes": ${{ toJSON(needs.ladder-changes) }}, "ladder": ${{ toJSON(needs.ladder) }},
-            "ladder-verdict": ${{ toJSON(needs.ladder-verdict) }}, "ladder-flip": ${{ toJSON(needs.ladder-flip) }}}
-      # The second filter of the job "ladder-changes" is an output of that job, so this step names it as a job of its own.
-      - name: The job of the filter "plain"
+            {"ladder-changes": {"result": ${{ toJSON(needs.changes.result) }},
+            "outputs": {"match": ${{ toJSON(needs.changes.outputs.ladder) }}}},
+            "ladder": ${{ toJSON(needs.ladder) }},
+            "ladder-verdict": ${{ toJSON(needs.ladder-verdict) }},
+            "ladder-flip": ${{ toJSON(needs.ladder-flip) }}}
+      - name: The jobs of the filter "plain"
         if: ${{ !cancelled() }}
         uses: mark1russell7/template/.github/actions/gate-summary@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
         with:
           changes: plain-changes
           needs: >-
-            {"plain-changes": {"result": ${{ toJSON(needs.ladder-changes.result) }},
-            "outputs": {"match": ${{ toJSON(needs.ladder-changes.outputs.plain) }}}},
+            {"plain-changes": {"result": ${{ toJSON(needs.changes.result) }},
+            "outputs": {"match": ${{ toJSON(needs.changes.outputs.plain) }}}},
             "ladder-plain": ${{ toJSON(needs.ladder-plain) }}}
-      - name: The jobs of the filter "core-changes"
+      - name: The jobs of the filter "core"
         if: ${{ !cancelled() }}
         uses: mark1russell7/template/.github/actions/gate-summary@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
         with:
           changes: core-changes
           needs: >-
-            {"core-changes": ${{ toJSON(needs.core-changes) }}, "measure": ${{ toJSON(needs.measure) }}}
+            {"core-changes": {"result": ${{ toJSON(needs.changes.result) }},
+            "outputs": {"match": ${{ toJSON(needs.changes.outputs.core) }}}},
+            "measure": ${{ toJSON(needs.measure) }}}

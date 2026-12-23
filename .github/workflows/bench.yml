@@ -16,7 +16,10 @@ name: Speed
 on:
   # Each pull request starts this workflow, so its summary check is always there. The job changes skips the
   # work when the pull request changes no file of the gate (CI.md of the template, "A gate with paths").
+  # On a draft, each job is skipped and the summary check has another name. Thus "Speed OK" is not there, and no
+  # merge comes before the gate.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       base:
@@ -57,6 +60,8 @@ defaults:
 
 jobs:
   changes:
+    # A draft starts no gate. The type ready_for_review starts it, and each later push starts it again.
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -65,9 +70,30 @@ jobs:
     outputs:
       match: ${{ steps.changes.outputs.match }}
     env:
+      # The test gate-filter.test.ts calculates the files that the gate loads, and it compares them with this list.
       GATE_PATHS: |
         packages/core/src/**
-        packages/core/bench/**
+        !packages/core/src/**/*.test.ts
+        !packages/core/src/**/*.test-support.ts
+        !packages/core/src/layers.ts
+        !packages/core/src/query*.ts
+        !packages/core/src/reactions*.ts
+        !packages/core/src/reactive*.ts
+        packages/core/bench/cases.ts
+        packages/core/bench/checkpoints.ts
+        packages/core/bench/esbuild.ts
+        packages/core/bench/limit-gate.ts
+        packages/core/bench/limits.ts
+        packages/core/bench/merge.ts
+        packages/core/bench/paths.ts
+        packages/core/bench/positions.ts
+        packages/core/bench/regions.ts
+        packages/core/bench/settings.ts
+        packages/core/bench/speed-read.ts
+        packages/core/bench/tune.ts
+        packages/core/bench/limits.json
+        packages/core/bench/changed-results.json
+        packages/core/bench/accepted/**
         .github/workflows/bench.yml
         pnpm-lock.yaml
         packages/core/package.json
@@ -91,6 +117,8 @@ jobs:
           }
           check "the lock file" "$GATE_PATHS" pnpm-lock.yaml true
           check "a docs file" "$GATE_PATHS" docs/ROADMAP.md false
+          check "a file of the kernel" "$GATE_PATHS" packages/core/src/static.ts true
+          check "a file that the kernel does not load" "$GATE_PATHS" packages/core/src/query-sql.ts false
           check "the lock file with no lock line" "$(printf '%s\n' "$GATE_PATHS" | grep -v '^pnpm-lock.yaml$')" pnpm-lock.yaml false
 
   bench:
@@ -232,8 +260,8 @@ jobs:
           done
 
   speed-ok:
-    name: Speed OK
-    if: ${{ !cancelled() }}
+    name: ${{ github.event.pull_request.draft && 'The gates wait for ready' || 'Speed OK' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     needs: [changes, bench, verdict]
     runs-on: ubuntu-latest
     timeout-minutes: 10
