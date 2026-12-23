@@ -1352,7 +1352,7 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
                 data-error={box.errors > 0 ? "" : undefined}
                 role="button"
                 tabIndex={0}
-                aria-label={`Job ${box.id}: ${String(box.steps)} steps${box.errors > 0 ? `, ${String(box.errors)} problems` : ""}. Go to the job.`}
+                aria-label={`Job ${box.id}: ${String(box.steps)} ${box.steps === 1 ? "step" : "steps"}${box.errors > 0 ? `, ${String(box.errors)} ${box.errors === 1 ? "problem" : "problems"}` : ""}. Go to the job.`}
                 onClick={() => go(box.id)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
@@ -1362,10 +1362,10 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
                 }}
               >
                 <rect x={box.x} y={box.y} width={box.w} height={box.h} rx="8" />
-                <text x={box.x + 14} y={box.y + 23} className="wfb-box-id">{box.id}</text>
+                <text x={box.x + 14} y={box.y + 23} className="wfb-box-id">{box.id}</text>{" "}
                 <text x={box.x + 14} y={box.y + 42} className="wfb-box-meta">
                   {box.steps} {box.steps === 1 ? "step" : "steps"}
-                  {box.errors > 0 ? ` · ${String(box.errors)} !` : ""}
+                  {box.errors > 0 ? `, ${String(box.errors)} !` : ""}
                 </text>
               </g>
             ))}

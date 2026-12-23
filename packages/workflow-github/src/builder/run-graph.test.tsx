@@ -84,6 +84,8 @@ describe("mountRunGraph", () => {
     expect(host.textContent).toContain("A step failed.");
     const release = [...host.querySelectorAll(".wfb-run-box")].find((box) => box.textContent?.startsWith("release"));
     expect(release?.getAttribute("aria-label")).toBe("Job release: failed, 12 ms. Show its steps.");
+    // The name holds the text of the box in its order, thus a voice command can say what the reader sees.
+    expect(release?.textContent).toBe("release failed, 12 ms");
     await click(release);
     await click(host.querySelector(".wfb-run-step"));
     const details = host.querySelector(".wfb-run-details");

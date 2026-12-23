@@ -244,10 +244,10 @@ export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
                   }}
                 >
                   <rect x={box.x} y={box.y} width={box.w} height={box.h} rx="8" />
-                  <text x={box.x + 14} y={box.y + 23} className="wfb-box-id">{box.id}</text>
+                  <text x={box.x + 14} y={box.y + 23} className="wfb-box-id">{box.id}</text>{" "}
                   <text x={box.x + 14} y={box.y + 42} className="wfb-box-meta">
                     {RUN_STATE_WORDS[state]}
-                    {span === "" ? "" : ` · ${span}`}
+                    {span === "" ? "" : `, ${span}`}
                   </text>
                 </g>
               );
