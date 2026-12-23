@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -69,16 +69,5 @@ describe("the gate of the ladder", () => {
     expect([memory.code, /too thin.*The memory of steps/.test(memory.out)]).toEqual([4, true]);
     // One run has no spread, thus the flip row with one run keeps its read.
     expect(merge([run(1.045)]).code).toBe(0);
-  });
-});
-
-describe("the pull request job of the ladder (D164, D343)", () => {
-  it("stays green on a block and on a thin margin, and turns red on each other failure", () => {
-    const workflow = readFileSync(fileURLToPath(new URL("../../../.github/workflows/measure.yml", import.meta.url)), "utf8");
-    const step = /run: node packages\/core\/bench\/ladder\.ts merge [^|\n]*(\|\|[^\n]*)/.exec(workflow)?.[1];
-    if (step === undefined) throw new Error("measure.yml has no merge step of the ladder");
-    // The shell runs the end of the step after a command that gives the exit code of the gate.
-    const green = (code: number): boolean => spawnSync("bash", ["-e", "-o", "pipefail", "-c", `(exit ${code}) ${step}`]).status === 0;
-    expect([0, 1, 2, 3, 4, 5].filter(green)).toEqual([0, 3, 4]);
   });
 });

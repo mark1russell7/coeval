@@ -119,3 +119,13 @@ describe("the flip step of the ladder (D383)", () => {
     expect(code, out).toBe(0);
   }, 60_000);
 });
+
+describe("the pull request job of the ladder (D164, D343)", () => {
+  it("stays green on a block and on a thin margin, and turns red on each other failure", () => {
+    const step = /run: node packages\/core\/bench\/ladder\.ts merge [^|\n]*(\|\|[^\n]*)/.exec(workflowText("measure.yml"))?.[1];
+    if (step === undefined) throw new Error("measure.yml has no merge step of the ladder");
+    // The shell runs the end of the step after a command that gives the exit code of the gate.
+    const green = (code: number): boolean => spawnSync("bash", ["-e", "-o", "pipefail", "-c", `(exit ${code}) ${step}`]).status === 0;
+    expect([0, 1, 2, 3, 4, 5].filter(green)).toEqual([0, 3, 4]);
+  });
+});
