@@ -179,6 +179,36 @@ ORDER BY label DESC`;
     expect(partsOf("SELECT *, x / y / 3 AS b FROM orders").compute).toEqual([compute[1]]);
   });
 
+  it("[QUERY.BUCKET] writes a bucket with FLOOR, and reads it back in each place", () => {
+    const start = { op: "bucket", args: [column("orders.x"), { value: 10 }] } as const;
+    const compute = [
+      { as: "a", value: start },
+      { as: "b", value: { op: "multiply", args: [column("a"), { value: 10 }] } },
+      { as: "c", value: { op: "divide", args: [{ value: 5 }, column("a")] } },
+      { as: "d", value: { op: "bucket", args: [{ op: "divide", args: [column("orders.y"), { value: 3 }] }, { value: 0.5 }] } },
+    ] as const;
+    const text = "SELECT *, FLOOR(orders.x * 1.0 / 10) * 10 AS a, FLOOR(orders.x * 1.0 / 10) * 10 * 10 AS b, 5.0 / (FLOOR(orders.x * 1.0 / 10) * 10) AS c, FLOOR((orders.y * 1.0 / 3) / 0.5) * 0.5 AS d\nFROM orders";
+    expect(print({ from, compute })).toBe(text);
+    expect(partsOf(text)).toEqual({ from, compute });
+    expect(partsOf("SELECT *, floor(x / 10) * 10 AS a FROM orders").compute).toEqual([compute[0]]);
+    expect(partsOf("SELECT *, FLOOR(y / 3 / 0.5) * 0.5 AS d FROM orders").compute).toEqual([compute[3]]);
+  });
+
+  it("[QUERY.BUCKET] counts by day with GROUP BY", () => {
+    const parts = { from, compute: [{ as: "day", value: { op: "bucket", args: [column("orders.at"), { value: 86_400_000 }] } }], group: { by: ["day"], totals: [{ as: "n", fn: "count" }] } } as const;
+    const text = "SELECT FLOOR(orders.at * 1.0 / 86400000) * 86400000 AS day, COUNT(*) AS n\nFROM orders\nGROUP BY FLOOR(orders.at * 1.0 / 86400000) * 86400000";
+    expect(print(parts)).toBe(text);
+    expect(partsOf(text)).toEqual(parts);
+    expect(partsOf("SELECT FLOOR(at / 86400000) * 86400000 AS day, COUNT(*) AS n FROM orders GROUP BY day")).toEqual(parts);
+  });
+
+  it.each(["FLOOR(x)", "FLOOR(x / 10)", "FLOOR(x / 10) * 20", "FLOOR(x) * 10", "FLOOR(x / y) * y", "FLOOR(x / 10) + 10", "2 * FLOOR(x / 10) * 10", "5 / FLOOR(x / 10) * 10"])("[QUERY.BUCKET] refuses another use of FLOOR: %s", (value) => {
+    const parsed = parseSql(`SELECT ${value} AS a FROM orders`);
+    expect(parsed).toMatchObject({ ok: false, problems: [{ kind: "unsupported", part: "FLOOR in another form than a bucket" }] });
+    // The place is the call of FLOOR, and the problem tells the good form.
+    if (!parsed.ok) expect([value.slice(parsed.problems[0]!.place.start - "SELECT ".length).startsWith("FLOOR("), parsed.problems[0]!.problem]).toEqual([true, expect.stringContaining("FLOOR(x / 10) * 10")]);
+  });
+
   it("orders by the value when its name is also the name of another column of the result", () => {
     const parts = { from, compute: [{ ...double, as: "part" }], order: [column("part")], select: [column("orders.part"), column("part")] };
     const text = "SELECT orders.part, orders.count * 2 AS part\nFROM orders\nORDER BY orders.count * 2";

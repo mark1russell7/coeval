@@ -358,6 +358,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K363 | The indexes and the plan of a query in SQLite (D363): `sqliteIndexText`, `explainSqlite` with its steps in plain words, and a proposal of an index. SQLite finds the rows of a range in an index. Tests: QUERY.INDEX-READ, QUERY.INDEX-NAME, QUERY.EXPLAIN, QUERY.EXPLAIN-SPAN. | done | K308 |
 | K365 | One kept query in place of two. `startIncremental` (D370) keeps the joins and the groups, and gives the full result. `liveQuery` (D362) keeps an order and gives a patch with a position. The two have different limits, so a person decides which form stays. | waiting (on the decision of a person) | K323, K360 |
 | K364 | An index proposal for the conditions of an `$or`: one index for each part. SQLite reads two indexes for such a filter. | later | K363 |
+| K366 | `query/1` groups rows by a time bucket: the operation `bucket` of a computed column gives the start of the hour or the day of a time (D385). The evaluator, SQLite, the SQL form and the pipeline form have it. Test: QUERY.BUCKET. | in progress | K306 |
 
 ## The kits
 

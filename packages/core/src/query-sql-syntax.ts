@@ -32,8 +32,8 @@ export interface SqlColumn extends Span {
   readonly name: SqlName;
 }
 
-/** The operations of two values. */
-export type SqlMath = "add" | "subtract" | "multiply" | "divide" | "concat";
+/** The operations of two values. `bucket` is the text `FLOOR(x / w) * w`, with one number as each `w`. */
+export type SqlMath = "add" | "subtract" | "multiply" | "divide" | "concat" | "bucket";
 
 /** A total: its function, and its value. With no value it counts the rows. */
 export interface SqlTotal extends Span {
@@ -51,6 +51,8 @@ export type SqlNode =
   | (Span & { readonly kind: "value"; readonly value: QueryCell })
   | (Span & { readonly kind: "null" })
   | (Span & { readonly kind: "math"; readonly op: SqlMath; readonly args: readonly SqlNode[] })
+  /** A `FLOOR` that is not a part of a bucket. The meaning refuses it. */
+  | (Span & { readonly kind: "floor"; readonly value: SqlNode })
   | (Span & { readonly kind: "and" | "or"; readonly args: readonly SqlNode[] })
   | (Span & { readonly kind: "not"; readonly value: SqlNode })
   | (Span & { readonly kind: "compare"; readonly op: SqlCompare; readonly left: SqlNode; readonly right: SqlNode })
@@ -114,6 +116,7 @@ export function partsOf(node: SqlNode): readonly SqlNode[] {
     case "not":
     case "is":
     case "is-null":
+    case "floor":
       return [node.value];
     // The SELECT of the node is a query of its own, so its nodes are not below this node.
     case "in-query":
@@ -534,6 +537,7 @@ class SqlReader {
    * This function reads a row of operations of one level. `a - b - c` is one operation with three values, and parentheses start a new operation.
    * A document takes 10 values in one operation, so a longer row starts a new operation.
    * `a * 1.0 / b` is the division of `a` by `b`: the 1.0 only keeps the fraction of two whole numbers, and printSql writes it.
+   * `FLOOR(a / w) * w` at the start of a row is the bucket of `a`. In `b / FLOOR(a / w) * w` the row has another meaning, so it has no bucket.
    */
   private math(ops: ReadonlyMap<string, SqlMath>, read: () => SqlNode): SqlNode {
     let node = read();
@@ -544,10 +548,28 @@ class SqlReader {
       if (op === undefined) return node;
       this.index++;
       const right = read();
+      const bucketed = open || op !== "multiply" ? undefined : this.bucketed(node, right);
+      if (bucketed !== undefined) {
+        node = this.made({ kind: "math", op: "bucket", args: [bucketed, right], ...spanOf(node, right) });
+        open = true;
+        continue;
+      }
       const args: readonly SqlNode[] = open && node.kind === "math" && node.op === op && node.args.length < 10 ? [...node.args, right] : [op === "divide" && open ? this.dividend(node) : node, right];
       node = this.made({ kind: "math", op, args, ...spanOf(node, right) });
       open = true;
     }
+  }
+
+  /** This function gives the number `a` of the bucket `FLOOR(a / w) * w`. Another pair of values gives nothing. */
+  private bucketed(floor: SqlNode, width: SqlNode): SqlNode | undefined {
+    if (floor.kind !== "floor" || width.kind !== "value" || typeof width.value !== "number" || width.value <= 0) return undefined;
+    const quotient = floor.value;
+    if (quotient.kind !== "math" || quotient.op !== "divide") return undefined;
+    const divisor = quotient.args.at(-1)!;
+    if (divisor.kind !== "value" || divisor.value !== width.value) return undefined;
+    // FLOOR(a / b / w) * w is the bucket of a / b.
+    const args = quotient.args.slice(0, -1);
+    return args.length === 1 ? args[0]! : this.made({ ...quotient, args, end: args.at(-1)!.end });
   }
 
   /** This function gives the first value of a division, with no `1.0` at the end of its row. */
@@ -616,6 +638,11 @@ class SqlReader {
   }
 
   private call(name: SqlName): SqlNode {
+    if (name.text.toUpperCase() === "FLOOR") {
+      this.need("(");
+      const value = this.deeper(() => this.value());
+      return this.made({ kind: "floor", value, ...spanOf(name, this.need(")")) });
+    }
     const fn = TOTALS.get(name.text.toUpperCase());
     if (fn === undefined) throw unsupported(name, `the function ${name.text}`, `Use one of: ${[...TOTALS.keys()].join(", ")}, or the operators + - * / ||.`);
     this.need("(");
