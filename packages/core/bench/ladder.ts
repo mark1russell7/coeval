@@ -21,11 +21,11 @@
  *
  * Four walks read a wide document of n parts at one level (K267, D278): `prepare` of a function with n parameters, of an
  * operator with n terms and of a `let` with n bindings, and `check` of a panel with n children. A parameter costs less than
- * a term or a binding, thus the function has 2 n parameters, and each pass calls it four times as often (D385). With n
+ * a term or a binding, thus the function has 3 n parameters, and each pass calls it three times as often (D385). With n
  * parameters, the constant part of `prepare` had the cost of 83 parameters, and the linear walk read a slope of 0.86 to
  * 0.89. With 8 n parameters, each hash table of the names grew from 40 KB to 320 KB along the rungs. The larger tables do
- * not fit the fast caches of each CPU, thus the walk read 1.00 on one model and 1.08 on another. A child and a binding cost more than a level of
- * the chain, thus the panel has n / 4 children and the `let` has n / 4 bindings (D209). With n of them, these two walks took
+ * not fit the fast caches of each CPU, thus the walk read 1.00 on one model and 1.08 on another. With 2 n parameters, the
+ * constant part showed again, and two models read 0.96. A child and a binding cost more than a level of the chain, thus the panel has n / 4 children and the `let` has n / 4 bindings (D209). With n of them, these two walks took
  * a third of the ladder, and the job of the plain gate passed its limit of 15 minutes on a slow runner.
  *
  * All rungs run in one process, in turns. Each round has some passes, and each pass measures each arm one time, in an
@@ -33,7 +33,7 @@
  * front in each second round. Each arm then had the same two neighbors in each pass, and the time of an arm
  * depends on the arms around it. Thus the two documents of the A/A arm did not read the same time, on a quiet machine too.
  * The time of a rung in a round is the median of its passes. Each sample walks 8N levels: 8 calls at N, 4 at 2N, 2 at 4N and 1 at 8N.
- * The wide function makes four times these calls, thus each of its samples also reads 64 N parameters (D385).
+ * The wide function makes three times these calls, thus each of its samples reads 72 N parameters (D385).
  *
  * The A/A arm is a second document of 4N levels, made in the same way, and measured in the same passes. Its ratio to
  * the first document of 4N levels is the noise of one rung. It must be near 1. One full collection by `gc()` follows
@@ -184,10 +184,10 @@ interface TraceLog {
 
 /** The levels of the first rung, when the command line gives none. */
 export const BASE = 250;
-/** The parameters of the wide function for each level of a rung (D385). The largest hash table of the names then has 91 KB. */
-export const FN_WIDTH = 2;
-/** The calls of the wide function for each call of another walk. Each pass then reads 64 N parameters. */
-export const FN_CALLS = 8 / FN_WIDTH;
+/** The parameters of the wide function for each level of a rung (D385): 750 at the first rung and 6000 at the last. */
+export const FN_WIDTH = 3;
+/** The calls of the wide function for each call of another walk. Each pass then reads 72 N parameters. */
+export const FN_CALLS = 3;
 /** The steps of the rungs, as multiples of N. */
 export const STEPS = [1, 2, 4, 8] as const;
 /** The rung with a second document: the A/A arm. */

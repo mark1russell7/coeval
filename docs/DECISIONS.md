@@ -9812,32 +9812,55 @@ Two of the 15 reads with two runs passed with a thin margin (exit code 4). One r
 - A parameter costs approximately 120 ns, and a term of the operator costs more. Thus only this walk shows the cost of the misses.
 - Two causes are excluded. The passes had no page fault on one computer, and each pass allocates the same bytes at each rung.
 
-**Decision.** The function has 2 n parameters and not 8 n, thus 500 to 4000 names and a set of 10 KB to 91 KB. Each pass makes four times the calls. Thus a pass reads 16,000 parameters at each rung, as before, and its time stays the same.
+**Decision.** The function has 3 n parameters and not 8 n, thus 750 to 6000 names, and the largest set has 160 KB. Each pass makes three times the calls. Thus a pass reads 18,000 parameters at each rung, and before it read 16,000.
 
 The band, the bounds, the count of the runs and the exit code 4 stay.
 
-**The proof.** One shared computer measured the widths in the same processes. Each of the eight processes is one run of 40 rounds.
+**The width.** A width has two faults, one at each end. A wide function reads the caches of the CPU. A narrow function reads the constant part of a call, and its slope goes below 1.
 
-| Parameters | Mean slope | Spread of the runs | Mean to the nearest edge of the band |
-| --- | --- | --- | --- |
-| 8 n | 1.055 | 0.019 | -0.003 |
-| 4 n | 1.040 | 0.020 | 0.012 |
-| 3 n | 1.028 | 0.011 | 0.024 |
-| 2 n | 0.988 | 0.015 | 0.040 |
+The first try was 2 n. It passed in CI, and its spread went down. But its slopes went to the other edge of the band.
 
-- The offset goes down with the size of the table. The spread on one computer stays approximately the same. The spread between CPU models shows only in CI.
-- With a slope of 1.25 in the calls, six runs of 2 n read 1.12 to 1.20. The band ends at 1.052, thus each one blocks. With 8 n they read 1.22 to 1.27. The constant part of a call lowers the reading of a short function.
-- The full ladder gave the same answer on that computer, with 10 rounds in each run. Three linear runs passed this walk with a margin of 3.0 spreads. Two runs with the slope 1.25 read 1.22, and the walk blocked.
-- With the old test of the distinct names, the walk reads 1.82 and blocks. That is the fault that the walk is there for (D278).
-- `ladder-plain` fails when the slope of 1.25 does not block this walk. `ladder.test.ts` holds the size of the table and the parameters of a pass.
+| Parameters | Slopes of the five runs of `ladder-plain` | Spread | Margin | Margin in spreads |
+| --- | --- | --- | --- | --- |
+| 8 n | 1.027, 1.076, 1.009, 1.081, 1.026 | 0.033 | 0.024 to the top | 0.7 |
+| 2 n | 0.973, 0.982, 0.960, 1.022, 0.975 | 0.024 | 0.031 to the bottom | 1.3 |
+
+Four CPU models have records at the two widths. The cost of a name at each count of names gives the slope of the widths between them:
+
+| CPU model | 2 n | 3 n | 4 n | 8 n |
+| --- | --- | --- | --- | --- |
+| AMD EPYC 9V45 | 0.978 | 1.022 | 1.053 | 1.078 |
+| AMD EPYC 7763 | 0.961 | 0.984 | 1.001 | 1.024 |
+| AMD EPYC 9V74 | 0.965 | 0.984 | 0.998 | 1.043 |
+| Intel Xeon 8573C | 1.021 | 1.019 | 1.018 | 1.003 |
+| Mean | 0.982 | 1.003 | 1.017 | 1.037 |
+| Spread of the models | 0.027 | 0.021 | 0.025 | 0.032 |
+
+With 3 n, the mean is in the middle of the band, and each model stays 0.030 or more from an edge. This row is a calculation from the records. The runs of `ladder-plain` after this change measure it.
+
+**The proof on one shared computer.** Eight processes measured all widths, with 40 rounds in each.
+
+| Parameters | Mean slope | Spread of the runs |
+| --- | --- | --- |
+| 8 n | 1.055 | 0.019 |
+| 4 n | 1.040 | 0.020 |
+| 3 n | 1.028 | 0.011 |
+| 2 n | 0.988 | 0.015 |
+
+**A slope of 1.25 still blocks.**
+
+- With 3 n, the full ladder read 1.240 for this walk on that computer, and the linear run read 1.000. The band ends at 1.052.
+- With 2 n, the five runs in CI read 1.160 to 1.226, and the walk blocked. With 8 n they read 1.227 to 1.261. The constant part of a call lowers the reading of a short function.
+- With the old test of the distinct names and 2 n parameters, the walk read 1.82 and blocked. That is the fault that the walk is there for (D278).
+- `ladder-plain` fails when the slope of 1.25 does not block this walk. `ladder.test.ts` holds the largest and the smallest count of names, and the parameters of a pass.
 
 **Alternatives.**
 
 - More rounds or more runs. They do not change an offset of the CPU.
 - A wider band, or no exit code 4 for this walk. Rejected, because it hides a real slope.
-- A document of its own for each call of a pass. In a first set of runs it made the spread smaller, but a second set did not show it. The offset stayed at 1.04.
-- 3 n parameters. The mean is nearer to 1 on this computer, but the tables are larger, thus the offset of the CPU comes back.
+- A document of its own for each call of a pass. In a first set of runs it made the spread smaller, but a second set did not show it.
+- 2 n or 4 n parameters. The table shows a CPU model at 0.961 with 2 n, and one at 1.053 with 4 n.
 
-**Limits.** The ladder does not read a function with more than 4000 parameters. The test of PLAN.WIDE with 40,000 parts holds that width (D278).
+**Limits.** The ladder does not read a function with more than 6000 parameters. The test of PLAN.WIDE with 40,000 parts holds that width (D278). A new CPU model of the runners can have another offset.
 
-**SemVer.** No release: only the bench, the tests, the workflow and the documents change.
+**SemVer.** No release: only the bench, the tests, the workflow and the documents change. The changeset is empty.

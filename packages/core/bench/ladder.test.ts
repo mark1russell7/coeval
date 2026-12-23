@@ -49,9 +49,14 @@ describe("the order of the arms of the ladder (D383)", () => {
 describe("the wide function of the ladder (D385)", () => {
   const widths = STEPS.map((step) => step * BASE * FN_WIDTH);
 
-  it("keeps the names of each rung in a hash table that fits the caches of each runner", () => {
-    // V8 doubles a table at each power of two. A table of 4096 names has 91 KB, and one of 16384 names has 320 KB.
-    expect(Math.max(...widths)).toBeLessThanOrEqual(4096);
+  it("keeps the largest hash table of the names small", () => {
+    // With 16,000 names, the offset of one CPU model was 0.08. With 8000 names, the records of CI give 0.05.
+    expect(Math.max(...widths)).toBeLessThanOrEqual(6000);
+  });
+
+  it("keeps the constant part of a call small at the first rung", () => {
+    // With 500 names at the first rung, two CPU models read 0.96, and the band ends at 0.948.
+    expect(Math.min(...widths)).toBeGreaterThanOrEqual(750);
   });
 
   it("fills the same part of the table at each rung", () => {
@@ -61,7 +66,7 @@ describe("the wide function of the ladder (D385)", () => {
 
   it("reads the same count of parameters in each pass, and the count did not go down", () => {
     const read = STEPS.map((step, rung) => (8 / step) * FN_CALLS * (widths[rung] as number));
-    expect(read).toEqual(STEPS.map(() => 16_000));
+    expect(read).toEqual(STEPS.map(() => 18_000));
   });
 });
 
