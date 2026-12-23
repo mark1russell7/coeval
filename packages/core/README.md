@@ -404,6 +404,7 @@ The entry `@mark1russell7/coeval/query` has the document `query/1`: a query over
 - A query has inner, left, right and full joins, and `distinct` (D268).
 - `sets` joins the result with other queries: `union`, `union-all`, `intersect` and `except`, from left to right.
 - A total is `count`, `sum`, `min`, `max`, `mean`, `median` or `percentile`. `percentile` has a `percent` from 0 to 100.
+- `bucket` gives the start of the bucket of a number, for a count by hour or by day (D384). The value `{ "op": "bucket", "args": [{ "column": "o.at" }, { "value": 86400000 }] }` is the start of the day in UTC.
 - The pipeline form does not have each part. The SQL form has each part.
 
 ```ts

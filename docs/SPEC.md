@@ -968,6 +968,7 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.QUANTILE | `median` and `percentile` give the quantile of the linear method over the cells with a value, and SQLite gives the same value. With no such cell, they give no value. |
 | QUERY.PIPELINE-PARTS | The pipeline form has `union-all`, `median` and `percentile`. `printPipeline` refuses a document with another new part. |
 | QUERY.GROUP | The counts and the sums of the groups add to the totals of the full table. Each group has its own values of the columns of `by`. |
+| QUERY.BUCKET | `bucket` gives the largest multiple of its width that is not above the number, also below 0. No value gives no value. The evaluator, SQLite and a division of whole numbers give the same count for each hour and each day. |
 | QUERY.ORDER | An order gives the same rows in a sorted list. Rows with equal values keep their order, and a limit gives the first rows of that list. |
 | QUERY.TEXT-ROUND | The parse of a printed document gives the same document, when the document is in the normal form of its text form. |
 | QUERY.TEXT-RESULT | A document, its SQL text and its pipeline text give the same result. |

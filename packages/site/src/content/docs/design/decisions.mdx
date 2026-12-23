@@ -290,6 +290,7 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D324 | A runner has `close` for a planned restart: it waits for the live calls and releases each lease. A recovery tries again at the end of a lease. A run that moved gives `RunMoved`, and a failed append reads the record again (W39). |
 | D380 | `hotRegions` of the entry `/tune` gives generated JavaScript only to the parts that the counts of a plan select. `prepareTuned` uses it with the option `regions`. |
 | D382 | The syntax kit reads a formula language of tables: Unicode names, `[Unit price]`, `.5`, words without case and call steps. `parseSpans` gives the place of each part. |
+| D384 | `query/1` groups rows by a bucket of a number: `bucket` gives the largest multiple of a fixed width that is not above the number. A count by hour or by day uses it. |
 
 ## Open
 

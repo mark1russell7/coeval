@@ -9025,3 +9025,29 @@ Thus the counters cost a host with one formula approximately 18 % after the chan
 **Alternatives.** A place on each envelope, for example a field `span`: rejected, because literals have no envelope and the document then changes with its white space. A tokenizer that the host gives: rejected, because the printer cannot then write the text back.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new options and new functions, and the behavior without them stays. Before 1.0.0, a feature is a PATCH.
+
+## D384 (2026-12-23): a query groups rows by a bucket of a number
+
+**Context.** A chart of a count by hour or by day needs one row for each hour. `query/1` groups by equal values, and two times in one hour are not equal. Before this change, only the source was able to add such a column, one for each width.
+
+**The decision.** `COMPUTE_OPERATIONS` has the new operation `bucket`. It has two values: a number, and a fixed width above 0.
+
+- **The result.** It is the largest multiple of the width that is not above the number. No value gives no value. The buckets start at 0, thus a day of a time in milliseconds is a day in UTC.
+- **One formula.** Each evaluator calculates `floor(x / width) * width` on floats. The steps are the same, thus the evaluator and SQLite give the same bits.
+- **The SQL form** is `FLOOR(x * 1.0 / 10) * 10`, and SQLite reads it as it is. The parser reads it back as a bucket, also with no `1.0`.
+- **The pipeline form** is `{ $multiply: [{ $floor: { $divide: ["$x", 10] } }, 10] }`.
+- **Another use of a floor** is a problem with its place in the two text forms, because `query/1` has no floor.
+
+**The proof.** The property QUERY.BUCKET compares the count by hour and by day in the evaluator, in SQLite and in a division of whole numbers. Most of its times are near the start of a day. With a `ceil` in the place of `floor`, the test fails, also when the evaluator and SQLite have the same fault.
+
+**Limits.**
+
+- The start is exact for a whole width and a number from -2^53 to 2^53. With a width of 0.1, the start has the rounding of a product.
+- A number below 0 that is too small for a division, for example -5e-324, goes to the bucket 0.
+- `bucket` of a sum with a fraction can differ between the evaluator and SQLite. The two sums can differ in their last bits (QUERY.SQLITE-SUM), and at the start of a bucket this is a full step.
+- A day of another time zone can have 23 or 25 hours. Thus it stays a column of the source.
+- SQLite needs its mathematical functions for `FLOOR`. The SQLite of Node.js has them.
+
+**Alternatives.** `x - x % width`: rejected, because the remainder of a number below 0 is below 0, and the bucket is then too high. `CAST(x / width AS INTEGER)`: rejected for the same reason. A function `BUCKET` in the SQL form: rejected, because SQLite cannot read that text. A column as the width: rejected, because no chart needs it, and a width of 0 then has no check.
+
+**SemVer.** PATCH: a new operation, and each document from before keeps its result. Before 1.0.0, a feature is a PATCH.
