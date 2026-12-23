@@ -1,0 +1,286 @@
+# The public API of @mark1russell7/coeval-syntax
+#
+# The names of each entry of the exports field, and the declaration of each name, without comments
+# and private members. The command `api-report check` compares this file with the built .d.ts files.
+# To accept a change of the API, start the build, then `api-report update`, and review the diff.
+
+## . (build/index.d.ts): names
+
+type EvalError: build/syntax.chunk.d.ts#EvalError
+type Json: build/syntax.chunk.d.ts#Json
+type Key: build/syntax.chunk.d.ts#Key
+MAX_SYNTAX_ISSUES: build/syntax.chunk.d.ts#MAX_SYNTAX_ISSUES
+type ParseResult: build/syntax.chunk.d.ts#ParseResult
+type Result: build/syntax.chunk.d.ts#Result
+STD_SYNTAX: build/syntax.chunk.d.ts#STD_SYNTAX
+type SpannedResult: build/syntax.chunk.d.ts#SpannedResult
+type SyntaxAssoc: build/syntax.chunk.d.ts#SyntaxAssoc
+type SyntaxCalls: build/syntax.chunk.d.ts#SyntaxCalls
+type SyntaxConstructs: build/syntax.chunk.d.ts#SyntaxConstructs
+type SyntaxEnvelopes: build/syntax.chunk.d.ts#SyntaxEnvelopes
+type SyntaxFinding: build/syntax.chunk.d.ts#SyntaxFinding
+type SyntaxFindingCode: build/syntax.chunk.d.ts#SyntaxFindingCode
+type SyntaxFixity: build/syntax.chunk.d.ts#SyntaxFixity
+type SyntaxForm: build/syntax.chunk.d.ts#SyntaxForm
+type SyntaxFormArgs: build/syntax.chunk.d.ts#SyntaxFormArgs
+type SyntaxHeader: build/syntax.chunk.d.ts#SyntaxHeader
+type SyntaxIssue: build/syntax.chunk.d.ts#SyntaxIssue
+type SyntaxLiterals: build/syntax.chunk.d.ts#SyntaxLiterals
+type SyntaxOperator: build/syntax.chunk.d.ts#SyntaxOperator
+type SyntaxProfile: build/syntax.chunk.d.ts#SyntaxProfile
+type SyntaxRefPattern: build/syntax.chunk.d.ts#SyntaxRefPattern
+type SyntaxRefs: build/syntax.chunk.d.ts#SyntaxRefs
+type SyntaxSpan: build/syntax.chunk.d.ts#SyntaxSpan
+checkSyntax: build/syntax.chunk.d.ts#checkSyntax
+parse: build/syntax.chunk.d.ts#parse
+parseSpans: build/syntax.chunk.d.ts#parseSpans
+print: build/syntax.chunk.d.ts#print
+spanAt: build/syntax.chunk.d.ts#spanAt
+
+## ./github (build/github.d.ts): names
+
+type ExpressionIssue: build/github.d.ts#ExpressionIssue
+type ExpressionResult: build/github.d.ts#ExpressionResult
+GITHUB_FUNCTIONS: build/github.d.ts#GITHUB_FUNCTIONS
+GITHUB_SYNTAX: build/github.d.ts#GITHUB_SYNTAX
+type TextPart: build/github.d.ts#TextPart
+parseExpression: build/github.d.ts#parseExpression
+printExpression: build/github.d.ts#printExpression
+splitText: build/github.d.ts#splitText
+
+## Declarations
+
+### build/github.d.ts#ExpressionIssue
+interface ExpressionIssue {
+  readonly offset: number;
+  readonly message: string;
+}
+
+### build/github.d.ts#ExpressionResult
+type ExpressionResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+} | {
+  readonly ok: false;
+  readonly issue: ExpressionIssue;
+};
+
+### build/github.d.ts#GITHUB_FUNCTIONS
+export declare const GITHUB_FUNCTIONS: Readonly<Record<string, string>>;
+
+### build/github.d.ts#GITHUB_SYNTAX
+export declare const GITHUB_SYNTAX: SyntaxProfile;
+
+### build/github.d.ts#TextPart
+type TextPart = {
+  readonly text: string;
+} | {
+  readonly source: string;
+  readonly offset: number;
+};
+
+### build/github.d.ts#parseExpression
+export declare function parseExpression(text: string): ExpressionResult;
+
+### build/github.d.ts#printExpression
+export declare function printExpression(doc: unknown): string;
+
+### build/github.d.ts#splitText
+export declare function splitText(text: string): TextPart[] | undefined;
+
+### build/syntax.chunk.d.ts#EvalError
+export interface EvalError {
+  readonly code: ErrorCode;
+  readonly reason: string;
+  readonly place?: readonly Key[];
+  readonly cause?: unknown;
+}
+
+### build/syntax.chunk.d.ts#Json
+export type Json = null | boolean | number | string | readonly Json[] | {
+  readonly [key: string]: Json;
+};
+
+### build/syntax.chunk.d.ts#Key
+export type Key = string | number;
+
+### build/syntax.chunk.d.ts#MAX_SYNTAX_ISSUES
+export declare const MAX_SYNTAX_ISSUES = 20;
+
+### build/syntax.chunk.d.ts#ParseResult
+export type ParseResult = {
+  readonly ok: true;
+  readonly doc: Json;
+} | {
+  readonly ok: false;
+  readonly issues: readonly SyntaxIssue[];
+};
+
+### build/syntax.chunk.d.ts#Result
+export type Result<V = unknown> = {
+  readonly ok: true;
+  readonly value: V;
+} | {
+  readonly ok: false;
+  readonly error: EvalError;
+};
+
+### build/syntax.chunk.d.ts#STD_SYNTAX
+export declare const STD_SYNTAX: SyntaxProfile;
+
+### build/syntax.chunk.d.ts#SpannedResult
+export type SpannedResult = {
+  readonly ok: true;
+  readonly doc: Json;
+  readonly spans: SyntaxSpan;
+} | {
+  readonly ok: false;
+  readonly issues: readonly SyntaxIssue[];
+};
+
+### build/syntax.chunk.d.ts#SyntaxAssoc
+export type SyntaxAssoc = "left" | "right" | "none" | "flat";
+
+### build/syntax.chunk.d.ts#SyntaxCalls
+export interface SyntaxCalls {
+  readonly ops?: boolean | readonly string[];
+  readonly forms?: readonly SyntaxForm[];
+  readonly separator?: string;
+  readonly caseless?: boolean;
+  readonly quoted?: boolean;
+}
+
+### build/syntax.chunk.d.ts#SyntaxConstructs
+export interface SyntaxConstructs {
+  readonly record?: string;
+  readonly let?: string;
+  readonly fn?: string;
+  readonly call?: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxEnvelopes
+export interface SyntaxEnvelopes {
+  readonly number?: string;
+  readonly text?: string;
+  readonly bool?: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxFinding
+export interface SyntaxFinding {
+  readonly code: SyntaxFindingCode;
+  readonly place: readonly Key[];
+  readonly reason: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxFindingCode
+export type SyntaxFindingCode = "invalid" | "operator" | "grouping" | "longest-match" | "word" | "root" | "pattern" | "form" | "call" | "separator" | "construct";
+
+### build/syntax.chunk.d.ts#SyntaxFixity
+export type SyntaxFixity = "prefix" | "infix" | "postfix";
+
+### build/syntax.chunk.d.ts#SyntaxForm
+export interface SyntaxForm {
+  readonly name: string;
+  readonly kind: string;
+  readonly fields?: readonly string[];
+  readonly min?: number;
+  readonly args?: SyntaxFormArgs;
+  readonly wrap?: boolean | readonly string[];
+  readonly data?: readonly string[];
+  readonly domain?: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxFormArgs
+export type SyntaxFormArgs = "list" | "fields" | "named" | "literal" | "pairs";
+
+### build/syntax.chunk.d.ts#SyntaxHeader
+export interface SyntaxHeader {
+  readonly bind?: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxIssue
+export interface SyntaxIssue {
+  readonly offset: number;
+  readonly length: number;
+  readonly message: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxLiterals
+export interface SyntaxLiterals {
+  readonly numbers?: boolean | "loose";
+  readonly signed?: boolean | "words";
+  readonly hex?: boolean;
+  readonly strings?: false | {
+    readonly quote?: "\"" | "'";
+    readonly escape?: "backslash" | "double";
+  };
+  readonly words?: Readonly<Record<string, unknown>>;
+  readonly envelopes?: SyntaxEnvelopes;
+  readonly data?: boolean;
+  readonly decimal?: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxOperator
+export interface SyntaxOperator {
+  readonly symbol: string;
+  readonly fixity: SyntaxFixity;
+  readonly prec: number;
+  readonly assoc?: SyntaxAssoc;
+  readonly kind: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxProfile
+export interface SyntaxProfile {
+  readonly operators?: readonly SyntaxOperator[];
+  readonly literals?: SyntaxLiterals;
+  readonly refs?: SyntaxRefs;
+  readonly calls?: SyntaxCalls;
+  readonly header?: SyntaxHeader;
+  readonly constructs?: SyntaxConstructs;
+  readonly caseless?: boolean;
+  readonly maxDepth?: number;
+}
+
+### build/syntax.chunk.d.ts#SyntaxRefPattern
+export interface SyntaxRefPattern {
+  readonly pattern: RegExp;
+  readonly read: (text: string) => readonly Key[];
+  readonly write: (path: readonly unknown[]) => string | undefined;
+}
+
+### build/syntax.chunk.d.ts#SyntaxRefs
+export interface SyntaxRefs {
+  readonly bare?: string;
+  readonly roots?: readonly string[];
+  readonly fields?: boolean;
+  readonly patterns?: readonly SyntaxRefPattern[];
+  readonly dash?: boolean;
+  readonly dollar?: boolean;
+  readonly unicode?: boolean;
+  readonly quotes?: "backticks" | "brackets";
+  readonly index?: string;
+  readonly filter?: string;
+  readonly call?: string;
+}
+
+### build/syntax.chunk.d.ts#SyntaxSpan
+export interface SyntaxSpan {
+  readonly offset: number;
+  readonly length: number;
+  readonly parts?: Readonly<Record<string, SyntaxSpan>>;
+}
+
+### build/syntax.chunk.d.ts#checkSyntax
+export declare function checkSyntax(profile: SyntaxProfile): readonly SyntaxFinding[];
+
+### build/syntax.chunk.d.ts#parse
+export declare function parse(profile: SyntaxProfile, text: string): ParseResult;
+
+### build/syntax.chunk.d.ts#parseSpans
+export declare function parseSpans(profile: SyntaxProfile, text: string): SpannedResult;
+
+### build/syntax.chunk.d.ts#print
+export declare function print(profile: SyntaxProfile, doc: unknown): Result<string>;
+
+### build/syntax.chunk.d.ts#spanAt
+export declare function spanAt(spans: SyntaxSpan, place: readonly Key[]): SyntaxSpan;

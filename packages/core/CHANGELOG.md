@@ -2,27 +2,304 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.42.1
+
+### Patch Changes
+
+- 50d9d8a: The declarations of the build mark each exported name with `export`, because the new version of the build tool prints them so. The API is the same.
+- 50d9d8a: A computed column of `query/1` can have the operation `bucket`: a number and a fixed width above 0. It gives the largest multiple of the width that is not above the number, for example the hour or the day of a time. The evaluator, `compileSqlite`, the SQL form and the pipeline form have it. PATCH: before 1.0.0, a feature is a PATCH.
+
+## 0.42.0
+
+### Minor Changes
+
+- 7cd163f: `decodeValue` and `decodeLog` read a document without an evaluation, and a log has one entry for each address.
+  
+  - `decodeValue` reads only the forms that `encodeValue` writes. Each other document gives `#VALUE!` with the place of the part. Before, it evaluated the document as a formula. Thus a log from another program could spend the work limit for each value, or give a closure.
+  - `decodeValue` needs only the domains of the machine. A document of any depth decodes. An extension of a profile with the name `domain` no longer changes the result.
+  - `decodeLog` gives `#VALUE!` for a second effect at an address. `replayer` and `encodeLog` throw a `TypeError`. Before, a replay used the last of the two effects.
+  - A recorder serves one run. It throws for the effects of a second run, and the host does not get them. Make a recorder for each run.
+  
+  MINOR before 1.0.0: `decodeValue` refuses documents that it evaluated before, and a recorder refuses a second run.
+- 7cd163f: A kind of effects keeps its keys in `conforms`, `effectsOf` and `factsOf`.
+  
+  - `effectsOf` and the field `effects` of `DocFacts` give a list of `Cap`. A kind stays a text with dots. When a key holds a dot, the kind is the list of its keys.
+  - `capOf` is new. It gives the capability with the given keys, and `capKeys` gives the same keys back.
+  - The fields `effects` and `verbEffects` of a contract also take a list of keys for each kind of effects. The answer of the hook `facts` takes it too.
+  - `conforms` compares the keys of an effect with the declaration. Before, the kind `["fs", "read.json"]` passed under the declaration `fs.read`.
+  - A reason shows a kind with such a key as the JSON of its keys.
+  
+  MINOR before 1.0.0: the type of the two results changes from texts to capabilities.
+- 7cd163f: The plan, the reference, the stepper and `conforms` share the functions for capabilities, handlers and keys.
+  
+  - `intersectCaps` gives one canonical list. It is one of the two lists itself when the other list permits each of its capabilities. Each other result has no capability two times, and none that another one permits. A read of the root `caps` thus gives one list in each tier.
+  - A part has `handled` only when a rule `grant` of its kind covers the part. Before, the reference and `conforms` gave it to each part, and the plan gave it to each part of a kind with one such rule.
+  - In a run, a clause permits only the kinds that the rule `grant` reads from the document. `check` and the run thus agree.
+  - `lookupKind` refuses an alias with a target key that is not a key, for example `-1` or `1.5`.
+  - `stepOf` throws a `TypeError` for a construct with a step that the ladder does not have. Before, the document passed as a document of the lowest step.
+  
+  MINOR before 1.0.0: a host can see another result for these inputs. No export changes.
+- 7cd163f: `plan.evaluateEach(positions, context, options)` evaluates one plan at many positions, for example in each row of a sheet column. The root `self` is the position, and the results are those of one `evaluate` for each position. `agree` compares it as the default tier `each`. MINOR: a new method on the interface `Plan`. An object that implements `Plan` needs the method.
+- 7cd163f: The plan, the reference, the stepper, `conforms` and the recorder read the answer of a host in one way.
+  
+  - An answer with a function `then` waits, also a promise of another realm and a thenable of a library. Before, such an answer was the value of the effect, and the next step started too early.
+  - The option `concurrency` of `all` counts only as a finite number of 1 or more, rounded down. Each other value gives the default: each part. Before, `NaN` started no part and gave a list of holes.
+  - In a run without `perform`, an effect under a parent that cannot wait gives `#CALC!`, as in a run with `perform`.
+  - The doc comment of `stepper` states its effects.
+  
+  MINOR before 1.0.0: a host can see another result for these inputs. No export changes.
+- c1a0dd0: A cache keeps no result of a stack overflow of the host. This is true for a durable result and its verification, for a plan of `planner`, for the fold of a part and for a schedule. Before, a document that caught the overflow left its value in the cache. Each engine and each copy of the kernel keeps the code of a thrown error (D208). A stack overflow in an effect gives `#DEPTH!` in place of `#CALC!`. A host cell keeps its own code in place of `#CYCLE!`.
+  
+  MINOR: a caller can see the changed codes. Before 1.0.0, a breaking change is a MINOR.
+- c1a0dd0: `prepare` compiles a closed pure part that a document holds at many places two times at most. `decodeValue` decodes it two times at most. Before, the time doubled with each level of such a chain. A shared part with a free name counts work for each place. Past a limit, the plan fails with `#WORK!` (D345). The limit is the larger one of `maxWork` and `WORK_LIMIT`. MINOR, because the result changes for a document past the limit.
+- c1a0dd0: The short path of a resolution follows each form of a reference. The forms are the type `ref`, the type `["ref"]` and a reference to the kind `ref`. Before, a plan gave a reference with a list type as data, and a traced evaluation followed it. A host thing that answers with a reference gets one question for the keys, not two (D206). MINOR, because the result of a plan changes for such a document.
+- 7cd163f: A stop of a run ends each runner that waits, also in a traced run and in the items of `all`. Thus the `finally` code of each runner runs, and the frame of a handler ends. A run removes its abort listener at its end, and `StopSignal` has the optional function `removeEventListener`. A slow item of `all` collects no reaction for each step of the fast items. MINOR: before 1.0.0, a change of behaviour raises MINOR.
+- c1a0dd0: MINOR: before `1.0.0`, a breaking change increases MINOR. Past its limit of work, a check of types gives `#WORK!`, and `fits` and `join` give the top. A key past 16,000,000 characters is `undefined`. Thus some calls give other answers (D207).
+  
+  - **A pass of types has a count of work (TYPE.WORK).** `typeCheck`, `check` with `types: true`, `typeFromSchema`, and `fits` or `join` outside a check count one point for each step of a walk of types. The limit is `maxWork` of the machine, or `WORK_LIMIT`. Before, a step into a shared union or a schema object at two places took a time that doubled with each level.
+  - **`encodeValue` writes a container at two places one time (EXT.ENCODE).** The document shares its parts, and the work grows with the count of distinct containers.
+  - **`typeFromSamples` gives one type for each place of a shared sample (TYPE.SHARED).** The limit of the repeated readings does not change.
+  - **`argsKey` and `documentKey` read each distinct part one time (TREE.KEY-ROOM).** A key with more than 16,000,000 characters is `undefined`. Thus such an argument of `tree.at` gives `#VALUE!`, and so does such a value of a higher-order attribute. The reason names the limit.
+- 7cd163f: A closure of another evaluation spends the work of the evaluation that applies it. An operation, for example `map`, stops with `#WORK!` at the limit `maxWork` of its own machine. A call from the host after the end of an evaluation still starts a new count.
+  
+  MINOR before 1.0.0: an evaluation that applies such a closure can give `#WORK!`.
+
+### Patch Changes
+
+- c1a0dd0: A split of a value into its parts allocates less memory. `splitParts` makes no helper functions at each call, and a value that is one part gets a path with no walk. With Node 26, a split of one part allocates 240 bytes in place of 1,040. A split of a record with three named fields allocates 1,850 bytes in place of 3,720. `prepare` of a formula with five documents allocates approximately 11 % less. `prepare` also takes less time in its first calls, because the engine does not compile the code of a split again. The parts and the results do not change.
+- c1a0dd0: `check` splits the value of each document one time in each walk, and it asks the ladder without the record of the rungs. It allocates approximately half of the bytes for each node. No result changes (D211). PATCH: no export changes.
+- c1a0dd0: A closure with a step document keeps each root of its context when its data can lead to another root. Before, a cache kept an old closure after a change behind such a reference (D344).
+- 7cd163f: A compilation that throws outside a compiler fails at the place of its part, and not at the root of the document. An untaken part of that type does not fail the document. `evaluate` and `run` give a trace for such a document, and they do not throw. The split of a deep shape and the check of a step `tree.at` read a value of any depth. A trace makes the text of an object `self` one time.
+  
+  PATCH: this change corrects results, and it adds no export.
+- c1a0dd0: A domain can have a content id in the new optional field `id`. Two installed copies of one domain with one id merge, and two ids under one name are a conflict that names both (D346).
+- c1a0dd0: An evaluation that a host operation starts has its own fixed point, thus it no longer gives the value of the first round. A fixed point has the largest limit of its circular attributes, not the limit of its leader (D348).
+- 7cd163f: `prepareTuned` of the entry `/tune` gives the option `regions` only the hot parts of the document. A branch that no evaluation takes keeps its closures. The new function `hotRegions` does the same for a host that keeps the counts of a plan. PATCH: a new function of an entry.
+- c1a0dd0: A signature of an operation can have type variables in `vars`. The check of types finds them from the arguments, thus it knows the parameter types of a function argument, for example for `map` (D350).
+- 7cd163f: The analyses of a graph of nodes call the graph functions of `@mark1russell7/collections`, and the core has no copy of them. The range of that package is `^0.12.8`. PATCH: the results do not change.
+- c1a0dd0: The entry `/query` has live queries (D362). `liveQuery` starts a query over the rows of its tables, and `apply` takes changed rows. It gives the rows of the result that leave a place and those that get one, with their keys. The result is always that of `evaluateQuery`. `applyLivePatch` applies a change to a list, and `crossingsOf` gives the rows that enter and leave.
+  
+  Each total has a derivative, thus one changed row does not read its group again. Only a sum or a mean of numbers with a fraction does.
+  
+  PATCH: new exports only.
+- 7cd163f: The new entry `@mark1russell7/coeval/tune` has `prepareTuned`: a plan that counts its parts at its first evaluations. It then changes to a faster plan, in which each name that kept one value is a fixed name. The results stay those of `prepare`. `hotParts` gives the places where hot code starts, with the kinds of the values there. PATCH: a new entry.
+- 7cd163f: `prepare` takes linear time for a function with many parameters. The test of a list with different items (`distinct`) uses a set for its texts and numbers. It goes after the test of the shape of each item, thus a list with both faults gives the reason of the shape.
+  
+  PATCH: this change is a correction of speed, and it adds no export.
+- 7cd163f: `print` gives a text that `parse` reads back. A record construct in a field of data gets parentheses, thus it comes back as a construct. A kind with the one key `ext.number` or `ext.undefined` has no text of a literal. A step with a literal key in `lit` after a reference has no text, because `parse` reads the key as a step of the reference.
+  
+  The new function `normalForm` gives the one document that `parse` gives for a text. `parse(profile, print(profile, doc))` is equal to `normalForm(profile, doc)`. `checkSyntax` also writes a list, a record and a record construct in each field of data.
+  
+  PATCH: before 1.0.0, a new export and a correction raise PATCH.
+- c1a0dd0: The entry `/query` keeps the result of a query. `startIncremental` gives a plan for a query with groups and with inner and left joins. Its `apply` takes the changed rows and computes only the groups of those rows again. The result is equal to `evaluateQuery` over the rows in the order of their ids. PATCH: before 1.0.0 a new feature is a PATCH.
+- c1a0dd0: The entry `/query` reads the rows of other queries. `with` has named parts, `from` and a join take a query, and `$in` and `$nin` take a query in the place of a list. A recursive part walks a tree, and a part with too many steps gives a typed problem. SQLite and the SQL form give the same rows. PATCH: before 1.0.0 a new feature is a PATCH.
+- c1a0dd0: The entry `/query` has windows and lists. `windows` gives each row its rank, a running total or a cell of the row before, in the partitions and the order of the window. `unwind` gives a row for each element of a list. SQLite and the pipeline form give the same rows, also for ties. PATCH: before 1.0.0 a new feature is a PATCH.
+- c1a0dd0: The entry `@mark1russell7/coeval/query` has two new functions. `readsOfQuery` gives each table, link and column that a stored query reads, also in the queries of `sets`. `readsOfProgram` gives each column that a stored formula reads. Each read has the kind of the record, its id and its place in the document. A store uses them to check each id and to find the readers of a record. PATCH: a new feature before 1.0.0.
+- c1a0dd0: The short path of a resolution has one function for the test at its end, not two. Its optimized code is again the code before the change of DEREF.QUICK for references at the end of a path. No result changes. PATCH: no export changes.
+- c1a0dd0: The function that follows a reference is smaller, thus V8 can copy it into both places of the walk of a path. A path with a step document uses this walk. No result changes. PATCH: no export changes.
+- c1a0dd0: The function that calls the evaluator of each document is smaller, thus V8 can put it into its caller early. Its paths for an error and for an exception are functions of their own. No result changes. PATCH: no export changes.
+- c1a0dd0: The entry `/query` has the indexes and the plan of a query in SQLite (D363). `sqliteIndexText` gives the SQL of an index. `explainSqlite` reads the rows of `EXPLAIN QUERY PLAN`: each step has its table, its index, its count of rows and one plain sentence. It also proposes an index for each table that SQLite reads as a whole.
+  
+  The text of `compileSqlite` changes: SQLite uses an index for `$gt`, `$gte`, `$lt`, `$lte` and `$in`. Before, it read each row of the table. The rows of the result stay the same.
+  
+  PATCH: new exports, and a fix of the speed.
+- 7cd163f: A syntax profile can describe a formula language of tables. The new options are `caseless`, `refs.unicode`, `refs.quotes: "brackets"`, `refs.call` and `literals.numbers: "loose"`. The new function `parseSpans` gives a document with the place of each part. `spanAt` finds the text of the part at the place of an `EvalError`. PATCH: before 1.0.0, a feature is a PATCH.
+- c1a0dd0: The order of the fields of a tree no longer changes the depth of a forward. A chain of demands that is too long for the stack, for example 2000 boxes, gives its value in each order of the fields (D349).
+
+## 0.41.0
+
+### Minor Changes
+
+- 8b9d193: `conforms` finds more faults. The check C4 of a pure kind also changes the world and the capabilities of the context.
+  A parameter of a signature with no member gives the new finding `samples`. Give a member in the option `results`, or in the list `samples` of the domain. A signature with more than 64 combinations gets lists of arguments that hold each member of each parameter. The option `seed` gives these lists.
+  
+  MINOR: `Obligation` has the new member `samples`, and code that passed before can get a finding. Before 1.0.0, a breaking change is a MINOR.
+- 8b9d193: `checkSteps` gives the new problem `duplicate-id` for a step with the ID of an earlier step. `checkSteps`, `dataEdges`, `layers` and `isAllowedOrder` take linear time, and a step can read 300000 names. This is a MINOR before 1.0.0: `OrderProblem` has a new value that a caller can meet.
+- 8b9d193: The parser of a syntax profile keeps the precedence of two symbols of one flat kind, for example `&&` and `and`. `maxDepth` of a profile counts the depth of the document. Thus a left chain with more than 255 steps, for example `1 - 1 - ...`, gives an issue with the default limit. Set `maxDepth` for longer chains. Each span of an issue is inside the text. `checkSyntax` also reads the second symbols of a kind.
+  
+  MINOR: before 1.0.0, a change of behaviour that callers can rely on raises MINOR.
+- 8b9d193: A node of the tree gives its parts the types of `self`. With `types: true`, a formula in an attribute knows the types of the other parts of the node and of the `self` at `parent`. A type rule can have `attributes: true`: the check then types a part after the parts that it reads. MINOR: a check with `types: true` can give an issue in a node that it accepted before.
+- 8b9d193: The run side has types. A runner holds a type rule in its field `type`, and the standard evaluators and runners have rules. `Kind.input` gives the type of the value of a document, and `checkProcedure` compares the body of a procedure with its entry. `PartType.names` can be a function. The result of a kind with an effect is a boundary for guards. This is a MINOR before 1.0.0: a check with `types: true` can find new issues in a document of the standard world.
+
+### Patch Changes
+
+- 8b9d193: The ok result of `agree` lists the tiers that it compared, waived and skipped, in the fields of the new type `TierReport`. The new option `complete` refuses a waived or a skipped tier. `agree` also reads the host observer after a waived tier, thus the next tier does not disagree for that reason. This is a PATCH before 1.0.0: a new option and new fields.
+- 8b9d193: `refsOf` gives the place of the binding of each reference that is not free, in the new field `binding` of `RefUse`. The scope rules of the kinds give it. Thus it is correct for a step of `seq`, a binding of `let`, a clause of `handle` and a kind of a host.
+- 8b9d193: A schedule gives no stale value after a read through a bound name. A reference in the bound value can lead to a root of the host, and the list of the reads did not show that read. The evaluation adds a read of each whole root for it. PATCH: a fix.
+- 8b9d193: `schedule` has the option `dataEdges`. The graph then has an edge for each reference in the data of the host and in a literal. Thus a host finds a cycle through data before a run. The default keeps the graph. PATCH: before 1.0.0, a new option with a default is a PATCH.
+- 8b9d193: A walk of a host value does not use the stack of the host for its depth. `encodeValue`, `defineLanguage`, `mergeMachines`, `argsKey`, `documentKey`, the JSON of a tree, `stepper` and the codec of its configurations accept a value of 100,000 levels. A cycle in the data half of a language gives an error with its path.
+- 8b9d193: The text forms of `query/1` keep a column whose name starts with `$`. `printPipeline` writes `{ $getField: { $literal: "$tag" } }` for such a column in a join on two pairs or more, and `parsePipeline` reads this form. Before, the text had `"$$tag"`, which is a variable. A key of `_id` has no `$` at its start. `parseSql` gives a total of such a column a correct name, for example `sum_tag`.
+- 8b9d193: `mapRefs` and `mapDocs` build the new document one time. Many changes in one list take linear time, and a deep change does not overflow. `mapRefs` does not go into the steps of a reference that got a change. `check` gives the correct JSON path for a step of a bare path.
+  
+  PATCH: this change corrects faults, and it adds no export.
+- 8b9d193: A contract declares which effects commute, in the new field `commutes`. `stepsOf` gives the steps of a document, and `effectEdges`, `isAllowedOrder` and `layers` take the relation of `stepsCommute`. `effectConflicts` finds parts that run at the same time and whose effects do not commute (D298).
+- 8b9d193: `generate` has two new options. `maxWidth` is the most parts of a list or a map. `alphabet` gives the names, the fields, the texts and the numbers. The new type `GenerateAlphabet` describes the alphabet. This is a PATCH before 1.0.0: two new options, and the defaults give the same documents.
+- 8b9d193: `generate` gives a clause of a handler an effect kind that the types declare, or a kind above it, and one part. Before, the kind was any JSON value, thus almost no clause answered an effect. A world without a kind with the rule `grant` gets the same documents for the same seed.
+- 8b9d193: `prepare` takes the option `regions`. The new export `jsRegions` joins formula documents that are next to each other into one function of generated JavaScript. Use it for a plan that evaluates many times. The results, the errors and the places stay the same. `agree` compares such a plan as its default tier `regions`.
+- 8b9d193: The new function `generateTreeKinds` gives tree kinds with random contracts for property tests, and the options of `generate` for them. The new option `paths` of `generate` gives the full paths that the references of a part prefer.
+- 8b9d193: The type of `self`, `world` or `event` in the option `rootTypes` can be a function (`PathTypes`). The check asks it only for the paths that a reference reads, and one time for each path. A type rule reads such a type with `TypeInput.rootPath`. PATCH: before 1.0.0, a new feature is a PATCH.
+- 8b9d193: The new entry `/reactions` has the reaction kit. `reactions` starts a run of a node at an event of the host. An event with an `id` starts each reaction at most one time, and a change of data repeats no run. `agreeReactions` compares an engine with fresh runs. Each run has a span, a duration and, after a failure, a log record. PATCH: before 1.0.0, a new entry is a PATCH.
+- 8b9d193: The README file shows an adapter from `@preact/signals-core` to the port of `/reactive`. The tests examine both reactive schedules on it with `agreeSchedule` (D297).
+- 8b9d193: The entry `/reactive` has `pushSchedule`, a push schedule by height. A host observes nodes, and `flush` evaluates only the changed nodes that they need. Each listener gets only changed results (D296).
+- 8b9d193: The new entry `/reactive` has `pushPullSchedule`, a schedule with dirty marks. A change marks the readers of a node, and a read then visits only marked nodes. It uses a small port to a library of signals. A signal inside a value of the host is a read of the node (D295).
+- 8b9d193: `fits` without `gradual` is reflexive for a function type whose parameter is a union with `unknown`. Thus `join` of such a type with itself gives the type, not a union of two equal types. This is a PATCH: a correction of a result.
+- 8b9d193: A syntax profile has five new options. `literals.data` reads JSON lists and records, `calls.quoted` reads a call name in backticks, and `args: "pairs"` reads `record("a", 1)`. `refs.dollar` puts `$` into names, and `literals.signed: "words"` reads `-Infinity`. A step of digits keeps its zeros, for example `a.007`. PATCH: before 1.0.0, a feature and a fix are a PATCH.
+- 8b9d193: A syntax profile has the option `literals.decimal`. A number then gives a document of that kind with its exact text, for example `{ type: "dec", value: "0.10" }`. PATCH: before 1.0.0, a feature is a PATCH.
+- 8b9d193: The package exports the readers of a value type for the type rules of a host: `isUnknown`, `itemOf`, `fieldTypeOf` and `fnOf`. `typeFromSamples` takes linear time for wide records, and a host object at many places does not double its work. `typeFromSchema` reads a 0 of `const` and `enum` as 0 and `-0`, as JSON Schema does.
+  
+  PATCH: before 1.0.0, a new export that is backward compatible raises PATCH.
+
+## 0.40.0
+
+### Minor Changes
+
+- 37e825c: A replay of the entry `/versions` can start at a checkpoint, so a document with many versions reads fast. A checkpoint document holds the whole document at one version.
+  `replayAt` takes a list of checkpoints as an optional parameter, and it applies only the versions after the nearest one. `isCheckpointVersion` and `nearestCheckpoint` tell a host which checkpoints to make and which versions to load. `checkpointDrift` compares a checkpoint with the versions. `readCheckpoint` checks the stored document.
+  
+  MINOR: `ReplayProblem` has the new kind `checkpoint`, and a reader that knows each kind must read it. Before 1.0.0, a breaking change is a MINOR.
+- 37e825c: The `decide` of the entry `/versions` no longer merges a proposal on an old base in silence. Its second parameter is the head as `{ version, doc }`, and the proposal gives its `base`.
+  When the head moved after the base, the result has `rebased`: the base, the head and the words of each change against the head document. The new function `rebaseOf` gives the same mark before the decide. A base that is not a version up to the head gives the new problem `base`.
+  
+  To move, change `decide(algebra, doc, proposal, keep)` to `decide(algebra, { version, doc }, proposal, keep)`. A document of the type `ProposalDoc` has its `base`.
+  
+  MINOR: a changed parameter and a new kind of `DecideProblem`. Before 1.0.0, a breaking change is a MINOR.
+
+### Patch Changes
+
+- 16d074f: The entry `/versions` has `mapHistory`. It changes each document of an edit history, for example for a move to another place. The change adds no step of undo, and a clean document stays clean. PATCH: before 1.0.0, a new feature is a PATCH.
+
+## 0.39.9
+
+### Patch Changes
+
+- b9598db: The entry `/query` has a Cypher form of a query with steps along links. `parseCypher` and `printCypher` read and write a small part of openCypher.
+  This part has `MATCH` along the links by name, `OPTIONAL MATCH` with one step, `WHERE`, `WITH * WHERE`, `RETURN`, `ORDER BY` and `LIMIT`. Each other part is refused with its place. `checkCypher` checks the names against a catalog, with a span for each check. The problem of a link or a column that does not exist also gives the near names. `parseNamedQuery` and `nearNames` are new exports.
+  
+  PATCH: new functions and types, and a new value of `QueryNameOperation`. Before 1.0.0, a feature is a PATCH.
+
+## 0.39.8
+
+### Patch Changes
+
+- 8096616: `query/1` in the entry `/query` has `distinct`, the set operations `union`, `union-all`, `intersect` and `except`, and right and full joins. A total can be `median` or `percentile`. The reference evaluator, `compileSqlite` and the SQL form have each part. The pipeline form has `median`, `percentile` and `union-all`, and it refuses the other new parts.
+  
+  PATCH: new fields, values and types. Each document that passed before gives the same rows. Before 1.0.0, a feature is a PATCH.
+
+## 0.39.7
+
+### Patch Changes
+
+- 1628c56: The entry `/query` has a stored form of a query. `bindQuery` changes each name of a table, a column and a link to the id of its record. `nameQuery` gives the query back with the current names. Thus a rename does not change a stored query.
+  
+  An item of `joins` can be a step along a link: `{ "of": "p", "via": "beds", "as": "b" }`. `expandQuery` changes each step to the joins of `query/1`. The evaluator, the text forms and `compileSqlite` do not change. `tablesOfCatalog` gives the fields of the tables of a catalog. `bindProgram` and `nameProgram` do the same change for a formula.
+  
+  The entry also exports `isCellOf`, the check of a value against a column type.
+  
+  PATCH: new functions and types. A document that the checks took before has the same result. Before 1.0.0, a feature is a PATCH.
+
+## 0.39.6
+
+### Patch Changes
+
+- b4078ca: A query of the entry `/query` follows a `ref` column. A `QueryField` of the type `ref` names its table in the new optional field `table`. A join of the `ref` column with the `_id` of that table reads the columns of the linked row. The checks refuse a join to another table.
+  
+  `linksOfQuery` and `joinOfLink` give the links of a query and their joins for a form.
+  
+  PATCH: a new optional field and two new functions. A document that the checks took before has the same result. Before 1.0.0, a feature is a PATCH.
+- 72b6de2: The entry `/query` has `compileSqlite`: it gives SQL text for SQLite with parameters. The text has the stored names of a name map that the caller gives. `sqliteCellOf` gives the stored form of a cell, and `readSqliteRows` gives the rows of the evaluator from the rows of SQLite. Each compile makes one span, `coeval.query.compile`, with counts only. PATCH: new functions, and before 1.0.0 a new feature is a PATCH.
+
+## 0.39.5
+
+### Patch Changes
+
+- 6f8f1d9: The new entry `/query` has `query/1`, a query over tables as a JSON document. It has the checks (`checkQuery`), the reference evaluator over rows (`evaluateQuery`), the SQL form (`parseSql`, `printSql`) and the form as an aggregation of MongoDB (`parsePipeline`, `printPipeline`). The caller gives the fields of the tables and the filter language. Each evaluation makes one span with counts only. PATCH: a new entry, and before 1.0.0 a new feature is a PATCH.
+
+## 0.39.4
+
+### Patch Changes
+
+- 9ba5d92: The entry `/versions` has an edit history for undo and redo: `historyOf`, `recordEdit`, `undo`, `redo`, `canUndo`, `canRedo`, `markSaved` and `isDirty`. The history keeps the last 100 documents. The edits of one group in one window of time join into one step. PATCH: a new feature, and before 1.0.0 a new feature is a PATCH.
+
+## 0.39.3
+
+### Patch Changes
+
+- f82814a: The new entry `/versions` keeps document versions and proposals, generic over the change algebra of a document type (D257). It has the replay at a version, the decide, the conflict rule and the checks of the documents.
+
+## 0.39.2
+
+### Patch Changes
+
+- 23e59d8: The syntax kit reads index steps `a[key]`, filter steps `a.*`, names with `-`, call names without case and hexadecimal numbers (D239). Each new field of a profile is optional.
+
+## 0.39.1
+
+An automated dependency update changes the shipped files, so this PATCH ships them.
+
+## 0.39.0
+
+The release train changes the range of `@mark1russell7/collections` to a version outside the old range. The public types name @mark1russell7/collections, so its new version outside the old range can change them.
+
+### Breaking
+
+- The range `^0.11.0` of `@mark1russell7/collections` in `dependencies` does not hold `0.12.0`, so it changes.
+
+## 0.38.3
+
+The message of a join with the option `equal` can give the records (D221).
+
+### Added
+
+- The option `text` of `RecordsJoinOptions`. With `equal`, the message of a fault gives the text of the first record of the key in each fragment. Thus the reader sees which field is different.
+
+## 0.38.2
+
+An option of `joinRecords` joins equal records (D220).
+
+### Added
+
+- The optional fifth parameter of `joinRecords`, with the function `equal`, and its type `RecordsJoinOptions`. A record that is equal to the first record of its key in an earlier fragment joins it. A different record is a fault.
+
+## 0.38.1
+
+The formula kit gets a standard table of operations (D219).
+
+### Added
+
+- `STD_OPS` and its type `StdOps`: an operation for each operator of `STD_SYNTAX`, and `floor`, `concat`, `text` and the lazy `coalesce`. Each one has a signature.
+
+## 0.38.0
+
+The release train changes the range of `@mark1russell7/rigor-generators` to a version outside the old range. The public types name @mark1russell7/rigor-generators, so its new version outside the old range can change them.
+
+### Breaking
+
+- The range `^0.1.8` of `@mark1russell7/rigor-generators` in `dependencies` does not hold `0.2.0`, so it changes.
+
+## 0.37.2
+
+PATCH: new exports of the entry `./layers`. Before 1.0.0, a feature increases PATCH. No export that exists changes.
+
+### Features
+
+- **`joinLayers` of the entry `@mark1russell7/coeval/layers` (D218, L7).** A document can have many fragments, for example one file for each owner. `joinLayers` gives the layers of the one document. A layer of one fragment stays as it is. A layer of two or more fragments goes to `join` of its add-on, which has the new contract `LayerJoiner`. With no add-on, such a layer is the error `layer-twice`: the entry joins no records itself.
+- **`joinRecords` and `joinSetting`, the tools of `join` of an add-on (D218).** `joinRecords` puts one list of records of the fragments in sequence. A key that two or more fragments have is a fault, so each record has one fragment. `joinSetting` gives the one value of a setting of the whole layer. A different value in a fragment is a fault.
+
+## 0.37.1
+
+PATCH: a new entry. Before 1.0.0, a feature increases PATCH. The root entry does not change.
+
+### Features
+
+- **The entry `@mark1russell7/coeval/layers` (D217, L6).** A library with one core and many add-ons keeps the records of each add-on as one layer of its document. The entry has the contract `AddOn`, with `schema`, `parse` and `check`. `checkLayers` gives the faults of the name and the form of each layer, then the faults from its add-on. `readLayer` reads the layer of one add-on. The module imports nothing (LAYERS.ALONE).
+
 ## 0.37.0
 
-MINOR: before `1.0.0`, a breaking change increases MINOR. No export changes, and the two new fields are optional. But a list of reads can have more entries, thus this release counts as a breaking change.
+The release train changes the range of `@mark1russell7/collections` to a version outside the old range. The public types name @mark1russell7/collections, so its new version outside the old range can change them.
 
-### Fixes
+### Breaking
 
-- **`verifyReads` finds a change behind a reference in bound data (D210).** A reference in the data of a binding resolves in the context of its reader. Before, the read of the bound name had no read of the target of the reference. After a change of that target, `verifyReads` said "same", and `durable.evaluate` and a schedule kept the old result.
-- **A free read in the context of a kind that follows a reference keeps its whole root.** `verifyReads` resolves the reads in the context at the root, and that context can give another value.
-- **The fold refuses a part when a reference reaches a name that the part does not bind, or a fixed name.**
-
-### Changes of behavior
-
-- **A read in the context of a kind that follows a reference is not free.** The path of each reference is its own read after it.
-- **A free read in the context at the root that follows a reference gets the mark `followed`** (`Read.followed`). `ReadsCheck.followed` tells that a new resolution followed a reference.
-- **A closure or a fold can keep more roots.** A closure keeps no read of a bound name only when the static read is exact and its path has no reference.
-
-### Speed
-
-- A read that follows no reference costs approximately 4 ns more, with a list of reads. A formula of two reads took 2.7 % to 5.9 % more in four Speed runs.
-- An evaluation without a list of reads runs the same steps as in 0.36.1. On two pairs of Intel runners, a reference through an envelope took 2.0 % to 2.7 % more. A reference with a step document took up to 5.5 % more. On AMD runners, the same code took the same time or less (`bench/accepted/393.json`).
-- A compilation by `prepare` that folds a part took approximately 2 % more in 6 of 8 Speed jobs. These runs do not show the cause.
+- The range `^0.10.0` of `@mark1russell7/collections` in `dependencies` does not hold `0.11.0`, so it changes.
 
 ## 0.36.1
 

@@ -1,14 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { type FormulaProfile, type Issue, type Json, type Machine, type OpFn, type Random, type Result, type Signature, type ValueType, check, evaluate, formulaMachine, member, random, typeCheck } from "./index.ts";
-import { corpus, inOrder } from "./corpus.test-support.ts";
+import { corpus, scaled, inOrder, seedAt } from "./corpus.test-support.ts";
 
 /*
  * K50: the declared type of a truth for an own truthy (D81).
  */
 
-/** The number of documents of the property. CI and a nightly run can raise it with COEVAL_AGREE_COUNT. */
-const COUNT = Number(process.env["COEVAL_AGREE_COUNT"] ?? 300);
-const SEED = Number(process.env["COEVAL_AGREE_SEED"] ?? 1);
+/** The number of documents of the property. */
+const COUNT = scaled(300, 2000);
 
 const LIT = { declaredType: "lit" } as const;
 const op = (name: string, ...args: Json[]): Json => ({ type: ["ops", name], value: args });
@@ -138,7 +137,7 @@ describe("the declared type of a truth", () => {
     const loose = formulaMachine({ ...BASE, truthy: numberTruthy, logic });
     // The documents share one stream of random numbers. docAt makes each document one time, in the order of the
     // indexes, thus a part that starts later gets the same documents as one loop.
-    const rng = random(SEED);
+    const rng = random(seedAt(1));
     const docAt = inOrder((): Json => truthDoc(rng, 4, []));
     const docs = corpus(COUNT, 1000);
     const totals = { accepted: 0, refused: 0, caught: 0 };

@@ -1,0 +1,1052 @@
+# The public API of @mark1russell7/workflow
+#
+# The names of each entry of the exports field, and the declaration of each name, without comments
+# and private members. The command `api-report check` compares this file with the built .d.ts files.
+# To accept a change of the API, start the build, then `api-report update`, and review the diff.
+
+## . (build/index.d.ts): names
+
+ANY_TYPE: build/index.d.ts#ANY_TYPE
+type Access: build/index.d.ts#Access
+type AccessAnswer: build/index.d.ts#AccessAnswer
+BASE_STARTS: build/index.d.ts#BASE_STARTS
+CATALOG_NAMES: build/index.d.ts#CATALOG_NAMES
+type Catalog: build/index.d.ts#Catalog
+type CatalogChange: build/index.d.ts#CatalogChange
+type CatalogEntry: build/index.d.ts#CatalogEntry
+type CatalogField: build/index.d.ts#CatalogField
+type CatalogHashes: build/index.d.ts#CatalogHashes
+type CronHome: build/index.d.ts#CronHome
+type CronRead: build/index.d.ts#CronRead
+type EditResult: build/index.d.ts#EditResult
+type FieldKind: build/index.d.ts#FieldKind
+type FormulaEngine: build/index.d.ts#FormulaEngine
+type FormulaProgram: build/index.d.ts#FormulaProgram
+type FormulaRead: build/index.d.ts#FormulaRead
+type InputCheck: build/index.d.ts#InputCheck
+type InputProblem: build/index.d.ts#InputProblem
+type InputTarget: build/index.d.ts#InputTarget
+type JobOutput: build/index.d.ts#JobOutput
+MANIFEST_FORMAT: build/index.d.ts#MANIFEST_FORMAT
+MAX_WAIT_SECONDS: build/index.d.ts#MAX_WAIT_SECONDS
+type NextFires: build/index.d.ts#NextFires
+OPERATIONS: build/index.d.ts#OPERATIONS
+type ObjectSchema: build/index.d.ts#ObjectSchema
+type Operation: build/index.d.ts#Operation
+type OperationContext: build/index.d.ts#OperationContext
+type OperationId: build/index.d.ts#OperationId
+type OperationResult: build/index.d.ts#OperationResult
+type OperationSpec: build/index.d.ts#OperationSpec
+type OperationTable: build/index.d.ts#OperationTable
+type OperationsResult: build/index.d.ts#OperationsResult
+type OutputChoice: build/index.d.ts#OutputChoice
+type OutputEdit: build/index.d.ts#OutputEdit
+type OutputTypeOf: build/index.d.ts#OutputTypeOf
+PASSES_WARNING: build/index.d.ts#PASSES_WARNING
+type ProcedureInfo: build/index.d.ts#ProcedureInfo
+type RefChoice: build/index.d.ts#RefChoice
+SAMPLE_WORKFLOW: build/index.d.ts#SAMPLE_WORKFLOW
+SCHEDULE_ZONE: build/index.d.ts#SCHEDULE_ZONE
+STARTED_RUN: build/index.d.ts#STARTED_RUN
+STARTS_FORMAT: build/index.d.ts#STARTS_FORMAT
+STARTS_LIMIT: build/index.d.ts#STARTS_LIMIT
+type ScheduleProblem: build/index.d.ts#ScheduleProblem
+type SecretRef: build/index.d.ts#SecretRef
+type StartEntry: build/index.d.ts#StartEntry
+type StartKind: build/index.d.ts#StartKind
+type Starts: build/index.d.ts#Starts
+TRIES_WARNING: build/index.d.ts#TRIES_WARNING
+type ValueField: build/index.d.ts#ValueField
+type ValueType: build/index.d.ts#ValueType
+type VexModule: build/index.d.ts#VexModule
+WORKFLOW_FORMAT: build/index.d.ts#WORKFLOW_FORMAT
+WORKFLOW_LANGUAGE: build/index.d.ts#WORKFLOW_LANGUAGE
+WORKFLOW_OPS: build/index.d.ts#WORKFLOW_OPS
+WORKFLOW_VERSION: build/index.d.ts#WORKFLOW_VERSION
+WORKFLOW_WORLD: build/index.d.ts#WORKFLOW_WORLD
+type WorkflowCallCycle: build/index.d.ts#WorkflowCallCycle
+type WorkflowCallOptions: build/index.d.ts#WorkflowCallOptions
+type WorkflowCheckOptions: build/index.d.ts#WorkflowCheckOptions
+type WorkflowDependent: build/index.d.ts#WorkflowDependent
+type WorkflowEdge: build/index.d.ts#WorkflowEdge
+type WorkflowGraph: build/index.d.ts#WorkflowGraph
+type WorkflowGraphOptions: build/index.d.ts#WorkflowGraphOptions
+type WorkflowGroup: build/index.d.ts#WorkflowGroup
+type WorkflowIssue: build/index.d.ts#WorkflowIssue
+type WorkflowNode: build/index.d.ts#WorkflowNode
+type WorkflowOfSet: build/index.d.ts#WorkflowOfSet
+type WorkflowProcedure: build/index.d.ts#WorkflowProcedure
+type WorkflowProcedureOptions: build/index.d.ts#WorkflowProcedureOptions
+type WorkflowProcedureResult: build/index.d.ts#WorkflowProcedureResult
+type WorkflowSchedule: build/index.d.ts#WorkflowSchedule
+type WorkflowScope: build/index.d.ts#WorkflowScope
+type WorkflowTrigger: build/index.d.ts#WorkflowTrigger
+type WorkflowValueChoice: build/index.d.ts#WorkflowValueChoice
+type WorkflowValueOptions: build/index.d.ts#WorkflowValueOptions
+type WorkspaceDefault: build/index.d.ts#WorkspaceDefault
+addJob: build/index.d.ts#addJob
+addStep: build/index.d.ts#addStep
+applyOperation: build/index.d.ts#applyOperation
+applyOperations: build/index.d.ts#applyOperations
+callPath: build/index.d.ts#callPath
+callableEntries: build/index.d.ts#callableEntries
+catalogDiff: build/index.d.ts#catalogDiff
+catalogHash: build/index.d.ts#catalogHash
+catalogOfManifest: build/index.d.ts#catalogOfManifest
+catalogsOf: build/index.d.ts#catalogsOf
+checkWorkflow: build/index.d.ts#checkWorkflow
+emptyValueOf: build/index.d.ts#emptyValueOf
+expandMatrix: build/index.d.ts#expandMatrix
+fieldsOfSchema: build/index.d.ts#fieldsOfSchema
+formulaLanguage: build/index.d.ts#formulaLanguage
+freeId: build/index.d.ts#freeId
+getIn: build/index.d.ts#getIn
+grantsUnknown: build/index.d.ts#grantsUnknown
+groupOfJobs: build/index.d.ts#groupOfJobs
+groupsOf: build/index.d.ts#groupsOf
+inputProblems: build/index.d.ts#inputProblems
+inputTargets: build/index.d.ts#inputTargets
+isPresenceTest: build/index.d.ts#isPresenceTest
+isSecretRef: build/index.d.ts#isSecretRef
+jobOutputs: build/index.d.ts#jobOutputs
+knownInputs: build/index.d.ts#knownInputs
+moveStep: build/index.d.ts#moveStep
+newGeneralWorkflow: build/index.d.ts#newGeneralWorkflow
+nextFires: build/index.d.ts#nextFires
+outputChoices: build/index.d.ts#outputChoices
+outputOfStep: build/index.d.ts#outputOfStep
+outputTypesOfCatalog: build/index.d.ts#outputTypesOfCatalog
+procedureKeysOf: build/index.d.ts#procedureKeysOf
+procedureOfWorkflow: build/index.d.ts#procedureOfWorkflow
+procedureStep: build/index.d.ts#procedureStep
+proceduresOfCatalog: build/index.d.ts#proceduresOfCatalog
+recursionDepthOf: build/index.d.ts#recursionDepthOf
+refChoices: build/index.d.ts#refChoices
+removeJob: build/index.d.ts#removeJob
+renameJob: build/index.d.ts#renameJob
+schedulesOf: build/index.d.ts#schedulesOf
+scopeAt: build/index.d.ts#scopeAt
+setIn: build/index.d.ts#setIn
+setNeed: build/index.d.ts#setNeed
+startKey: build/index.d.ts#startKey
+startKeyOf: build/index.d.ts#startKeyOf
+startsHash: build/index.d.ts#startsHash
+startsOf: build/index.d.ts#startsOf
+takeOutput: build/index.d.ts#takeOutput
+takeWorkflowValue: build/index.d.ts#takeWorkflowValue
+triggerIdOf: build/index.d.ts#triggerIdOf
+triggersOf: build/index.d.ts#triggersOf
+typeAtPath: build/index.d.ts#typeAtPath
+typeFits: build/index.d.ts#typeFits
+typeLabel: build/index.d.ts#typeLabel
+typeOfInput: build/index.d.ts#typeOfInput
+typeOfSchema: build/index.d.ts#typeOfSchema
+vexFormulas: build/index.d.ts#vexFormulas
+withCatalogs: build/index.d.ts#withCatalogs
+workflowCallCycles: build/index.d.ts#workflowCallCycles
+workflowDependents: build/index.d.ts#workflowDependents
+workflowGraph: build/index.d.ts#workflowGraph
+workflowMachine: build/index.d.ts#workflowMachine
+workflowMachineWith: build/index.d.ts#workflowMachineWith
+workflowValueChoices: build/index.d.ts#workflowValueChoices
+workspaceDefaultOf: build/index.d.ts#workspaceDefaultOf
+workspaceInputsOfSchema: build/index.d.ts#workspaceInputsOfSchema
+
+## Declarations
+
+### build/index.d.ts#ANY_TYPE
+export declare const ANY_TYPE: ValueType;
+
+### build/index.d.ts#Access
+type Access = (from: string, access: "read" | "write", target: string) => AccessAnswer;
+
+### build/index.d.ts#AccessAnswer
+interface AccessAnswer {
+  readonly ok: boolean;
+  readonly why: string;
+}
+
+### build/index.d.ts#BASE_STARTS
+export declare const BASE_STARTS: readonly StartEntry[];
+
+### build/index.d.ts#CATALOG_NAMES
+export declare const CATALOG_NAMES: readonly ["procedures", "starts"];
+
+### build/index.d.ts#Catalog
+interface Catalog {
+  readonly hash?: string;
+  readonly entries: readonly CatalogEntry[];
+  readonly problems: readonly string[];
+}
+
+### build/index.d.ts#CatalogChange
+interface CatalogChange {
+  readonly key: string;
+  readonly kind: "added" | "removed" | "changed";
+  readonly what: readonly string[];
+}
+
+### build/index.d.ts#CatalogEntry
+interface CatalogEntry {
+  readonly key: string;
+  readonly path: readonly string[];
+  readonly description?: string;
+  readonly tags: readonly string[];
+  readonly package?: string;
+  readonly host?: string;
+  readonly workflow?: {
+    readonly id: string;
+    readonly workspace: string;
+  };
+  readonly fields: readonly CatalogField[];
+  readonly output?: ValueType;
+  readonly info: ProcedureInfo & {
+    readonly idempotent?: boolean;
+  };
+  readonly readOnly: boolean;
+  readonly destructive: boolean;
+}
+
+### build/index.d.ts#CatalogField
+interface CatalogField {
+  readonly name: string;
+  readonly kind: FieldKind;
+  readonly required: boolean;
+  readonly description?: string;
+  readonly choices?: readonly (string | number | boolean)[];
+  readonly default?: unknown;
+  readonly workspace?: "read" | "write";
+}
+
+### build/index.d.ts#CatalogHashes
+type CatalogHashes = Partial<Record<(typeof CATALOG_NAMES)[number], string>>;
+
+### build/index.d.ts#CronHome
+interface CronHome<C = unknown> {
+  readonly parseCron: (text: string) => CronRead<C>;
+  readonly nextFire: (cron: C, after: number, options?: {
+    readonly zone?: string | undefined;
+  }) => number | undefined;
+}
+
+### build/index.d.ts#CronRead
+type CronRead<C> = {
+  readonly ok: true;
+  readonly cron: C;
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
+
+### build/index.d.ts#EditResult
+type EditResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
+
+### build/index.d.ts#FieldKind
+type FieldKind = "text" | "number" | "integer" | "boolean" | "choice" | "list" | "record" | "any";
+
+### build/index.d.ts#FormulaEngine
+interface FormulaEngine {
+  readonly name: string;
+  read(program: unknown): FormulaRead;
+}
+
+### build/index.d.ts#FormulaProgram
+interface FormulaProgram {
+  readonly reads?: readonly string[];
+  run(inputs: Readonly<Record<string, unknown>>): Result;
+}
+
+### build/index.d.ts#FormulaRead
+type FormulaRead = {
+  readonly ok: true;
+  readonly program: FormulaProgram;
+} | {
+  readonly ok: false;
+  readonly reason: string;
+  readonly place?: readonly Key$2[];
+};
+
+### build/index.d.ts#InputCheck
+interface InputCheck {
+  readonly problems: readonly InputProblem[];
+  readonly schemaProblem?: string;
+}
+
+### build/index.d.ts#InputProblem
+interface InputProblem {
+  readonly at: readonly Key$2[];
+  readonly keyword: string;
+  readonly message: string;
+}
+
+### build/index.d.ts#InputTarget
+interface InputTarget {
+  readonly at: readonly (string | number)[];
+  readonly value: unknown;
+  readonly computed: boolean;
+  readonly defaulted?: true;
+}
+
+### build/index.d.ts#JobOutput
+interface JobOutput {
+  readonly job: string;
+  readonly name: string;
+  readonly at: readonly Key[];
+  readonly source?: string;
+  readonly type?: ValueType;
+}
+
+### build/index.d.ts#MANIFEST_FORMAT
+export declare const MANIFEST_FORMAT = "procedures.manifest/1";
+
+### build/index.d.ts#MAX_WAIT_SECONDS
+export declare const MAX_WAIT_SECONDS = 2147483;
+
+### build/index.d.ts#NextFires
+type NextFires = {
+  readonly ok: true;
+  readonly times: readonly number[];
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
+
+### build/index.d.ts#OPERATIONS
+export declare const OPERATIONS: Readonly<Record<OperationId, OperationSpec>>;
+
+### build/index.d.ts#ObjectSchema
+interface ObjectSchema {
+  readonly type: "object";
+  readonly properties: Readonly<Record<string, Rec>>;
+  readonly required?: readonly string[];
+  readonly additionalProperties: boolean;
+}
+
+### build/index.d.ts#Operation
+interface Operation {
+  readonly op: string;
+  readonly [field: string]: unknown;
+}
+
+### build/index.d.ts#OperationContext
+interface OperationContext {
+  readonly catalog?: Catalog;
+}
+
+### build/index.d.ts#OperationId
+type OperationId = "set" | "setName" | "setWorkspace" | "addTrigger" | "addJob" | "removeJob" | "renameJob" | "setNeed" | "addStep" | "addProcedureStep" | "moveStep" | "removeStep" | "takeOutput" | "takeWorkflowValue";
+
+### build/index.d.ts#OperationResult
+type OperationResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+  readonly created?: string;
+} | {
+  readonly ok: false;
+  readonly why: string;
+};
+
+### build/index.d.ts#OperationSpec
+interface OperationSpec {
+  readonly summary: string;
+  readonly input: Readonly<Rec$1>;
+  readonly apply: (doc: unknown, input: Readonly<Rec$1>, context: OperationContext) => OperationResult;
+}
+
+### build/index.d.ts#OperationTable
+type OperationTable = Readonly<Record<string, OperationSpec>>;
+
+### build/index.d.ts#OperationsResult
+type OperationsResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+  readonly created: readonly string[];
+} | {
+  readonly ok: false;
+  readonly why: string;
+  readonly refused: number;
+};
+
+### build/index.d.ts#OutputChoice
+interface OutputChoice extends RefChoice {
+  readonly job: string;
+  readonly source?: string;
+  readonly edits: readonly OutputEdit[];
+  readonly lastRow?: true;
+}
+
+### build/index.d.ts#OutputEdit
+type OutputEdit = {
+  readonly kind: "need";
+  readonly job: string;
+  readonly need: string;
+} | {
+  readonly kind: "output";
+  readonly job: string;
+  readonly name: string;
+  readonly value: unknown;
+};
+
+### build/index.d.ts#OutputTypeOf
+type OutputTypeOf = (procedure: string) => ValueType | undefined;
+
+### build/index.d.ts#PASSES_WARNING
+export declare const PASSES_WARNING = 100;
+
+### build/index.d.ts#ProcedureInfo
+interface ProcedureInfo {
+  readonly workspaces?: {
+    readonly read?: readonly string[];
+    readonly write?: readonly string[];
+    readonly defaults?: Readonly<Record<string, WorkspaceDefault>>;
+  };
+  readonly required?: readonly string[];
+  readonly host?: string;
+  readonly output?: ValueType;
+  readonly inputKinds?: Readonly<Record<string, FieldKind>>;
+  readonly input?: unknown;
+  readonly workflow?: boolean;
+}
+
+### build/index.d.ts#RefChoice
+interface RefChoice {
+  readonly group: string;
+  readonly label: string;
+  readonly doc: unknown;
+  readonly type?: ValueType;
+}
+
+### build/index.d.ts#SAMPLE_WORKFLOW
+export declare const SAMPLE_WORKFLOW: {
+  readonly type: "workflow";
+  readonly value: {
+    readonly name: "Build and release";
+    readonly summary: "It builds the package on two versions, and it releases it when a person asks.";
+    readonly workspace: "technical";
+    readonly triggers: readonly [{
+      readonly type: readonly ["trigger", "event"];
+      readonly value: {
+        readonly id: "push";
+        readonly event: "push";
+        readonly inputs: {
+          readonly release: false;
+        };
+      };
+    }, {
+      readonly type: readonly ["trigger", "manual"];
+      readonly value: {
+        readonly id: "release";
+        readonly summary: "Release now";
+      };
+    }];
+    readonly inputs: {
+      readonly channel: {
+        readonly type: "choice";
+        readonly options: readonly ["latest", "next"];
+        readonly default: "latest";
+        readonly description: "The channel of the release.";
+      };
+      readonly release: {
+        readonly type: "boolean";
+        readonly default: true;
+        readonly description: "Release after the build. A push gives false.";
+      };
+    };
+    readonly secrets: {
+      readonly REGISTRY_TOKEN: {
+        readonly description: "The token of the registry.";
+        readonly required: true;
+      };
+    };
+    readonly jobs: {
+      readonly build: {
+        readonly type: "job";
+        readonly value: {
+          readonly name: "Build";
+          readonly matrix: {
+            readonly type: "matrix";
+            readonly value: {
+              readonly axes: {
+                readonly version: {
+                  readonly type: "list";
+                  readonly value: readonly [20, 22];
+                };
+              };
+            };
+          };
+          readonly steps: readonly [{
+            readonly type: "step";
+            readonly value: {
+              readonly id: "source";
+              readonly name: "Get the source";
+              readonly do: {
+                readonly type: readonly ["procedure", "git", "clone"];
+                readonly value: {
+                  readonly branch: "main";
+                };
+              };
+            };
+          }, {
+            readonly type: "step";
+            readonly value: {
+              readonly id: "test";
+              readonly name: "Test";
+              readonly do: {
+                readonly type: readonly ["procedure", "pnpm", "test"];
+                readonly value: {
+                  readonly cwd: {
+                    readonly type: "ref";
+                    readonly value: readonly ["names", "steps", "source", "folder"];
+                  };
+                  readonly version: {
+                    readonly type: "ref";
+                    readonly value: readonly ["names", "matrix", "version"];
+                  };
+                };
+              };
+            };
+          }];
+          readonly outputs: {
+            readonly folder: {
+              readonly type: "ref";
+              readonly value: readonly ["names", "steps", "source", "folder"];
+            };
+          };
+        };
+      };
+      readonly release: {
+        readonly type: "job";
+        readonly value: {
+          readonly name: "Release";
+          readonly needs: readonly ["build"];
+          readonly if: {
+            readonly type: "ref";
+            readonly value: readonly ["names", "inputs", "release"];
+          };
+          readonly steps: readonly [{
+            readonly type: "step";
+            readonly value: {
+              readonly id: "publish";
+              readonly name: "Publish";
+              readonly do: {
+                readonly type: readonly ["procedure", "npm", "publish"];
+                readonly value: {
+                  readonly cwd: {
+                    readonly type: "ref";
+                    readonly value: readonly ["names", "needs", "build", "outputs", "folder"];
+                  };
+                  readonly tag: {
+                    readonly type: "ref";
+                    readonly value: readonly ["names", "inputs", "channel"];
+                  };
+                  readonly token: {
+                    readonly type: "secret";
+                    readonly value: "REGISTRY_TOKEN";
+                  };
+                  readonly note: {
+                    readonly type: "template";
+                    readonly value: readonly ["Release on the channel ", {
+                      readonly type: "ref";
+                      readonly value: readonly ["names", "inputs", "channel"];
+                    }];
+                  };
+                };
+              };
+            };
+          }];
+        };
+      };
+    };
+  };
+};
+
+### build/index.d.ts#SCHEDULE_ZONE
+export declare const SCHEDULE_ZONE = "UTC";
+
+### build/index.d.ts#STARTED_RUN
+export declare const STARTED_RUN: ValueType;
+
+### build/index.d.ts#STARTS_FORMAT
+export declare const STARTS_FORMAT = "workflow.starts/1";
+
+### build/index.d.ts#STARTS_LIMIT
+export declare const STARTS_LIMIT = 5e3;
+
+### build/index.d.ts#ScheduleProblem
+interface ScheduleProblem {
+  readonly trigger: WorkflowTrigger;
+  readonly why: string;
+}
+
+### build/index.d.ts#SecretRef
+interface SecretRef {
+  readonly secret: string;
+}
+
+### build/index.d.ts#StartEntry
+interface StartEntry {
+  readonly key: string;
+  readonly kind: StartKind;
+  readonly label: string;
+  readonly description: string;
+  readonly trigger: unknown;
+  readonly types: readonly string[];
+  readonly fields: readonly CatalogField[];
+}
+
+### build/index.d.ts#StartKind
+type StartKind = "manual" | "schedule" | "event" | "feed" | "call" | (string & {});
+
+### build/index.d.ts#Starts
+interface Starts {
+  readonly entries: readonly StartEntry[];
+  readonly problems: readonly string[];
+}
+
+### build/index.d.ts#TRIES_WARNING
+export declare const TRIES_WARNING = 10;
+
+### build/index.d.ts#ValueField
+interface ValueField {
+  readonly type: ValueType;
+  readonly optional: boolean;
+  readonly description?: string;
+}
+
+### build/index.d.ts#ValueType
+type ValueType = {
+  readonly kind: "text" | "number" | "integer" | "boolean" | "any";
+} | {
+  readonly kind: "choice";
+  readonly choices: readonly (string | number | boolean | null)[];
+} | {
+  readonly kind: "list";
+  readonly items: ValueType;
+} | {
+  readonly kind: "record";
+  readonly fields: Readonly<Record<string, ValueField>>;
+  readonly open: boolean;
+};
+
+### build/index.d.ts#VexModule
+interface VexModule<Expr, Domain, Space> {
+  fromDocument(doc: unknown, domains?: readonly Domain[]): VexResult<Expr>;
+  compile(source: Expr, options?: {
+    readonly domains?: readonly Domain[];
+  }): {
+    run(options: {
+      readonly space: Space;
+      readonly origin: string;
+    }): VexResult<unknown>;
+  };
+  deps(source: Expr): readonly {
+    readonly path: readonly unknown[];
+  }[];
+  isVexList(value: unknown): boolean;
+  readonly space: {
+    record(records: Readonly<Record<string, unknown>>): Space;
+  };
+}
+
+### build/index.d.ts#WORKFLOW_FORMAT
+export declare const WORKFLOW_FORMAT = "workflow/1";
+
+### build/index.d.ts#WORKFLOW_LANGUAGE
+export declare const WORKFLOW_LANGUAGE: Language;
+
+### build/index.d.ts#WORKFLOW_OPS
+export declare const WORKFLOW_OPS: FormulaProfile;
+
+### build/index.d.ts#WORKFLOW_VERSION
+export declare const WORKFLOW_VERSION = "0.1.0";
+
+### build/index.d.ts#WORKFLOW_WORLD
+export declare const WORKFLOW_WORLD: WorldPart;
+
+### build/index.d.ts#WorkflowCallCycle
+interface WorkflowCallCycle {
+  readonly workflows: readonly string[];
+  readonly path: readonly string[];
+}
+
+### build/index.d.ts#WorkflowCallOptions
+interface WorkflowCallOptions {
+  readonly prefix?: readonly string[];
+  readonly unlimited?: boolean;
+}
+
+### build/index.d.ts#WorkflowCheckOptions
+interface WorkflowCheckOptions {
+  readonly machine?: Machine;
+  readonly formulas?: readonly FormulaEngine[];
+  readonly access?: Access;
+  readonly procedures?: Readonly<Record<string, ProcedureInfo>>;
+  readonly hosts?: readonly string[];
+  readonly hostNames?: readonly string[];
+  readonly callNamespaces?: readonly string[];
+  readonly openSecrets?: boolean;
+  readonly starts?: readonly StartEntry[];
+  readonly unknownStart?: "warning" | "error";
+  readonly maxTries?: number;
+  readonly maxPasses?: number;
+  readonly maxRecursion?: number;
+  readonly caseless?: boolean;
+  readonly catalogs?: CatalogHashes;
+}
+
+### build/index.d.ts#WorkflowDependent
+interface WorkflowDependent {
+  readonly id: string;
+  readonly outputs: readonly string[];
+  readonly whole: boolean;
+}
+
+### build/index.d.ts#WorkflowEdge
+interface WorkflowEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: "needs" | "data" | "start" | "next";
+}
+
+### build/index.d.ts#WorkflowGraph
+interface WorkflowGraph {
+  readonly nodes: readonly WorkflowNode[];
+  readonly edges: readonly WorkflowEdge[];
+  readonly layers: readonly (readonly string[])[];
+}
+
+### build/index.d.ts#WorkflowGraphOptions
+interface WorkflowGraphOptions {
+  readonly outputs?: boolean;
+}
+
+### build/index.d.ts#WorkflowGroup
+interface WorkflowGroup {
+  readonly id: string;
+  readonly name?: string;
+  readonly jobs: readonly string[];
+  readonly needs: readonly string[];
+  readonly repeat: Readonly<Record<string, unknown>>;
+}
+
+### build/index.d.ts#WorkflowIssue
+interface WorkflowIssue {
+  readonly level: "error" | "warning";
+  readonly code: string;
+  readonly at: readonly Key$2[];
+  readonly message: string;
+}
+
+### build/index.d.ts#WorkflowNode
+interface WorkflowNode {
+  readonly id: string;
+  readonly kind: "trigger" | "job" | "step" | "output";
+  readonly job?: string;
+  readonly group?: string;
+  readonly label: string;
+  readonly at: readonly Key$2[];
+}
+
+### build/index.d.ts#WorkflowOfSet
+interface WorkflowOfSet {
+  readonly id: string;
+  readonly doc: unknown;
+}
+
+### build/index.d.ts#WorkflowProcedure
+interface WorkflowProcedure {
+  readonly path: readonly string[];
+  readonly name: string;
+  readonly summary?: string;
+  readonly workspace: string;
+  readonly input: ObjectSchema;
+  readonly output: ObjectSchema;
+}
+
+### build/index.d.ts#WorkflowProcedureOptions
+interface WorkflowProcedureOptions {
+  readonly id: string;
+  readonly prefix?: readonly string[];
+}
+
+### build/index.d.ts#WorkflowProcedureResult
+type WorkflowProcedureResult = {
+  readonly ok: true;
+  readonly procedure: WorkflowProcedure;
+} | {
+  readonly ok: false;
+  readonly problems: readonly string[];
+};
+
+### build/index.d.ts#WorkflowSchedule
+interface WorkflowSchedule<C = unknown> {
+  readonly trigger: WorkflowTrigger;
+  readonly text: string;
+  readonly zone: string;
+  readonly cron: C;
+}
+
+### build/index.d.ts#WorkflowScope
+interface WorkflowScope {
+  readonly names: ReadonlySet<string>;
+  readonly steps?: ReadonlySet<string>;
+  readonly needs?: ReadonlySet<string>;
+  readonly matrix?: ReadonlySet<string> | "any" | undefined;
+  readonly jobs?: ReadonlySet<string>;
+  readonly pass?: ReadonlySet<string>;
+}
+
+### build/index.d.ts#WorkflowTrigger
+interface WorkflowTrigger {
+  readonly id: string;
+  readonly index: number;
+  readonly kind: string;
+  readonly data: Readonly<Record<string, unknown>>;
+  readonly inputs: Readonly<Record<string, unknown>>;
+}
+
+### build/index.d.ts#WorkflowValueChoice
+interface WorkflowValueChoice extends RefChoice {
+  readonly procedure: string;
+  readonly workflow: {
+    readonly id: string;
+    readonly workspace: string;
+  };
+  readonly output: string;
+  readonly step: string;
+  readonly adds?: unknown;
+}
+
+### build/index.d.ts#WorkflowValueOptions
+interface WorkflowValueOptions {
+  readonly self?: string;
+}
+
+### build/index.d.ts#WorkspaceDefault
+type WorkspaceDefault = "caller" | {
+  readonly workspace: string;
+};
+
+### build/index.d.ts#addJob
+export declare function addJob(doc: unknown, base: string, steps: readonly unknown[]): {
+  readonly doc: unknown;
+  readonly id: string;
+};
+
+### build/index.d.ts#addStep
+export declare function addStep(doc: unknown, job: string, step: unknown, index?: number): unknown;
+
+### build/index.d.ts#applyOperation
+export declare function applyOperation(doc: unknown, operation: Operation, context?: OperationContext, table?: OperationTable): OperationResult;
+
+### build/index.d.ts#applyOperations
+export declare function applyOperations(doc: unknown, operations: readonly Operation[], context?: OperationContext, table?: OperationTable): OperationsResult;
+
+### build/index.d.ts#callPath
+export declare function callPath(doc: unknown): string;
+
+### build/index.d.ts#callableEntries
+export declare function callableEntries(doc: unknown, catalog: Catalog, options?: WorkflowValueOptions): readonly CatalogEntry[];
+
+### build/index.d.ts#catalogDiff
+export declare function catalogDiff(before: Catalog, after: Catalog, keys?: Iterable<string>): readonly CatalogChange[];
+
+### build/index.d.ts#catalogHash
+export declare function catalogHash(catalog: Catalog): string;
+
+### build/index.d.ts#catalogOfManifest
+export declare function catalogOfManifest(manifest: unknown): Catalog;
+
+### build/index.d.ts#catalogsOf
+export declare function catalogsOf(doc: unknown): CatalogHashes | undefined;
+
+### build/index.d.ts#checkWorkflow
+export declare function checkWorkflow(doc: unknown, options?: WorkflowCheckOptions): readonly WorkflowIssue[];
+
+### build/index.d.ts#emptyValueOf
+export declare function emptyValueOf(field: CatalogField): unknown;
+
+### build/index.d.ts#expandMatrix
+export declare function expandMatrix(axes: Readonly<Record<string, unknown>>, include?: readonly unknown[], exclude?: readonly unknown[]): Record<string, unknown>[];
+
+### build/index.d.ts#fieldsOfSchema
+export declare function fieldsOfSchema(schema: unknown): readonly CatalogField[];
+
+### build/index.d.ts#formulaLanguage
+export declare function formulaLanguage(...engines: readonly FormulaEngine[]): Language;
+
+### build/index.d.ts#freeId
+export declare function freeId(taken: Iterable<string>, base: string): string;
+
+### build/index.d.ts#getIn
+export declare function getIn(doc: unknown, at: readonly Key$1[]): unknown;
+
+### build/index.d.ts#grantsUnknown
+export declare function grantsUnknown(catalog: Catalog): readonly CatalogEntry[];
+
+### build/index.d.ts#groupOfJobs
+export declare function groupOfJobs(doc: unknown): ReadonlyMap<string, WorkflowGroup>;
+
+### build/index.d.ts#groupsOf
+export declare function groupsOf(doc: unknown): readonly WorkflowGroup[];
+
+### build/index.d.ts#inputProblems
+export declare function inputProblems(info: ProcedureInfo | undefined, inputs: unknown, computed?: readonly (readonly Key$2[])[]): InputCheck;
+
+### build/index.d.ts#inputTargets
+export declare function inputTargets(inputs: unknown, input: string, read?: (value: unknown) => {
+  readonly value: unknown;
+} | undefined, fallback?: string): readonly InputTarget[];
+
+### build/index.d.ts#isPresenceTest
+export declare function isPresenceTest(doc: unknown): boolean;
+
+### build/index.d.ts#isSecretRef
+export declare function isSecretRef(value: unknown): value is SecretRef;
+
+### build/index.d.ts#jobOutputs
+export declare function jobOutputs(doc: unknown, outputOf?: OutputTypeOf): readonly JobOutput[];
+
+### build/index.d.ts#knownInputs
+export declare function knownInputs(value: unknown): {
+  readonly value: unknown;
+  readonly computed: readonly (readonly Key$2[])[];
+};
+
+### build/index.d.ts#moveStep
+export declare function moveStep(doc: unknown, job: string, from: number, to: number): unknown;
+
+### build/index.d.ts#newGeneralWorkflow
+export declare function newGeneralWorkflow(catalog: Catalog): unknown;
+
+### build/index.d.ts#nextFires
+export declare function nextFires<C>(home: CronHome<C>, text: string, zone: string | undefined, after: number, count: number): NextFires;
+
+### build/index.d.ts#outputChoices
+export declare function outputChoices(doc: unknown, at: readonly Key$1[], catalog?: Catalog): OutputChoice[];
+
+### build/index.d.ts#outputOfStep
+export declare function outputOfStep(step: unknown, output: ValueType | undefined): ValueType | undefined;
+
+### build/index.d.ts#outputTypesOfCatalog
+export declare function outputTypesOfCatalog(catalog: Catalog | undefined): OutputTypeOf;
+
+### build/index.d.ts#procedureKeysOf
+export declare function procedureKeysOf(doc: unknown): readonly string[];
+
+### build/index.d.ts#procedureOfWorkflow
+export declare function procedureOfWorkflow(doc: unknown, options: WorkflowProcedureOptions): WorkflowProcedureResult;
+
+### build/index.d.ts#procedureStep
+export declare function procedureStep(entry: CatalogEntry, id?: string): unknown;
+
+### build/index.d.ts#proceduresOfCatalog
+export declare function proceduresOfCatalog(catalog: Catalog): Readonly<Record<string, ProcedureInfo & {
+  readonly idempotent?: boolean;
+}>>;
+
+### build/index.d.ts#recursionDepthOf
+export declare function recursionDepthOf(doc: unknown): number | undefined;
+
+### build/index.d.ts#refChoices
+export declare function refChoices(doc: unknown, at: readonly Key$1[], host?: readonly RefChoice[], catalog?: Catalog): RefChoice[];
+
+### build/index.d.ts#removeJob
+export declare function removeJob(doc: unknown, id: string): unknown;
+
+### build/index.d.ts#renameJob
+export declare function renameJob(doc: unknown, from: string, to: string): EditResult;
+
+### build/index.d.ts#schedulesOf
+export declare function schedulesOf<C>(doc: unknown, home: CronHome<C>): {
+  readonly schedules: readonly WorkflowSchedule<C>[];
+  readonly problems: readonly ScheduleProblem[];
+};
+
+### build/index.d.ts#scopeAt
+export declare function scopeAt(doc: unknown, at: readonly Key$2[]): WorkflowScope | undefined;
+
+### build/index.d.ts#setIn
+export declare function setIn(doc: unknown, at: readonly Key$1[], value: unknown): unknown;
+
+### build/index.d.ts#setNeed
+export declare function setNeed(doc: unknown, job: string, need: string, on: boolean): EditResult;
+
+### build/index.d.ts#startKey
+export declare function startKey(kind: StartKind, ...parts: readonly string[]): string;
+
+### build/index.d.ts#startKeyOf
+export declare function startKeyOf(trigger: unknown): string | undefined;
+
+### build/index.d.ts#startsHash
+export declare function startsHash(starts: Starts): string;
+
+### build/index.d.ts#startsOf
+export declare function startsOf(doc: unknown): Starts;
+
+### build/index.d.ts#takeOutput
+export declare function takeOutput(doc: unknown, at: readonly Key$1[], picked: OutputChoice): EditResult;
+
+### build/index.d.ts#takeWorkflowValue
+export declare function takeWorkflowValue(doc: unknown, at: readonly Key$1[], picked: WorkflowValueChoice): EditResult;
+
+### build/index.d.ts#triggerIdOf
+export declare function triggerIdOf(trigger: unknown, index: number): string;
+
+### build/index.d.ts#triggersOf
+export declare function triggersOf(doc: unknown): readonly WorkflowTrigger[];
+
+### build/index.d.ts#typeAtPath
+export declare function typeAtPath(type: ValueType, path: readonly string[]): ValueType | undefined;
+
+### build/index.d.ts#typeFits
+export declare function typeFits(from: ValueType, to: FieldKind): boolean;
+
+### build/index.d.ts#typeLabel
+export declare function typeLabel(type: ValueType): string;
+
+### build/index.d.ts#typeOfInput
+export declare function typeOfInput(declaration: unknown): ValueType;
+
+### build/index.d.ts#typeOfSchema
+export declare function typeOfSchema(schema: unknown, depth?: number): ValueType;
+
+### build/index.d.ts#vexFormulas
+export declare function vexFormulas<Expr, Domain, Space>(vex: VexModule<Expr, Domain, Space>, domains: readonly Domain[]): FormulaEngine;
+
+### build/index.d.ts#withCatalogs
+export declare function withCatalogs(doc: unknown, hashes: CatalogHashes): unknown;
+
+### build/index.d.ts#workflowCallCycles
+export declare function workflowCallCycles(workflows: Iterable<WorkflowOfSet>, options?: WorkflowCallOptions): readonly WorkflowCallCycle[];
+
+### build/index.d.ts#workflowDependents
+export declare function workflowDependents(workflows: Iterable<WorkflowOfSet>, id: string, options?: WorkflowCallOptions): readonly WorkflowDependent[];
+
+### build/index.d.ts#workflowGraph
+export declare function workflowGraph(doc: unknown, options?: WorkflowGraphOptions): WorkflowGraph;
+
+### build/index.d.ts#workflowMachine
+export declare function workflowMachine(...more: readonly Language[]): Machine;
+
+### build/index.d.ts#workflowMachineWith
+export declare function workflowMachineWith(profile: FormulaProfile, ...more: readonly Language[]): Machine;
+
+### build/index.d.ts#workflowValueChoices
+export declare function workflowValueChoices(doc: unknown, at: readonly Key$1[], catalog: Catalog, options?: WorkflowValueOptions): WorkflowValueChoice[];
+
+### build/index.d.ts#workspaceDefaultOf
+export declare function workspaceDefaultOf(workspaces: ProcedureInfo["workspaces"], input: string, caller: string): string | undefined;
+
+### build/index.d.ts#workspaceInputsOfSchema
+export declare function workspaceInputsOfSchema(schema: unknown): {
+  readonly read: readonly string[];
+  readonly write: readonly string[];
+  readonly defaults?: Readonly<Record<string, WorkspaceDefault>>;
+};

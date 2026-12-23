@@ -33,6 +33,7 @@ import {
   mergeMachines,
   nearestWalker,
   ok,
+  permits,
   run,
 } from "./index.ts";
 
@@ -238,6 +239,13 @@ describe("the obligations of host code", () => {
     expect(conforms(machineWith({ ping: { verbs: { eval: "ping" }, effects: "type" } }, { ping }), "ping")).toEqual([]);
     const pong: EvalFn = ({ effect }) => effect("pong", 1);
     expect(obligations(conforms(machineWith({ ping: { verbs: { eval: "pong" }, effects: "type" } }, { pong }), "pong"))).toEqual(["C2"]);
+    // A key with a dot is one key (CAP.KEYS): the declaration fs.read does not cover the keys fs and read.json.
+    const reads: EvalFn = ({ effect }) => effect(["fs", "read.json"], 1);
+    const wider = conforms(machineWith({ reads: { verbs: { eval: "reads" }, effects: ["fs.read"] } }, { reads }), "reads");
+    expect(obligations(wider)).toEqual(["C2"]);
+    expect(wider[0]?.reason).toBe('The code causes the effect ["fs","read.json"], and the contract of reads declares the capabilities fs.read.');
+    expect(obligations(conforms(machineWith({ reads: { verbs: { eval: "reads" }, effects: ["fs.read.json"] } }, { reads }), "reads"))).toEqual(["C2"]);
+    expect(conforms(machineWith({ reads: { verbs: { eval: "reads" }, effects: [["fs", "read.json"]] } }, { reads }), "reads")).toEqual([]);
     // For another verb, the entry of the verb in verbEffects is the declaration (VERB.EFFECTS).
     const saying = (says: readonly string[]): Kind => ({ verbs: { say: "noisy" }, parts: { shape: "list" }, verbEffects: { say: says } });
     expect(obligations(conforms(machineWith({ noisy: saying([]) }, { noisy }), "noisy", { verb: "say" }))).toEqual(["C2"]);
@@ -293,6 +301,37 @@ describe("the obligations of host code", () => {
       return all.ok ? effect("log", all.value) : all;
     };
     expect(obligations(conforms(machineWith({ shout: listKind("shout", { pure: true, effects: ["log"] }) }, { shout }), "shout"))).toEqual(["C4"]);
+  });
+
+  it("[CONFORM.PURE] each root of the context and the capabilities change, thus code of a pure kind that reads one of them breaks C4", () => {
+    const reads: Readonly<Record<string, (context: Context) => unknown>> = {
+      names: (context) => context.names["x"],
+      self: (context) => context.self === null,
+      world: (context) => Object.keys(context.world as object).length,
+      event: (context) => context.event === null,
+      "the count of caps": (context) => context.caps.length,
+      "one capability": (context) => permits(context.caps, "probe"),
+    };
+    for (const [what, read] of Object.entries(reads)) {
+      const code: EvalFn = ({ parts, context }) => {
+        const all = each(parts);
+        return all.ok ? ok([all.value, read(context)]) : all;
+      };
+      expect(obligations(conforms(machineWith({ code: listKind("code", { pure: true }) }, { code }), "code")), what).toEqual(["C4"]);
+      expect(conforms(machineWith({ code: listKind("code") }, { code }), "code"), what).toEqual([]);
+      // Without capabilities in each probe, the capability that no probe needs still changes the context.
+      if (what !== "one capability") expect(obligations(conforms(machineWith({ code: listKind("code", { pure: true }) }, { code }), "code", { caps: [] })), what).toEqual(["C4"]);
+    }
+  });
+
+  it("[CONFORM.PURE] a root that resolve reads keeps its value, thus a pure kind that reads the world through resolve conforms", () => {
+    const code: EvalFn = ({ parts, resolve, context }) => {
+      const all = each(parts);
+      const found = resolve(["world", "kinds", "add"]);
+      // The list of reads holds the root world, thus a second read of the same root is a known read.
+      return all.ok ? ok([all.value, found.ok, Object.keys(context.world as object).length]) : all;
+    };
+    expect(conforms(machineWith({ code: listKind("code", { pure: true }) }, { code }), "code")).toEqual([]);
   });
 
   it("[CONFORM.SEALED] code that reads the JSON of its parts through doc breaks C5, and the binding names of the parts are permitted", () => {
@@ -1003,6 +1042,8 @@ describe("the laws of a walker", () => {
     const reads: Walker = ({ context }) => ({ ok: true, thing: context.names["x"] });
     expect(walkerFindings(reads, { pure: true })).toEqual(["C4"]);
     expect(walkerFindings(reads)).toEqual([]);
+    expect(walkerFindings(({ context }) => ({ ok: true, thing: Object.keys(context.world as object).length }), { pure: true })).toEqual(["C4"]);
+    expect(walkerFindings(({ context }) => ({ ok: true, thing: context.caps.length }), { pure: true })).toEqual(["C4"]);
   });
 
   it("[CONFORM.WALKER-TYPE] a walker keeps its type rule, and a rule that throws stays a type issue of the check", () => {
@@ -1153,6 +1194,52 @@ describe("the laws of the functions of a formula profile", () => {
     expect(opFindings({ ops: { neg: throws }, sigs: { neg: { params: ["number"], to: "number" } } })).toEqual([]);
     expect(opFindings({ ops: { neg: (a: number) => String(a) }, sigs: { neg: { params: ["nmber"], to: "number" } } })).toEqual([]);
     expect(opFindings({ ops: { neg: () => "a" }, check: () => fail("#NUM!", "No value."), sigs: { neg: { params: ["number"], to: "number" } } })).toEqual([]);
+  });
+
+  it("[CONFORM.PROFILE-MEMBERS] a parameter with no member gives a finding, and a sample of its domain ends the finding", () => {
+    const domains = { ...STD_DOMAINS, day: { is: (value: unknown) => value instanceof Date } } satisfies Readonly<Record<string, Domain>>;
+    const profile: FormulaProfile = { ops: { year: () => "none" }, sigs: { year: { params: ["number", "day"], to: "number" } } };
+    const of = (given: FormulaProfile, table: Readonly<Record<string, Domain>>): readonly Finding[] => conforms({ ...formulaMachine(given), domains: table }, "formula.op", { definitions: formulaDefinitions(given) });
+    const found = of(profile, domains);
+    expect(obligations(found)).toEqual(["samples"]);
+    expect(found[0]?.reason).toContain("no member of the type day for the parameter 1 of the operation year");
+    expect(found[0]?.probe.type).toBe("ops.year");
+    const rest = of({ ops: { year: () => 1 }, sigs: { year: { params: [], rest: "day", to: "number" } } }, domains);
+    expect(rest[0]?.reason).toContain("for the rest parameter");
+    // With a sample, the check runs, and it finds the wrong result.
+    expect(obligations(of(profile, { ...domains, day: { ...domains.day, samples: [new Date(0)] } }))).toEqual(["typed"]);
+    // A signature with no member hides no finding of a later signature.
+    const two: FormulaProfile = { ops: { ...profile.ops, neg: () => "none" }, sigs: { ...profile.sigs, neg: { params: ["number"], to: "number" } } };
+    expect(obligations(of(two, domains))).toEqual(["typed", "samples"]);
+  });
+
+  it("[CONFORM.PROFILE-ARGUMENTS] above 64 combinations, each member of each parameter gets a test, and the seed gives the lists", () => {
+    const members = Array.from({ length: 10 }, (_unused, index) => index + 100);
+    const results = members.map((value): Result => ok(value));
+    const callsOf = (count: number, seed: number): readonly (readonly unknown[])[] => {
+      const calls: (readonly unknown[])[] = [];
+      const profile: FormulaProfile = { ops: { all: (...args: readonly unknown[]) => void (args.length === count && calls.push(args)) }, sigs: { all: { params: Array.from({ length: count }, () => "number"), to: "unknown" } } };
+      conforms(formulaMachine(profile), "formula.op", { results, seed, runs: 0, types: [["ops", "other"]] });
+      return calls;
+    };
+    for (const count of [2, 3, 5]) {
+      const calls = callsOf(count, 1);
+      expect(calls).toHaveLength(64);
+      for (let at = 0; at < count; at += 1) expect(new Set(calls.map((args) => args[at])), `the parameter ${at} of ${count}`).toEqual(new Set([...members, 0, -1]));
+      expect(callsOf(count, 1)).toEqual(calls);
+      expect(callsOf(count, 2)).not.toEqual(calls);
+    }
+    // An operation that fails for the last member of its last parameter was not found, because the first parameter changed fastest.
+    const last: FormulaProfile = { ops: { all: (_a: number, _b: number, c: number) => (c === 109 ? "none" : c) }, sigs: { all: { params: ["number", "number", "number"], to: "number" } } };
+    for (const seed of [1, 2, 3]) expect(obligations(conforms(formulaMachine(last), "formula.op", { results, seed, definitions: formulaDefinitions(last) }))).toEqual(["typed"]);
+    // With few members for each parameter, each pair of members gets a test.
+    const pairs = new Set<string>();
+    const flags: FormulaProfile = {
+      ops: { all: (...args: readonly unknown[]) => void (args.length === 7 && args.forEach((a, i) => args.forEach((b, j) => i < j && pairs.add(`${i}${String(a)} ${j}${String(b)}`)))) },
+      sigs: { all: { params: Array.from({ length: 7 }, () => "bool"), to: "unknown" } },
+    };
+    conforms(formulaMachine(flags), "formula.op", { types: [["ops", "other"]] });
+    expect(pairs.size).toBe(21 * 4);
   });
 
   it("[CONFORM.PROFILE-EXT] an extension gives a member of its entry in extTypes", () => {

@@ -1,6 +1,6 @@
 import { docEquals } from "./doc.ts";
 import { type Result, fail, ok } from "./errors.ts";
-import type { Context, Followed, Hop } from "./deref.ts";
+import { type Context, type Followed, type Hop, followCount } from "./deref.ts";
 import { type Machine, type Plan, type Read, keptAgain, readAgain, rootContext } from "./evaluate.ts";
 import { Held } from "./formula.ts";
 import { sameResult } from "./same.ts";
@@ -253,9 +253,9 @@ function heldStop(root: Context, path: readonly unknown[]): Result | undefined {
  * - A read that is not free reads a binding that a kind made from earlier reads, for example a name of `let`. The
  *   function does not resolve it again. A reference in the data of the binding resolves in the context of the reader.
  *   The path of each such reference is its own read in the list, after the read of the binding (READS.BOUND-REF).
- * - A free read that is not kept and has no mark `followed` resolved in a context of a kind, or it followed no
+ * - A free read without the mark `followed` resolved in a context of a kind, or it followed no
  *   reference. When its new resolution follows a reference, the read is changed (READS.BOUND-REF). The answer then
- *   has the mark `followed`. A kept read resolved in the context at the root, thus it needs no such mark.
+ *   has the mark `followed`. A kept read with keys obeys this rule too, and a kept read of a whole root does not.
  * - A thing compares as in `sameResult`. Thus a host thing or a date is the same only as itself. A host gives a new
  *   object for a new state, or the option `equal`.
  * - A longer path through a name that holds a `Held` in the new context is a changed read. A reference of the formula
@@ -289,10 +289,13 @@ export function verifyReads(target: Machine | Plan, reads: readonly Read[], cont
     if (stop !== undefined) return { same: false, index, read, now: stop };
     if (read.kept === true) {
       // A kept read does not step into a host thing with `deref`. A host thing with `known` answers its step (SCHED.CLOSURE).
-      // It resolved in the context at the root, thus a reference on its path resolves as before (READS.BOUND-REF).
+      const follows = followCount();
       const now = keptAgain(machine, root, read.path);
       if (now === undefined) return { same: false, index, read, now: fail("#N/A", "The host does not know the value of the kept read yet.") };
       if (!sameResult(read.reached, now, equal)) return { same: false, index, read, now };
+      // A closure that met a reference on its path kept each whole root, thus this path had none. The closure resolves
+      // a new reference in its own context, and that context can bind another value (READS.BOUND-REF).
+      if (read.path.length > 1 && followCount() !== follows) return { same: false, index, read, now, followed: true };
       if (prints !== undefined && changedInPlace(prints, index, now, (printed ??= new Map()))) return { same: false, index, read, now, inPlace: true };
       continue;
     }

@@ -1,4 +1,4 @@
-import { type Envelope, type Json, type JsonRecord, type Key, type TypeRef, field, isRecord, typePath } from "./doc.ts";
+import { type Envelope, type Json, type JsonRecord, type Key, type TypeRef, field, isKey, isRecord, typePath } from "./doc.ts";
 import type { Cap, Root } from "./deref.ts";
 import type { ValueType } from "./types.ts";
 
@@ -111,6 +111,20 @@ export interface LazyRule {
 }
 
 /**
+ * An equation of an effect kind: the effects that commute with it (EFFECT.COMMUTE, D298). Two effects commute when both
+ * orders leave the host in the same state, and each effect gets the same answer. The relation has no direction, thus
+ * one of the two contracts can declare it.
+ *
+ * - `with`: the other effect, as a text with dots or as keys. It covers each kind under it, as a capability does.
+ * - `apart`: a path in the values of the two documents, for example `["key"]`. The effects commute only when the two
+ *   documents have different plain data there. A part has no plain data, because its result is not known before the run.
+ */
+export interface CommuteRule {
+  readonly with: Cap;
+  readonly apart?: readonly Key[];
+}
+
+/**
  * The static facts that a kind declares for its code (D24). The contract of a kind holds them, and the hook `facts`
  * of a machine can give them for a name under a fallback kind. The facts describe the code of `eval`, and of `step`
  * for a step document.
@@ -134,7 +148,7 @@ export interface KindFacts {
   readonly volatile?: boolean;
   readonly lazy?: readonly LazyRule[];
   readonly reads?: readonly Root[];
-  readonly effects?: "type" | readonly string[];
+  readonly effects?: "type" | readonly Cap[];
   readonly drives?: readonly LazyRule[];
 }
 
@@ -190,8 +204,9 @@ const NAMES_RULE: CollectRule = /* @__PURE__ */ Object.freeze({ ok: true, names:
  * The leader evaluates again until no value of the cycle changes.
  *
  * - `start`: the value of the attribute before its first round, as JSON data. The kit does not evaluate it.
- * - `limit`: the most rounds of the leader, a whole number of 1 or more. The default is `CIRCULAR_LIMIT`. A cycle that
- *   is not stable after the last round gives `#CYCLE!` (TREE.CIRCULAR-LIMIT).
+ * - `limit`: the most rounds of the leader, a whole number of 1 or more. The default is `CIRCULAR_LIMIT`. A fixed point
+ *   has the largest limit of its circular attributes. A cycle that is not stable after the last round gives `#CYCLE!`
+ *   (TREE.CIRCULAR-LIMIT).
  */
 export interface CircularDeclaration {
   readonly start: Json;
@@ -332,21 +347,29 @@ export function atArgsOf(params: readonly string[], args: unknown): AtArgs {
   for (const name of params) {
     if (!Object.hasOwn(args, name)) return { ok: false, reason: `The step gives no argument ${name}.` };
     const value = field(args, name);
-    if (argsKey(value) === undefined) return { ok: false, reason: `The argument ${name} is not JSON data.` };
+    if (argsKey(value) === undefined) return { ok: false, reason: `The argument ${name} is not JSON data, or its key has more than ${MAX_KEY_LENGTH} characters.` };
     Object.defineProperty(names, name, { value, enumerable: true, writable: true, configurable: true });
   }
   return { ok: true, names, key: argsKey(names) as string };
 }
 
 /**
+ * The most characters of a key of `argsKey` and `documentKey` (D207). A value that shares its parts has a text for each
+ * way to a part, thus its key can double at each level. The table of documents of D126 holds as many characters.
+ */
+export const MAX_KEY_LENGTH = 16_000_000;
+
+/**
  * This function gives the key of a JSON value (D124). The fields of a record are in the order of their names. Two
  * values have the same key only when they are equal by DOC.EQUALS, thus `-0` and `0` have different keys.
  *
  * @param value - The value.
- * @returns The JSON text, or `undefined` for a value that is not JSON data: a number that is not finite, a host value or a cycle.
+ * @returns The JSON text, or `undefined` for a value that is not JSON data: a number that is not finite, a host value or
+ *   a cycle. A key with more than 16000000 characters also gives `undefined` (D207). The walk reads each distinct part
+ *   one time, and it stops at that count.
  */
 export function argsKey(value: unknown): string | undefined {
-  return keyOf(value, new Set());
+  return keyOf(value, true);
 }
 
 /**
@@ -355,26 +378,92 @@ export function argsKey(value: unknown): string | undefined {
  * document, and the two documents are equal by DOC.EQUALS.
  *
  * @param doc - The document.
- * @returns The JSON text, or `undefined` for a value that is not JSON data.
+ * @returns The JSON text, or `undefined` for a value that is not JSON data. A key with more than 16000000 characters
+ *   also gives `undefined` (D207). The walk reads each distinct part one time, and it stops at that count.
  */
 export function documentKey(doc: unknown): string | undefined {
-  return keyOf(doc, new Set(), false);
+  return keyOf(doc, false);
 }
 
-function keyOf(value: unknown, open: Set<object>, sorted = true): string | undefined {
-  if (value === null || typeof value === "boolean" || typeof value === "string") return JSON.stringify(value);
-  if (typeof value === "number") return !Number.isFinite(value) ? undefined : Object.is(value, -0) ? "-0" : JSON.stringify(value);
-  if (typeof value !== "object" || open.has(value) || (!Array.isArray(value) && !isRecord(value))) return undefined;
-  open.add(value);
-  try {
-    const list = Array.isArray(value);
-    const names = list ? [] : sorted ? Object.keys(value).sort() : Object.keys(value);
-    const items = list ? value.map((item) => keyOf(item, open, sorted)) : names.map((name) => keyOf(field(value as JsonRecord, name), open, sorted));
-    if (items.includes(undefined)) return undefined;
-    return list ? `[${items.join(",")}]` : `{${names.map((name, index) => `${JSON.stringify(name)}:${String(items[index])}`).join(",")}}`;
-  } finally {
-    open.delete(value);
+/** A list or a record in the walk of `keyOf`. It holds the index of the item that the walk reads, and the text so far. */
+interface KeyFrame {
+  readonly source: Readonly<Record<string, unknown>> | readonly unknown[];
+  /** The names of a record in the order of the key. A list has `undefined`, and the walk reads its indexes. */
+  readonly names: readonly string[] | undefined;
+  readonly size: number;
+  at: number;
+  text: string;
+}
+
+/**
+ * This function gives the key of a value. The walk keeps its own stack, thus no depth uses the stack of the host
+ * (TREE.DEEP). Each text takes its characters from `left`, and a key past that room stops the walk (D207). A container
+ * at two places has its text one time. The texts join with `+`, thus the engine does not copy a shared text.
+ */
+function keyOf(value: unknown, sorted: boolean): string | undefined {
+  // The text of each container that the walk read. The empty text marks a container on the way from the root.
+  const texts = new Map<object, string>();
+  const stack: KeyFrame[] = [];
+  let left = MAX_KEY_LENGTH;
+  let item = value;
+  for (;;) {
+    let text: string;
+    if (item === null || typeof item === "boolean" || typeof item === "string") text = JSON.stringify(item);
+    else if (typeof item === "number") {
+      if (!Number.isFinite(item)) return undefined;
+      text = Object.is(item, -0) ? "-0" : JSON.stringify(item);
+    } else if (Array.isArray(item) || isRecord(item)) {
+      const known = texts.get(item);
+      // A container on the way again is a cycle.
+      if (known === "") return undefined;
+      if (known === undefined) {
+        const names = Array.isArray(item) ? undefined : sorted ? Object.keys(item).sort() : Object.keys(item);
+        const size = names === undefined ? (item as readonly unknown[]).length : names.length;
+        if (size > 0) {
+          // The two brackets and the commas.
+          left -= size + 1;
+          if (left < 0) return undefined;
+          texts.set(item, "");
+          const frame: KeyFrame = { source: item, names, size, at: 0, text: names === undefined ? "[" : "{" };
+          stack.push(frame);
+          const head = headAt(frame);
+          left -= head.length;
+          frame.text += head;
+          item = partAt(frame);
+          continue;
+        }
+        text = names === undefined ? "[]" : "{}";
+      } else text = known;
+    } else return undefined;
+    left -= text.length;
+    if (left < 0) return undefined;
+    for (;;) {
+      const top = stack[stack.length - 1];
+      if (top === undefined) return text;
+      top.text += text;
+      top.at += 1;
+      if (top.at < top.size) {
+        const head = headAt(top);
+        left -= head.length;
+        top.text += `,${head}`;
+        item = partAt(top);
+        break;
+      }
+      text = top.text + (top.names === undefined ? "]" : "}");
+      texts.set(top.source, text);
+      stack.pop();
+    }
   }
+}
+
+/** This function gives the text before the item at the index of a frame: the name of the field, or no text in a list. */
+function headAt(frame: KeyFrame): string {
+  return frame.names === undefined ? "" : `${JSON.stringify(frame.names[frame.at])}:`;
+}
+
+/** This function gives the item at the index of a frame. A hole of a sparse list is `undefined`. */
+function partAt(frame: KeyFrame): unknown {
+  return frame.names === undefined ? (frame.source as readonly unknown[])[frame.at] : (frame.source as Readonly<Record<string, unknown>>)[frame.names[frame.at] as string];
 }
 
 /**
@@ -415,12 +504,12 @@ export interface Kind extends KindFacts {
   /** The side of the verb `eval` of the kind. A kind of the run side causes effects. The default is `derive`. */
   readonly side?: Side;
   /**
-   * The effects that the verb `eval` of a document of this kind can cause. It is a list of the kinds of the effects.
-   * The text `"type"` means that the kind of the effect is the type of the document itself, as for a call. For a
+   * The effects that the verb `eval` of a document of this kind can cause. It is a list of the kinds of the effects,
+   * each a text with dots or a list of keys (CAP.KEYS). The text `"type"` means that the kind of the effect is the type of the document itself, as for a call. For a
    * procedure entry, the list holds the latent effects of the procedure, and `checkLatent` compares them with its body
    * (CAP.LATENT).
    */
-  readonly effects?: "type" | readonly string[];
+  readonly effects?: "type" | readonly Cap[];
   /**
    * The effects that the other verbs of a document of this kind can cause, by verb, in the form of `effects`
    * (VERB.EFFECTS, D49). An entry `view: []` declares no effect for `view`. A verb without an entry has no
@@ -428,6 +517,23 @@ export interface Kind extends KindFacts {
    * entry `eval`.
    */
   readonly verbEffects?: VerbEffects;
+  /**
+   * The value type of the value of a document for the verb `eval` (TYPE.INPUT). The result of each part is in the
+   * place of the part. A check of types gives each part its need from this type, and it examines the full value. For a
+   * procedure entry, this is the type of the input of the procedure.
+   */
+  readonly input?: ValueType;
+  /**
+   * The effects that commute with the effect of this kind (EFFECT.COMMUTE, D298). `stepsCommute` reads it, thus a
+   * schedule can change the order of two such steps. Without this field, each effect keeps its written order. The
+   * kernel does not test the declaration: a wrong one gives a wrong order.
+   */
+  readonly commutes?: readonly CommuteRule[];
+  /**
+   * The parts that the code of a runner runs at the same time, with `all`, in the form of the lazy rules
+   * (EFFECT.CONFLICT, D298). `effectConflicts` reports the effects of such parts that do not commute.
+   */
+  readonly parallel?: readonly LazyRule[];
   /**
    * The value type of the result of the verb `eval`, when it is fixed (TYPE.SYNTH). A check of types gives it to each
    * document of the kind, in the place of the type that the rule of the evaluator synthesizes.
@@ -446,7 +552,7 @@ export interface Kind extends KindFacts {
  * The effects that a contract declares for the verbs other than `eval`, by verb (D49). Each entry has the form of the
  * field `effects` of a kind. The type has no entry `eval`, because the field `effects` declares `eval`.
  */
-export type VerbEffects = Readonly<Record<string, "type" | readonly string[]>> & { readonly eval?: never };
+export type VerbEffects = Readonly<Record<string, "type" | readonly Cap[]>> & { readonly eval?: never };
 
 /**
  * This function gives the effects that the contract of a kind declares for a verb (VERB.EFFECTS, D49). For `eval`,
@@ -458,9 +564,9 @@ export type VerbEffects = Readonly<Record<string, "type" | readonly string[]>> &
  * @returns The declaration in the form of `effects`, or `undefined` when the contract does not declare the effects of
  *   the verb.
  */
-export function effectsOfVerb(kind: Kind, verb: string): "type" | readonly string[] | undefined {
+export function effectsOfVerb(kind: Kind, verb: string): "type" | readonly Cap[] | undefined {
   if (verb === "eval") return kind.effects ?? [];
-  const table = kind.verbEffects as Readonly<Record<string, "type" | readonly string[]>> | undefined;
+  const table = kind.verbEffects as Readonly<Record<string, "type" | readonly Cap[]>> | undefined;
   return table !== undefined && Object.hasOwn(table, verb) ? table[verb] : undefined;
 }
 
@@ -631,7 +737,7 @@ export function lookupKind(world: World, type: TypeRef): Lookup {
         aliases += 1;
         if (aliases > MAX_ALIASES) return { ok: false, reason: "too-long", path };
         const target = entry.value.slice(1);
-        if (entry.value[0] !== "world" || !target.every((item) => typeof item === "string" || typeof item === "number")) {
+        if (entry.value[0] !== "world" || !target.every(isKey)) {
           return { ok: false, reason: "not-a-kind", path };
         }
         seen ??= [];

@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useState, type RefObject } from "react";
 import type { Link } from "../lib/scope.ts";
 import type { Move } from "../lib/moves.ts";
-import { pathKey } from "./overlay.ts";
+import { pathKey } from "../lib/path-key.ts";
 
 interface Drawn {
   readonly key: string;
@@ -55,8 +55,9 @@ export default function RefArrows({ container, links, moves = NO_MOVES, version 
     let observer: ResizeObserver | undefined;
     const measure = (box: HTMLElement): void => {
       const origin = box.getBoundingClientRect();
-      const find = (path: readonly string[]): DOMRect | undefined =>
-        box.querySelector<HTMLElement>(`[data-path="${CSS.escape(pathKey(path))}"]`)?.getBoundingClientRect();
+      // The key of a path is JSON, so it goes into no selector. The first element of a path is its card.
+      const cards = new Map([...box.querySelectorAll<HTMLElement>("[data-path]")].toReversed().map((card) => [card.dataset["path"], card]));
+      const find = (path: readonly string[]): DOMRect | undefined => cards.get(pathKey(path))?.getBoundingClientRect();
       const out: Drawn[] = [];
       for (const link of links) {
         const from = find(link.from);

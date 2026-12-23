@@ -1,25 +1,31 @@
-import { type Json, type Key, docEquals, field, isKey, isRecord } from "./doc.ts";
+import { type Json, type Key, docEquals, field, isRecord } from "./doc.ts";
 import {
+  type EvalFn,
   type EvalInput,
   type Evaluator,
   type Clause,
   type InputWithRuntime,
   type Machine,
+  type Part,
   type Plan,
   type Result,
+  type RunInput,
   type RunPart,
   type Runner,
   type Runtime,
   type Steps,
   NODE_WORK,
   RUNTIME,
+  effectCount,
+  rootRuntime,
   evaluateWithin,
   fail,
+  isCap,
   ok,
   planner,
   resolveCompiled,
 } from "./evaluate.ts";
-import { Failure } from "./errors.ts";
+import { Failure, isFailure, isStackOverflow, overflowCount } from "./errors.ts";
 import { type Cap, type HostThing, type Thing, type Walker, THING, compilePath, isHostThing, valueOfThing } from "./deref.ts";
 import type { World } from "./ladder.ts";
 import {
@@ -27,6 +33,7 @@ import {
   type CircularRule,
   type TreeContract,
   GENERATION_LIMIT,
+  MAX_KEY_LENGTH,
   atArgsOf,
   atRuleOf,
   circularOf,
@@ -35,7 +42,9 @@ import {
   equationType,
   lookupKind,
 } from "./world.ts";
-import { STD_DOMAINS } from "./types.ts";
+import { DATA_RULE, EFFECT_RULE, HANDLE_RULE, LIST_RULE, ONLY_RULE, REF_RULE, SEQ_RULE, ifRule, numbersRule, withType } from "./rules.ts";
+import { type ValueType, STD_DOMAINS, plainType } from "./types.ts";
+import type { PathTypes, TypeInput, TypeRule } from "./typing.ts";
 import type { SyntaxProfile } from "./syntax.ts";
 
 /**
@@ -181,6 +190,8 @@ export const STD_WORLD: World = {
       parts: { shape: "record", fields: ["value"] },
       side: "run",
       effects: ["write"],
+      // Two writes to different keys leave the same store in both orders. A write and a line of the log keep their order.
+      commutes: [{ with: "write", apart: ["key"] }],
       summary: "It writes the result of its part to the store, at its key. This is an effect.",
     },
   },
@@ -267,32 +278,84 @@ function numbers(values: readonly unknown[], kind: string): readonly number[] | 
   return values.filter(isNumber);
 }
 
-function dataOf(type: "number" | "string" | "boolean"): Evaluator {
+function dataOf(type: "number" | "string" | "boolean"): EvalFn {
   return ({ data }) =>
     typeof data === type && (type !== "number" || isNumber(data))
       ? ok(data)
       : fail("#VALUE!", `The value must be a ${type === "string" ? "text" : type}.`);
 }
 
+/** The names of `ownParts`, for each document of a check. */
+const OWN_PARTS = /* @__PURE__ */ new WeakMap<TypeInput, ReadonlySet<string>>();
+
+/**
+ * This function gives the names of the own parts of a node whose type is the type of each read. A demand in a cycle gets
+ * an approximation of a circular attribute, and its start value can have another type. Thus such a part is not in it.
+ */
+function ownParts(input: TypeInput): ReadonlySet<string> {
+  let names = OWN_PARTS.get(input);
+  if (names === undefined) {
+    const { tree } = contractOf(input.machine, input.typePath);
+    const all = input.paths.flatMap((path) => (path.length === 1 ? [String(path[0])] : []));
+    names = new Set(all.filter((name) => entryOf(tree?.attributes, name)?.circular === undefined));
+    OWN_PARTS.set(input, names);
+  }
+  return names;
+}
+
+/**
+ * The type rule of a node of the decorated tree (TREE.TYPE-SELF, D287). Each part reads the types of the node from
+ * `self` on demand. An own part has the type that the check gave it before. The path `parent` has the types of the
+ * `self` around the node. A path to each other attribute has the type `unknown`.
+ *
+ * Inside an attribute of an open tree, the node gives its host thing. Thus the document has a type only when its `self`
+ * is not a node. The type is then the record of the JSON of its own parts (TREE.TYPE-RESULT).
+ */
+const NODE_RULE: TypeRule = /* @__PURE__ */ Object.freeze({
+  attributes: true,
+  part: (input) => {
+    const own = ownParts(input);
+    const self: PathTypes = (path) => {
+      const [step, ...rest] = path;
+      // A path to the node gives its JSON, and only a run knows the values of the parts.
+      if (step === undefined) return undefined;
+      if (step === "type") return "text";
+      if (step === "parent") {
+        const above = input.rootPath(["self", ...rest]);
+        return above.keys === 0 ? undefined : "missing" in above ? { missing: above.missing } : above.type;
+      }
+      return own.has(step) ? input.typeOf([step]) : "unknown";
+    };
+    return { roots: { self } };
+  },
+  synth: (input) => {
+    const domains = input.machine.domains;
+    if (plainType(input.rootType("self"), domains) === "unknown" || input.paths.some((path) => path.length !== 1)) return "unknown";
+    const fields: Record<string, ValueType> = {};
+    for (const path of input.paths) putField(fields, String(path[0]), plainType(input.typeOf(path), domains));
+    return { record: fields, closed: true };
+  },
+} satisfies TypeRule);
+
 /** The code of the evaluators of the standard world, by name. */
 export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
-  "data.number": /* @__PURE__ */ dataOf("number"),
-  "data.text": /* @__PURE__ */ dataOf("string"),
-  "data.bool": /* @__PURE__ */ dataOf("boolean"),
-  "data.quote": ({ data }) => ok(data ?? null),
-  "math.add": ({ parts }) => {
+  "data.number": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("number"), DATA_RULE),
+  "data.text": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("string"), DATA_RULE),
+  "data.bool": /* @__PURE__ */ withType(/* @__PURE__ */ dataOf("boolean"), DATA_RULE),
+  "data.quote": /* @__PURE__ */ withType(({ data }: EvalInput) => ok(data ?? null), DATA_RULE),
+  "math.add": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
     const values = numbers(all.values, "add");
     return Array.isArray(values) ? ok(values.reduce((sum, value) => sum + value, 0)) : (values as Result);
-  },
-  "math.multiply": ({ parts }) => {
+  }, /* @__PURE__ */ numbersRule("number")),
+  "math.multiply": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
     const values = numbers(all.values, "multiply");
     return Array.isArray(values) ? ok(values.reduce((product, value) => product * value, 1)) : (values as Result);
-  },
-  "math.greater": ({ parts }) => {
+  }, /* @__PURE__ */ numbersRule("number")),
+  "math.greater": /* @__PURE__ */ withType(({ parts }: EvalInput): Result => {
     if (parts.length !== 2) return fail("#VALUE!", "greater needs exactly two parts.");
     const all = allValues(parts.map((part) => part.evaluate()));
     if ("error" in all) return all.error;
@@ -300,9 +363,10 @@ export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
     if (!Array.isArray(values)) return values as Result;
     const [a, b] = values as readonly number[];
     return ok((a ?? 0) > (b ?? 0));
-  },
+  }, /* @__PURE__ */ numbersRule("bool")),
   // The path is data of the document, thus it compiles one time for the machine of the plan (PLAN.PATH-STD, D133).
   "ref.resolve": {
+    type: REF_RULE,
     compile: ({ data, machine }) => {
       if (!Array.isArray(data) || data.length === 0) {
         const bad = fail("#VALUE!", "The value of ref is a path: a list that starts with a root, for example [\"names\", \"a\"].");
@@ -315,7 +379,7 @@ export const STD_EVALUATORS: Readonly<Record<string, Evaluator>> = {
       };
     },
   },
-  "tree.node": (input) => treeNode(input, undefined),
+  "tree.node": /* @__PURE__ */ Object.assign((input: EvalInput) => treeNode(input, undefined), { type: NODE_RULE }),
 };
 
 /*
@@ -331,6 +395,48 @@ const TREE_NODE: unique symbol = /* @__PURE__ */ Symbol.for("coeval.tree.node") 
 /** One tree in one evaluation. It is open until its root gives the JSON of the tree. */
 interface TreeBuild {
   open: boolean;
+  /** The demands ahead, in the second evaluation of a tree after an overflow of the stack (TREE.LONG-CHAIN). */
+  ahead: Ahead | undefined;
+  /** The evaluation of the tree. A node from a nested evaluation in an open tree belongs to the evaluation of the tree. */
+  flow: Flow;
+  /** `true` for a tree without the cells of a host: a fixed point of another evaluation is open (TREE.CIRCULAR-NESTED). */
+  plain: boolean;
+}
+
+/** One demand that starts with an empty chain: an attribute or an instance, and the code that reads it. */
+interface Request {
+  readonly cells: Map<string, Cell>;
+  readonly key: string;
+  readonly text: string;
+  readonly read: () => unknown;
+}
+
+/** The demands ahead of a tree (TREE.LONG-CHAIN). */
+interface Ahead {
+  /** The count of the demands in evaluation. */
+  level: number;
+  /** The first demand at the limit of the level. Until the walk demands it, each result that is not final is of no use. */
+  cut: Request | undefined;
+}
+
+/** The most demands that nest in a walk of the demands ahead. */
+const AHEAD_LEVELS = 64;
+
+/** The most cuts at attributes with one text. An equation that makes a node in each evaluation gives such cuts without an end. */
+const AHEAD_REPEATS = 100;
+
+/** The result of a demand after the cut. No memo keeps it, and the walk drops each result that reads it. */
+const CUT: Result = /* @__PURE__ */ fail("#DEPTH!", "The chain of the attributes continues in the walk of the demands ahead.");
+
+/**
+ * One evaluation, for the demands of its trees (TREE.CIRCULAR-NESTED). A host operation can start an evaluation while
+ * an attribute evaluates. That evaluation has its own chain of demands and its own fixed point.
+ */
+interface Flow {
+  /** The runtime of the root of the evaluation. */
+  readonly root: object | undefined;
+  /** The open fixed point of the evaluation, or `undefined`. */
+  point: FixedPoint | undefined;
 }
 
 /** The rungs of the ladder of an attribute, in their order (TREE.LADDER, D42). */
@@ -350,16 +456,21 @@ export interface AttributeTrace {
 
 /** The state of a node behind its brand. */
 interface NodeState extends LoopNode {
-  readonly build: TreeBuild;
+  /**
+   * The count of the generated documents from the root of the tree to the node (TREE.HIGHER-DEPTH). The equation that
+   * makes a node sets it, thus no order of the demands changes it.
+   */
+  readonly generation: number;
   /** The binding name from the header of the document of the node, for the registry of names (TREE.NAMED). */
   readonly name: string | undefined;
   /**
    * This function gives an attribute through its ladder (TREE.LADDER).
    *
    * @param key - The name of the attribute.
+   * @param walked - `true` when the walk of the demands ahead already counts this demand (TREE.LONG-CHAIN).
    * @returns The result, or `undefined` when no rung answers.
    */
-  read(key: string): Result | undefined;
+  read(key: string, walked?: boolean): Result | undefined;
   /**
    * This function evaluates an equation of the kind of the node, with the node as `self` and no capabilities. Its
    * reads go in the list of the evaluation that made the node (READS.EQUATION).
@@ -383,14 +494,10 @@ interface NodeState extends LoopNode {
    * @returns The record, or `undefined` before the end of the demand.
    */
   trace(key: string): AttributeTrace | undefined;
-  /**
-   * This function gives the JSON of the node: each attribute in the order of the parts, with the JSON of each node in
-   * its value.
-   *
-   * @param path - The nodes and the containers whose JSON is in progress. A node on it gives `#CYCLE!`.
-   * @returns The JSON, or the first error.
-   */
-  json(path: JsonWalk): Result;
+  /** The own parts, in the order of the document. The JSON of the node has them in this order. */
+  readonly parts: readonly Part[];
+  /** The runtime of the document or of the equation that made the node. The JSON of the node counts its work there (WORK.SHARED). */
+  readonly runtime: Runtime | undefined;
 }
 
 /** The answer of the ladder for one attribute of one node (TREE.CELL, D108). */
@@ -448,7 +555,7 @@ export interface TreeOptions {
  */
 export function treeNodeEvaluator(options: TreeOptions = {}): Evaluator {
   const host = options.cell;
-  return host === undefined ? (STD_EVALUATORS["tree.node"] as Evaluator) : (input: EvalInput) => treeNode(input, host);
+  return host === undefined ? (STD_EVALUATORS["tree.node"] as Evaluator) : Object.assign((input: EvalInput) => treeNode(input, host), { type: NODE_RULE });
 }
 
 /**
@@ -579,15 +686,47 @@ function keptAt<T>(map: WeakMap<readonly Key[], T>, place: readonly Key[], make:
 /** A value that no exception has. */
 const NOT_THROWN: unique symbol = /* @__PURE__ */ Symbol("coeval.tree.not-thrown") as never;
 
+/**
+ * This function tells if an exception of the cell of a host goes on (TREE.CELL-CYCLE, D208). An exception that
+ * `compute` threw goes on. A `Failure` and a stack overflow also go on, because each keeps its own code.
+ */
+function goesOn(error: unknown, computed: unknown): boolean {
+  return error === computed || isFailure(error) || isStackOverflow(error);
+}
+
 /** One attribute in evaluation. The text names it in the reason of a cycle. */
 interface Demand {
   readonly cells: Map<string, Cell>;
   readonly key: string;
   readonly text: string;
+  /** The evaluation of the tree of the attribute. */
+  readonly flow: Flow;
 }
 
-/** The attributes in evaluation, in the order of their demands. An evaluation does not wait, thus one list serves. */
+/**
+ * The attributes in evaluation, in the order of their demands. An evaluation does not wait, thus one list serves each
+ * evaluation. A chain holds only the demands of one evaluation (TREE.CIRCULAR-NESTED).
+ */
 const demands: Demand[] = [];
+
+/** This function gives the evaluation of a new tree: the evaluation of an open demand with the same root, or a new one. */
+function flowOf(root: object | undefined): Flow {
+  for (let index = demands.length - 1; index >= 0; index -= 1) {
+    const { flow } = demands[index] as Demand;
+    if (flow.root === root) return flow;
+  }
+  return { root, point: undefined };
+}
+
+/** This function gives the names of the open demands of one evaluation, from an index up. */
+function chainOf(flow: Flow, from: number): string[] {
+  const chain: string[] = [];
+  for (let index = from; index < demands.length; index += 1) {
+    const demand = demands[index] as Demand;
+    if (demand.flow === flow) chain.push(demand.text);
+  }
+  return chain;
+}
 
 /** One value of an attribute in an open fixed point (D113, D213). */
 interface LoopValue {
@@ -607,9 +746,12 @@ interface LoopValue {
 
 /**
  * A fixed point in evaluation (TREE.CIRCULAR, D113). The circular attribute that a demand reaches first leads it. Each
- * circular attribute that a demand reaches during its rounds joins it, thus only one fixed point is open at a time.
+ * circular attribute that a demand reaches during its rounds joins it, thus an evaluation has one open fixed point.
  */
 interface FixedPoint {
+  readonly flow: Flow;
+  /** The most rounds: the largest limit of the circular attributes that joined (TREE.CIRCULAR-LIMIT). */
+  limit: number;
   /** The index of the demand of the leader in `demands`. */
   readonly depth: number;
   round: number;
@@ -623,14 +765,15 @@ interface FixedPoint {
   readonly tentative: Set<Demand>;
 }
 
-/** The open fixed point, or `undefined`. */
-let openPoint: FixedPoint | undefined;
+/** The count of the open fixed points of all evaluations. In one of them, a new tree does not use the cells of a host. */
+let openPoints = 0;
 
 /**
  * What the code of a fixed point needs of a node (D113). The state of each node holds it, thus the functions of a
  * fixed point are module functions, and a node makes no closure for them.
  */
 interface LoopNode {
+  readonly build: TreeBuild;
   readonly type: string;
   readonly place: readonly Key[];
   /** The tree contract of the kind of the node (D42). */
@@ -690,7 +833,10 @@ function loopValues(loop: FixedPoint, marks: Map<string, Cell>): Map<string, Loo
 
 /** This function marks each demand above the leader: each one read an approximation, thus its result is not final. */
 function markTentative(loop: FixedPoint): void {
-  for (let index = loop.depth + 1; index < demands.length; index += 1) loop.tentative.add(demands[index] as Demand);
+  for (let index = loop.depth + 1; index < demands.length; index += 1) {
+    const demand = demands[index] as Demand;
+    if (demand.flow === loop.flow) loop.tentative.add(demand);
+  }
 }
 
 /**
@@ -735,8 +881,11 @@ function limitReason(text: string, limit: number): string {
 function reachedIn(loop: FixedPoint, n: LoopNode, key: string): Result | undefined {
   const first = demands.findIndex((demand) => demand.cells === n.marks && demand.key === key);
   let circular = first >= loop.depth;
-  for (let index = first; circular && index < demands.length; index += 1) circular = loop.circular.has(demands[index] as Demand);
-  if (!circular) return cycleAt(n.marks, key, attributeText(key, n.type, n.place));
+  for (let index = first; circular && index < demands.length; index += 1) {
+    const demand = demands[index] as Demand;
+    circular = demand.flow !== loop.flow || loop.circular.has(demand);
+  }
+  if (!circular) return cycleAt(loop.flow, n.marks, key, attributeText(key, n.type, n.place));
   const rule = circularRule(n.tree, key);
   const kept = loop.values.get(n.marks)?.get(key);
   markTentative(loop);
@@ -750,8 +899,10 @@ function reachedIn(loop: FixedPoint, n: LoopNode, key: string): Result | undefin
  */
 function roundsOf(n: LoopNode, key: string, rule: CircularRule & { readonly ok: true }): AttributeAnswer {
   const leader = demands[demands.length - 1] as Demand;
-  const loop: FixedPoint = { depth: demands.length - 1, round: 0, changed: false, values: new Map(), circular: new Set([leader]), tentative: new Set() };
-  openPoint = loop;
+  const { flow } = leader;
+  const loop: FixedPoint = { flow, limit: rule.limit, depth: demands.length - 1, round: 0, changed: false, values: new Map(), circular: new Set([leader]), tentative: new Set() };
+  flow.point = loop;
+  openPoints += 1;
   try {
     let before: Result | undefined = ok(rule.start);
     for (;;) {
@@ -767,10 +918,11 @@ function roundsOf(n: LoopNode, key: string, rule: CircularRule & { readonly ok: 
         settle(loop);
         return answer;
       }
-      if (loop.round >= rule.limit) return { result: fail("#CYCLE!", limitReason(attributeText(key, n.type, n.place), rule.limit), { place: n.place }), by: answer.by };
+      if (loop.round >= loop.limit) return { result: fail("#CYCLE!", limitReason(attributeText(key, n.type, n.place), loop.limit), { place: n.place }), by: answer.by };
     }
   } finally {
-    openPoint = undefined;
+    flow.point = undefined;
+    openPoints -= 1;
   }
 }
 
@@ -781,7 +933,8 @@ function roundsOf(n: LoopNode, key: string, rule: CircularRule & { readonly ok: 
 function roundIn(loop: FixedPoint, n: LoopNode, key: string, rule: CircularRule & { readonly ok: true }, kept: LoopValue | undefined): Result | undefined {
   let value = kept;
   if (value === undefined || value.round !== loop.round) {
-    const demand: Demand = { cells: n.marks, key, text: attributeText(key, n.type, n.place) };
+    loop.limit = Math.max(loop.limit, rule.limit);
+    const demand: Demand = { cells: n.marks, key, text: attributeText(key, n.type, n.place), flow: loop.flow };
     n.marks.set(key, BUSY);
     demands.push(demand);
     loop.circular.add(demand);
@@ -806,8 +959,9 @@ function roundIn(loop: FixedPoint, n: LoopNode, key: string, rule: CircularRule 
  * its round, and the next round evaluates it again (TREE.CIRCULAR-ONCE, D213).
  */
 function localIn(n: LoopNode, key: string, rule: (CircularRule & { readonly ok: true }) | undefined): Result | undefined {
-  const demand: Demand = { cells: n.marks, key, text: attributeText(key, n.type, n.place) };
-  const loop = openPoint;
+  const { flow } = n.build;
+  const demand: Demand = { cells: n.marks, key, text: attributeText(key, n.type, n.place), flow };
+  const loop = flow.point;
   n.marks.set(key, BUSY);
   demands.push(demand);
   let answer: AttributeAnswer;
@@ -839,8 +993,9 @@ function localIn(n: LoopNode, key: string, rule: (CircularRule & { readonly ok: 
  * `#CYCLE!` with the chain. In an open fixed point, `reachedIn` answers (TREE.CIRCULAR).
  */
 function busyAt(n: LoopNode, key: string): Result | undefined {
-  const loop = openPoint;
-  return loop === undefined ? cycleAt(n.marks, key, attributeText(key, n.type, n.place)) : reachedIn(loop, n, key);
+  const { flow } = n.build;
+  const loop = flow.point;
+  return loop === undefined ? cycleAt(flow, n.marks, key, attributeText(key, n.type, n.place)) : reachedIn(loop, n, key);
 }
 
 /**
@@ -850,7 +1005,7 @@ function busyAt(n: LoopNode, key: string): Result | undefined {
 function leaderOnHost(n: LoopNode, key: string, rule: CircularRule & { readonly ok: true }, host: AttributeCell): Result | undefined {
   const text = attributeText(key, n.type, n.place);
   n.marks.set(key, BUSY);
-  demands.push({ cells: n.marks, key, text });
+  demands.push({ cells: n.marks, key, text, flow: n.build.flow });
   let thrown: unknown = NOT_THROWN;
   let answer: AttributeAnswer;
   try {
@@ -864,8 +1019,8 @@ function leaderOnHost(n: LoopNode, key: string, rule: CircularRule & { readonly 
     });
   } catch (error) {
     // An exception of the kit or of the stack goes on, as without a host. Another exception is a cycle of the host.
-    if (error === thrown) throw error;
-    const chain = demands.map((demand) => demand.text).join(" -> ");
+    if (goesOn(error, thrown)) throw error;
+    const chain = chainOf(n.build.flow, 0).join(" -> ");
     answer = { result: fail("#CYCLE!", `The cells of the host found a cycle in the demands: ${chain}.`, { cause: error }), by: undefined };
   } finally {
     demands.pop();
@@ -887,7 +1042,7 @@ function circularRead(n: LoopNode, key: string): Result | undefined {
     n.cells.set(key, { busy: false, result, by: undefined });
     return result;
   }
-  const loop = openPoint;
+  const loop = n.build.flow.point;
   if (loop !== undefined) {
     if (rule !== undefined) return roundIn(loop, n, key, rule, loop.values.get(n.marks)?.get(key));
     const kept = keptIn(loop, n.marks, key);
@@ -902,9 +1057,9 @@ function attributeText(key: string, type: string, place: readonly Key[]): string
 }
 
 /** This function gives the `#CYCLE!` of a demand that reached an attribute in evaluation, with the chain of demands. */
-function cycleAt(cells: Map<string, Cell>, key: string, text: string): Result {
+function cycleAt(flow: Flow, cells: Map<string, Cell>, key: string, text: string): Result {
   const first = demands.findIndex((demand) => demand.cells === cells && demand.key === key);
-  const chain = first === -1 ? [text] : demands.slice(first).map((demand) => demand.text);
+  const chain = first === -1 ? [text] : chainOf(flow, first);
   chain.push(text);
   return fail("#CYCLE!", `The attributes form a cycle: ${chain.join(" -> ")}.`);
 }
@@ -924,50 +1079,86 @@ function putField(target: Record<string, unknown>, key: string, value: unknown):
  */
 type JsonWalk = Map<object, boolean>;
 
+/** A node, a list or a record whose JSON is in progress. */
+interface JsonFrame {
+  readonly source: object;
+  /** The state of a node. A list and a record have none. */
+  readonly state: NodeState | undefined;
+  /** The keys of a record. A list and a node have none: the walk reads the indexes, or the parts of the node. */
+  readonly keys: readonly string[] | undefined;
+  readonly size: number;
+  /** The evaluation that counts the second visits. */
+  readonly runtime: Runtime | undefined;
+  at: number;
+  /** The JSON of a node, or the copy of a container. A copy exists after the first item that changes. */
+  out: Record<string, unknown> | unknown[] | undefined;
+}
+
 /**
- * This function gives a value with the JSON of each node of a tree in it. A list or a plain record is new only when
- * it holds a node. A container that holds itself stays as it is.
+ * This function gives the JSON of a node (TREE.RESULT). It holds each attribute in the order of the parts, with the
+ * JSON of each node in its value. A list or a plain record is new only when it holds a node. A container that holds itself stays
+ * as it is there, and a node that holds itself gives `#CYCLE!`. The first error ends the walk. The walk keeps its own
+ * stack, thus a value of any depth gets its JSON (TREE.DEEP).
  */
-function plainOf(value: unknown, path: JsonWalk, runtime: Runtime | undefined): Result {
-  if (typeof value !== "object" || value === null) return ok(value);
-  const state = stateOf(value);
-  const open = path.get(value);
-  if (state !== undefined) {
-    if (open === true) return fail("#CYCLE!", `The JSON of the node ${state.type} at [${state.place.join(", ")}] holds the node itself.`);
-    if (open === false) runtime?.spend?.(1);
-    return state.json(path);
-  }
-  if (open === true || isHostThing(value)) return ok(value);
-  if (!Array.isArray(value) && !isRecord(value)) return ok(value);
-  // WORK.SHARED: a second visit of a container counts one point, because a chain of shared containers doubles the walk.
-  if (open === false) runtime?.spend?.(1);
-  path.set(value, true);
-  try {
-    if (Array.isArray(value)) {
-      let list: unknown[] | undefined;
-      for (let index = 0; index < value.length; index += 1) {
-        const item = plainOf(value[index], path, runtime);
-        if (!item.ok) return item;
-        if (item.value !== value[index]) (list ??= [...(value as readonly unknown[])])[index] = item.value;
-      }
-      return ok(list ?? value);
+function jsonOf(root: HostThing): Result {
+  const path: JsonWalk = new Map();
+  const stack: JsonFrame[] = [jsonFrame(root, stateOf(root), undefined, path)];
+  for (;;) {
+    const top = stack[stack.length - 1] as JsonFrame;
+    if (top.at === top.size) {
+      path.set(top.source, false);
+      stack.pop();
+      const parent = stack[stack.length - 1];
+      if (parent === undefined) return ok(top.out);
+      putJson(parent, top.source, top.out ?? top.source);
+      continue;
     }
-    const record = value as Readonly<Record<string, unknown>>;
-    let out: Record<string, unknown> | undefined;
-    for (const key of Object.keys(record)) {
-      const item = plainOf(record[key], path, runtime);
-      if (!item.ok) return item;
-      if (item.value === record[key]) continue;
-      if (out === undefined) {
-        out = {};
-        for (const other of Object.keys(record)) putField(out, other, record[other]);
-      }
-      putField(out, key, item.value);
+    let item: unknown;
+    if (top.state !== undefined) {
+      const result = top.state.read((top.state.parts[top.at] as Part).key as string) as Result;
+      if (!result.ok) return result;
+      item = result.value;
+    } else item = top.keys === undefined ? (top.source as readonly unknown[])[top.at] : (top.source as Readonly<Record<string, unknown>>)[top.keys[top.at] as string];
+    if (typeof item !== "object" || item === null) {
+      putJson(top, item, item);
+      continue;
     }
-    return ok(out ?? value);
-  } finally {
-    path.set(value, false);
+    const state = stateOf(item);
+    const open = path.get(item);
+    if (state !== undefined) {
+      if (open === true) return fail("#CYCLE!", `The JSON of the node ${state.type} at [${state.place.join(", ")}] holds the node itself.`);
+    } else if (open === true || isHostThing(item) || (!Array.isArray(item) && !isRecord(item))) {
+      putJson(top, item, item);
+      continue;
+    }
+    // WORK.SHARED: a second visit counts one point, because a chain of shared containers doubles the walk.
+    if (open === false) top.runtime?.spend?.(1);
+    stack.push(jsonFrame(item, state, top.runtime, path));
   }
+}
+
+/** This function starts the JSON of a node, a list or a record. A container counts its work where its node does. */
+function jsonFrame(source: object, state: NodeState | undefined, runtime: Runtime | undefined, path: JsonWalk): JsonFrame {
+  path.set(source, true);
+  if (state !== undefined) return { source, state, keys: undefined, size: state.parts.length, runtime: state.runtime, at: 0, out: {} };
+  const keys = Array.isArray(source) ? undefined : Object.keys(source);
+  return { source, state, keys, size: keys === undefined ? (source as readonly unknown[]).length : keys.length, runtime, at: 0, out: undefined };
+}
+
+/** This function puts the JSON of the item at the index of a frame into the frame, and steps on. */
+function putJson(frame: JsonFrame, before: unknown, item: unknown): void {
+  if (frame.state !== undefined) putField(frame.out as Record<string, unknown>, (frame.state.parts[frame.at] as Part).key as string, item);
+  else if (item !== before) {
+    if (frame.keys === undefined) ((frame.out ??= [...(frame.source as readonly unknown[])]) as unknown[])[frame.at] = item;
+    else {
+      if (frame.out === undefined) {
+        frame.out = {};
+        for (const key of frame.keys) putField(frame.out, key, (frame.source as Readonly<Record<string, unknown>>)[key]);
+      }
+      putField(frame.out as Record<string, unknown>, frame.keys[frame.at] as string, item);
+    }
+  }
+  frame.at += 1;
 }
 
 /**
@@ -1050,7 +1241,8 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
   const given = atArgsOf(rule.params, args);
   if (!given.ok) return fail("#VALUE!", `The step tree.at of ${attributeText(attr, n.type, n.place)} has bad arguments. ${given.reason}`);
   // An open fixed point does not use the cells of the host (D113).
-  const host = openPoint === undefined ? n.host : undefined;
+  const { flow } = n.build;
+  const host = flow.point === undefined ? n.host : undefined;
   const place = n.host === undefined ? n.place : keptAt(atPlaces, n.place, () => Object.freeze([...n.place]));
   let marks: Map<string, Cell> | undefined = n.host === undefined ? atMemos.get(n) : keptAt(marksByPlace, place, () => new Map<string, Cell>());
   if (marks === undefined) {
@@ -1060,12 +1252,31 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
   const key = `[${JSON.stringify(attr)},${given.key}]`;
   const text = attributeText(`${attr} with ${given.key}`, n.type, n.place);
   const cell = marks.get(key);
-  if (cell !== undefined) return cell.busy ? cycleAt(marks, key, text) : cell.result;
-  const loop = openPoint;
+  if (cell !== undefined) return cell.busy ? cycleAt(flow, marks, key, text) : cell.result;
+  const loop = flow.point;
   const kept = loop === undefined ? undefined : keptIn(loop, marks, key);
   if (kept !== undefined) return kept.result;
-  const demand: Demand = { cells: marks, key, text };
-  const compute = (): AttributeAnswer => ({ result: n.equation(rule.equation, given.names), by: "kind" });
+  const { ahead } = n.build;
+  if (ahead === undefined || loop !== undefined) return instanceOf(n, rule.equation, given.names, { marks, place, key, text, flow }, host);
+  const again = (): Result | undefined => atRead(n, attr, args);
+  return aheadOf(ahead, n, marks, key, () => instanceOf(n, rule.equation, given.names, { marks, place, key, text, flow }, host), again);
+}
+
+/** The memo, the key and the names of one instance of an attribute with parameters. */
+interface Instance {
+  readonly marks: Map<string, Cell>;
+  readonly place: readonly Key[];
+  readonly key: string;
+  readonly text: string;
+  readonly flow: Flow;
+}
+
+/** This function evaluates an instance of an attribute with parameters that no memo has (TREE.AT). */
+function instanceOf(n: NodeState, equation: Json, names: Readonly<Record<string, unknown>>, instance: Instance, host: AttributeCell | undefined): Result | undefined {
+  const { marks, place, key, text, flow } = instance;
+  const loop = flow.point;
+  const demand: Demand = { cells: marks, key, text, flow };
+  const compute = (): AttributeAnswer => ({ result: n.equation(equation, names), by: "kind" });
   marks.set(key, BUSY);
   demands.push(demand);
   let thrown: unknown = NOT_THROWN;
@@ -1085,8 +1296,8 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
   } catch (error) {
     marks.delete(key);
     // An exception of the kit or of the stack goes on. Another exception of the cell is a cycle of the host (D108).
-    if (host === undefined || error === thrown) throw error;
-    const chain = demands.map((item) => item.text).join(" -> ");
+    if (host === undefined || goesOn(error, thrown)) throw error;
+    const chain = chainOf(n.build.flow, 0).join(" -> ");
     answer = { result: fail("#CYCLE!", `The cells of the host found a cycle in the demands: ${chain}.`, { cause: error }), by: undefined };
   } finally {
     demands.pop();
@@ -1101,6 +1312,77 @@ function atRead(n: NodeState, attr: string, args: unknown): Result | undefined {
     loopValues(loop, marks).set(key, { result: answer.result, by: answer.by, round: tentative ? loop.round : 0, memo: undefined });
   }
   return answer.result;
+}
+
+/**
+ * This function answers a demand in the walk of the demands ahead (TREE.LONG-CHAIN). The demand at the limit of the level
+ * becomes the cut, and its chain ends. A memo keeps no result that read the cut.
+ */
+function aheadOf(ahead: Ahead, n: LoopNode, cells: Map<string, Cell>, key: string, compute: () => Result | undefined, read: () => unknown): Result | undefined {
+  if (ahead.cut !== undefined) return CUT;
+  if (ahead.level >= AHEAD_LEVELS) {
+    ahead.cut = { cells, key, text: attributeText(key, n.type, n.place), read };
+    return CUT;
+  }
+  ahead.level += 1;
+  try {
+    return compute();
+  } finally {
+    ahead.level -= 1;
+    if (ahead.cut !== undefined) cells.delete(key);
+  }
+}
+
+/**
+ * This function gives the part of a node with a key. The functions of a node call it, and they give no callback to a
+ * search of the list. V8 makes a context at each call of a function that has a callback with one of its variables.
+ */
+function partAt(parts: readonly Part[], key: string): Part | undefined {
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index] as Part;
+    if (part.key === key) return part;
+  }
+  return undefined;
+}
+
+/** This function reads an attribute in the walk of the demands ahead. The callbacks stay out of the code of each read. */
+function readAhead(ahead: Ahead, n: NodeState, key: string): Result | undefined {
+  return aheadOf(ahead, n, n.cells, key, () => n.read(key, true), () => n.read(key));
+}
+
+/**
+ * This function evaluates a tree a second time, after an overflow of the stack (TREE.LONG-CHAIN). A chain of demands
+ * stops at the limit of the level, and the walk demands its last attribute with an empty chain. The memo then has the
+ * value of that attribute, and the walk demands the start of the chain again. The walk keeps its own stack.
+ *
+ * @param root - The thing of the root of the tree.
+ * @param build - The tree.
+ * @returns The JSON of the tree, or `undefined` for a chain without an end.
+ */
+function walkAhead(root: HostThing, build: TreeBuild): Result | undefined {
+  const ahead: Ahead = { level: 0, cut: undefined };
+  build.ahead = ahead;
+  let result: Result | undefined;
+  const json: Request = { cells: new Map(), key: "", text: "", read: () => (result = jsonOf(root)) };
+  const stack: Request[] = [json];
+  const repeats = new Map<string, number>();
+  for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
+    ahead.cut = undefined;
+    top.read();
+    const cut = ahead.cut as Request | undefined;
+    if (cut === undefined) {
+      stack.pop();
+      continue;
+    }
+    // A demand that waits for itself is a cycle of attributes, thus the walk has no value.
+    if (stack.some((item) => item.key === cut.key && item.cells === cut.cells)) return undefined;
+    // A new node in each evaluation gives a new memo each time. The text of the attribute stays the same.
+    const count = (repeats.get(cut.text) ?? 0) + 1;
+    if (count > AHEAD_REPEATS) return undefined;
+    repeats.set(cut.text, count);
+    stack.push(cut);
+  }
+  return result;
 }
 
 /** The most documents and the most characters of the keys in the table of generated documents. */
@@ -1145,46 +1427,28 @@ function internedDocument(doc: unknown): Json | undefined {
   return kept;
 }
 
-/** The depth of each root of a generated document: the generated documents from the root of the tree to it (D126). */
-const generations = /* @__PURE__ */ new WeakMap<NodeState, number>();
-
-/** This function gives the depth of the nearest root of a generated document at or above a node of a tree, or 0. */
-function generationOf(node: HostThing, build: TreeBuild): number {
-  let thing: Thing | undefined = node;
-  for (let at = stateOf(thing); at?.build === build; at = stateOf(thing)) {
-    const depth = generations.get(at);
-    if (depth !== undefined) return depth;
-    thing = (thing as HostThing).deref("parent");
-  }
-  return 0;
-}
-
 /**
  * This function gives a higher-order attribute of a node (TREE.HIGHER, D126). The equation gives a document as data.
  * The document evaluates as an equation, with the node as `self`. Thus its root is a node under the node: it finds the
  * open tree, and it has the node as its parent. The function is outside the code of `read`, as a fold is.
  */
-function generated(n: NodeState, node: HostThing, key: string, term: Json): Result {
+function generated(n: NodeState, key: string, term: Json): Result {
   const value = n.equation(term, NO_NAMES);
   if (!value.ok) return value;
   const doc = internedDocument(value.value);
   const text = attributeText(key, n.type, n.place);
-  if (doc === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data.`);
-  const depth = generationOf(node, n.build) + 1;
-  if (depth > GENERATION_LIMIT) return fail("#DEPTH!", `The higher-order attribute ${text} is under more than ${GENERATION_LIMIT} generated documents.`);
+  if (doc === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data, or a value with a key of more than ${MAX_KEY_LENGTH} characters.`);
+  if (n.generation >= GENERATION_LIMIT) return fail("#DEPTH!", `The higher-order attribute ${text} is under more than ${GENERATION_LIMIT} generated documents.`);
   const root = n.equation(doc, NO_NAMES);
   if (!root.ok) return root;
-  const made = stateOf(root.value);
-  if (made === undefined) return fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`);
-  generations.set(made, depth);
-  return root;
+  return stateOf(root.value) === undefined ? fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`) : root;
 }
 
 /**
  * This function gives the last rung of the ladder (TREE.FORWARD, D126). The attribute `forwards` gives a node, and that
  * node answers the attribute through its own ladder. The attribute `forwards` itself gets no such answer.
  */
-function forwarded(n: NodeState, node: HostThing, key: string, name: unknown): { readonly result: Result; readonly by: AttributeRung } | undefined {
+function forwarded(n: NodeState, key: string, name: unknown): { readonly result: Result; readonly by: AttributeRung } | undefined {
   if (key === name) return undefined;
   const text = attributeText(key, n.type, n.place);
   if (typeof name !== "string") return { result: fail("#VALUE!", `The attribute ${text} has a contract with a bad field forwards. It must be a text.`), by: "forward" };
@@ -1193,12 +1457,8 @@ function forwarded(n: NodeState, node: HostThing, key: string, name: unknown): {
   if (!target.ok) return { result: target, by: "forward" };
   const to = stateOf(target.value);
   if (to === undefined) return { result: fail("#VALUE!", `The attribute ${name} that ${text} forwards to gives no node of a tree.`), by: "forward" };
-  // An equation can give a node without a declaration higher, thus the rung counts each node that it reaches.
-  if (!generations.has(to)) {
-    const depth = generationOf(node, n.build) + 1;
-    if (depth > GENERATION_LIMIT) return { result: fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`), by: "forward" };
-    generations.set(to, depth);
-  }
+  // An equation can give a node without a declaration higher, thus the rung also reads the depth.
+  if (to.generation > GENERATION_LIMIT) return { result: fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`), by: "forward" };
   const result = to.read(key);
   return result === undefined ? undefined : { result, by: "forward" };
 }
@@ -1251,7 +1511,7 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
 
   /** This function visits the rungs of the ladder of an attribute in their order, until one answers. */
   const climb = (key: string): { readonly result: Result; readonly by: AttributeRung } | undefined => {
-    const part = parts.find((item) => item.key === key);
+    const part = partAt(parts, key);
     if (part !== undefined) return { result: part.evaluate({ ...context, self: node }), by: "own" };
     const equation = entryOf(tree?.equations, key);
     if (equation !== undefined) return { result: state.equation(equation, NO_NAMES), by: "kind" };
@@ -1268,8 +1528,8 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
     if (declared?.fold !== undefined) return { result: fold(key, declared.fold), by: "default" };
     if (declared?.collect !== undefined) return { result: collected(node, key, declared.collect), by: "default" };
     if (declared?.default !== undefined) return { result: state.equation(declared.default, NO_NAMES), by: "default" };
-    if (declared?.higher !== undefined) return { result: generated(state, node, key, declared.higher), by: "default" };
-    return tree?.forwards === undefined ? undefined : forwarded(state, node, key, tree.forwards);
+    if (declared?.higher !== undefined) return { result: generated(state, key, declared.higher), by: "default" };
+    return tree?.forwards === undefined ? undefined : forwarded(state, key, tree.forwards);
   };
 
   /**
@@ -1282,11 +1542,11 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
       : (key: string): Result | undefined => {
           const text = attributeText(key, type, place);
           if (marks.has(key)) return busyAt(state, key);
-          if (tree === undefined && up?.tree === undefined && !parts.some((item) => item.key === key)) return undefined;
+          if (tree === undefined && up?.tree === undefined && partAt(parts, key) === undefined) return undefined;
           // Outside a fixed point, a plain attribute of a node with a circular attribute also takes the cell of the host.
-          if (openPoint !== undefined || (circular && circularRule(tree, key) !== undefined)) return circularRead(state, key);
+          if (build.flow.point !== undefined || (circular && circularRule(tree, key) !== undefined)) return circularRead(state, key);
           marks.set(key, BUSY);
-          demands.push({ cells: marks, key, text });
+          demands.push({ cells: marks, key, text, flow: build.flow });
           let thrown: unknown = NOT_THROWN;
           let answer: AttributeAnswer;
           try {
@@ -1300,8 +1560,8 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
             });
           } catch (error) {
             // An exception of the kit or of the stack goes on, as without a host. Another exception is a cycle of the host.
-            if (error === thrown) throw error;
-            const chain = demands.map((demand) => demand.text).join(" -> ");
+            if (goesOn(error, thrown)) throw error;
+            const chain = chainOf(build.flow, 0).join(" -> ");
             answer = { result: fail("#CYCLE!", `The cells of the host found a cycle in the demands: ${chain}.`, { cause: error }), by: undefined };
           } finally {
             demands.pop();
@@ -1311,16 +1571,17 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
           return answer.result;
         };
 
-  const read = (key: string): Result | undefined => {
+  const read = (key: string, walked = false): Result | undefined => {
     if (through !== undefined) return through(key);
     const cell = cells.get(key);
     if (cell !== undefined) return cell.busy ? busyAt(state, key) : cell.result;
     // A node without a contract has only its parts, as before D42. Thus a missing part needs no cell.
-    if (tree === undefined && up?.tree === undefined && !parts.some((item) => item.key === key)) return undefined;
+    if (tree === undefined && up?.tree === undefined && partAt(parts, key) === undefined) return undefined;
+    if (build.ahead !== undefined && !walked && build.flow.point === undefined) return readAhead(build.ahead, state, key);
     // A circular attribute and each demand in an open fixed point take the code of D113 (TREE.CIRCULAR).
-    if (circular || openPoint !== undefined) return circularRead(state, key);
+    if (circular || build.flow.point !== undefined) return circularRead(state, key);
     cells.set(key, BUSY);
-    demands.push({ cells, key, text: attributeText(key, type, place) });
+    demands.push({ cells, key, text: attributeText(key, type, place), flow: build.flow });
     let answer: { readonly result: Result; readonly by: AttributeRung } | undefined;
     try {
       answer = climb(key);
@@ -1337,6 +1598,8 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
 
   const state: NodeState = {
     build,
+    // The parts of a document have its runtime. A node with another runtime is the root of a generated document.
+    generation: up === undefined ? 0 : up.runtime === runtime ? up.generation : up.generation + 1,
     name: input.doc.name,
     type,
     place,
@@ -1372,22 +1635,8 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
       const rungs = ATTRIBUTE_RUNGS.slice(0, end);
       return cell.by === undefined ? { attribute: key, rungs } : { attribute: key, rungs, by: cell.by };
     },
-    json(path) {
-      path.set(node, true);
-      try {
-        const out: Record<string, unknown> = {};
-        for (const part of parts) {
-          const result = read(part.key) as Result;
-          if (!result.ok) return result;
-          const value = plainOf(result.value, path, runtime);
-          if (!value.ok) return value;
-          putField(out, part.key, value.value);
-        }
-        return ok(out);
-      } finally {
-        path.set(node, false);
-      }
-    },
+    parts,
+    runtime,
   };
   const node: HostThing & { readonly type: string; readonly [TREE_NODE]: NodeState } = {
     [THING]: true,
@@ -1404,12 +1653,12 @@ function treeThing(input: EvalInput, place: readonly Key[], build: TreeBuild, ou
     },
     has(key: Key): boolean {
       // DEREF.HOST-UNDEFINED: an attribute with the value undefined is a field, not a missing step.
-      if (key === "parent" || key === "type" || parts.some((part) => part.key === String(key))) return true;
+      if (key === "parent" || key === "type" || partAt(parts, String(key)) !== undefined) return true;
       const cell = cells.get(String(key));
       return cell !== undefined && !cell.busy && cell.result !== undefined;
     },
     toJson(): unknown {
-      const result = state.json(new Map());
+      const result = jsonOf(node);
       if (!result.ok) throw new Failure(result.error);
       return result.value;
     },
@@ -1460,15 +1709,83 @@ function treeNode(input: EvalInput, host: AttributeCell | undefined): Result {
   const found = input.resolve(SELF_PATH, NO_HOPS);
   const outer = found.ok ? found.thing : undefined;
   const above = stateOf(outer);
-  // With the cells of a host, the key of a node holds its scope (D115). Without them, the place of the plan serves.
-  const place = host === undefined ? input.place : cellPlace(input.place, above);
-  if (above !== undefined && above.build.open) return ok(treeThing(input, place, above.build, outer, host));
-  // With the cells of a host, a kept value can hold a node of an earlier evaluation. Thus that node stays in the tree.
-  const build: TreeBuild = host === undefined ? { open: true } : keptAt(buildsByPlace, place, () => ({ open: true }));
-  build.open = true;
-  const root = treeThing(input, place, build, outer, host);
+  if (above?.build.open === true) {
+    const { build } = above;
+    // With the cells of a host, the key of a node holds its scope (D115). Without them, the place of the plan serves.
+    const cell = build.plain ? undefined : host;
+    return ok(treeThing(input, cell === undefined ? input.place : cellPlace(input.place, above), build, outer, cell));
+  }
+  return treeRoot(input, runtime, outer, above, host);
+}
+
+/** This function evaluates the root of a new tree, and gives the JSON of the tree. */
+function treeRoot(input: EvalInput, runtime: Runtime | undefined, outer: Thing | undefined, above: NodeState | undefined, host: AttributeCell | undefined): Result {
+  const flow = flowOf(rootRuntime(runtime));
+  // A new tree in the fixed point of another evaluation can read an approximation. A cell of the host cannot keep it.
+  const plain = openPoints > 0 && flow.point === undefined;
+  const cell = plain ? undefined : host;
+  const place = cell === undefined ? input.place : cellPlace(input.place, above);
+  const build = cell === undefined ? newBuild(flow, plain) : keptBuild(place, flow, plain);
+  const overflows = overflowCount();
+  const effects = effectCount(runtime);
+  const depth = demands.length;
+  let result: Result | undefined;
+  let failure: unknown;
   try {
-    return (stateOf(root) as NodeState).json(new Map());
+    result = jsonOf(treeThing(input, place, build, outer, cell));
+  } catch (error) {
+    failure = overflowIn(error);
+  } finally {
+    build.open = false;
+  }
+  if (result !== undefined && overflowCount() === overflows) return result;
+  // A tree with the cells of a host, and a tree with an effect, get no second evaluation (TREE.LONG-CHAIN).
+  const once = cell !== undefined || effectCount(runtime) !== effects;
+  return afterOverflow(once ? undefined : longChain(input, place, newBuild(flow, plain), outer, depth), result, failure);
+}
+
+/** This function gives an overflow of the stack back, and it throws each other exception again. */
+function overflowIn(error: unknown): unknown {
+  if (!isStackOverflow(error)) throw error;
+  return error;
+}
+
+/** This function gives a new open tree of an evaluation. */
+function newBuild(flow: Flow, plain: boolean): TreeBuild {
+  return { open: true, ahead: undefined, flow, plain };
+}
+
+/**
+ * This function opens the tree of a place with the cells of a host. A kept value can hold a node of an earlier
+ * evaluation, thus that node stays in the tree.
+ */
+function keptBuild(place: readonly Key[], flow: Flow, plain: boolean): TreeBuild {
+  const build = keptAt(buildsByPlace, place, () => newBuild(flow, plain));
+  build.open = true;
+  build.flow = flow;
+  return build;
+}
+
+/** This function gives the value of the second evaluation of a tree, else the outcome of the first one. */
+function afterOverflow(second: Result | undefined, first: Result | undefined, failure: unknown): Result {
+  // The count of the overflows stays. A schedule can keep a `#DEPTH!` of the first time, thus it must see the overflow (SCHED.DEEP-CYCLE).
+  const result = second ?? first;
+  if (result === undefined) throw failure;
+  return result;
+}
+
+/** This function gives the value of a tree after an overflow of the stack, or `undefined` when the walk ahead finds none. */
+function longChain(input: EvalInput, place: readonly Key[], build: TreeBuild, outer: Thing | undefined, depth: number): Result | undefined {
+  // An overflow can stop the code that removes a demand.
+  demands.length = depth;
+  const before = overflowCount();
+  try {
+    const value = walkAhead(treeThing(input, place, build, outer, undefined), build);
+    return overflowCount() === before ? value : undefined;
+  } catch (error) {
+    if (!isStackOverflow(error)) throw error;
+    demands.length = depth;
+    return undefined;
   } finally {
     build.open = false;
   }
@@ -1588,21 +1905,22 @@ interface HandleValue {
   readonly body?: RunPart;
 }
 
-/** This function tells if a value names a kind of effects: a text, or a list of keys. */
-function isOp(value: unknown): value is Cap {
-  return typeof value === "string" || (Array.isArray(value) && value.every(isKey));
-}
-
 /**
  * This function gives the runner of an `if` with its own truth (RUN.IF-TRUTH). A branch can wait for the host, thus a
  * language with the function `truthy` of a profile does not need a copy of `if`. A missing test and a test without a
  * truth give `#VALUE!`, a failed test gives its failure, and a missing branch gives `null`.
  *
+ * The runner has the type rule of an `if` (TYPE.RUNNER).
+ *
  * @param truth - The function that gives the truth of a value, or `undefined` for a value without a truth.
+ * @param truthType - The value type of a truth, for a check of types. Without it, the check accepts each test.
  * @returns The runner.
  */
-export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner {
-  return function* ({ parts }) {
+export function ifRunner(truth: (value: unknown) => boolean | undefined, truthType?: ValueType): Runner {
+  const rule = ifRule((input) => (truthType === undefined ? {} : { expect: input.contract(truthType, "truth type of the runner"), what: "test of if" }), "null", () =>
+    truthType === undefined ? [] : [{ at: ["truthType"], type: truthType, what: "truth type of the runner" }],
+  );
+  return withType(function* ({ parts }: RunInput): Steps {
     const test = parts.find((part) => part.key === "test");
     if (test === undefined) return fail("#VALUE!", "if needs a test.");
     const chosen = yield* test.evaluate();
@@ -1611,7 +1929,7 @@ export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner
     if (held === undefined) return fail("#VALUE!", "The test of if must give a truth value.");
     const branch = parts.find((part) => part.key === (held ? "then" : "else"));
     return branch === undefined ? ok(null) : yield* branch.evaluate();
-  };
+  }, rule);
 }
 
 /**
@@ -1619,7 +1937,7 @@ export function ifRunner(truth: (value: unknown) => boolean | undefined): Runner
  * order. In a run, an effect ends before the next step starts.
  */
 export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
-  "control.seq": function* ({ parts, context }): Steps {
+  "control.seq": /* @__PURE__ */ withType(function* ({ parts, context }: RunInput): Steps {
     let names: Record<string, unknown> = { ...context.names };
     let last: unknown = null;
     for (const part of parts) {
@@ -1630,22 +1948,23 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
       last = result.value;
     }
     return ok(last);
-  },
+  }, SEQ_RULE),
   // The contract of pure masks the capabilities of its part, and the kernel applies it. Thus the runner does not.
-  "control.pure": function* ({ parts }) {
+  "control.pure": /* @__PURE__ */ withType(function* ({ parts }: RunInput): Steps {
     const only = parts[0];
     if (only === undefined || parts.length > 1) return fail("#VALUE!", "pure needs exactly one part.");
     return yield* only.evaluate();
-  },
+  }, ONLY_RULE),
   // A clause gets the context of the handle document, thus it has no more authority than its parent (HANDLE.CLAUSE).
-  "control.handle": function* ({ value, context }) {
+  "control.handle": /* @__PURE__ */ withType(function* ({ value, context }: RunInput): Steps {
     const { with: list, return: after, body } = value as HandleValue;
-    if (body?.handled === undefined) return fail("#VALUE!", "handle needs a body.");
+    if (body === undefined) return fail("#VALUE!", "handle needs a body.");
+    if (body.handled === undefined) return fail("#VALUE!", "The kind of handle needs a rule grant for its body.");
     let stopped: Result | undefined;
     const clauses: Clause[] = [];
     for (const item of list) {
       const part = item.do ?? item.abort;
-      if (!isOp(item.op)) return fail("#VALUE!", "The op of a clause of handle must be a text or a list of keys.");
+      if (!isCap(item.op)) return fail("#VALUE!", "The op of a clause of handle must be a text or a list of keys.");
       if (part === undefined || (item.do !== undefined && item.abort !== undefined)) return fail("#VALUE!", "Each clause of handle needs exactly one of do and abort.");
       const stops = item.do === undefined;
       clauses.push({
@@ -1662,18 +1981,18 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
     if (stopped !== undefined) return stopped;
     if (!result.ok || after === undefined) return result;
     return yield* after.evaluate({ ...context, names: { ...context.names, result: result.value } });
-  },
-  "control.if": /* @__PURE__ */ ifRunner((value) => (typeof value === "boolean" ? value : undefined)),
-  "list.all": function* ({ parts }) {
+  }, HANDLE_RULE),
+  "control.if": /* @__PURE__ */ ifRunner((value) => (typeof value === "boolean" ? value : undefined), "bool"),
+  "list.all": /* @__PURE__ */ withType(function* ({ parts }: RunInput): Steps {
     const all = yield* inOrder(parts);
     return "error" in all ? all.error : ok(all.values);
-  },
-  "effect.log": function* ({ parts, effect }) {
+  }, LIST_RULE),
+  "effect.log": /* @__PURE__ */ withType(function* ({ parts, effect }: RunInput): Steps {
     const all = yield* inOrder(parts);
     if ("error" in all) return all.error;
     return yield* effect("log", all.values.length === 1 ? (all.values[0] ?? null) : all.values);
-  },
-  "effect.write": function* ({ parts, data, effect }) {
+  }, EFFECT_RULE),
+  "effect.write": /* @__PURE__ */ withType(function* ({ parts, data, effect }: RunInput): Steps {
     const key = isRecord(data) ? field(data, "key") : undefined;
     if (typeof key !== "string") return fail("#VALUE!", "write needs a text key.");
     const value = parts.find((part) => part.key === "value");
@@ -1681,7 +2000,7 @@ export const STD_RUNNERS: Readonly<Record<string, Runner>> = {
     const result = yield* value.evaluate();
     if (!result.ok) return result;
     return yield* effect("write", { key, value: result.value });
-  },
+  }, EFFECT_RULE),
 };
 
 /** The machine of the examples: the standard world, its evaluators, its runners, its walkers and the domains of the kernel. */

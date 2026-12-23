@@ -1,4 +1,5 @@
 import { type Json, type Key, docEquals, isEnvelope, isRecord } from "./doc.ts";
+import { type EvalError, Failure, WORK_LIMIT, workFailure } from "./errors.ts";
 
 /*
  * Value types and value domains (R5 P2, D22). A value type is a set of values that a result can have. It is a JSON
@@ -82,6 +83,13 @@ export interface Domain {
    * names this domain or a name that is not under it, does not count. `conforms` tests each cover from samples (D94).
    */
   readonly covers?: readonly (readonly string[])[];
+  /**
+   * The content id of the definition, for example a hash of its generated source (TYPE.CONTENT-ID, D346). Two copies of one
+   * module give two function objects with one id, thus their domains merge. The kernel compares the text and does not
+   * read its format. The language gives a new id for each change of the test, the codec, the summary, the values or
+   * the samples. An empty text is no id.
+   */
+  readonly id?: string;
 }
 
 /**
@@ -127,7 +135,7 @@ export const STD_DOMAINS: Readonly<Record<string, Domain>> = {
 };
 
 /** The deepest term that a value type can have. A deeper term reads as `unknown`, thus a check stays total. */
-const MAX_TYPE_DEPTH = 256;
+export const MAX_TYPE_DEPTH = 256;
 
 /** The most values that the finite rule of `fits` reads for one type (TYPE.FITS-FINITE). A type with more values is not finite for the rule. */
 const MAX_FINITE_VALUES = 64;
@@ -210,6 +218,62 @@ function newWalk(): Walk {
   return { pure: new Map(), free: new Map(), spent: new Map(), cases: 0, members: new Map(), values: new Map(), joins: new Map() };
 }
 
+/*
+ * A pass of types has a count of work (TYPE.WORK, D207). Each step of a walk of types costs one point: each term that a
+ * rule reads when no memo has its answer. The memos keep most walks linear (D200), and the count ends each other walk,
+ * for example a walk of the members of a union that shares its parts. A pass past its limit stops with `#WORK!`.
+ */
+
+/** The count of the current pass of types: the points that it can still spend, and its limit. */
+interface TypeWork {
+  left: number;
+  readonly limit: number;
+}
+
+/** The count of the current pass of types, or `undefined` outside a pass. */
+let typeWork: TypeWork | undefined;
+
+/** The work that the error of the limit names for a pass of types. */
+const TYPE_PASS = "one pass of types";
+
+/**
+ * This function takes one point from the count of the current pass of types. Past the limit, it throws the error
+ * `#WORK!`, and the pass stops. Outside a pass, it does nothing. The package does not export it.
+ */
+export function spendTypeWork(): void {
+  if (typeWork !== undefined && (typeWork.left -= 1) < 0) throw new Failure(workFailure(typeWork.limit, TYPE_PASS));
+}
+
+/** This function tells if the current pass of types is past its limit. A catch inside the pass then throws the error again. */
+export function typeWorkSpent(): boolean {
+  return typeWork !== undefined && typeWork.left < 0;
+}
+
+/**
+ * This function starts a pass of types with a count of work (TYPE.WORK, D207). A pass inside another pass takes its
+ * points from the count of the outer pass, thus only the outer pass stops. The package does not export the function.
+ *
+ * @param limit - The most points of the pass.
+ * @param run - The pass.
+ * @param stopped - The answer of a pass past its limit. It gets the error `#WORK!`.
+ * @returns The answer of the pass, or the answer of `stopped`.
+ */
+export function withTypeWork<T>(limit: number, run: () => T, stopped: (error: EvalError) => T): T {
+  if (typeWork !== undefined) return run();
+  const own: TypeWork = { left: limit, limit };
+  typeWork = own;
+  let answer: { readonly value: T } | undefined;
+  try {
+    answer = { value: run() };
+  } catch (error) {
+    if (own.left >= 0) throw error;
+  } finally {
+    typeWork = undefined;
+  }
+  // A function of the host can catch the error, thus the count decides.
+  return answer === undefined || own.left < 0 ? stopped(workFailure(limit, TYPE_PASS)) : answer.value;
+}
+
 /** The key of the value -0 in a memo. A `Map` reads -0 as 0, but a domain can tell them apart. */
 const NEG_ZERO: object = {};
 
@@ -230,7 +294,7 @@ const TERM_KEYS: Readonly<Record<string, readonly string[]>> = {
 const TERMS = /* @__PURE__ */ Object.keys(TERM_KEYS);
 
 /** The form of a value type that the rules read. `top` is `unknown`, and also each term that is not a value type. */
-type Form =
+export type Form =
   | { readonly t: "top" }
   | { readonly t: "bottom" }
   | { readonly t: "base"; readonly name: string }
@@ -262,7 +326,7 @@ function termOf(term: Readonly<Record<string, unknown>>): string | undefined {
 }
 
 /** This function reads one level of a value type. A part of a term reads only when a rule asks for it. */
-function formOf(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): Form {
+export function formOf(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): Form {
   if (typeof type === "string") {
     if (type === "unknown") return TOP;
     if (type === "never") return BOTTOM;
@@ -346,6 +410,7 @@ function memberAt(value: unknown, type: unknown, domains: Readonly<Record<string
 
 /** This function holds the rules of the membership test at one depth of a type. */
 function memberRules(value: unknown, type: unknown, domains: Readonly<Record<string, Domain>> | undefined, depth: number, w: Walk | undefined): boolean {
+  spendTypeWork();
   const form = formOf(type, domains);
   const next = depth + 1;
   switch (form.t) {
@@ -511,6 +576,7 @@ function valuesOf(type: unknown, domains: Readonly<Record<string, Domain>> | und
 
 /** This function holds the rules of `valuesOf` at one depth of a type. */
 function valuesRules(type: unknown, domains: Readonly<Record<string, Domain>> | undefined, depth: number, w: Walk): readonly unknown[] | undefined {
+  spendTypeWork();
   const form = formOf(type, domains);
   const next = depth + 1;
   switch (form.t) {
@@ -690,11 +756,13 @@ function fitsRules(
   budget: SplitBudget | undefined,
   w: Walk,
 ): boolean {
+  spendTypeWork();
   const a = formOf(found, domains);
   const b = formOf(expected, domains);
   const next = depth + 1;
   if (b.t === "top" || a.t === "bottom") return true;
-  if (a.t === "top") return gradual;
+  // A union with `unknown` holds each value, thus `unknown` fits it in the strict form too (D337).
+  if (a.t === "top") return gradual || (b.t === "union" && b.members.some((item) => fitsAt(found, item, domains, next, gradual, false, budget, w)));
   if (a.t === "union") return a.members.every((item) => fitsAt(item, expected, domains, next, gradual, true, budget, w));
   if (a.t === "one") return a.values.every((item) => memberAt(item, expected, domains, next, w));
   if (b.t === "union" ? b.members.some((item) => fitsAt(found, item, domains, next, gradual, false, budget, w)) : b.t !== "bottom" && shapeFits(a, b, domains, next, gradual, budget, w)) return true;
@@ -929,6 +997,7 @@ function meetOf(type: ValueType, proved: ValueType, domains: Readonly<Record<str
 
 /** This function gives the type of a value of the first type that is not a member of the second type. */
 function withoutOf(type: ValueType, removed: ValueType, domains: Readonly<Record<string, Domain>> | undefined): ValueType {
+  spendTypeWork();
   if (isUnknown(removed, domains)) return type;
   const form = formOf(type, domains);
   if (form.t === "one") return { one: form.values.filter((value) => !member(value, removed, domains)) };
@@ -1094,13 +1163,20 @@ function casesFit(
  * neither does a type with more than 64 members that is not a record. The cover rule tests at most 64 domains of
  * covers. The function does not throw.
  *
+ * A call outside a pass of types is a pass of its own, with the limit `WORK_LIMIT` (TYPE.WORK, D207). Past the limit,
+ * the function reads the types as `unknown`, thus it gives `true`. Inside a pass, the pass stops with `#WORK!`.
+ *
  * @param found - The type that a part has.
  * @param expected - The type that the position needs.
  * @param domains - The domains of the machine. A domain of the kernel that the table does not name comes from `STD_DOMAINS`.
  * @returns `true` when `found` fits `expected`.
  */
 export function fits(found: ValueType, expected: ValueType, domains?: Readonly<Record<string, Domain>>): boolean {
-  return fitsAt(found, expected, domains, 0, true, true, undefined, newWalk());
+  return withTypeWork(
+    WORK_LIMIT,
+    () => fitsAt(found, expected, domains, 0, true, true, undefined, newWalk()),
+    () => true,
+  );
 }
 
 /** This function sets an own field of a new record. Only the key `__proto__` needs `defineProperty`. */
@@ -1146,6 +1222,7 @@ function unionOf(types: readonly unknown[], domains: Readonly<Record<string, Dom
   const values: Json[] = [];
   let valuesAt = -1;
   const add = (type: unknown, level: number): void => {
+    spendTypeWork();
     const form = formOf(type, domains);
     if (form.t === "bottom") return;
     if (form.t === "union" && level <= MAX_TYPE_DEPTH) {
@@ -1190,6 +1267,7 @@ function joinAt(a: unknown, b: unknown, domains: Readonly<Record<string, Domain>
 
 /** This function holds the rules of the join at one depth of two types, in their order. */
 function joinRules(a: unknown, b: unknown, domains: Readonly<Record<string, Domain>> | undefined, depth: number, w: Walk): ValueType {
+  spendTypeWork();
   const fa = formOf(a, domains);
   const fb = formOf(b, domains);
   if (fa.t === "top" || fb.t === "top") return "unknown";
@@ -1220,13 +1298,20 @@ function joinRules(a: unknown, b: unknown, domains: Readonly<Record<string, Doma
  * The join is sound: a member of `a` or of `b` is a member of the join. It is not always the least such type. The
  * function does not throw.
  *
+ * A call outside a pass of types is a pass of its own, with the limit `WORK_LIMIT` (TYPE.WORK, D207). Past the limit,
+ * the join is `unknown`. Inside a pass, the pass stops with `#WORK!`.
+ *
  * @param a - The first type.
  * @param b - The second type.
  * @param domains - The domains of the machine. A domain of the kernel that the table does not name comes from `STD_DOMAINS`.
  * @returns The join.
  */
 export function join(a: ValueType, b: ValueType, domains?: Readonly<Record<string, Domain>>): ValueType {
-  return joinAt(a, b, domains, 0, newWalk());
+  return withTypeWork(
+    WORK_LIMIT,
+    () => joinAt(a, b, domains, 0, newWalk()),
+    () => "unknown",
+  );
 }
 
 /** The most values of `one` that the text of a type shows. */
@@ -1287,7 +1372,8 @@ function textAt(type: unknown, depth: number, wrap: boolean, room: Room): string
   if (term === "one") {
     if (!Array.isArray(type["one"])) return take(room, "unknown");
     const values = type["one"] as readonly unknown[];
-    const shown = values.slice(0, MAX_TEXT_VALUES).map(valueText);
+    // JSON writes 0 and -0 with the same text, thus the text shows such a value one time.
+    const shown = [...new Set(values.slice(0, MAX_TEXT_VALUES).map(valueText))];
     return take(room, group(values.length > MAX_TEXT_VALUES ? [...shown, `… ${values.length - MAX_TEXT_VALUES} more`] : shown));
   }
   if (term === "fn") {
@@ -1299,12 +1385,12 @@ function textAt(type: unknown, depth: number, wrap: boolean, room: Room): string
   }
   const fields = type["record"];
   if (!isRecord(fields)) return take(room, "unknown");
-  const optional = Array.isArray(type["optional"]) ? (type["optional"] as readonly unknown[]) : [];
+  const optional = new Set(Array.isArray(type["optional"]) ? (type["optional"] as readonly unknown[]) : []);
   const keys = Object.keys(fields);
   const names = keys.map((key) => (/^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key)));
   // The brackets, and each name with its ": ".
   room.left -= names.reduce((sum, name) => sum + name.length + ": ".length, "{}".length);
-  const items = keys.map((key, index) => `${names[index] as string}${optional.includes(key) ? "?" : ""}: ${textAt(fields[key], next, false, room)}`);
+  const items = keys.map((key, index) => `${names[index] as string}${optional.has(key) ? "?" : ""}: ${textAt(fields[key], next, false, room)}`);
   if (type["closed"] !== true) items.push("...");
   return `{${items.join(", ")}}`;
 }
@@ -1330,28 +1416,55 @@ export function typeText(type: ValueType): string {
 }
 
 /*
- * The functions below read one level of a type for the type rules of the kit. The package does not export them.
+ * The functions below read one level of a type for the type rules (TYPE.READERS). The rules of the kit and the rules
+ * of a host use the same functions.
  */
 
-/** This function tells if a type reads as `unknown`. Such a type is the top, a term that is not a value type, or a base type without a domain. */
-export function isUnknown(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): boolean {
+/**
+ * This function tells if a type reads as `unknown` (TYPE.READERS). Such a type is the top, a term that is not a value
+ * type, or a base type without a domain.
+ *
+ * @param type - The value type.
+ * @param domains - The domains of the machine: `input.machine.domains` in a type rule.
+ * @returns `true` when the type tests nothing.
+ */
+export function isUnknown(type: unknown, domains?: Readonly<Record<string, Domain>>): boolean {
   return formOf(type, domains).t === "top";
 }
 
-/** This function gives the type of the items of a list type, or `undefined` for each other type. */
-export function itemOf(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): ValueType | undefined {
+/**
+ * This function gives the type of the items of a list type (TYPE.READERS).
+ *
+ * @param type - The value type.
+ * @param domains - The domains of the machine: `input.machine.domains` in a type rule.
+ * @returns The type of the items, or `undefined` for a type that is not a list.
+ */
+export function itemOf(type: unknown, domains?: Readonly<Record<string, Domain>>): ValueType | undefined {
   const form = formOf(type, domains);
   return form.t === "list" ? form.item : undefined;
 }
 
-/** This function gives the type of a field of a record type, or `undefined` when the type is not a record with the field. */
-export function fieldOf(type: unknown, key: string, domains: Readonly<Record<string, Domain>> | undefined): ValueType | undefined {
+/**
+ * This function gives the type of a field of a record type (TYPE.READERS).
+ *
+ * @param type - The value type.
+ * @param key - The name of the field.
+ * @param domains - The domains of the machine: `input.machine.domains` in a type rule.
+ * @returns The type of the field, or `undefined` when the type is not a record with the field.
+ */
+export function fieldTypeOf(type: unknown, key: string, domains?: Readonly<Record<string, Domain>>): ValueType | undefined {
   const form = formOf(type, domains);
   return form.t === "record" && Object.hasOwn(form.fields, key) ? form.fields[key] : undefined;
 }
 
-/** This function gives the parameters and the result of a function type, or `undefined` for each other type. */
-export function fnOf(type: unknown, domains: Readonly<Record<string, Domain>> | undefined): { readonly params: readonly ValueType[]; readonly to: ValueType } | undefined {
+/**
+ * This function gives the parameters and the result of a function type (TYPE.READERS).
+ *
+ * @param type - The value type.
+ * @param domains - The domains of the machine: `input.machine.domains` in a type rule.
+ * @returns The types of the parameters and of the result, or `undefined` for a type that is not a function.
+ */
+export function fnOf(type: unknown, domains?: Readonly<Record<string, Domain>>): { readonly params: readonly ValueType[]; readonly to: ValueType } | undefined {
   const form = formOf(type, domains);
   return form.t === "fn" ? { params: form.params, to: form.to } : undefined;
 }
@@ -1359,6 +1472,7 @@ export function fnOf(type: unknown, domains: Readonly<Record<string, Domain>> | 
 /** This function tells if each value of a type can be a function. Such a type is the top, the bottom, a function type, or a union of them. */
 export function callable(type: unknown, domains: Readonly<Record<string, Domain>> | undefined, depth = 0): boolean {
   if (depth > MAX_TYPE_DEPTH) return true;
+  spendTypeWork();
   const form = formOf(type, domains);
   if (form.t === "top" || form.t === "bottom" || form.t === "fn") return true;
   if (form.t === "union") return form.members.every((item) => callable(item, domains, depth + 1));
@@ -1374,6 +1488,7 @@ export function isPrecise(type: unknown, domains: Readonly<Record<string, Domain
   if (!isObject(type)) return formOf(type, domains).t !== "top";
   const known = recallAt(memo, type, depth);
   if (known !== undefined) return known;
+  spendTypeWork();
   const form = formOf(type, domains);
   const next = depth + 1;
   let answer: boolean;
@@ -1400,6 +1515,41 @@ export function isPrecise(type: unknown, domains: Readonly<Record<string, Domain
   return answer;
 }
 
+/**
+ * This function gives the type of the JSON of a value (TREE.TYPE-RESULT). The JSON of a value replaces each node of a
+ * tree in it. Only a member of a type of plain data stays the same, thus each other type gives `unknown`. A domain of a
+ * language and an open record can hold a node.
+ *
+ * @param type - The type of the value.
+ * @param domains - The domains of the machine.
+ * @returns The type of the JSON.
+ */
+export function plainType(type: ValueType, domains: Readonly<Record<string, Domain>> | undefined, depth = 0): ValueType {
+  if (depth > MAX_TYPE_DEPTH) return "unknown";
+  const form = formOf(type, domains);
+  const inner = (item: ValueType): ValueType => plainType(item, domains, depth + 1);
+  switch (form.t) {
+    case "base":
+      return Object.hasOwn(STD_DOMAINS, form.name) && domainOf(form.name, domains) === STD_DOMAINS[form.name] ? type : "unknown";
+    case "list":
+      return { list: inner(form.item) };
+    case "union": {
+      const members = form.members.map(inner);
+      return members.includes("unknown") ? "unknown" : { union: members };
+    }
+    case "record": {
+      if (!form.closed) return "unknown";
+      const fields: Record<string, ValueType> = {};
+      for (const key of Object.keys(form.fields)) setOwn(fields, key, inner(form.fields[key] as ValueType));
+      return { record: fields, ...(form.optional.size === 0 ? {} : { optional: [...form.optional] }), closed: true };
+    }
+    case "top":
+      return "unknown";
+    default:
+      return type;
+  }
+}
+
 /** The keys of the header of an envelope. A record with only these keys can have the form of an envelope. */
 export const HEADER_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(["type", "value", "name", "own"]);
 
@@ -1414,6 +1564,7 @@ export const HEADER_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(["type",
  */
 export function holdsEnvelope(type: unknown, domains: Readonly<Record<string, Domain>> | undefined, depth = 0): boolean {
   if (depth > MAX_TYPE_DEPTH) return true;
+  spendTypeWork();
   const form = formOf(type, domains);
   switch (form.t) {
     case "top":
@@ -1481,6 +1632,7 @@ export function stepType(
   depth = 0,
 ): StepType {
   if (depth > MAX_TYPE_DEPTH) return { type: "unknown" };
+  spendTypeWork();
   const form = formOf(type, domains);
   const name = String(key);
   switch (form.t) {
@@ -1565,6 +1717,7 @@ export function typeIssues(type: unknown, domains?: Readonly<Record<string, Doma
       if (depths.has(depth)) continue;
       seen.set(here, depths.add(depth));
     }
+    spendTypeWork();
     if (depth > MAX_TYPE_DEPTH) {
       issue(`The value type is deeper than ${MAX_TYPE_DEPTH} terms.`);
       continue;

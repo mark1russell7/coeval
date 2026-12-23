@@ -44,9 +44,10 @@ import {
   typesOf,
   walk,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of documents for each configuration of the property tests. CI can raise it with COEVAL_FACTS_COUNT. */
-const COUNT = Number(process.env["COEVAL_FACTS_COUNT"] ?? 1000);
+/** The number of documents for each configuration of the property tests. */
+const COUNT = scaled(1000);
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 
@@ -343,7 +344,9 @@ function key(place: readonly Key[]): string {
 
 /** Two results are the same when their values are the same by `sameValue`, or their errors have one code and place. */
 function sameOutcome(a: Result, b: Result): boolean {
-  if (a.ok && b.ok) return sameValue(a.value, b.value, (x, y) => (x instanceof Box && y instanceof Box ? sameValue(x.v, y.v) : undefined));
+  // A box can hold a box.
+  const equal = (x: unknown, y: unknown): boolean | undefined => (x instanceof Box && y instanceof Box ? sameValue(x.v, y.v, equal) : undefined);
+  if (a.ok && b.ok) return sameValue(a.value, b.value, equal);
   return !a.ok && !b.ok && a.error.code === b.error.code && docEquals(a.error.place ?? [], b.error.place ?? []);
 }
 
@@ -394,8 +397,11 @@ function show(value: unknown): string {
   }
 }
 
+/** The seeds of a test that plants a fault. They do not change with the run, because the fault shows in few documents. */
+const plantedSeed = (index: number): number => 7_000_003 + index;
+
 /** This function evaluates the generated documents of a configuration, and compares each evaluation with the facts. */
-function harness(config: Config, machine: Machine = config.machine, total: number = COUNT): Outcome {
+function harness(config: Config, machine: Machine = config.machine, total: number = COUNT, seedOf: (index: number) => number = (index) => seedAt(7_000_003, index)): Outcome {
   const uncovered: string[] = [];
   const skipped: string[] = [];
   const impure: string[] = [];
@@ -404,7 +410,7 @@ function harness(config: Config, machine: Machine = config.machine, total: numbe
   const log: Resolution[] = [];
   const recorded = recording(machine, log);
   for (let index = 0; index < total; index += 1) {
-    const seed = 7_000_003 + index;
+    const seed = seedOf(index);
     const doc = generate(machine.world, { ...config.options, seed });
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const facts = factsOf(machine, doc, declared);
@@ -484,7 +490,7 @@ describe("the static facts of generated documents", () => {
       expect(outcome.uncovered.slice(0, 3), `${config.name}: ${show(outcome.counts)}`).toEqual([]);
       expect(outcome.counts["resolutions"] ?? 0, config.name).toBeGreaterThan(COUNT / 5);
     }
-  }, 120_000);
+  }, 120_000 * RUN_SCALE);
 
   it("[FACTS.LAZY] an eager read evaluates in each evaluation in which each document around it gives a value", () => {
     for (const config of CONFIGS) {
@@ -499,8 +505,8 @@ describe("the static facts of generated documents", () => {
     // A contract that forgets the lazy rule of if gives a read that the harness finds.
     const { lazy: _rule, ...eagerIf } = formulaKinds()["if"] as Kind;
     const forgetful = formulaMachine(STRICT, { world: { kinds: { if: eagerIf } }, replaces: [["world", "kinds", "if"]] });
-    expect(harness(CONFIGS[2] as Config, forgetful).skipped.length).toBeGreaterThan(0);
-  }, 120_000);
+    expect(harness(CONFIGS[2] as Config, forgetful, COUNT, plantedSeed).skipped.length).toBeGreaterThan(0);
+  }, 120_000 * RUN_SCALE);
 
   it("[FACTS.PURE] a pure document gives the same result when each value that no read reaches changes", () => {
     for (const config of CONFIGS) {
@@ -512,8 +518,8 @@ describe("the static facts of generated documents", () => {
     expect(outcomeOf(CONFIGS[2] as Config).counts["volatile"] ?? 0).toBeGreaterThan(0);
     // A volatile operation that the profile does not name gives another result, and the harness finds it.
     const unmarked = formulaMachine({ ...STRICT, volatile: [] });
-    expect(harness(CONFIGS[2] as Config, unmarked).impure.length).toBeGreaterThan(0);
-  }, 120_000);
+    expect(harness(CONFIGS[2] as Config, unmarked, COUNT, plantedSeed).impure.length).toBeGreaterThan(0);
+  }, 120_000 * RUN_SCALE);
 });
 
 /* The rules on small documents. */
@@ -607,7 +613,7 @@ describe("factsOf", () => {
     // The effects "type" of a call give the type of the document itself.
     const call: Kind = { verbs: { eval: "call" }, parts: { shape: "deep" }, side: "run", effects: "type" };
     const open: Machine = { world: { kinds: { fs: { kinds: {}, fallback: call } }, defaults: {} }, evaluators: { call: () => ok(null) } };
-    expect(factsOf(open, { type: ["fs", "read.json"], value: { path: "a" } })).toMatchObject({ effects: ["fs.read.json"], side: "run", pure: false });
+    expect(factsOf(open, { type: ["fs", "read.json"], value: { path: "a" } })).toMatchObject({ effects: [["fs", "read.json"]], side: "run", pure: false });
   });
 
   it("[FACTS.PURE] a document is pure when each kind declares pure, and it has no effect, no own evaluator and no unknown kind", () => {

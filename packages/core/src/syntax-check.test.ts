@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Json, type Random, type SyntaxFindingCode, type SyntaxForm, type SyntaxOperator, type SyntaxProfile, STD_SYNTAX, checkSyntax, docEquals, parse, print, random } from "./index.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const a = ref("names", "a");
@@ -15,11 +16,11 @@ const pattern = (shape: RegExp): NonNullable<NonNullable<SyntaxProfile["refs"]>[
 
 /**
  * This function plants a fault. It shows the real failure of `parse(print(doc))` without `checkSyntax`, then it asks
- * for the finding. `text` is the printed text, and `undefined` stands for a document that `print` refuses.
+ * for the finding. `text` is the printed text, and `refused` is the reason of `print` for a document that it refuses.
  */
-function planted(profile: SyntaxProfile, made: Json, text: string | undefined, code: SyntaxFindingCode, place: readonly (string | number)[]): void {
+function planted(profile: SyntaxProfile, made: Json, text: string | { readonly refused: string }, code: SyntaxFindingCode, place: readonly (string | number)[]): void {
   const printed = print(profile, made);
-  if (text === undefined) expect(printed.ok).toBe(false);
+  if (typeof text !== "string") expect(printed).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: text.refused } });
   else {
     expect(printed).toEqual({ ok: true, value: text });
     const back = parse(profile, text);
@@ -81,7 +82,7 @@ describe("the check of a syntax profile", () => {
 
   it("[SYNTAX.PROFILE-CHECK-OPERATOR] finds an operator with its own document lost", () => {
     planted({ operators: [infix("+", -1, "k.add")] }, call("k.add", a, a), "a + a", "operator", ["operators", 0]);
-    planted({ operators: [prefix("~", 1, "ref")] }, { type: "ref", value: [a] }, undefined, "operator", ["operators", 0]);
+    planted({ operators: [prefix("~", 1, "ref")] }, { type: "ref", value: [a] }, { refused: "This syntax has no text for the path of the reference." }, "operator", ["operators", 0]);
     const flat: SyntaxProfile = { operators: [infix("+", 1, "k.add"), infix("%", -1, "k.add", "flat")] };
     planted(flat, call("k.add", a, a, a), "a % a % a", "operator", ["operators", 1]);
   });
@@ -95,6 +96,18 @@ describe("the check of a syntax profile", () => {
     planted(right, call("k.done", call("k.pow", a, a)), "a ^ a!", "grouping", ["operators", 1]);
     expect(parse(right, "a ^ a!")).toEqual({ ok: true, doc: call("k.pow", a, call("k.done", a)) });
     planted({ operators: [infix("+", 2 ** 53, "k.add")] }, call("k.add", call("k.add", a, a), a), "a + a + a", "grouping", ["operators", 0]);
+  });
+
+  it("[SYNTAX.PROFILE-CHECK-SPELLING] examines the text of an operator that print does not write", () => {
+    const and = (symbol: string, prec: number): SyntaxOperator => infix(symbol, prec, "and", "flat");
+    // The parser read a && a and a as one chain before D335, and this probe finds that.
+    expect(checkSyntax({ operators: [and("&&", 5), and("and", 1), infix("+", 3, "k.add")] })).toEqual([]);
+    expect(checkSyntax({ operators: [prefix("not", 5, "k.not"), prefix("!", 7, "k.not"), postfix("%", 8, "k.part"), postfix("pct", 8, "k.part")] })).toEqual([]);
+    const places = (...operators: SyntaxOperator[]): unknown => checkSyntax({ operators }).map((finding) => [finding.code, finding.place]);
+    expect(places(and("and", 1), and("&&", -1))).toEqual([["operator", ["operators", 1]]]);
+    expect(places(and("and", 1), and("&&", 1.5))).toEqual([["grouping", ["operators", 1]]]);
+    expect(places(postfix("!", 4, "k.done"), postfix("done", -4, "k.done"))).toEqual([["operator", ["operators", 1]]]);
+    expect(checkSyntax({ operators: [and("and", 1), and("&&", 1.5)] })[0]?.reason).toContain("The operator && is a second symbol of its kind. The text a and a && a reads as");
   });
 
   it("[SYNTAX.PROFILE-CHECK-LONGEST] finds two postfix operators that a longer symbol reads", () => {
@@ -126,7 +139,7 @@ describe("the check of a syntax profile", () => {
     planted({ literals: { words: { TRUE: true } }, refs: { patterns: [pattern(/[A-Z]+/)] } }, true, "TRUE", "pattern", place);
     planted({ refs: { patterns: [pattern(/[0-9]+/)] } }, 1, "1", "pattern", place);
     planted({ refs: { patterns: [pattern(/[A-Z][0-9]/)] }, calls: { forms: [{ name: "A1.x", kind: "cell" }] } }, { type: "cell", value: [a] }, "A1.x(a)", "pattern", place);
-    planted({ refs: { roots: ["abc"], patterns: [pattern(/[a-z]+/)] } }, ref("abc"), undefined, "pattern", place);
+    planted({ refs: { roots: ["abc"], patterns: [pattern(/[a-z]+/)] } }, ref("abc"), { refused: "This syntax has no text for the path of the reference." }, "pattern", place);
     planted({ refs: { patterns: [pattern(/[a-z]+/)] } }, call("ops.m.p", a), "m.p(`a`)", "pattern", place);
   });
 
@@ -136,13 +149,24 @@ describe("the check of a syntax profile", () => {
     const twice: SyntaxProfile = { calls: { forms: [{ name: "f", kind: "one" }, { name: "f", kind: "two" }] } };
     planted(twice, { type: "one", value: [a] }, "f(a)", "form", ["calls", "forms", 0]);
     expect(parse(twice, "f(a)")).toEqual({ ok: true, doc: { type: "two", value: [a] } });
-    planted({ calls: { forms: [{ name: "f", kind: "k", fields: ["p"], min: 2 }] } }, { type: "k", value: { p: a } }, undefined, "form", ["calls", "forms", 0]);
+    // The later form of the name reads the field of data as a document.
+    const hidden: SyntaxProfile = { calls: { forms: [{ name: "f", kind: "k", fields: ["p"], data: ["p"] }, { name: "f", kind: "k", fields: ["p"] }] } };
+    planted(hidden, { type: "k", value: { p: [a] } }, "f([a])", "form", ["calls", "forms", 0]);
+    // A pattern that reads the parenthesis takes the group of a record construct in a field of data.
+    const paren = { ...pattern(/\(/), write: () => undefined };
+    const made: Json = { type: "record", value: { x: a } };
+    for (const form of [{ name: "f", kind: "k", fields: ["p", "q"], min: 1, data: ["q"] }, { name: "f", kind: "k", args: "named", fields: ["p", "q"], data: ["q"] }] satisfies SyntaxForm[]) {
+      const data: SyntaxProfile = { constructs: { record: "record" }, refs: { patterns: [paren] }, calls: { forms: [form] } };
+      const named = form.args === "named";
+      planted(data, { type: "k", value: { p: a, q: [made] } }, named ? "f(p: a, q: [({x: a})])" : "f(a, [({x: a})])", "form", ["calls", "forms", 0]);
+    }
+    planted({ calls: { forms: [{ name: "f", kind: "k", fields: ["p"], min: 2 }] } }, { type: "k", value: { p: a } }, { refused: "This syntax has no text for the kind k." }, "form", ["calls", "forms", 0]);
   });
 
   it("[SYNTAX.PROFILE-CHECK-CALL] finds a name of the calls that does not come back", () => {
-    planted({ calls: { ops: ["if"], forms: [{ name: "if", kind: "k" }] } }, call("ops.if", a), undefined, "call", ["calls", "ops", 0]);
-    planted({ operators: [infix("and", 1, "k.and")], calls: { ops: ["and"] } }, call("ops.and", a), undefined, "call", ["calls", "ops", 0]);
-    planted({ refs: { fields: false }, calls: { ops: ["m.p"] } }, call("ops.m.p", a), undefined, "call", ["calls", "ops", 0]);
+    planted({ calls: { ops: ["if"], forms: [{ name: "if", kind: "k" }] } }, call("ops.if", a), { refused: "This syntax has no text for the kind ops.if." }, "call", ["calls", "ops", 0]);
+    planted({ operators: [infix("and", 1, "k.and")], calls: { ops: ["and"] } }, call("ops.and", a), { refused: "This syntax has no text for the kind ops.and." }, "call", ["calls", "ops", 0]);
+    planted({ refs: { fields: false }, calls: { ops: ["m.p"] } }, call("ops.m.p", a), { refused: "This syntax has no text for the kind ops.m.p." }, "call", ["calls", "ops", 0]);
   });
 
   it("[SYNTAX.PROFILE-CHECK-SEPARATOR] finds a separator that does not end an argument", () => {
@@ -161,15 +185,15 @@ describe("the check of a syntax profile", () => {
 
   it("[SYNTAX.PROFILE-CHECK-CONSTRUCT] finds a construct form that does not come back", () => {
     const twice: SyntaxProfile = { constructs: { record: "k", let: "k" } };
-    planted(twice, { type: "k", value: { x: a } }, undefined, "construct", ["constructs", "record"]);
-    planted({ constructs: { fn: "ref" } }, { type: "ref", value: { params: ["x"], body: a } }, undefined, "construct", ["constructs", "fn"]);
+    planted(twice, { type: "k", value: { x: a } }, { refused: "This syntax has no text for the kind k." }, "construct", ["constructs", "record"]);
+    planted({ constructs: { fn: "ref" } }, { type: "ref", value: { params: ["x"], body: a } }, { refused: "The path of the reference is empty." }, "construct", ["constructs", "fn"]);
   });
 
   it("[SYNTAX.PROFILE-CHECK-LAW] keeps the law over generated profiles with no finding", () => {
     const misses: string[] = [];
     let clean = 0;
-    for (let seed = 1; seed <= 1500; seed += 1) {
-      const rng = random(seed);
+    for (let seed = 1; seed <= scaled(1500); seed += 1) {
+      const rng = random(seedAt(seed));
       const profile = profileOf(rng);
       if (checkSyntax(profile).length > 0) continue;
       clean += 1;
@@ -199,8 +223,10 @@ const LIST_OF_WORDS = [{ true: true, false: false, null: null }, { yes: true, no
 function formOf(rng: Random): SyntaxForm {
   const name = pick(rng, FORM_NAMES);
   const kind = pick(rng, ["fa", "fb", "x.y", "record"]);
-  const shape = rng.int(4);
+  const shape = rng.int(6);
   if (shape === 0) return { name, kind };
+  if (shape === 4) return { name, kind, args: "named", fields: ["p", "q"], data: ["q"] };
+  if (shape === 5) return { name, kind, fields: ["p", "q"], min: 1, data: ["p"] };
   if (shape === 1) return { name, kind, fields: ["p", "q"], min: 1 + rng.int(2) };
   return shape === 2 ? { name, kind, args: "named", fields: ["p", "q"] } : { name, kind, args: "literal" };
 }
@@ -244,6 +270,10 @@ function leafOf(rng: Random, profile: SyntaxProfile): Json {
 /** This function gives the value of a random call form. */
 function formValueOf(rng: Random, form: SyntaxForm, part: () => Json): Json {
   const args = form.args ?? (form.fields === undefined ? "list" : "fields");
+  if (form.data !== undefined) {
+    const data = (): Json => pick<() => Json>(rng, [part, () => [part(), part()], () => ({ k: part(), "l m": [part()] })])();
+    return form.data.includes("p") ? { p: data(), q: part() } : { p: part(), q: data() };
+  }
   if (args === "literal") return pick(rng, [1, "a", true]);
   if (args === "list") return Array.from({ length: rng.int(3) }, part);
   return args === "named" || rng.int(2) === 0 ? { p: part(), q: part() } : { p: part() };

@@ -197,6 +197,109 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D195 | The generator gives no own entry to a kind with scope rules, because other code binds none of their names (C7). |
 | D196 | After an overflow, the schedule demands the nodes of the walk again, deepest first. A long chain through lazy reads gives its value, not `#DEPTH!` (S2b). |
 | D197 | The stepper counts the work of D134 and finds the standard definitions. A kept closure keeps one count across the runtimes of its equations (K250). |
+| D219 | `STD_OPS` is the standard table of operations of the formula kit: the operators of `STD_SYNTAX`, `floor`, `concat`, `text` and a lazy `coalesce`. Only `text` converts a value, and a result `NaN` gives `#NUM!` (L8). |
+| D220 | An option of `joinRecords`, the function `equal`, joins equal records of a key in two or more fragments. A different record is a fault, and the entry still imports nothing (L9). |
+| D221 | The option `text` of `joinRecords` gives the text of a record. With `equal`, the message of a fault then gives the record of each fragment, so the reader sees which field is different (L10). |
+| D222 | A workflow is a document of a language of coeval. A step calls one procedure, a secret is a reference, and each workflow runs with the grants of its workspace only (W1). |
+| D223 | The GitHub add-on keeps the source tree of the YAML, thus an edit keeps the comments. A secret can be in a presence test (W2). |
+| D224 | The edits and the scope of each place are in the workflow package, thus each value that the builder offers passes the check. The GitHub add-on refuses a script that reads an untrusted value with `${{ }}`, and it moves the value to `env` (W3). |
+| D235 | An optional `reconcile` port tells if a call in doubt happened. An answer becomes the outcome of the effect in the record, and the run continues. With no answer, the run stays `in-doubt` (W18). |
+| D236 | A run that waits for a long time releases its lease, and a recovery waits for the end of the wait. A nonce in each lease finds a second process with one runner id (W31). |
+| D237 | The conventions package keeps its small reader of GitHub expressions until W8. A parity test of the add-on holds the two readers together (W6). |
+| D238 | Each workflow is a procedure. `procedureOfWorkflow` gives its path, its workspace and its schemas, and a trigger only starts it (W40). |
+| D239 | The syntax kit reads index steps, the filter `.*`, `-` in names, function names without case and hexadecimal numbers. The GitHub grammar is a profile (W8). |
+| D240 | The conventions package keeps its reader of GitHub expressions, because the kernel brings 11.2 MB of dependencies. A light package of the kit ends the copy (W41). |
+| D241 | A trigger stays in the workflow, with an `id` and a map `inputs` from the event. A host starts the procedure with these inputs, as a call does (W42). |
+| D242 | A starter of the builder is a workflow with blanks. Each blank is a mark text, and a blank is filled when no text value holds its mark (W28). |
+| D243 | The sample of a cited answer is a starter of `text.load`, `text.search` and `llm.complete`. The search is BM25, with no embedding step (W16). |
+| D244 | The table of contexts of GitHub is data in the add-on. The check refuses a context outside its keys, a field that a step does not give, and an output that a job does not declare (W11). |
+| D245 | The tray of a GitHub workflow offers only the contexts that GitHub gives at the key of the place. A test holds each offered value against the check (W44). |
+| D246 | The steps of the document give the mode of the builder. Each check refuses a step of the other mode with the error `step-call` (W26). |
+| D247 | A nested workspace input has a JSON Pointer as its name. The check and the runner ask the grant of each target (W26). |
+| D248 | A workflow keeps the hashes of its catalogs. The builder shows the changes of a new catalog for the open workflow (W26). |
+| D249 | A run store adapter moves each large value of a record to a content-addressed blob store. Retention rules as data decide which ended runs go (W19). |
+| D250 | A workspace input tells its default workspace for the value `null`. The grant check then asks the grant of that default (W45). |
+| D251 | The check and the runner examine each step value against the input schema of its procedure. A bad field gives `input-schema` or `#INPUT!` (W46). |
+| D252 | The run budget gets a budget for each workspace from the host, a share for each document and a trace of the origin of each run (W37). |
+| D253 | A new null stays `null` in a flow list. The board ids come from the job ids, and the page imports the diagram only for a workflow with a job (W12). |
+| D254 | A step repeats until a condition, with a limit of passes and of time. Each pass is a record instance, and the graph of jobs keeps no cycle (W17). |
+| D255 | A value of another job comes with the edits that bring it into scope. An output read of a job with no map is a warning (W30). |
+| D256 | A workflow document changes only through a table of operations. The builder uses the same table, and a test holds it (W54). |
+| D257 | Document versions and proposals are the entry `/versions`, generic over the change algebra of a document type (K305). |
+| D258 | The builder has a simple view of the same document. The host gives the runner and the tracer as ports (W55). |
+| D260 | The workflow package finds the callers of a workflow and the cycles of calls in a set of documents. A host checks them at a save (W53). |
+| D261 | A query over tables is the entry `/query`: the document `query/1`, its checks, its evaluator and its text forms. The filter language is an input (K306). |
+| D262 | `compileSqlite` gives SQL text for SQLite with parameters and the stored names of a name map. A list names the parts that differ by design (K308). |
+| D263 | A query follows a `ref` column with a join on `_id`. The field of the `ref` column names its table, and the checks refuse a join to another table (K310). |
+| D264 | A stored query has the ids of its tables, columns and links, so a rename does not change it. A step along a link becomes the joins of `query/1` (K311). |
+| D266 | A step waits for a called workflow or only starts it. The wait is in the record and holds no process, so any runner goes on after a restart (W58). |
+| D268 | `query/1` has `distinct`, set operations, right and full joins, and the totals `median` and `percentile`. The evaluator and SQLite give the same rows (K314). |
+| D270 | A decide on an old base marks its result `rebased`, with the words of the changes against the head document. The host gives the head version (K317). |
+| D271 | A replay starts at the nearest checkpoint, a document that the host can make again. A speed gate holds the gain at three sizes (K320). |
+| D273 | The builder and the run view are catalog components. Each has a record and a mount, and each edit of the builder is an event with the typed change and the new document (W57). |
+| D274 | Each workflow run has a span tree of its jobs and steps, and a resume continues the trace of the run (W60). |
+| D275 | A stop unwinds each runner that waits, and a run removes its abort listener. `all` keeps a queue of the settled items (K263). |
+| D276 | The work of a closure goes in the count of the evaluation that runs |
+| D277 | A compilation that throws fails at the place of its part |
+| D278 | `prepare` takes linear time for a wide function |
+| D279 | `print` and `parse` agree on a normal form, which `normalForm` gives |
+| D333 | `mapRefs` and `mapDocs` build the changed document one time, and `mapRefs` does not change the steps of a replaced reference |
+| D334 | A host reads types with `isUnknown`, `itemOf`, `fieldTypeOf` and `fnOf`. `typeFromSamples` takes linear time, and a 0 of a schema holds `-0` too |
+| D335 | A flat chain keeps the precedence of two symbols of one kind. `maxDepth` of a syntax profile counts the depth of the document, and each span stays inside the text. |
+| D336 | `agree` lists the tiers that it compared, waived and skipped, and a test refuses an assertion of only `ok: false`. |
+| D337 | Two variables, `COEVAL_SEED` and `COEVAL_SCALE`, control all property suites, and the night job draws new documents for each one. |
+| D338 | The generator draws the depth, the size, the width and the alphabet, and the tiers agree one point below, at and above each limit. |
+| D339 | The functions of a sequence take linear time, and two steps with one ID give a finding. |
+| D340 | A runner has a type rule, a kind has the type of its input, and a sequence gives each step the types of the steps before it. |
+| D285 | The semantics page names each row of `SPEC.md` without a rule, and the laws of the merge state three limits of a nested merge (K291). |
+| D286 | A function gives the types of the paths into a root on demand. The check asks only for the paths that a reference reads (K71). |
+| D287 | A node of the tree gives its parts the types of `self`: its own parts, and the types of the `self` around it at `parent` (K74). |
+| D288 | The entry `/reactions` starts a run at an event of the host. One event starts each reaction at most one time, and a change of data repeats no run (L3). |
+| D289 | With the option `dataEdges`, the graph of a schedule shows each node that a reference in data leads to, before a run (S1d). |
+| D290 | A read that follows a reference in a bound value keeps the roots of the host, thus a change of the target gives a new result (S1d). |
+| D291 | A syntax profile has literals of data, one name for each call, pairs, `$` in names and a minus sign before a word (M17). |
+| D292 | A syntax profile can keep the exact text of a number, and a test compares the timer arithmetic with its profile (M18). |
+| D325 | The shared bench core decides the hold of Speed and reads its records. The folder `bench/accepted` and its format stay (K240). |
+| D326 | The README gives the three results of a slower case. The unit of the speed limits is a job. A change of a file that the Lean comparison imports starts `lean.yml` (K290). |
+| D327 | A series of 157 units counts the false blocks and the power of the Speed rules. `Speed OK` names the unread cases, and a mode tells if the gate "not slower" can block. |
+| D328 | Each reference of `refsOf` that is not free has the place of the document that binds its name (`binding`, STATIC.BINDING). The scope rules of the kinds give it, and the arrows of the site read it. |
+| D280 | A link of the playground carries the document, the names and the capabilities, and its reader has limits. Each component that a page starts in the browser has an error boundary with a message and a button for a new start. |
+| D281 | Four tokens for the states of a picture: the answer, the current step, the selected item and the reached node, each with its own shape. The accent is only on controls. The glyph key has a table of the colors, and it takes its order from the sidebar. |
+| D282 | The cards of a picture are a tree with one tab stop, and each box that scrolls takes the focus. |
+| D283 | One probe selects each button of each guide page, and a unit test runs it on each component. |
+| D311 | `conforms` also changes the world and the capabilities for a pure kind. A signature gets a test of each member of each parameter, and a parameter with no member is a finding. |
+| D312 | A rule of the specification counts only when its test ran, passed and asserted, and a mutation lane examines the kernel each week |
+| D313 | `generate` gives each clause of a handler an effect kind of the world or a kind above it, and a test counts the answers of the clauses in each tier. |
+| D314 | The property gates of trees use generated tree contracts with circular, collected, generated and forwarded attributes. A test counts the evaluations of each round, and a larger limit changes no value |
+| D315 | Each walk of a host value keeps its own stack: `encodeValue`, the JSON of a tree, the stepper, a language and a merge. A value of 100,000 levels gets its result. |
+| D316 | `prepare` takes the option `regions`. `jsRegions` joins formula documents into one function of generated JavaScript, and a speed gate in CI holds the gain. |
+| D305 | Each tier reads a value with a function `then` as an answer that waits. A limit of `all` that is not a finite number of 1 or more gives the default. A held effect gives `#CALC!` also without `perform`. |
+| D306 | Each tier uses one function for the meet of capabilities, with one canonical list. A part has `handled` only under a rule `grant`, and a clause answers only the kinds that the document names. `stepOf` throws for a step that the ladder does not have. |
+| D307 | `effectsOf` and `factsOf` give a kind as a text with dots, or as the list of its keys when a key holds a dot (`capOf`). `conforms` compares the keys. A contract can declare a kind as a list of keys. |
+| D308 | `decodeValue` is a linear reader of the forms of `encodeValue`, with no evaluation. A second effect at one address gives `#VALUE!` in `decodeLog`, and `replayer`, `encodeLog` and a recorder of a second run throw. |
+| D309 | `plan.evaluateEach` evaluates one plan at each position of a list, with the root `self` as the position. |
+| D310 | `prepareTuned` of the entry `/tune` counts the parts at the first evaluations, and then fixes the names that kept one value. |
+| D295 | The push-pull schedule of the entry `/reactive` marks the readers of a change, and it runs on a small port to a library of signals (S3d). |
+| D296 | The push schedule evaluates the dirty nodes that the observed nodes need, by height, at a flush (S3e). |
+| D297 | The first outside engine behind the port of `/reactive` is `@preact/signals-core`, as an adapter in the tests (S3). |
+| D298 | The contract of an effect kind declares which effects commute, and `stepsCommute` gives the relation to the functions of the order. An unknown pair keeps its order (S4). |
+| D320 | The starters of the gallery are the entry `/starters` of the GitHub add-on: plain data with no import (W61). |
+| D321 | The package `@mark1russell7/coeval-syntax` has the syntax kit and the reader of GitHub expressions with no dependencies. It is a build of the kernel source (W41). |
+| D322 | A condition or an input of a workflow can hold a formula of another language, for example Vex. The document names each value that the formula reads (W15). |
+| D323 | An answer of the host or of a person opens a run in doubt again. The runner also asks the host at the time limit of a step, after a throw of the port and after the answer `running` (W38). |
+| D324 | A runner has `close` for a planned restart: it waits for the live calls and releases each lease. A recovery tries again at the end of a lease. A run that moved gives `RunMoved`, and a failed append reads the record again (W39). |
+| D360 | The scheduler of the runner takes the cron functions as a port. Each due time starts one run, and the builder shows the next starts of a schedule (W21). |
+| D361 | A named group of jobs repeats as one unit until a condition. Each pass has its own job instances, and the needs of the jobs keep no cycle (W49). |
+| D362 | A live query keeps its result by change. Each total has a derivative, the change gives the rows that enter and leave, and the reference evaluator is its oracle. |
+| D363 | A query of SQLite finds its rows in an index, also for a range. Its plan is a list of steps in plain words, with a proposal of an index for each table that it reads as a whole. |
+| D364 | The record of a run has a byte limit, 100 MB by default. A run at the limit starts no more work and ends as failed, with the two numbers. |
+| D365 | A sweep removes the blobs that no run record names, after a grace time. An append of another process during the sweep loses no blob. |
+| D366 | A workspace keeps its own starters in a store of the host. A person saves the open workflow as a starter and selects its blanks. |
+| D380 | `hotRegions` of the entry `/tune` gives generated JavaScript only to the parts that the counts of a plan select. `prepareTuned` uses it with the option `regions`. |
+| D381 | The site check runs each rule of `axe-core` in the two themes and at each width, and a fault fails it. Each text has a contrast of 4.5 or more, and the name of each control holds its text. |
+| D382 | The syntax kit reads a formula language of tables: Unicode names, `[Unit price]`, `.5`, words without case and call steps. `parseSpans` gives the place of each part. |
+| D385 | `query/1` groups rows by a bucket of a number: `bucket` gives the largest multiple of a fixed width that is not above the number. A count by hour or by day uses it. |
+| D387 | A run that a step calls has a trace of its own. A short span in the trace of the step and the span of the run link to each other. |
 
 ## Open
 

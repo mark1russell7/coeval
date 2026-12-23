@@ -1,7 +1,8 @@
 import type { Key } from "./doc.ts";
 import type { Cap } from "./deref.ts";
-import { type Machine, capKeys, permits } from "./evaluate.ts";
-import { type DocVisit, type Issue, declaredEffects, permitsOf, walk } from "./static.ts";
+import { type Machine, addKind, capText, permits } from "./evaluate.ts";
+import { type DocVisit, type Issue, type Typing, declaredEffects, permitsOf, typeCheck, walk } from "./static.ts";
+import type { Kind } from "./world.ts";
 
 /*
  * The effects that reach the host (R2 P3, D27). The contract of each kind declares the effects of its documents, and
@@ -25,19 +26,19 @@ export interface EffectsOptions {
 }
 
 /** Each capability: one capability with no keys. It permits each effect, because each kind starts with no keys (CAP.KEYS). */
-const EACH: readonly Cap[] = /* @__PURE__ */ Object.freeze([[]]);
+export const EACH_CAP: readonly Cap[] = /* @__PURE__ */ Object.freeze([[]]);
 
 /** One declared effect that can reach the host: its keys and the visit of its document. */
-interface Reaching {
+export interface Reaching {
   readonly kind: readonly Key[];
   readonly visit: DocVisit;
 }
 
 /**
  * This function finds each declared effect that can reach the host, in the order of the document. It is the one
- * inference of `effectsOf` and `checkLatent`. `check` and `factsOf` read the same declarations (`declaredEffects`).
+ * inference of `effectsOf`, `checkLatent` and `stepsOf`. `check` and `factsOf` read the same declarations (`declaredEffects`).
  */
-function reaching(machine: Machine, doc: unknown, options: EffectsOptions): readonly Reaching[] {
+export function reaching(machine: Machine, doc: unknown, options: EffectsOptions): readonly Reaching[] {
   const out: Reaching[] = [];
   // Without capabilities, the host has no rule to ask. The capability rules of the kinds still narrow each capability.
   const rule = options.caps === undefined ? permits : permitsOf(machine);
@@ -45,11 +46,11 @@ function reaching(machine: Machine, doc: unknown, options: EffectsOptions): read
     machine.world,
     doc,
     (v) => {
-      const caps = v.caps ?? EACH;
+      const caps = v.caps ?? EACH_CAP;
       for (const kind of declaredEffects(v, "eval", machine)) if (rule(caps, kind) && (v.handled === undefined || !permits(v.handled, kind))) out.push({ kind, visit: v });
       return undefined;
     },
-    { caps: options.caps ?? EACH, ...(options.declaredType === undefined ? {} : { declaredType: options.declaredType }) },
+    { caps: options.caps ?? EACH_CAP, ...(options.declaredType === undefined ? {} : { declaredType: options.declaredType }) },
   );
   return out;
 }
@@ -72,17 +73,12 @@ function reaching(machine: Machine, doc: unknown, options: EffectsOptions): read
  * @param machine - The world and its contracts, and the hook `permits`.
  * @param doc - The document, as JSON.
  * @param options - The type of a bare root value and the capabilities at the root.
- * @returns The kinds of the effects, as texts with dots, each one time, in the order of the document.
+ * @returns The kinds of the effects, each one time, in the order of the document. A kind is a text with dots, or the
+ *   list of its keys when a key holds a dot (`capOf`). The result is a list of capabilities for a run.
  */
-export function effectsOf(machine: Machine, doc: unknown, options: EffectsOptions = {}): readonly string[] {
-  const out: string[] = [];
-  const seen = new Set<string>();
-  for (const { kind } of reaching(machine, doc, options)) {
-    const text = kind.join(".");
-    if (seen.has(text)) continue;
-    seen.add(text);
-    out.push(text);
-  }
+export function effectsOf(machine: Machine, doc: unknown, options: EffectsOptions = {}): readonly Cap[] {
+  const out: Cap[] = [];
+  for (const { kind } of reaching(machine, doc, options)) addKind(out, kind);
   return out;
 }
 
@@ -102,11 +98,47 @@ export function effectsOf(machine: Machine, doc: unknown, options: EffectsOption
  */
 export function checkLatent(machine: Machine, declared: readonly Cap[], body: unknown, options: Omit<EffectsOptions, "caps"> = {}): readonly Issue[] {
   const issues: Issue[] = [];
-  const list = declared.map((cap) => capKeys(cap).join(".")).join(", ");
+  const list = declared.map(capText).join(", ");
   const head = declared.length === 0 ? "The procedure declares no latent effect" : `The procedure declares the latent effects ${list}`;
   for (const { kind, visit } of reaching(machine, body, options.declaredType === undefined ? {} : { declaredType: options.declaredType })) {
     if (permits(declared, kind)) continue;
-    issues.push({ code: "#CAP!", place: visit.place, reason: `${head}, and its body can cause the effect ${kind.join(".")} here.`, at: visit.at });
+    issues.push({ code: "#CAP!", place: visit.place, reason: `${head}, and its body can cause the effect ${capText(kind)} here.`, at: visit.at });
   }
   return issues;
+}
+
+/** The options of `checkProcedure`. */
+export interface ProcedureOptions {
+  /** The type of a bare root value of the body. */
+  readonly declaredType?: string;
+  /** The name that holds the input in the body. The default is `input`. */
+  readonly as?: string;
+}
+
+/**
+ * This function compares the body of a procedure with the contract of its entry (TYPE.PROCEDURE). The body reads its
+ * input by one name, and that name has the type `input` of the entry. The result of the body must fit the type
+ * `result`. Each effect of the body that can reach the host must be in `effects` (CAP.LATENT). An entry with the
+ * effects `"type"` gives its own type to the host, thus the function does not compare its effects.
+ *
+ * `check` tests each call against the same contract. Thus a call and a body that both check agree on the types and on
+ * the effects.
+ *
+ * @param machine - The world and the code of the evaluators, with their type rules.
+ * @param entry - The kind of the procedure, for its `input`, its `result` and its `effects`.
+ * @param body - The document of the procedure, as JSON.
+ * @param options - The type of a bare root value and the name of the input.
+ * @returns The type of the body, each issue, and the type of each document of the body.
+ */
+export function checkProcedure(machine: Machine, entry: Pick<Kind, "input" | "result" | "effects">, body: unknown, options: ProcedureOptions = {}): Typing {
+  const name = options.as ?? "input";
+  const declared = options.declaredType === undefined ? {} : { declaredType: options.declaredType };
+  const typing = typeCheck(machine, body, {
+    ...declared,
+    names: [name],
+    ...(entry.input === undefined ? {} : { rootTypes: { names: { [name]: entry.input } } }),
+    ...(entry.result === undefined ? {} : { expect: entry.result }),
+  });
+  const latent = entry.effects === "type" ? [] : checkLatent(machine, entry.effects ?? [], body, declared);
+  return latent.length === 0 ? typing : { ...typing, issues: [...typing.issues, ...latent] };
 }

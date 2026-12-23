@@ -4,11 +4,17 @@ import {
   STD_MACHINE,
   WORK_LIMIT,
   agree,
+  argsKey,
+  check,
   context,
+  docEquals,
+  documentKey,
+  encodeValue,
   evaluate,
   fail,
   formulaDefinitions,
   formulaMachine,
+  join,
   makeContext,
   mergeMachines,
   ok,
@@ -17,7 +23,11 @@ import {
   reference,
   referenceRun,
   run,
+  sameValue,
   stepper,
+  typeCheck,
+  typeFromSamples,
+  typeFromSchema,
   type Code,
   type Context,
   type Evaluator,
@@ -26,8 +36,10 @@ import {
   type Machine,
   type Result,
   type TreeContract,
+  type ValueType,
 } from "./index.ts";
-import { RUNTIME, type InputWithRuntime } from "./evaluate.ts";
+import { RUNNING, RUNTIME, type InputWithRuntime } from "./evaluate.ts";
+import { seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const op = (name: string, ...args: Json[]): Json => ({ type: ["ops", name], value: args });
@@ -216,6 +228,46 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     }
   });
 
+  it("[WORK.CALLER] a closure of another evaluation spends the work of the evaluation that applies it, in each tier", async () => {
+    const add1 = fn(["item"], op("add", name("item"), 1));
+    const makers = (machine: Machine): readonly Result[] => [...tiers(machine, add1, context()), stepper(machine, add1, context(), { profile: { ops } })];
+    const callers = async (machine: Machine, doc: Json, ctx: Context): Promise<readonly Result[]> => [
+      ...tiers(machine, doc, ctx),
+      stepper(machine, doc, ctx, { profile: { ops } }),
+      await prepare(machine, doc).run(ctx),
+      (await run(machine, doc, ctx)).result,
+      await referenceRun(machine, doc, ctx, { definitions }),
+    ];
+    const doc = op("map", name("f"), op("range", name("count")));
+    let pairs = 0;
+    for (const makerLimit of [2, Number.POSITIVE_INFINITY]) {
+      for (const made of makers(machineOf(makerLimit))) {
+        const f = (made as { readonly value: (n: number) => number }).value;
+        // The limit is the limit of the caller, also when the machine of the maker has a smaller one.
+        for (const result of await callers(machineOf(5), doc, context({ names: { f, count: 5 } }))) expect(result).toEqual(ok([1, 2, 3, 4, 5]));
+        for (const result of await callers(machineOf(5), doc, context({ names: { f, count: 6 } }))) {
+          expect(result).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(5) } });
+          pairs += 1;
+        }
+        // After that evaluation, a call from the host has a new count.
+        for (let index = 0; index < 5; index += 1) expect(f(index)).toBe(index + 1);
+      }
+    }
+    expect(pairs).toBe(2 * 5 * 8);
+  });
+
+  it("[WORK.CALLER] an evaluation in an operation of the host has its own count, and the evaluation around it keeps its count", () => {
+    const inner = prepare(machineOf(4), op("map", fn(["item"], name("item")), op("range", 4)));
+    const nestedOps = { ...ops, inner: () => (inner.evaluate(context()) as { readonly value: unknown }).value };
+    const machine = (maxWork: number): Machine => formulaMachine({ ops: nestedOps }, { maxWork });
+    // Three applications of the closure of the outer evaluation, and each one starts an evaluation of 4 points.
+    const doc = op("map", fn(["item"], op("inner")), op("range", 3));
+    const defs = formulaDefinitions({ ops: nestedOps });
+    const all = (limit: number): readonly Result[] => [prepare(machine(limit), doc).evaluate(context()), evaluate(machine(limit), doc, context()).result, reference(machine(limit), doc, context(), { definitions: defs }), stepper(machine(limit), doc, context(), { profile: { ops: nestedOps } })];
+    for (const result of all(3)) expect(result).toEqual(ok([[0, 1, 2, 3], [0, 1, 2, 3], [0, 1, 2, 3]]));
+    for (const result of all(2)) expect(result).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(2) } });
+  });
+
   it("[WORK.KEEPS] a plan marks the end of its evaluation only with an evaluator that can keep its runtime", () => {
     const uses = (evaluator: Evaluator): number => {
       const base = machineOf(3);
@@ -240,6 +292,64 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     ).toBe(5);
     // Without the field, the plan has no end. Thus the count goes on, and the limit stops the second use.
     expect(uses({ compile })).toBe(1);
+  });
+
+  it("[WORK.QUIET] a plan of references, literals and choices opens no count, and each other plan opens one", () => {
+    const seen: boolean[] = [];
+    const watched = {
+      get x(): boolean {
+        seen.push(RUNNING.machine !== undefined);
+        return true;
+      },
+    };
+    const opens = (doc: Json): boolean => {
+      seen.length = 0;
+      const result = prepare(machineOf(), doc).evaluate(context({ names: { watched } }));
+      expect(result.ok, JSON.stringify(doc)).toBe(true);
+      expect(seen.length, JSON.stringify(doc)).toBeGreaterThan(0);
+      expect(RUNNING.machine).toBe(undefined);
+      return seen.every((open) => open);
+    };
+    const read = ref("names", "watched", "x");
+    const same = fn(["n"], name("n"));
+    const sum = op("add", 1, 1);
+    const record: Json = { type: "record", value: { a: read, b: 2 } };
+    const and: Json = { type: "and", value: [true, when(read, true, false)] };
+    for (const doc of [read, list(read, 2), record, bind({ a: read }, name("a")), when(read, read, 2), and]) expect(opens(doc), JSON.stringify(doc)).toBe(false);
+    for (const doc of [op("mark", read), list(read, sum), when(read, read, sum), bind({ f: same }, read), call(same, read)]) expect(opens(doc), JSON.stringify(doc)).toBe(true);
+  });
+
+  it("[WORK.QUIET] a closure that a host thing applies in a quiet plan spends the work of the evaluation around the plan", () => {
+    const made = prepare(machineOf(1), fn(["n"], name("n"))).evaluate(context());
+    const f = (made as { readonly value: (n: number) => number }).value;
+    let calls = 0;
+    // The host thing applies a closure of another evaluation at each read of x.
+    const thing = {
+      get x(): number {
+        for (let index = 0; index < calls; index += 1) f(index);
+        return calls;
+      },
+    };
+    const quiet = prepare(machineOf(3), ref("names", "thing", "x"));
+    const read = (count: number): Result => {
+      calls = count;
+      return quiet.evaluate(context({ names: { thing } }));
+    };
+    const hosted = (count: number): Result => {
+      let result: Result = ok(undefined);
+      const inner = (): number => {
+        result = read(count);
+        return 1;
+      };
+      expect(prepare(formulaMachine({ ops: { inner } }, { maxWork: 5 }), op("inner")).evaluate(context())).toEqual(ok(1));
+      return result;
+    };
+    // The limit is the limit of the outer evaluation, also when the machine of the quiet plan has a smaller one.
+    expect(hosted(5)).toEqual(ok(5));
+    expect(hosted(6)).toMatchObject({ ok: false, error: { code: "#WORK!", reason: reasonOver(5) } });
+    // With no evaluation around the plan, each call of the closure is an entry from the host (WORK.AFTER).
+    expect(read(6)).toEqual(ok(6));
+    expect(RUNNING.machine).toBe(undefined);
   });
 
   it("[WORK.PREPARE] prepare does no work of a closure and evaluates no equation of a tree, thus a document past the limit prepares at once", () => {
@@ -273,6 +383,14 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     expect(prepare(treeMachine(0), big).evaluate(treeContext()).ok).toBe(true);
   });
 
+  it("[WORK.NODE] a node of the text costs nothing, also when an equation is the first that reads it", () => {
+    const tree = formulaMachine({ ops });
+    const machine: Machine = { ...tree, evaluators: { ...STD_MACHINE.evaluators, ...tree.evaluators }, world: { ...tree.world, kinds: { ...STD_MACHINE.world.kinds, ...tree.world.kinds, outer: treeKind({ equations: { first: self("kid", "a") } }) } }, maxWork: 0 };
+    // The demand of z evaluates the equation, and the equation demands the part kid of the text.
+    const doc: Json = { type: "outer", value: { z: self("first"), kid: { type: "outer", value: { a: 1 } } } };
+    expect(agreed(machine, doc, makeContext({}, STD_CAPS), { definitions: { ...definitions } })).toEqual(ok({ z: 1, kid: { a: 1 } }));
+  });
+
   it("[WORK.EQUATION] each equation of a tree adds to the one count of the evaluation", () => {
     const each: Json = { type: "let", value: { bind: { f: fn(["n"], op("add", name("n"), 1)) }, body: call(name("f"), 1) } };
     const tree = formulaMachine({ ops });
@@ -292,9 +410,19 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
     expect(prepare(treeMachine(), sharedChain(40)).evaluate(treeContext())).toMatchObject({ ok: false, error: { code: "#WORK!" } });
   });
 
+  it("[WORK.SHARED] a list without a node stays one list in the JSON of a node, thus its second visit counts in each tier", () => {
+    const tree = formulaMachine({ ops });
+    const machine = (maxWork: number): Machine => ({ ...tree, evaluators: { ...STD_MACHINE.evaluators, ...tree.evaluators }, world: { ...tree.world, kinds: { ...STD_MACHINE.world.kinds, ...tree.world.kinds, outer: treeKind({ equations: { none: 0 } }) } }, maxWork });
+    // The reference y gives the JSON of the node x. That JSON holds the list of the node x.
+    const doc: Json = { type: "outer", value: { x: { type: "outer", value: { items: list(1) } }, y: self("x") } };
+    const all = { definitions: { ...definitions } };
+    expect(agreed(machine(1), doc, makeContext({}, STD_CAPS), all)).toEqual(ok({ x: { items: [1] }, y: { items: [1] } }));
+    expect(agreed(machine(0), doc, makeContext({}, STD_CAPS), all)).toMatchObject({ ok: false, error: { code: "#WORK!" } });
+  });
+
   // With the stepper, the 60 cases used 0.614 of the timeout in CI, thus each test examines one part of 15 cases (K250, D96).
   // The draws happen once, in the order of one loop, thus the parts examine the same cases as one test.
-  const seeds = random(216);
+  const seeds = random(seedAt(216));
   const cases = Array.from({ length: 60 }, () => {
     const width = 1 + seeds.int(3);
     const levels = 1 + seeds.int(4);
@@ -337,5 +465,99 @@ describe("the limit of work of one evaluation (K216, D134)", () => {
 
   it("[WORK.AGREES] the parts of the agreement examine all 60 generated cases", () => {
     expect(agreesTotals).toEqual({ cases: 60, parts: agreesParts });
+  });
+});
+
+/** A union of two copies of the term below it, `length` times: one shared term with 2^length ways to its leaf (D207). */
+function unionChain(length: number, leaf: ValueType): ValueType {
+  let type = leaf;
+  for (let index = 0; index < length; index += 1) type = { union: [type, type] };
+  return type;
+}
+
+/** A record of two copies of the value below it, `length` times: one shared value with 2^length ways to its leaf. */
+function valueChain(length: number, leaf: unknown): unknown {
+  let value = leaf;
+  for (let index = 0; index < length; index += 1) value = { a: value, b: value };
+  return value;
+}
+
+describe("the limit of work of a pass of types, and the walks of values that share their parts (K259, D207)", () => {
+  // A chain of 40 has 2^40 ways to its leaf. A walk that reads each way does not end.
+  const LENGTH = 40;
+  const LIT = { declaredType: "lit" } as const;
+  const TYPES_PASS = `The work of one pass of types is more than ${WORK_LIMIT} points. The field maxWork of the machine sets the limit.`;
+  /** A check of the field `a` of the host name `x`, with the type `x` for the name. */
+  const field = (x: ValueType, machine: Machine = formulaMachine()) => typeCheck(machine, ref("names", "x", "a"), { ...LIT, names: ["x"], rootTypes: { names: { x } } });
+
+  it("[TYPE.WORK] a check of types past maxWork stops with one #WORK! at the document on the top of its stack, and the type is unknown", () => {
+    const record: ValueType = { record: { a: "number" }, closed: true };
+    expect(field(unionChain(4, record))).toMatchObject({ type: "number", issues: [] });
+    // The step into the shared union reads each way to the leaf, thus the pass of a chain of 40 stops at the limit.
+    expect(field(unionChain(LENGTH, record))).toMatchObject({ type: "unknown", issues: [{ code: "#WORK!", place: [], reason: TYPES_PASS, at: [] }] });
+    expect(check(formulaMachine(), ref("names", "x", "a"), { ...LIT, types: true, names: ["x"], rootTypes: { names: { x: unionChain(LENGTH, record) } } })).toEqual([
+      { code: "#WORK!", place: [], reason: TYPES_PASS, at: [] },
+    ]);
+    // The field maxWork of the machine is the limit of the pass. A pass under the limit gives the same result as before.
+    const small = (maxWork: number) => field(unionChain(4, record), { ...formulaMachine(), maxWork });
+    expect(small(1).issues.map((issue) => [issue.code, issue.reason])).toEqual([["#WORK!", "The work of one pass of types is more than 1 points. The field maxWork of the machine sets the limit."]]);
+    expect(small(1).type).toBe("unknown");
+    expect(small(1000)).toMatchObject({ type: "number", issues: [] });
+    expect(field(unionChain(LENGTH, record), { ...formulaMachine(), maxWork: 10 }).issues.map((issue) => issue.code)).toEqual(["#WORK!"]);
+  });
+
+  it("[TYPE.WORK] a join outside a check of types is a pass of its own, and past the limit the join is unknown", () => {
+    const record: ValueType = { record: { a: "number" }, closed: true };
+    expect(join(unionChain(4, record), "text")).toEqual({ union: [record, "text"] });
+    expect(join(unionChain(LENGTH, record), "text")).toBe("unknown");
+  });
+
+  it("[TYPE.WORK] typeFromSchema stops past the limit with one issue, and the type is unknown", () => {
+    // Each level holds the level below it in two properties, as one object of JavaScript. A $ref reads one time, but
+    // a shared object reads at each place.
+    const schema = (length: number): unknown => {
+      let part: unknown = { type: "number" };
+      for (let index = 0; index < length; index += 1) part = { type: "object", properties: { a: part, b: part } };
+      return part;
+    };
+    expect(typeFromSchema(schema(4)).issues).toEqual([]);
+    expect(typeFromSchema(schema(LENGTH))).toEqual({
+      type: "unknown",
+      issues: [{ at: [], reason: `The work of the reading is more than ${WORK_LIMIT} points (#WORK!). The type reads the schema as unknown.` }],
+    });
+  });
+
+  it("[TYPE.SHARED] typeFromSamples reads a sample that shares its parts one time for each depth, and the type shares its parts", () => {
+    const type = typeFromSamples([valueChain(LENGTH, 1)]) as { readonly record: Readonly<Record<string, ValueType>> };
+    expect(type.record["a"]).toBe(type.record["b"]);
+    expect(typeFromSamples([valueChain(2, 1)])).toEqual(typeFromSamples([{ a: { a: 1, b: 1 }, b: { a: 1, b: 1 } }]));
+  });
+
+  it("[EXT.ENCODE] encodeValue writes a container at two places one time, thus the document shares its parts", () => {
+    const doc = encodeValue({}, valueChain(LENGTH, Number.NaN)) as { readonly type: string; readonly value: Readonly<Record<string, unknown>> };
+    expect(doc.type).toBe("record");
+    expect(doc.value["a"]).toBe(doc.value["b"]);
+    expect(encodeValue({}, valueChain(1, Number.NaN))).toEqual(encodeValue({}, { a: Number.NaN, b: Number.NaN }));
+  });
+
+  it("[DOC.SHARED] docEquals and sameValue read each pair of containers one time, thus two values that share their parts compare at once", () => {
+    expect(docEquals(valueChain(LENGTH, 1), valueChain(LENGTH, 1))).toBe(true);
+    expect(docEquals(valueChain(LENGTH, 1), valueChain(LENGTH, 2))).toBe(false);
+    expect(docEquals(valueChain(LENGTH, [1, -0]), valueChain(LENGTH, [1, 0]))).toBe(false);
+    expect(sameValue(valueChain(LENGTH, 1), valueChain(LENGTH, 1))).toBe(true);
+    expect(sameValue(valueChain(LENGTH, 1), valueChain(LENGTH, 2))).toBe(false);
+  });
+
+  it("[TREE.KEY-ROOM] argsKey and documentKey read each distinct part one time, and a key past 16000000 characters is undefined", () => {
+    // The key of a chain of n levels over 1 has 12 * 2^n - 11 characters: 12582901 for 20 levels, 25165813 for 21.
+    expect(argsKey(valueChain(2, -0))).toBe('{"a":{"a":-0,"b":-0},"b":{"a":-0,"b":-0}}');
+    expect(documentKey({ b: valueChain(1, 1), a: [] })).toBe('{"b":{"a":1,"b":1},"a":[]}');
+    expect(argsKey(valueChain(20, 1))).toHaveLength(12582901);
+    expect(documentKey(valueChain(20, 1))).toHaveLength(12582901);
+    expect(argsKey(valueChain(21, 1))).toBeUndefined();
+    expect(argsKey(valueChain(LENGTH, 1))).toBeUndefined();
+    expect(documentKey(valueChain(LENGTH, 1))).toBeUndefined();
+    // A value that is not JSON data still gives undefined.
+    expect(argsKey(valueChain(3, Number.NaN))).toBeUndefined();
   });
 });

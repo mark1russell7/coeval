@@ -28,6 +28,7 @@ import {
   run,
   sameResult,
 } from "./index.ts";
+import { DEFAULT_RUN, scaled, seedAt } from "./corpus.test-support.ts";
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const log = (text: string): Json => ({ type: "log", value: [text] });
@@ -167,6 +168,56 @@ function after(turns: number, answer: () => unknown): Promise<unknown> {
 
 /** A host whose slow effect settles after its fast effect. */
 const turns: Perform = (effect) => after(effect.payload === "slow" ? 6 : 1, () => String(effect.payload).toUpperCase());
+
+describe("the addresses of a log", () => {
+  const twice = async (): Promise<ReplayLog> => {
+    const first = recorder(host);
+    await run(machine, WRITE_THEN_LOG, makeContext({}, STD_CAPS), first);
+    const log = first.log();
+    return { ...log, effects: [...log.effects, ...log.effects.slice(1)] };
+  };
+
+  it("[RUN.REPLAY-ONCE] a recorder refuses the effects of a second run, and the host does not get them", async () => {
+    const asked: string[] = [];
+    const recording = recorder((effect) => {
+      asked.push(effect.kind);
+      return host(effect);
+    });
+    const first = await run(machine, WRITE_THEN_LOG, makeContext({}, STD_CAPS), recording);
+    expect(first.result.ok).toBe(true);
+    const log = recording.log();
+    const second = await run(machine, WRITE_THEN_LOG, makeContext({}, STD_CAPS), recording);
+    expect(second.result).toMatchObject({ ok: false, error: { code: "#CALC!", place: [0], reason: expect.stringContaining("A recorder serves one run") } });
+    expect(asked).toEqual(["write", "log"]);
+    expect(recording.log()).toEqual(log);
+    // Effects without an address have one address in the log, thus only the first one is recorded.
+    const bare = recorder();
+    const effect: Effect = { index: 0, kind: "log", path: ["log"], payload: 1, node: -1, at: 0, place: [], context: makeContext() };
+    expect(bare.perform(effect)).toBe(1);
+    expect(() => bare.perform(effect)).toThrow(TypeError);
+  });
+
+  it("[RUN.REPLAY-ONCE] a log with two effects at one address gives #VALUE! in decodeLog, and replayer and encodeLog throw", async () => {
+    const log = await twice();
+    const address = log.effects[1]?.address ?? "";
+    expect(() => replayer(log)).toThrow(`replayer cannot use the log: more than one effect has the address ${address}.`);
+    expect(() => encodeLog({}, log)).toThrow(`encodeLog cannot use the log: more than one effect has the address ${address}.`);
+    const json = encodeLog({}, { ...log, effects: log.effects.slice(0, 2) });
+    expect(decodeLog({}, json).ok).toBe(true);
+    expect(decodeLog({}, { ...json, effects: [...json.effects, ...json.effects.slice(1)] })).toEqual({
+      ok: false,
+      error: { code: "#VALUE!", place: ["effects", 2, "address"], reason: `decodeLog cannot read the log: an earlier effect has the address ${address}.` },
+    });
+  });
+
+  it("[EXT.DECODE] a log of another program causes no evaluation: a call, a closure and an effect give #VALUE!", () => {
+    const entry = (payload: Json): unknown => ({ version: 1, effects: [{ address: "0#0", kind: "log", payload, waited: false }], settles: [] });
+    const fn: Json = { type: "fn", value: { params: ["x"], body: ref("names", "x") } };
+    for (const payload of [fn, { type: "call", value: { fn, args: [1] } }, ref("caps"), log("x"), { type: "list", value: [fn] }]) {
+      expect(decodeLog({}, entry(payload)), JSON.stringify(payload)).toMatchObject({ ok: false, error: { code: "#VALUE!", place: ["effects", 0, "payload"] } });
+    }
+  });
+});
 
 describe("a replayer for more than one run", () => {
   it("[RUN.REPLAY-RUNS] one replayer serves runs after each other and at the same time, and a run with a mismatch does not change the next run", async () => {
@@ -436,7 +487,7 @@ describe("the JSON form of a log", () => {
   });
 
   it("[RUN.REPLAY-JSON] generated runs: each log that encodeLog writes replays from its JSON text with the same result and the same log", async () => {
-    const total = 300;
+    const total = scaled(300);
     const ctx = makeContext(NAMES, STD_CAPS);
     const bad: string[] = [];
     let written = 0;
@@ -452,7 +503,7 @@ describe("the JSON form of a log", () => {
     let special = 0;
     for (let seed = 1; seed <= total; seed += 1) {
       const doc = generate(dated.world, {
-        seed,
+        seed: seedAt(seed),
         names: Object.keys(NAMES),
         malformed: 0.01,
         types: ["par", "par", "fast", "seq", "log", "log", "write", "ref", "text", "number"].map((kind) => [kind]),
@@ -503,7 +554,7 @@ describe("the JSON form of a log", () => {
     expect(bad.slice(0, 3)).toEqual([]);
     expect(written + refused).toBe(total);
     // The corpus reaches each part of the form.
-    for (const [name, count] of Object.entries({ written, refused, reordered, exceptions, chains, hidden, parts, marks, records, shares, special })) expect(count, name).toBeGreaterThan(0);
+    for (const [name, count] of Object.entries({ written, refused, reordered, exceptions, chains, hidden, parts, marks, records, shares, special })) if (DEFAULT_RUN || total >= 3000) expect(count, name).toBeGreaterThan(0);
   });
 });
 

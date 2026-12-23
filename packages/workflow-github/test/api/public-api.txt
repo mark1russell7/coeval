@@ -1,0 +1,780 @@
+# The public API of @mark1russell7/workflow-github
+#
+# The names of each entry of the exports field, and the declaration of each name, without comments
+# and private members. The command `api-report check` compares this file with the built .d.ts files.
+# To accept a change of the API, start the build, then `api-report update`, and review the diff.
+
+## . (build/index.d.ts): names
+
+type ContextRule: build/index.d.ts#ContextRule
+type ExpressionIssue: build/index.d.ts#ExpressionIssue
+type ExpressionResult: build/index.d.ts#ExpressionResult
+GITHUB_CALLS: build/index.d.ts#GITHUB_CALLS
+GITHUB_CONTEXT_CHOICES: build/index.d.ts#GITHUB_CONTEXT_CHOICES
+GITHUB_CONTEXT_TABLE: build/index.d.ts#GITHUB_CONTEXT_TABLE
+GITHUB_FUNCTIONS: build/index.d.ts#GITHUB_FUNCTIONS
+GITHUB_LANGUAGE: build/index.d.ts#GITHUB_LANGUAGE
+GITHUB_LAYER: build/index.d.ts#GITHUB_LAYER
+GITHUB_NAMES: build/index.d.ts#GITHUB_NAMES
+GITHUB_OPERATIONS: build/index.d.ts#GITHUB_OPERATIONS
+GITHUB_OPS: build/index.d.ts#GITHUB_OPS
+GITHUB_SYNTAX: build/index.d.ts#GITHUB_SYNTAX
+GITHUB_VERSION: build/index.d.ts#GITHUB_VERSION
+type ImportIssue: build/index.d.ts#ImportIssue
+type ImportOptions: build/index.d.ts#ImportOptions
+type ImportResult: build/index.d.ts#ImportResult
+type ReadTrust: build/index.d.ts#ReadTrust
+type ScriptOutputs: build/index.d.ts#ScriptOutputs
+type TextPart: build/index.d.ts#TextPart
+type TextValue: build/index.d.ts#TextValue
+checkGitHub: build/index.d.ts#checkGitHub
+contextKeyAt: build/index.d.ts#contextKeyAt
+fromGitHub: build/index.d.ts#fromGitHub
+githubChoicesAt: build/index.d.ts#githubChoicesAt
+githubContextIssues: build/index.d.ts#githubContextIssues
+githubMachine: build/index.d.ts#githubMachine
+githubOutputChoicesAt: build/index.d.ts#githubOutputChoicesAt
+moveToEnv: build/index.d.ts#moveToEnv
+parseExpression: build/index.d.ts#parseExpression
+printExpression: build/index.d.ts#printExpression
+readText: build/index.d.ts#readText
+readTrust: build/index.d.ts#readTrust
+sameJson: build/index.d.ts#sameJson
+scriptInjections: build/index.d.ts#scriptInjections
+scriptOutputs: build/index.d.ts#scriptOutputs
+splitText: build/index.d.ts#splitText
+toGitHub: build/index.d.ts#toGitHub
+toGitHubObject: build/index.d.ts#toGitHubObject
+
+## ./builder (build/builder.d.ts): names
+
+BUILDER_COLORS: build/builder.d.ts#BUILDER_COLORS
+BUILDER_CSS: build/builder.d.ts#BUILDER_CSS
+BUILDER_OPTIONAL: build/builder.d.ts#BUILDER_OPTIONAL
+BUILDER_SPANS: build/builder.d.ts#BUILDER_SPANS
+type BuilderChange: build/builder.d.ts#BuilderChange
+type BuilderEdit: build/builder.d.ts#BuilderEdit
+type BuilderRunRequest: build/builder.d.ts#BuilderRunRequest
+type BuilderRunResult: build/builder.d.ts#BuilderRunResult
+type BuilderSpan: build/builder.d.ts#BuilderSpan
+type BuilderTracer: build/builder.d.ts#BuilderTracer
+type BuilderView: build/builder.d.ts#BuilderView
+MountOptions: build/builder.d.ts#MountOptions
+MountedBuilder: build/builder.d.ts#MountedBuilder
+MountedRunGraph: build/builder.d.ts#MountedRunGraph
+type RunGraphProps: build/builder.d.ts#RunGraphProps
+type SavedMode: build/builder.d.ts#SavedMode
+type SavedStarter: build/builder.d.ts#SavedStarter
+type SavedWorkflow: build/builder.d.ts#SavedWorkflow
+type SpanValue: build/builder.d.ts#SpanValue
+type StarterBlank: build/builder.d.ts#StarterBlank
+type StarterStore: build/builder.d.ts#StarterStore
+type WorkflowBuilderProps: build/builder.d.ts#WorkflowBuilderProps
+type WorkflowStore: build/builder.d.ts#WorkflowStore
+mountBuilder: build/builder.d.ts#mountBuilder
+mountRunGraph: build/builder.d.ts#mountRunGraph
+
+## ./builder.css: no declaration file for ./build/builder.css
+
+file ./builder.css: build/builder.css
+
+## ./catalog (build/catalog.d.ts): names
+
+type BuilderProps: build/catalog.d.ts#BuilderProps
+type BuilderRows: build/catalog.d.ts#BuilderRows
+CATALOG_ATTRIBUTES: build/catalog.d.ts#CATALOG_ATTRIBUTES
+CATALOG_CSS: build/catalog.d.ts#CATALOG_CSS
+CATALOG_METRICS: build/catalog.d.ts#CATALOG_METRICS
+CATALOG_RENDER_SPAN: build/catalog.d.ts#CATALOG_RENDER_SPAN
+CATALOG_SCOPE: build/catalog.d.ts#CATALOG_SCOPE
+type CatalogLogger: build/catalog.d.ts#CatalogLogger
+type CatalogMeter: build/catalog.d.ts#CatalogMeter
+type CatalogSpan: build/catalog.d.ts#CatalogSpan
+type CatalogTelemetry: build/catalog.d.ts#CatalogTelemetry
+type CatalogTracer: build/catalog.d.ts#CatalogTracer
+type EditPayload: build/catalog.d.ts#EditPayload
+type MountInput: build/catalog.d.ts#MountInput
+type Mounted: build/catalog.d.ts#Mounted
+PROCEDURE_KEY: build/catalog.d.ts#PROCEDURE_KEY
+type ProcedureItem: build/catalog.d.ts#ProcedureItem
+type RecordAccept: build/catalog.d.ts#RecordAccept
+type RecordAction: build/catalog.d.ts#RecordAction
+type RecordFixture: build/catalog.d.ts#RecordFixture
+type RecordKind: build/catalog.d.ts#RecordKind
+type RecordMisfit: build/catalog.d.ts#RecordMisfit
+type RunProps: build/catalog.d.ts#RunProps
+type RunRows: build/catalog.d.ts#RunRows
+type Theme: build/catalog.d.ts#Theme
+WORKFLOW_BUILDER_RECORD: build/catalog.d.ts#WORKFLOW_BUILDER_RECORD
+WORKFLOW_RECORDS: build/catalog.d.ts#WORKFLOW_RECORDS
+WORKFLOW_RUN_RECORD: build/catalog.d.ts#WORKFLOW_RUN_RECORD
+type WorkflowComponentRecord: build/catalog.d.ts#WorkflowComponentRecord
+mountWorkflowBuilder: build/catalog.d.ts#mountWorkflowBuilder
+mountWorkflowRun: build/catalog.d.ts#mountWorkflowRun
+
+## ./catalog/records (build/catalog-records.d.ts): names
+
+PROCEDURE_KEY: build/catalog-records.d.ts#PROCEDURE_KEY
+RecordAccept: build/catalog-records.d.ts#RecordAccept
+RecordAction: build/catalog-records.d.ts#RecordAction
+RecordFixture: build/catalog-records.d.ts#RecordFixture
+RecordKind: build/catalog-records.d.ts#RecordKind
+RecordMisfit: build/catalog-records.d.ts#RecordMisfit
+WORKFLOW_BUILDER_RECORD: build/catalog-records.d.ts#WORKFLOW_BUILDER_RECORD
+WORKFLOW_RECORDS: build/catalog-records.d.ts#WORKFLOW_RECORDS
+WORKFLOW_RUN_RECORD: build/catalog-records.d.ts#WORKFLOW_RUN_RECORD
+WorkflowComponentRecord: build/catalog-records.d.ts#WorkflowComponentRecord
+
+## ./starters (build/starters.d.ts): names
+
+BlankPlaces: build/starters.d.ts#BlankPlaces
+STARTERS: build/starters.d.ts#STARTERS
+STARTER_TASKS: build/starters.d.ts#STARTER_TASKS
+StarterBlank: build/starters.d.ts#StarterBlank
+StarterPath: build/starters.d.ts#StarterPath
+StarterSource: build/starters.d.ts#StarterSource
+StarterTask: build/starters.d.ts#StarterTask
+WorkflowStarter: build/starters.d.ts#WorkflowStarter
+blankPlaces: build/starters.d.ts#blankPlaces
+marksIn: build/starters.d.ts#marksIn
+openBlanks: build/starters.d.ts#openBlanks
+startersByTask: build/starters.d.ts#startersByTask
+
+## Declarations
+
+### build/builder.d.ts#BUILDER_COLORS
+export declare const BUILDER_COLORS: readonly string[];
+
+### build/builder.d.ts#BUILDER_CSS
+export declare const BUILDER_CSS: string;
+
+### build/builder.d.ts#BUILDER_OPTIONAL
+export declare const BUILDER_OPTIONAL: readonly string[];
+
+### build/builder.d.ts#BUILDER_SPANS
+export declare const BUILDER_SPANS: {
+  readonly edit: "workflow.builder.edit";
+  readonly run: "workflow.builder.run";
+  readonly replace: "workflow.builder.replace";
+  readonly starter: "workflow.builder.starter";
+};
+
+### build/builder.d.ts#BuilderChange
+type BuilderChange = Operation | {
+  readonly op: "undo";
+} | {
+  readonly op: "redo";
+} | {
+  readonly op: "load";
+};
+
+### build/builder.d.ts#BuilderEdit
+interface BuilderEdit {
+  readonly change: BuilderChange;
+  readonly doc: unknown;
+}
+
+### build/builder.d.ts#BuilderRunRequest
+interface BuilderRunRequest {
+  readonly doc: unknown;
+  readonly workspace: string | undefined;
+  readonly onEntry: (entry: RunEntry) => void;
+  readonly signal: AbortSignal;
+}
+
+### build/builder.d.ts#BuilderRunResult
+interface BuilderRunResult {
+  readonly run: string;
+  readonly status: string;
+  readonly why: string;
+  readonly entries: readonly RunEntry[];
+}
+
+### build/builder.d.ts#BuilderSpan
+interface BuilderSpan {
+  readonly setAttribute: (key: string, value: SpanValue) => unknown;
+  readonly setStatus: (status: {
+    readonly code: number;
+    readonly message?: string;
+  }) => unknown;
+  readonly end: () => void;
+}
+
+### build/builder.d.ts#BuilderTracer
+interface BuilderTracer {
+  readonly startSpan: (name: string, options?: {
+    readonly attributes?: Readonly<Record<string, SpanValue>>;
+  }) => BuilderSpan;
+}
+
+### build/builder.d.ts#BuilderView
+type BuilderView = "simple" | "full";
+
+### build/builder.d.ts#MountOptions
+export interface MountOptions {
+  readonly styles?: boolean;
+}
+
+### build/builder.d.ts#MountedBuilder
+export interface MountedBuilder {
+  (): void;
+  readonly update: (props: WorkflowBuilderProps) => void;
+}
+
+### build/builder.d.ts#MountedRunGraph
+export interface MountedRunGraph {
+  (): void;
+  readonly update: (props: RunGraphProps) => void;
+}
+
+### build/builder.d.ts#RunGraphProps
+interface RunGraphProps {
+  readonly entries: readonly RunEntry[];
+}
+
+### build/builder.d.ts#SavedMode
+type SavedMode = "general" | "github";
+
+### build/builder.d.ts#SavedStarter
+interface SavedStarter {
+  readonly id: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly mode: SavedMode;
+  readonly workspace: string;
+  readonly updated: string;
+  readonly doc: unknown;
+  readonly blanks: readonly StarterBlank[];
+}
+
+### build/builder.d.ts#SavedWorkflow
+interface SavedWorkflow {
+  readonly id: string;
+  readonly name: string;
+  readonly mode: SavedMode;
+  readonly workspace: string;
+  readonly updated: string;
+  readonly doc: unknown;
+}
+
+### build/builder.d.ts#SpanValue
+type SpanValue = string | number | boolean;
+
+### build/builder.d.ts#StarterBlank
+interface StarterBlank {
+  readonly mark: string;
+  readonly label: string;
+  readonly hint: string;
+}
+
+### build/builder.d.ts#StarterStore
+interface StarterStore {
+  readonly list: () => Promise<readonly SavedStarter[]>;
+  readonly save: (starter: SavedStarter) => Promise<void>;
+  readonly remove: (id: string) => Promise<void>;
+}
+
+### build/builder.d.ts#WorkflowBuilderProps
+interface WorkflowBuilderProps {
+  readonly store?: WorkflowStore;
+  readonly starters?: StarterStore;
+  readonly workspace?: string;
+  readonly starts?: unknown;
+  readonly manifest?: unknown;
+  readonly manifestUrl?: string;
+  readonly hosts?: readonly string[];
+  readonly nextFires?: NextFiresPort;
+  readonly view?: BuilderView;
+  readonly doc?: unknown;
+  readonly workflowId?: string;
+  readonly onEdit?: (edit: BuilderEdit) => void;
+  readonly run?: (request: BuilderRunRequest) => Promise<BuilderRunResult>;
+  readonly tracer?: BuilderTracer;
+  readonly workspaces?: readonly string[];
+  readonly onWorkspace?: (workspace: string) => void;
+}
+
+### build/builder.d.ts#WorkflowStore
+interface WorkflowStore {
+  readonly list: () => Promise<readonly SavedWorkflow[]>;
+  readonly save: (workflow: SavedWorkflow) => Promise<void>;
+  readonly remove: (id: string) => Promise<void>;
+}
+
+### build/builder.d.ts#mountBuilder
+export declare function mountBuilder(element: Element, props?: WorkflowBuilderProps, options?: MountOptions): MountedBuilder;
+
+### build/builder.d.ts#mountRunGraph
+export declare function mountRunGraph(element: Element, props: RunGraphProps, options?: MountOptions): MountedRunGraph;
+
+### build/catalog-records.d.ts#PROCEDURE_KEY
+export declare const PROCEDURE_KEY: string;
+
+### build/catalog-records.d.ts#RecordAccept
+export interface RecordAccept {
+  readonly shape: string;
+  readonly min?: number;
+  readonly max?: number;
+}
+
+### build/catalog-records.d.ts#RecordAction
+export interface RecordAction {
+  readonly event: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly says: string;
+}
+
+### build/catalog-records.d.ts#RecordFixture
+export interface RecordFixture {
+  readonly props?: unknown;
+  readonly rows?: unknown;
+}
+
+### build/catalog-records.d.ts#RecordKind
+export type RecordKind = "chart" | "table" | "diagram" | "cards" | "sequence" | "figures" | "text" | "frame";
+
+### build/catalog-records.d.ts#RecordMisfit
+export interface RecordMisfit extends RecordFixture {
+  readonly field: string;
+}
+
+### build/catalog-records.d.ts#WORKFLOW_BUILDER_RECORD
+export declare const WORKFLOW_BUILDER_RECORD: WorkflowComponentRecord;
+
+### build/catalog-records.d.ts#WORKFLOW_RECORDS
+export declare const WORKFLOW_RECORDS: readonly WorkflowComponentRecord[];
+
+### build/catalog-records.d.ts#WORKFLOW_RUN_RECORD
+export declare const WORKFLOW_RUN_RECORD: WorkflowComponentRecord;
+
+### build/catalog-records.d.ts#WorkflowComponentRecord
+export interface WorkflowComponentRecord {
+  readonly id: string;
+  readonly version: string;
+  readonly kind: RecordKind;
+  readonly places: readonly string[];
+  readonly title: string;
+  readonly hint: string;
+  readonly icon: readonly string[];
+  readonly layer: string;
+  readonly order: number;
+  readonly accepts: readonly RecordAccept[];
+  readonly props: Readonly<Record<string, unknown>>;
+  readonly actions: readonly RecordAction[];
+  readonly module: {
+    readonly href: string;
+    readonly export: string;
+  };
+  readonly fits: readonly {
+    readonly words: readonly string[];
+    readonly weight: number;
+  }[];
+  readonly preview: RecordFixture;
+  readonly tests: {
+    readonly fit: readonly RecordFixture[];
+    readonly misfit: readonly RecordMisfit[];
+  };
+}
+
+### build/catalog.d.ts#BuilderProps
+interface BuilderProps {
+  readonly label?: string | undefined;
+  readonly procedures?: readonly ProcedureItem[] | undefined;
+  readonly workspace?: string | undefined;
+  readonly view?: "simple" | "full" | undefined;
+}
+
+### build/catalog.d.ts#BuilderRows
+interface BuilderRows {
+  readonly rows: readonly unknown[];
+}
+
+### build/catalog.d.ts#CATALOG_ATTRIBUTES
+export declare const CATALOG_ATTRIBUTES: {
+  readonly component: "workflow.catalog.component";
+  readonly cause: "workflow.catalog.cause";
+  readonly state: "workflow.catalog.state";
+  readonly marks: "workflow.catalog.marks";
+  readonly part: "workflow.catalog.part";
+  readonly reason: "workflow.catalog.reason";
+  readonly error: "error.type";
+};
+
+### build/catalog.d.ts#CATALOG_CSS
+export declare const CATALOG_CSS = "\n.wfc { max-width: 100%; min-width: 0; color: var(--color-ink); }\n.wfc-text { margin-block: 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--color-rule); border-radius: 6px; background: var(--color-surface); color: var(--color-ink); font-size: 0.9375rem; }\n.wfc-text > summary { cursor: pointer; padding-block: 0.25rem; }\n.wfc-text > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }\n.wfc-text ul { margin: 0.5rem 0 0; padding-left: 1.25rem; }\n.wfc-text li { white-space: pre-wrap; overflow-wrap: anywhere; }\n.wfc-table { display: block; max-width: 100%; margin-top: 0.5rem; overflow-x: auto; border-collapse: collapse; }\n.wfc-table caption { text-align: left; color: var(--color-ink-secondary); padding-bottom: 0.25rem; }\n.wfc-table th, .wfc-table td { padding: 0.25rem 0.75rem 0.25rem 0; border-bottom: 1px solid var(--color-rule); text-align: left; white-space: nowrap; }\n.wfc-fault { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid var(--color-ink-muted); border-radius: 6px; background: var(--color-ink-muted); color: var(--color-surface); }\n";
+
+### build/catalog.d.ts#CATALOG_METRICS
+export declare const CATALOG_METRICS: {
+  readonly renders: "workflow.catalog.renders";
+  readonly duration: "workflow.catalog.render.duration";
+};
+
+### build/catalog.d.ts#CATALOG_RENDER_SPAN
+export declare const CATALOG_RENDER_SPAN = "workflow.catalog.render";
+
+### build/catalog.d.ts#CATALOG_SCOPE
+export declare const CATALOG_SCOPE = "@mark1russell7/workflow-github/catalog";
+
+### build/catalog.d.ts#CatalogLogger
+interface CatalogLogger {
+  warn(message: string, attributes: Readonly<Record<string, string>>): void;
+}
+
+### build/catalog.d.ts#CatalogMeter
+interface CatalogMeter {
+  createCounter(name: string, options?: CatalogMetricOptions): CatalogCounter;
+  createHistogram(name: string, options?: CatalogMetricOptions): CatalogHistogram;
+}
+
+### build/catalog.d.ts#CatalogSpan
+interface CatalogSpan {
+  setAttributes(attributes: Attributes): unknown;
+  setStatus(status: {
+    readonly code: number;
+    readonly message?: string;
+  }): unknown;
+  recordException(exception: Error | string): unknown;
+  end(): void;
+}
+
+### build/catalog.d.ts#CatalogTelemetry
+interface CatalogTelemetry {
+  readonly tracer?: CatalogTracer | undefined;
+  readonly meter?: CatalogMeter | undefined;
+}
+
+### build/catalog.d.ts#CatalogTracer
+interface CatalogTracer {
+  startSpan(name: string, options?: {
+    readonly attributes?: Attributes;
+  }): CatalogSpan;
+}
+
+### build/catalog.d.ts#EditPayload
+type EditPayload = BuilderEdit;
+
+### build/catalog.d.ts#MountInput
+interface MountInput<Props, Rows> {
+  readonly props?: Props | null | undefined;
+  readonly rows?: Rows | null | undefined;
+  readonly emit?: ((event: string, payload: unknown) => void) | undefined;
+  readonly theme?: Theme | undefined;
+  readonly telemetry?: CatalogTelemetry | undefined;
+  readonly logger?: CatalogLogger | undefined;
+}
+
+### build/catalog.d.ts#Mounted
+interface Mounted<Props, Rows> {
+  update(rows: Rows | null | undefined, props?: Props | null): void;
+  destroy(): void;
+}
+
+### build/catalog.d.ts#PROCEDURE_KEY
+export declare const PROCEDURE_KEY: string;
+
+### build/catalog.d.ts#ProcedureItem
+interface ProcedureItem {
+  readonly key: string;
+  readonly description?: string;
+}
+
+### build/catalog.d.ts#RecordAccept
+interface RecordAccept {
+  readonly shape: string;
+  readonly min?: number;
+  readonly max?: number;
+}
+
+### build/catalog.d.ts#RecordAction
+interface RecordAction {
+  readonly event: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly says: string;
+}
+
+### build/catalog.d.ts#RecordFixture
+interface RecordFixture {
+  readonly props?: unknown;
+  readonly rows?: unknown;
+}
+
+### build/catalog.d.ts#RecordKind
+type RecordKind = "chart" | "table" | "diagram" | "cards" | "sequence" | "figures" | "text" | "frame";
+
+### build/catalog.d.ts#RecordMisfit
+interface RecordMisfit extends RecordFixture {
+  readonly field: string;
+}
+
+### build/catalog.d.ts#RunProps
+interface RunProps {
+  readonly label?: string | undefined;
+}
+
+### build/catalog.d.ts#RunRows
+interface RunRows {
+  readonly rows: readonly unknown[];
+}
+
+### build/catalog.d.ts#Theme
+type Theme = "light" | "dark";
+
+### build/catalog.d.ts#WORKFLOW_BUILDER_RECORD
+export declare const WORKFLOW_BUILDER_RECORD: WorkflowComponentRecord;
+
+### build/catalog.d.ts#WORKFLOW_RECORDS
+export declare const WORKFLOW_RECORDS: readonly WorkflowComponentRecord[];
+
+### build/catalog.d.ts#WORKFLOW_RUN_RECORD
+export declare const WORKFLOW_RUN_RECORD: WorkflowComponentRecord;
+
+### build/catalog.d.ts#WorkflowComponentRecord
+interface WorkflowComponentRecord {
+  readonly id: string;
+  readonly version: string;
+  readonly kind: RecordKind;
+  readonly places: readonly string[];
+  readonly title: string;
+  readonly hint: string;
+  readonly icon: readonly string[];
+  readonly layer: string;
+  readonly order: number;
+  readonly accepts: readonly RecordAccept[];
+  readonly props: Readonly<Record<string, unknown>>;
+  readonly actions: readonly RecordAction[];
+  readonly module: {
+    readonly href: string;
+    readonly export: string;
+  };
+  readonly fits: readonly {
+    readonly words: readonly string[];
+    readonly weight: number;
+  }[];
+  readonly preview: RecordFixture;
+  readonly tests: {
+    readonly fit: readonly RecordFixture[];
+    readonly misfit: readonly RecordMisfit[];
+  };
+}
+
+### build/catalog.d.ts#mountWorkflowBuilder
+export declare function mountWorkflowBuilder(element: HTMLElement, input?: MountInput<BuilderProps, BuilderRows>): Mounted<BuilderProps, BuilderRows>;
+
+### build/catalog.d.ts#mountWorkflowRun
+export declare function mountWorkflowRun(element: HTMLElement, input?: MountInput<RunProps, RunRows>): Mounted<RunProps, RunRows>;
+
+### build/index.d.ts#ContextRule
+interface ContextRule {
+  readonly contexts: readonly string[];
+  readonly functions: readonly string[];
+}
+
+### build/index.d.ts#ExpressionIssue
+interface ExpressionIssue {
+  readonly offset: number;
+  readonly message: string;
+}
+
+### build/index.d.ts#ExpressionResult
+type ExpressionResult = {
+  readonly ok: true;
+  readonly doc: unknown;
+} | {
+  readonly ok: false;
+  readonly issue: ExpressionIssue;
+};
+
+### build/index.d.ts#GITHUB_CALLS
+export declare const GITHUB_CALLS: readonly string[];
+
+### build/index.d.ts#GITHUB_CONTEXT_CHOICES
+export declare const GITHUB_CONTEXT_CHOICES: readonly RefChoice[];
+
+### build/index.d.ts#GITHUB_CONTEXT_TABLE
+export declare const GITHUB_CONTEXT_TABLE: Readonly<Record<string, ContextRule>>;
+
+### build/index.d.ts#GITHUB_FUNCTIONS
+export declare const GITHUB_FUNCTIONS: Readonly<Record<string, string>>;
+
+### build/index.d.ts#GITHUB_LANGUAGE
+export declare const GITHUB_LANGUAGE: Language;
+
+### build/index.d.ts#GITHUB_LAYER
+export declare const GITHUB_LAYER = "github/1";
+
+### build/index.d.ts#GITHUB_NAMES
+export declare const GITHUB_NAMES: readonly string[];
+
+### build/index.d.ts#GITHUB_OPERATIONS
+export declare const GITHUB_OPERATIONS: Readonly<Record<OperationId | "moveToEnv", OperationSpec>>;
+
+### build/index.d.ts#GITHUB_OPS
+export declare const GITHUB_OPS: FormulaProfile;
+
+### build/index.d.ts#GITHUB_SYNTAX
+export declare const GITHUB_SYNTAX: SyntaxProfile;
+
+### build/index.d.ts#GITHUB_VERSION
+export declare const GITHUB_VERSION = "0.1.0";
+
+### build/index.d.ts#ImportIssue
+interface ImportIssue {
+  readonly level: "error" | "warning";
+  readonly at: readonly (string | number)[];
+  readonly message: string;
+}
+
+### build/index.d.ts#ImportOptions
+interface ImportOptions {
+  readonly file?: string;
+  readonly workspace?: string;
+}
+
+### build/index.d.ts#ImportResult
+interface ImportResult {
+  readonly ok: boolean;
+  readonly doc?: {
+    readonly type: "workflow";
+    readonly value: Record<string, unknown>;
+  };
+  readonly issues: readonly ImportIssue[];
+}
+
+### build/index.d.ts#ReadTrust
+type ReadTrust = "trusted" | "outside" | "unknown";
+
+### build/index.d.ts#ScriptOutputs
+interface ScriptOutputs {
+  readonly names: ReadonlySet<string>;
+  readonly open: boolean;
+}
+
+### build/index.d.ts#TextPart
+type TextPart = {
+  readonly text: string;
+} | {
+  readonly source: string;
+  readonly offset: number;
+};
+
+### build/index.d.ts#TextValue
+interface TextValue {
+  readonly value: unknown;
+  readonly problems: readonly string[];
+}
+
+### build/index.d.ts#checkGitHub
+export declare function checkGitHub(doc: unknown, options?: WorkflowCheckOptions): readonly WorkflowIssue[];
+
+### build/index.d.ts#contextKeyAt
+export declare function contextKeyAt(doc: unknown, at: readonly (string | number)[]): string | undefined;
+
+### build/index.d.ts#fromGitHub
+export declare function fromGitHub(text: string, options?: ImportOptions): ImportResult;
+
+### build/index.d.ts#githubChoicesAt
+export declare function githubChoicesAt(doc: unknown, at: readonly (string | number)[], catalog?: Catalog): RefChoice[];
+
+### build/index.d.ts#githubContextIssues
+export declare function githubContextIssues(doc: unknown): WorkflowIssue[];
+
+### build/index.d.ts#githubMachine
+export declare function githubMachine(...more: readonly Language[]): Machine;
+
+### build/index.d.ts#githubOutputChoicesAt
+export declare function githubOutputChoicesAt(doc: unknown, at: readonly (string | number)[]): OutputChoice[];
+
+### build/index.d.ts#moveToEnv
+export declare function moveToEnv(doc: unknown, at: readonly Key[]): EditResult;
+
+### build/index.d.ts#parseExpression
+export declare function parseExpression(text: string): ExpressionResult;
+
+### build/index.d.ts#printExpression
+export declare function printExpression(doc: unknown): string;
+
+### build/index.d.ts#readText
+export declare function readText(text: string, condition?: boolean): TextValue;
+
+### build/index.d.ts#readTrust
+export declare function readTrust(path: readonly unknown[]): ReadTrust;
+
+### build/index.d.ts#sameJson
+export declare function sameJson(a: unknown, b: unknown): boolean;
+
+### build/index.d.ts#scriptInjections
+export declare function scriptInjections(doc: unknown): WorkflowIssue[];
+
+### build/index.d.ts#scriptOutputs
+export declare function scriptOutputs(script: unknown): ScriptOutputs;
+
+### build/index.d.ts#splitText
+export declare function splitText(text: string): TextPart[] | undefined;
+
+### build/index.d.ts#toGitHub
+export declare function toGitHub(doc: unknown): string;
+
+### build/index.d.ts#toGitHubObject
+export declare function toGitHubObject(doc: unknown): Rec;
+
+### build/starters.d.ts#BlankPlaces
+export interface BlankPlaces {
+  readonly blank: StarterBlank;
+  readonly paths: readonly StarterPath[];
+}
+
+### build/starters.d.ts#STARTERS
+export declare const STARTERS: readonly WorkflowStarter[];
+
+### build/starters.d.ts#STARTER_TASKS
+export declare const STARTER_TASKS: readonly ["Build and ship", "Test", "Release", "Watch", "Tell", "Answer"];
+
+### build/starters.d.ts#StarterBlank
+export interface StarterBlank {
+  readonly mark: string;
+  readonly label: string;
+  readonly hint: string;
+}
+
+### build/starters.d.ts#StarterPath
+export type StarterPath = readonly (string | number)[];
+
+### build/starters.d.ts#StarterSource
+export type StarterSource = {
+  readonly kind: "github";
+  readonly text: string;
+} | {
+  readonly kind: "general";
+  readonly doc: unknown;
+};
+
+### build/starters.d.ts#StarterTask
+export type StarterTask = (typeof STARTER_TASKS)[number];
+
+### build/starters.d.ts#WorkflowStarter
+export interface WorkflowStarter {
+  readonly id: string;
+  readonly task: StarterTask;
+  readonly title: string;
+  readonly summary: string;
+  readonly source: StarterSource;
+  readonly blanks: readonly StarterBlank[];
+}
+
+### build/starters.d.ts#blankPlaces
+export declare function blankPlaces(doc: unknown, blanks: readonly StarterBlank[]): readonly BlankPlaces[];
+
+### build/starters.d.ts#marksIn
+export declare function marksIn(value: unknown, mark: string, at?: StarterPath): readonly StarterPath[];
+
+### build/starters.d.ts#openBlanks
+export declare function openBlanks(doc: unknown, blanks: readonly StarterBlank[]): readonly {
+  readonly blank: StarterBlank;
+  readonly at: StarterPath;
+}[];
+
+### build/starters.d.ts#startersByTask
+export declare function startersByTask(starters?: readonly WorkflowStarter[]): readonly {
+  readonly task: StarterTask;
+  readonly starters: readonly WorkflowStarter[];
+}[];

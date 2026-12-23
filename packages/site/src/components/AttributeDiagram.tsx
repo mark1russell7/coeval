@@ -2,6 +2,7 @@ import { useMemo, useState, type KeyboardEvent } from "react";
 import { Port } from "../glyphs/Card.tsx";
 import { SCENARIOS, SLOTS, attributeModel, formulaOf, formulaText, type Scenario, type Slot } from "../lib/attributes.ts";
 import { prettyJson, useStepper } from "../lib/motion.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const LANES = [14, 26, 38] as const;
 
@@ -9,7 +10,7 @@ const LANES = [14, 26, 38] as const;
  * The attribute diagram. A reader picks a tree of a panel and a box. The model evaluates the decorated tree. The
  * diagram numbers each attribute in the order of its evaluation, draws each read, and shows a cycle with its chain.
  */
-export default function AttributeDiagram() {
+function AttributeDiagram() {
   const [id, setId] = useState("flow");
   const [replay, setReplay] = useState(0);
   const scenario = SCENARIOS.find((item) => item.id === id) ?? (SCENARIOS[0] as Scenario);
@@ -99,6 +100,7 @@ export default function AttributeDiagram() {
               const lit = order !== undefined && order <= shown;
               const failed = lit && result !== undefined && !result.ok;
               const unread = done && order === undefined;
+              const formula = formulaText(formulaOf(scenario.doc, slot));
               const resultText = !lit ? (unread ? "not read" : "") : result === undefined ? "" : result.ok ? JSON.stringify(result.value) : result.error.code;
               return (
                 <g
@@ -109,7 +111,9 @@ export default function AttributeDiagram() {
                   data-chain={inChain(slot)}
                   role="button"
                   tabIndex={0}
-                  aria-label={`${slot.text}: ${formulaText(formulaOf(scenario.doc, slot))}. ${lit ? `Evaluation ${String(order)}, ${resultText}` : unread ? "Not read" : "Not yet evaluated"}.`}
+                  aria-pressed={slot.id === selected.id}
+                  // The name starts with the text of the row, in its order. Thus a voice command can say what the reader sees.
+                  aria-label={`${lit ? `Evaluation ${String(order)}, ` : ""}${slot.key}: ${formula}, ${lit || unread ? resultText : "not yet evaluated"}. The ${slot.text}.`}
                   onClick={() => setPicked(slot.id)}
                   onKeyDown={(event) => onKey(event, slot)}
                 >
@@ -117,13 +121,13 @@ export default function AttributeDiagram() {
                   <circle className="ce-attr-order" data-lit={lit} cx={slot.x + 14} cy={slot.y} r="9" />
                   <text className="ce-attr-order-text" x={slot.x + 14} y={slot.y + 4} textAnchor="middle">
                     {lit ? order : ""}
-                  </text>
+                  </text>{" "}
                   <text className="ce-attr-key" x={slot.x + 30} y={slot.y - 2}>
                     {slot.key}
-                  </text>
+                  </text>{" "}
                   <text className="ce-attr-formula" x={slot.x + 30} y={slot.y + 12}>
-                    {formulaText(formulaOf(scenario.doc, slot))}
-                  </text>
+                    {formula}
+                  </text>{" "}
                   <text className="ce-attr-result" data-failed={failed} data-unread={unread} x={slot.right - 8} y={slot.y - 2} textAnchor="end">
                     {resultText}
                   </text>
@@ -194,3 +198,5 @@ export default function AttributeDiagram() {
     </figure>
   );
 }
+
+export default island(AttributeDiagram);

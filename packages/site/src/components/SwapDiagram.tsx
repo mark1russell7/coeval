@@ -1,20 +1,21 @@
 import { useState } from "react";
-import { STD_CAPS, evaluate, makeContext, typeName, typed, type Envelope, type Json } from "@mark1russell7/coeval";
+import { typed, type Envelope, type Json } from "@mark1russell7/coeval";
 import Evaluated from "../glyphs/Evaluated.tsx";
 import { SITE_MACHINE } from "../glyphs/Explorer.tsx";
 import { View } from "../glyphs/View.tsx";
 import { SealedPart } from "../glyphs/Panels.tsx";
+import { parentOf, swapResult, type SwapMode } from "../lib/swap.ts";
+import { island } from "../glyphs/Island.tsx";
 
 const PARTS: readonly { readonly id: "A" | "B"; readonly doc: Envelope }[] = [
   { id: "A", doc: typed("add", [2, 3]) },
   { id: "B", doc: typed("number", 5) },
 ];
 
-type Mode = "evaluate" | "inspect";
-
-function valueOf(doc: Envelope): Json {
-  const run = evaluate(SITE_MACHINE, doc, makeContext({}, STD_CAPS));
-  return run.result.ok ? (run.result.value as Json) : null;
+/** The text of the result of the parent, from the kernel. */
+function resultText(mode: SwapMode, part: Envelope): string {
+  const result = swapResult(SITE_MACHINE, mode, part);
+  return result.ok ? JSON.stringify(result.value) : result.error.code;
 }
 
 /**
@@ -22,13 +23,13 @@ function valueOf(doc: Envelope): Json {
  * parent that inspects its part can, and then a part cannot be replaced by an equal part. The kernel gives each
  * evaluator sealed parts, thus the second parent cannot exist.
  */
-export default function SwapDiagram() {
-  const [mode, setMode] = useState<Mode>("evaluate");
+function SwapDiagram() {
+  const [mode, setMode] = useState<SwapMode>("evaluate");
   const [current, setCurrent] = useState<"A" | "B">("A");
   const part = PARTS.find((item) => item.id === current)?.doc ?? typed("number", 5);
-  const results = PARTS.map((item) => (mode === "evaluate" ? JSON.stringify(Number(valueOf(item.doc)) * 10) : `"${typeName(item.doc.type)}"`));
+  const results = PARTS.map((item) => resultText(mode, item.doc));
   const same = results[0] === results[1];
-  const parent: Json = typed("multiply", [part, 10]);
+  const parent: Json = parentOf(part);
 
   return (
     <figure className="ce-figure not-content" aria-label="Evaluate a part, or inspect it">
@@ -57,7 +58,7 @@ export default function SwapDiagram() {
             <p className="ce-panel-title">Two parts with the value 5</p>
             <div className="cv-gallery">
               {PARTS.map((item) => (
-                <div key={item.id} style={{ opacity: item.id === current ? 1 : 0.45 }}>
+                <div key={item.id} data-quiet={item.id !== current}>
                   <span className="ce-doc-label">Part {item.id}</span>
                   <Evaluated doc={item.doc} />
                 </div>
@@ -79,7 +80,7 @@ export default function SwapDiagram() {
               <div className="cv-gallery">
                 <View doc={parent} />
                 <span className="cv-port" data-ok="true" style={{ position: "static" }}>
-                  = “{typeName(part.type)}”
+                  = {resultText(mode, part)}
                 </span>
               </div>
             )}
@@ -120,3 +121,5 @@ export default function SwapDiagram() {
     </figure>
   );
 }
+
+export default island(SwapDiagram);

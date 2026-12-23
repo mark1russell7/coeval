@@ -17,6 +17,7 @@ import {
   type AttributeAnswer,
   type AttributeCell,
   type Evaluator,
+  type HostThing,
   type Json,
   type Key,
   type Kind,
@@ -58,6 +59,12 @@ let grabbed: Thing;
 const grabCode: Evaluator = ({ context }) => {
   grabbed = context.self;
   return ok(1);
+};
+
+/** The node before the node in the list `children` of its parent. */
+const beforeCode: Evaluator = ({ context }) => {
+  const list = ((context.self as HostThing).deref("parent") as HostThing).deref("children") as readonly unknown[];
+  return ok(list[list.indexOf(context.self) - 1]);
 };
 
 const kinds: Record<string, Kind> = {
@@ -104,6 +111,16 @@ const kinds: Record<string, Kind> = {
   link: treeKind({ forwards: "first", equations: { first: self("children", 0) } }),
   // An equation can give a node without a declaration higher.
   direct: treeKind({ forwards: "made", equations: { made: node("leaf", { n: 4 }) } }),
+  // Each node makes the next one, and the last one is a leaf with the attribute x.
+  down: treeKind({
+    forwards: "next",
+    equations: {
+      next: { type: "if", value: { test: { type: "greater", value: [self("left"), 1] }, then: node("down", { left: add(self("parent", "left"), -1) }), else: node("leaf", { x: 7 }) } },
+    },
+  }),
+  // The target is the node of the list before this one. Only the code of a host gives a node of the document as a value.
+  back: treeKind({ forwards: "before", equations: { before: { type: "before", value: null } } }),
+  before: { verbs: { eval: "test.before" }, pure: true, reads: ["self"] },
   twist: treeKind({ forwards: "next", equations: { next: node("twist") } }),
   toNumber: treeKind({ forwards: "v", equations: { v: 3 } }),
   toError: treeKind({ forwards: "v", equations: { v: path("self", "parent", "nothing", "x") } }),
@@ -118,7 +135,7 @@ const kinds: Record<string, Kind> = {
 const withKinds = (evaluators: Record<string, Evaluator> = {}): Machine => ({
   ...STD_MACHINE,
   world: { ...STD_MACHINE.world, kinds: { ...STD_MACHINE.world.kinds, ...kinds } },
-  evaluators: { ...STD_MACHINE.evaluators, "test.make": makeCode, "test.grab": grabCode, "test.host": () => ok(new Date(0)), ...evaluators },
+  evaluators: { ...STD_MACHINE.evaluators, "test.make": makeCode, "test.grab": grabCode, "test.before": beforeCode, "test.host": () => ok(new Date(0)), ...evaluators },
 });
 const machine = withKinds();
 
@@ -166,7 +183,7 @@ describe("higher-order attributes (L2i, D126)", () => {
 
   it("[TREE.HIGHER] a value that gives no node of the tree gives its error", () => {
     const value = (kind: string): Result => agreed(node(kind, { x: self("b") }));
-    expect(value("notJson")).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "The equation of the higher-order attribute b of notJson at [] gives a value that is not JSON data." } });
+    expect(value("notJson")).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "The equation of the higher-order attribute b of notJson at [] gives a value that is not JSON data, or a value with a key of more than 16000000 characters." } });
     expect(value("notNode")).toMatchObject({ ok: false, error: { code: "#VALUE!", reason: "The document of the higher-order attribute b of notNode at [] gives no node of the tree." } });
     // The document evaluates as an equation: without capabilities and with the rules of a document.
     expect(value("effect")).toMatchObject({ ok: false, error: { code: "#CAP!" } });
@@ -311,6 +328,36 @@ describe("forwarding (L2i, D126)", () => {
     const run = agreed(knot);
     expect(run).toMatchObject({ ok: false, error: { code: "#CYCLE!", reason: "The attributes form a cycle: next of knot at [] -> q of knot at [] -> next of knot at []." } });
     if (!run.ok) expect(check(machine, knot)).toEqual([{ code: "#CYCLE!", place: run.error.place, reason: run.error.reason, at: expect.any(Array) }]);
+  });
+
+  it("[TREE.HIGHER-DEPTH] the order of the fields does not change the depth of a node, thus both orders give the same error", () => {
+    // Each node makes the next one in an equation. The path `deep` reaches 10 of them before a forward does.
+    const deep = self(...Array.from({ length: 10 }, () => "next"), "x");
+    const reason = `The attribute x of twist at [] forwards through more than ${GENERATION_LIMIT} generated documents.`;
+    for (const doc of [node("twist", { a: deep, b: self("x") }), node("twist", { b: self("x"), a: deep })]) {
+      expect(agreed(doc)).toMatchObject({ ok: false, error: { code: "#DEPTH!", reason } });
+    }
+    // A chain that ends after 70 generated documents is over the limit in each order. One of 64 has a value in each order.
+    const down = (size: number, ...fields: [string, Json][]): Result => agreed(node("down", { left: size, ...Object.fromEntries(fields) }));
+    const steps: [string, Json] = ["a", self(...Array.from({ length: 10 }, () => "next"), "x")];
+    const whole: [string, Json] = ["b", self("x")];
+    for (const fields of [[steps, whole], [whole, steps]] as [string, Json][][]) {
+      expect(down(70, ...fields)).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+      expect(down(GENERATION_LIMIT, ...fields)).toMatchObject({ ok: true, value: { a: 7, b: 7 } });
+    }
+  });
+
+  it("[TREE.FORWARD] a forward through nodes of the document counts no generated document, in each order of the fields", () => {
+    // Each node of the list forwards to the node before it. The first one has the attribute x.
+    const row = (order: readonly number[]): Result => {
+      const items = [node("back", { x: 7 }), ...Array.from({ length: 70 }, () => node("back"))];
+      const list = { type: "list", value: items };
+      return agreed(node("sum2", { children: list, ...Object.fromEntries(order.map((at) => [`r${at}`, self("children", at, "x")])) }));
+    };
+    const up = row([1, 70]);
+    const down = row([70, 1]);
+    expect(up).toMatchObject({ ok: true, value: { r1: 7, r70: 7 } });
+    expect(down).toMatchObject({ ok: true, value: { r1: 7, r70: 7 } });
   });
 
   it("[TREE.FORWARD-CHECK] check knows that each name can come from the forward, and it examines the field forwards", () => {

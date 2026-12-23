@@ -1,0 +1,39 @@
+---
+title: Workflow builder
+description: Build a workflow with clicks. A step calls a procedure of a catalog. The check, the diagram of the jobs, the document and the YAML follow each change.
+tableOfContents: false
+---
+
+import WorkflowIsland from "../../components/WorkflowIsland.tsx";
+import "@mark1russell7/workflow-github/builder.css";
+
+A workflow is a document of coeval. This page edits the document. A step of a general workflow calls a procedure of a catalog. The GitHub add-on writes a GitHub workflow as YAML. You do not type code: each condition and each value is a set of blocks.
+
+## Edit a workflow
+
+<WorkflowIsland client:load />
+
+## How to build
+
+1. Use the bar at the top. Type the name of the workflow. The menu after the name opens a new workflow, a sample or a saved workflow. You can also paste the YAML of your own workflow.
+2. Select **Add a step** to search the catalog. A click adds a step that calls the procedure. The other parts of a job are in the fold **Job settings**. Select a job in **Waits for** to make a job wait for it.
+3. Select **+** on an input of the step to set it. The schema of the procedure gives the inputs, and the needed inputs have a mark.
+4. Select the handle of a value. A tray below the value shows the blocks, and the values that this place can read. Select **Close** or push Escape to close the tray.
+5. Select a block or a value to put it in the place. With a mouse, you can also drag a block onto a value.
+6. Copy the document or the YAML when the check shows no problem. **Undo** and **Redo** in the bar, or Ctrl+Z and Ctrl+Shift+Z, go back and forward through each edit.
+
+## What the page uses
+
+- The builder is the entry `@mark1russell7/workflow-github/builder`. A host page mounts it with `mountBuilder` and gives the colors of its theme.
+- `@mark1russell7/workflow` holds the document, the check, the edits and the scope of each place. The tray offers only the values that a place can read, thus each choice passes the check.
+- `@mark1russell7/workflow-github` reads and writes the YAML. An imported file keeps its comments, because the export changes only the edited nodes.
+- `ireko` puts each job after the jobs that it needs. The corner router of `@mark1russell7/highways` routes each need around the boxes.
+- **Download as a board** gives the diagram as a document of `@mark1russell7/board`, for a board editor.
+
+## The catalog
+
+The page starts with a sample catalog. Its names come from the client packages. A host gives its live catalog with the procedure `procedure.manifest`. Open the fold **Settings** of the catalogs, type the address of the manifest and select **Load**. The check then uses the facts of each procedure: its needed inputs, and the workspaces that it reads and writes. A step whose procedure changes data and names no workspace has the mark "grants not checked".
+
+## Secrets
+
+A secret is a reference, not a value. The check permits a secret only in an input of a step, in a value of `env` and in the test "the secret is not empty". The page does not see the value of a secret at any time.

@@ -241,6 +241,32 @@ export function docEquals(a: unknown, b: unknown): boolean {
   return equalWith(a, b, undefined);
 }
 
+/**
+ * This function finds the first item of a list that is equal to an earlier item, by the rules of `docEquals`. A set
+ * holds the texts, the numbers and each other value that `Object.is` compares, thus a wide list of them takes linear
+ * time (SHAPE.DISTINCT). Only a list or a plain record goes through the earlier lists and records.
+ *
+ * @param list - The list.
+ * @returns The index of the item, or `-1` when all items are different.
+ */
+export function firstRepeat(list: readonly unknown[]): number {
+  const seen = new Set<unknown>();
+  const containers: unknown[] = [];
+  for (let index = 0; index < list.length; index += 1) {
+    const item = list[index];
+    if (Array.isArray(item) || isRecord(item)) {
+      if (containers.some((before) => docEquals(before, item))) return index;
+      containers.push(item);
+      continue;
+    }
+    // A set takes -0 and 0 for one value, but `Object.is` does not. Thus the set itself stands for -0.
+    const key = Object.is(item, -0) ? seen : item;
+    if (seen.has(key)) return index;
+    seen.add(key);
+  }
+  return -1;
+}
+
 /** A rule for two values that are not the same by `Object.is`: `true`, `false`, or `undefined` for the next rule. */
 export type SameRule = (a: unknown, b: unknown) => boolean | undefined;
 

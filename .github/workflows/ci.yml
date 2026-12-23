@@ -26,10 +26,14 @@ defaults:
 
 jobs:
   ci:
-    uses: mark1russell7/template/.github/workflows/reusable-ci.yml@214dbed7b52dac94c0dce1c170162e75672a556d # main
-    with:
-      # The property test of one meaning (K9) examines more documents in CI than in a local run
-      env: '{"COEVAL_AGREE_COUNT": "2000"}'
+    uses: mark1russell7/template/.github/workflows/reusable-ci.yml@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
+
+  # The site of .github/site.json: the build, the site check and the probe, with no deploy (CI.md of the
+  # template, "The site config"). The Pages workflow deploys the same site from main.
+  site:
+    uses: mark1russell7/template/.github/workflows/reusable-pages-check.yml@7f9cc26fd0c61c13c0ab4d70aedb963a176d8d41 # main
+    permissions:
+      contents: read
 
   # The one check that the ruleset of main names (CI.md of the template, "The check of the ruleset").
   # It needs each job of the merge gate. Security, AI review and the bench stay in their own files:
@@ -37,9 +41,9 @@ jobs:
   ci-ok:
     name: CI OK
     if: ${{ !cancelled() }}
-    needs: [ci]
+    needs: [ci, site]
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 10
     permissions: {}
     steps:
       - name: Each job passed

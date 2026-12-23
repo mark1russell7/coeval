@@ -4,6 +4,7 @@ name: Chain memory
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - packages/core/bench/chain-memory.ts
       - packages/core/bench/memory.ts
@@ -29,6 +30,8 @@ concurrency:
 
 jobs:
   run:
+    # The study waits until the pull request is ready.
+    if: ${{ !github.event.pull_request.draft }}
     name: run ${{ matrix.run }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -40,12 +43,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The pnpm version comes from "packageManager" in package.json
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: mark1russell7/template/.github/actions/setup-pnpm@07b6c23e2b9df1b144b41e230bf37f70a1f86c2c # main
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: mark1russell7/template/.github/actions/pnpm-install@e925b4eafad204447aa33c6073a737e81e16be57 # main
       - name: The study
         env:
           NODES: ${{ inputs.nodes || '100000' }}

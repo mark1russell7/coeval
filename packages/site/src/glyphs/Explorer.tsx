@@ -11,33 +11,28 @@ import {
   makeContext,
   splitParts,
   typeName,
+  type Cap,
   type Json,
   type Machine,
   type TraceNode,
 } from "@mark1russell7/coeval";
 import { HOLE_KIND, evalHole } from "../lib/contract.ts";
+import { declaredAt, getAt } from "../lib/edit.ts";
 import { Port } from "./Card.tsx";
 import { valueText } from "./Value.tsx";
 import { ContextStrip, EffectsLog, LadderGlyph, SealedPart, TypeIssues } from "./Panels.tsx";
-import { View, SITE_WORLD, WorldContext } from "./View.tsx";
-import { OverlayContext, pathKey, type Overlay } from "./overlay.ts";
+import { CardTree } from "./CardTree.tsx";
+import { SITE_WORLD, WorldContext } from "./View.tsx";
+import { OverlayContext, type Overlay } from "./overlay.ts";
 import { useReducedMotion, prettyJson } from "../lib/motion.ts";
 import { links } from "../lib/scope.ts";
+import { playgroundHref } from "../lib/link.ts";
+import { island } from "./Island.tsx";
 import { moveLinks } from "../lib/moves.ts";
 import { placeTypes } from "../lib/types.ts";
 import { TYPED_EVALUATORS } from "../lib/typedStd.ts";
 import RefArrows from "./RefArrows.tsx";
-
-/**
- * This function gives the address of the playground with a document in the hash.
- *
- * @param doc - The document.
- * @returns The address.
- */
-export function playgroundHref(doc: Json): string {
-  const base = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "");
-  return `${base}/playground/#doc=${encodeURIComponent(JSON.stringify(doc))}`;
-}
+import { pathKey } from "../lib/path-key.ts";
 
 /** No names. One constant, so that a default does not change the props at each render. */
 const NO_NAMES: Readonly<Record<string, Json>> = {};
@@ -52,7 +47,7 @@ export interface ExplorerProps {
   /** The names of the context at the root, with their values. */
   readonly names?: Readonly<Record<string, Json>>;
   /** The capabilities at the root. The default is the effects of the standard world. */
-  readonly caps?: readonly string[];
+  readonly caps?: readonly Cap[];
   /** The label of the figure. */
   readonly label: string;
   /** The caption under the figure. */
@@ -71,6 +66,13 @@ export interface ExplorerProps {
  */
 export function pathText(path: readonly string[]): string {
   return path.join(" › ");
+}
+
+/** This function gives the type of the card at the key of a path, for a reader. */
+function typeAt(doc: Json, key: string): string {
+  const path = JSON.parse(key) as readonly string[];
+  const node = getAt(doc, path);
+  return typeName((node === undefined ? undefined : fromJson(node)?.type) ?? declaredAt(SITE_WORLD, doc, path) ?? "?");
 }
 
 function describe(node: TraceNode | undefined, ended: boolean): string {
@@ -92,7 +94,7 @@ function describe(node: TraceNode | undefined, ended: boolean): string {
  * at a time: each start and each end. A panel shows the card of the current event. It shows the ladder that
  * chose its evaluator, its context, its sealed parts and its result.
  */
-export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, initial = "end", panel = true }: ExplorerProps) {
+function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label, caption, initial = "end", panel = true }: ExplorerProps) {
   const run = useMemo(() => evaluate(SITE_MACHINE, doc, makeContext(names, caps)), [doc, names, caps]);
   const ordered = useMemo(() => flatten(run.trace), [run]);
   const nodes = useMemo(() => {
@@ -118,7 +120,7 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
   const [showRefs, setShowRefs] = useState(true);
   const timer = useRef<number | undefined>(undefined);
   const picture = useRef<HTMLDivElement>(null);
-  const refLinks = useMemo(() => links(doc), [doc]);
+  const refLinks = useMemo(() => links(SITE_WORLD, doc), [doc]);
   const moves = useMemo(() => moveLinks(doc, names, SITE_MACHINE), [doc, names]);
 
   useEffect(() => {
@@ -128,17 +130,19 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
 
   useEffect(() => {
     if (!playing) return undefined;
-    if (tick >= run.time) {
+    if (reduced || tick >= run.time) {
+      // With reduced motion, Play shows the end at once, as each other stepper of the site.
+      setTick(run.time);
       setPlaying(false);
       return undefined;
     }
-    timer.current = window.setTimeout(() => setTick((value) => value + 1), reduced ? 120 : 650);
+    timer.current = window.setTimeout(() => setTick((value) => value + 1), 650);
     return () => window.clearTimeout(timer.current);
   }, [playing, tick, run.time, reduced]);
 
   const last = events[tick - 1];
   const current = last?.node;
-  const focus = selected === undefined ? current : (nodes.get(selected) ?? current);
+  const focus = selected === undefined ? current : nodes.get(selected);
   const typing = useMemo(() => placeTypes(SITE_MACHINE, doc, names), [doc, names]);
 
   const overlay: Overlay = {
@@ -172,7 +176,7 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
             className="ce-btn"
             aria-pressed={playing}
             onClick={() => {
-              if (tick >= run.time) setTick(0);
+              if (tick >= run.time && !reduced) setTick(0);
               setPlaying((value) => !value);
             }}
           >
@@ -212,7 +216,7 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
               Show the references
             </label>
           )}
-          <a className="cv-link" href={playgroundHref(doc)}>
+          <a className="cv-link" href={playgroundHref({ doc, names, caps })}>
             Open in the playground
           </a>
         </div>
@@ -226,7 +230,7 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
         <div className="cv-picture" ref={picture}>
           <WorldContext.Provider value={SITE_WORLD}>
             <OverlayContext.Provider value={overlay}>
-              <View doc={doc} />
+              <CardTree doc={doc} />
             </OverlayContext.Provider>
           </WorldContext.Provider>
           {showRefs && <RefArrows container={picture} links={refLinks} moves={moves} version={`${tick}:${String(showRungs)}:${selected ?? ""}`} />}
@@ -234,8 +238,18 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
         </div>
 
         {panel && (
-          <aside className="cv-panel" aria-label="The selected card">
-            {focus === undefined ? (
+          <aside className="cv-panel" aria-label={`The selected card: ${label}`}>
+            {focus === undefined && selected !== undefined ? (
+              <>
+                <p className="cv-panel-title">
+                  The selected card: <span className="ce-mono">{typeAt(doc, selected)}</span>
+                  <button type="button" className="cv-link" onClick={() => setSelected(undefined)}>
+                    show the current step
+                  </button>
+                </p>
+                <p className="cv-unreached">The evaluation did not reach this card. Thus it has no evaluator, no context and no result.</p>
+              </>
+            ) : focus === undefined ? (
               <p className="cv-muted">Select Next, or select a card, to see how its evaluation works.</p>
             ) : (
               <>
@@ -250,15 +264,15 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
                   )}
                 </p>
                 <section>
-                  <h4 className="cv-panel-head">1. The ladder finds its evaluator</h4>
+                  <h3 className="cv-panel-head">1. The ladder finds its evaluator</h3>
                   <LadderGlyph world={SITE_WORLD} doc={focus.doc} declared={focus.declared} answer={focus.answer} />
                 </section>
                 <section>
-                  <h4 className="cv-panel-head">2. Its context</h4>
+                  <h3 className="cv-panel-head">2. Its context</h3>
                   <ContextStrip scope={focus.scope as Readonly<Record<string, Json>>} caps={focus.caps.map((cap) => (typeof cap === "string" ? cap : cap.join(".")))} />
                 </section>
                 <section>
-                  <h4 className="cv-panel-head">3. What its evaluator gets</h4>
+                  <h3 className="cv-panel-head">3. What its evaluator gets</h3>
                   {focusSplit === undefined || !focusSplit.ok || focusSplit.parts.length === 0 ? (
                     <p className="cv-muted cv-small">
                       Data only: <span className="ce-mono">{JSON.stringify(focusSplit?.ok === true ? focusSplit.data : focus.doc.value)}</span>
@@ -278,11 +292,11 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
                   )}
                 </section>
                 <section>
-                  <h4 className="cv-panel-head">4. Its result</h4>
+                  <h3 className="cv-panel-head">4. Its result</h3>
                   {focus.exit < tick ? <Port result={focus.result} /> : <span className="cv-muted cv-small">Not yet.</span>}
                 </section>
                 <section>
-                  <h4 className="cv-panel-head">Its type</h4>
+                  <h3 className="cv-panel-head">Its type</h3>
                   <span className="ce-mono cv-small">{typing.types.get(pathKey(focus.path)) ?? "unknown"}</span>
                 </section>
               </>
@@ -308,3 +322,5 @@ export default function Explorer({ doc, names = NO_NAMES, caps = STD_CAPS, label
     </figure>
   );
 }
+
+export default island(Explorer);

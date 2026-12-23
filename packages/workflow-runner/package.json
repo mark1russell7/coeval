@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json.schemastore.org/package",
+  "name": "@mark1russell7/workflow-runner",
+  "version": "0.9.0",
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
+  },
+  "devDependencies": {
+    "@mark1russell7/backup": "^0.1.0",
+    "@mark1russell7/cue": "^2.1.1",
+    "@mark1russell7/rigor-testkit": "^0.2.14",
+    "@mark1russell7/vex": "0.20.3",
+    "@mark1russell7/vex-domains": "0.20.3",
+    "@opentelemetry/sdk-logs": "^3.1.2",
+    "@opentelemetry/sdk-metrics": "^3.1.2",
+    "@opentelemetry/sdk-trace": "^3.1.2",
+    "@types/node": "^26.6.4",
+    "@vitest/coverage-v8": "^5.0.3",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.3"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./service": "./src/service.ts",
+    "./graph": "./src/graph.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "build",
+    "src",
+    "!src/**/*.test.ts"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "main": "./build/index.js",
+    "types": "./build/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./build/index.d.ts",
+        "default": "./build/index.js"
+      },
+      "./service": {
+        "types": "./build/service.d.ts",
+        "default": "./build/service.js"
+      },
+      "./graph": {
+        "types": "./build/graph.d.ts",
+        "default": "./build/graph.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
+  "sideEffects": false,
+  "description": "The runner of a workflow document: the order of the jobs, a grant check at each effect, a record of each run, and a resume that replays its record.",
+  "dependencies": {
+    "@mark1russell7/algebra": "^0.9.18",
+    "@mark1russell7/coeval": "workspace:*",
+    "@mark1russell7/optional": "^1.7.0",
+    "@mark1russell7/otel-ts": "^0.19.0",
+    "@mark1russell7/rigor-generators": "^0.2.10",
+    "@mark1russell7/service": "^0.15.1",
+    "@mark1russell7/workflow": "workspace:*",
+    "@opentelemetry/api": "^1.10.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mark1russell7/coeval.git",
+    "directory": "packages/workflow-runner"
+  }
+}

@@ -1,3 +1,4 @@
+import { type Random as Draws, coveringArray, deriveSeed, random as drawsOf } from "@mark1russell7/rigor-generators";
 import { type Envelope, type Json, type Key, type TypeRef, docEquals, isEnvelope, isKey, isRecord, typeName } from "./doc.ts";
 import {
   type Cap,
@@ -16,7 +17,7 @@ import {
   resolve,
   valueOfThing,
 } from "./deref.ts";
-import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
+import { type EvalError, type Result, describe, fail, isFailure, ok, placed, thrown } from "./errors.ts";
 import {
   type AllOptions,
   type Code,
@@ -39,6 +40,9 @@ import {
   type Runtime,
   type Steps,
   capKeys,
+  capText,
+  grantsOf,
+  handledPart,
   intersectCaps,
   makeContext,
   permits,
@@ -48,6 +52,7 @@ import { type PartSlot, type Split, ScopeLayer, pathMatches, splitParts } from "
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
 import { STD_EVALUATORS } from "./stdlib.ts";
 import { sameValue } from "./agree.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
 import { type FormulaProfile, type ProfileReader, declaredTruthOf, profileReaderOf, signaturesOf } from "./formula.ts";
 import { type ValueType, falseCovers, member, membersOf, typeIssues, typeText } from "./types.ts";
 import { type Random, random } from "./generate.ts";
@@ -86,8 +91,10 @@ import { type Kind, type LazyRule, type Shape, type World, type WorldEntry, effe
  * - `hops`: each `visit` of a walker tells a step that the walk followed. Without `visit`, the walk stays the same (D137).
  * - `has`: the function `has` of the code of a `deref` gives a truth, and `true` for each key that the code answers (D137).
  * - `typed`: a walker keeps its type rule, an operation its signatures and an extension its entry in `extTypes` (D137).
+ * - `samples`: the check `typed` has at least one member of each parameter of each signature. Without a member, the check
+ *   of that signature proves nothing (D311).
  */
-export type Obligation = "C1" | "C2" | "C3" | "C4" | "C5" | "C6" | "C7" | "C8" | "local" | "agree" | "parallel" | "truth" | "cover" | "result" | "ladder" | "hops" | "has" | "typed";
+export type Obligation = "C1" | "C2" | "C3" | "C4" | "C5" | "C6" | "C7" | "C8" | "local" | "agree" | "parallel" | "truth" | "cover" | "result" | "ladder" | "hops" | "has" | "typed" | "samples";
 
 /** The probe of a finding: the document, the result of each probe part, the capabilities and the handler. */
 export interface ConformProbe {
@@ -157,7 +164,10 @@ export interface ConformOptions {
   readonly caps?: readonly Cap[];
   /** The names of the context of each probe. */
   readonly names?: Readonly<Record<string, unknown>>;
-  /** The seed of the random results and of the orders of `all`. The same seed gives the same probes. The default is 1. */
+  /**
+   * The seed of the random results, of the orders of `all` and of the arguments of a signature. The same seed gives the
+   * same probes. The default is 1.
+   */
   readonly seed?: number;
   /** The count of probes with random results for each probe document. The default is 12. */
   readonly runs?: number;
@@ -174,7 +184,7 @@ export interface ConformOptions {
 }
 
 /** The order of the obligations in the list of findings. */
-const ORDER: readonly Obligation[] = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "local", "agree", "parallel", "truth", "cover", "result", "ladder", "hops", "has", "typed"];
+const ORDER: readonly Obligation[] = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "local", "agree", "parallel", "truth", "cover", "result", "ladder", "hops", "has", "typed", "samples"];
 
 /** A function in the results of the probe parts. It gives the count of its arguments. */
 const PROBE_FN = (...args: readonly unknown[]): number => args.length;
@@ -239,6 +249,9 @@ const PLACE: readonly Key[] = [];
 /** No capabilities: the context of half of the probes. */
 const NO_CAPS: readonly Cap[] = [];
 
+/** A capability that no probe needs. The check C4 adds it to the context of a probe that has no capabilities (D311). */
+const OTHER_CAP: Cap = "conform.other";
+
 /** The code under test, in one of its four forms. */
 type Under =
   | { readonly form: "eval"; readonly fn: EvalFn }
@@ -289,6 +302,9 @@ interface Call {
 
 /** One effect that the code caused. */
 interface Caused {
+  /** The keys of the kind. A key can hold a dot (CAP.KEYS). */
+  readonly keys: readonly string[];
+  /** The text of the kind for a reason. It differs for each two kinds, thus a comparison of two shots reads it. */
   readonly kind: string;
   readonly payload: unknown;
   readonly context: Context;
@@ -447,15 +463,15 @@ class Shot implements Runtime {
   }
 
   effect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Result {
-    const text = capKeys(kind).join(".");
-    this.caused.push({ kind: text, payload, context: ctx });
+    const text = capText(kind);
+    this.caused.push({ keys: capKeys(kind), kind: text, payload, context: ctx });
     if (this.running) return fail("#CALC!", `The effect ${text} needs a runner: in a run, the host does each effect.`, { place });
     return this.answer(ctx, kind, payload, place);
   }
 
   *runEffect(ctx: Context, kind: Cap, payload: unknown, place: readonly Key[]): Steps {
-    const text = capKeys(kind).join(".");
-    this.caused.push({ kind: text, payload, context: ctx });
+    const text = capText(kind);
+    this.caused.push({ keys: capKeys(kind), kind: text, payload, context: ctx });
     if (!this.runner) this.problems.push(`The code of an evaluator starts the steps of the effect ${text}. Only a runner waits.`);
     const answered = this.answer(ctx, kind, payload, place);
     if (!answered.ok || !this.running) return answered;
@@ -469,17 +485,17 @@ class Shot implements Runtime {
     // The kernel keeps the capabilities that both the context and the document permit (H-GRANT, CAP.MEET).
     const caps = intersectCaps(ctx.caps, this.context.caps);
     const allowed = this.machine.permits === undefined ? permits(caps, keys) : this.machine.permits(caps, keys, { ...ctx, caps });
-    if (!allowed) return fail("#CAP!", `The context has no capability for the effect ${keys.join(".")}.`, { place });
+    if (!allowed) return fail("#CAP!", `The context has no capability for the effect ${capText(kind)}.`, { place });
     if (this.perform === undefined) return ok(payload);
     const effect: Effect = { index: this.caused.length - 1, kind: keys.join("."), path: keys, payload, node: -1, at: 0, place, context: { ...ctx, caps } };
     let answer: unknown;
     try {
       answer = this.perform(effect);
+      if (!isThenable(answer)) return ok(answer);
     } catch (error) {
       return placed(thrown(error, `the mock of the effect ${effect.kind}`), place);
     }
-    if (!(answer instanceof Promise)) return ok(answer);
-    void answer.catch(() => undefined);
+    unread(answer);
     return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
   }
 
@@ -490,7 +506,7 @@ class Shot implements Runtime {
   *all(list: readonly (() => Steps)[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
     if (!this.runner) this.problems.push("The code of an evaluator starts the steps of all. Only a runner waits.");
     const results: Result[] = new Array<Result>(list.length);
-    const limit = Math.max(1, options.concurrency ?? list.length);
+    const limit = limitOf(options.concurrency, list.length);
     const failFast = options.failFast === true;
     interface Active {
       readonly index: number;
@@ -812,7 +828,7 @@ function drive(shot: Shot, steps: Steps): Result {
           ? "The runner yields a promise that no part and no effect gave. A runner passes on only the waits of its parts and its effects."
           : `The runner yields the wait of ${wait.what} two times.`,
       );
-      if (step.value instanceof Promise) void step.value.catch(() => undefined);
+      if (isThenable(step.value)) unread(step.value);
       try {
         steps.return(STOPPED);
       } catch {
@@ -865,9 +881,11 @@ function instanceOf(env: Env, under: Under, doc: Envelope, split: SplitOk, sampl
       };
     }
     const fn = under.fn;
+    const found = lookupKind(env.machine.world, sample.typePath);
+    const grants = split.parts.map((slot) => grantsOf(found.ok ? found.kind.caps : undefined, slot.path, doc.value));
     return (shot) => {
       const ctx = shot.context;
-      const parts: RunPart[] = split.parts.map((slot, index) => ({ ...handleOf(slot), evaluate: (given?: Context) => shot.steps(index, "evaluate", given ?? ctx), handled: () => shot.steps(index, "evaluate", ctx) }));
+      const parts: RunPart[] = split.parts.map((slot, index) => ({ ...handleOf(slot), evaluate: (given?: Context) => shot.steps(index, "evaluate", given ?? ctx), ...handledPart(grants[index], () => shot.steps(index, "evaluate", ctx)) }));
       const input: RunInput = {
         ...base,
         value: fill(parts),
@@ -957,7 +975,7 @@ function resultText(result: Result): string {
 }
 
 function capsText(caps: readonly Cap[]): string {
-  return caps.length === 0 ? "no capabilities" : `the capabilities ${caps.map((cap) => capKeys(cap).join(".")).join(", ")}`;
+  return caps.length === 0 ? "no capabilities" : `the capabilities ${caps.map(capText).join(", ")}`;
 }
 
 /** This function tells if two results agree, as in `agree`: the same value, or errors with the same code and place. */
@@ -1026,14 +1044,9 @@ function differsByOrder(a: Shot, b: Shot, equal: Env["equal"]): string | undefin
   return `The effects differ: [${effects(a)}] and [${effects(b)}].`;
 }
 
-/**
- * This function gives the seed of the orders of a probe document (FNV-1a of its JSON). No time goes into it (D128).
- * The home of a hash for seeds is `@mark1russell7/rigor-generators`. This copy stays here because core has no dependencies.
- */
+/** This function gives the seed of the orders of a probe document, from its JSON and the option `seed`. No time goes into it (D128). */
 function orderSeed(doc: Envelope, seed: number): number {
-  let hash = (2166136261 ^ seed) >>> 0;
-  for (const unit of JSON.stringify(doc)) hash = Math.imul(hash ^ (unit.codePointAt(0) as number), 16777619) >>> 0;
-  return hash;
+  return deriveSeed(seed, JSON.stringify(doc));
 }
 
 /** This function gives the probe of a finding. */
@@ -1047,10 +1060,6 @@ function probeOf(sample: Sample, scenario: Scenario, doc: Envelope = sample.doc)
 /** This function keeps the first finding of each obligation. */
 function report(env: BaseEnv, obligation: Obligation, reason: string, probe: () => ConformProbe): void {
   if (!env.found.has(obligation)) env.found.set(obligation, { obligation, reason, probe: probe() });
-}
-
-function thenable(value: unknown): boolean {
-  return (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { readonly then?: unknown }).then === "function";
 }
 
 /** This function checks the record of one shot: the capabilities, the effects, the eager parts, the waits and the names. */
@@ -1072,7 +1081,7 @@ function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scena
   if (contract.declares) {
     // C2: only the declared effects of the verb (VERB.EFFECTS).
     for (const effect of shot.caused) {
-      if (!permits(contract.declared, effect.kind)) {
+      if (!permits(contract.declared, effect.keys)) {
         report(env, "C2", `The code causes the effect ${effect.kind}, and the contract of ${sample.type} declares ${contract.declared.length === 0 ? "no effects" : capsText(contract.declared)}${env.verb === "eval" ? "" : ` for the verb ${env.verb}`}.`, probe);
       }
     }
@@ -1091,7 +1100,7 @@ function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scena
   }
   // C6: only a runner waits, and it passes each wait through.
   for (const problem of shot.problems) report(env, "C6", problem, probe);
-  if (!env.runner && shot.result.ok && thenable(shot.result.value)) {
+  if (!env.runner && shot.result.ok && isThenable(shot.result.value)) {
     report(env, "C6", "The code of an evaluator gives a promise. Only a runner waits, with the steps of its parts and its effects.", probe);
   }
   // C7: the names of each part are the names of the scope rules.
@@ -1115,10 +1124,12 @@ function checkShot(env: Env, sample: Sample, contract: Contract, scenario: Scena
 }
 
 /**
- * This function gives a context with other values in each name and root that no resolution read (C4). The world and the
- * capabilities stay. A value that the code resolves keeps its value, because the list of reads holds that read.
+ * This function gives a context with another value in each name and each root that no resolution read (C4). A value that
+ * the code resolves keeps its value, because the list of reads holds that read. The capabilities are not a root of a
+ * path, thus they always change (D311). A context with capabilities gets none. A context without them gets the
+ * capabilities of the other probes, and one that no probe needs.
  */
-function variedContext(ctx: Context, asked: readonly Asked[]): Context {
+function variedContext(machine: Machine, ctx: Context, asked: readonly Asked[], caps: readonly Cap[]): Context {
   const read = new Set<string>();
   for (const { path } of asked) {
     const root = path[0];
@@ -1126,7 +1137,9 @@ function variedContext(ctx: Context, asked: readonly Asked[]): Context {
   }
   const names: Record<string, unknown> = {};
   for (const key of Object.keys(ctx.names)) setField(names, key, read.has("names") || read.has(`names.${key}`) ? ctx.names[key] : { other: key });
-  return { ...ctx, names, self: read.has("self") ? ctx.self : { other: "self" }, event: read.has("event") ? ctx.event : { other: "event" } };
+  const other = (root: "self" | "world" | "event"): Thing => (read.has(root) ? ctx[root] : { other: root });
+  // The new list of capabilities needs a new grant, thus the varied context is a root context too.
+  return rootContext(machine, { ...ctx, names, self: other("self"), world: other("world"), event: other("event"), caps: ctx.caps.length > 0 ? NO_CAPS : [...caps, OTHER_CAP] });
 }
 
 /** This function examines one probe document with each check. */
@@ -1175,10 +1188,10 @@ function examine(env: Env, sample: Sample, contract: Contract): void {
     if (contract.pure) {
       scenarios.forEach((scenario, index) => {
         const before = first[index] as Shot;
-        const varied = shoot(env, code, sample, scenario, { context: variedContext(before.context, before.asked), replay: before.asked });
+        const varied = shoot(env, code, sample, scenario, { context: variedContext(env.machine, before.context, before.asked, contract.caps), replay: before.asked });
         const why = differs(before, varied, env.equal);
         if (why !== undefined) {
-          report(env, "C4", `The kind ${sample.type} is pure, and the code reads the context outside resolve. Other values in the roots, with the same answers of resolve, change the record. ${why}`, () => probeOf(sample, scenario));
+          report(env, "C4", `The kind ${sample.type} is pure, and the code reads the context outside resolve. Other values in the roots and other capabilities, with the same answers of resolve, change the record. ${why}`, () => probeOf(sample, scenario));
         }
       });
     }
@@ -1288,7 +1301,7 @@ type StepCode = { readonly verb: "step"; readonly code: Walker } | { readonly ve
 /** The keys of each probe of the code of a `deref`. The keys of a record value come after them. */
 const STEP_KEYS: readonly Key[] = ["a", "x", "length", 0, "missing"];
 
-/** The most lists of arguments that one signature gets. */
+/** The most lists of arguments that one signature gets, when no parameter has more members and no pair of members needs more. */
 const MAX_ARGUMENTS = 64;
 
 /** One step of a walk through the input: the key, and what the input gave. */
@@ -1350,7 +1363,7 @@ function attempt<T>(call: () => T, who: string): { readonly result: Result<T>; r
   try {
     return { result: ok(call()), threw: undefined };
   } catch (error) {
-    return { result: thrown(error, who), threw: error instanceof Failure ? undefined : describe(error) };
+    return { result: thrown(error, who), threw: isFailure(error) ? undefined : describe(error) };
   }
 }
 
@@ -1495,8 +1508,8 @@ function examineWalker(env: BaseEnv, walker: Walker, gate: Gate, things: readonl
   compare((trial) => walkOnce(env, walker, gate, trial.input, false), "hops", (why) => `The walker ${env.name} walks in another way without visit, and a resolution without hops gives no visit. ${why}`);
   // C4: the marks of a contract describe the walker of a step document too (FACTS.VERB).
   if (!contract.pure) return;
-  const varied = (trial: Trial): Walked => walkOnce(env, walker, gate, { ...trial.input, context: stepContext(env.machine, variedContext(trial.input.context, [])) }, true);
-  compare(varied, "C4", (why) => `The kind ${sample.type} is pure, and the walker ${env.name} reads the context. Other values in the roots change the walk. ${why}`);
+  const varied = (trial: Trial): Walked => walkOnce(env, walker, gate, { ...trial.input, context: stepContext(env.machine, variedContext(env.machine, trial.input.context, [], contract.caps)) }, true);
+  compare(varied, "C4", (why) => `The kind ${sample.type} is pure, and the walker ${env.name} reads the context. Other values in the roots and other capabilities change the walk. ${why}`);
 }
 
 /** This function examines the code of a `deref` on one document, for each key. */
@@ -1526,21 +1539,30 @@ function examineDeref(env: BaseEnv, code: DerefCode, sample: Sample, contract: C
   }
 }
 
-/** This function gives the argument lists of a signature: the members of each parameter, and one more argument for a rest parameter. */
-function argumentsOf(types: readonly ValueType[], domains: Machine["domains"], palette: readonly unknown[]): readonly (readonly unknown[])[] {
-  const lists = types.map((type) => membersOf(type, domains, palette));
-  const count = Math.min(
-    MAX_ARGUMENTS,
-    lists.reduce((product, list) => product * list.length, 1),
-  );
-  return Array.from({ length: count }, (_unused, index) => {
-    let rest = index;
-    return lists.map((list) => {
-      const item = list[rest % list.length];
-      rest = Math.floor(rest / list.length);
-      return item;
+/**
+ * This function gives the argument lists of a signature, from the members of each parameter. Up to `MAX_ARGUMENTS`
+ * combinations, it gives each of them. Above that count, it gives a covering array and then random lists (D311). Each
+ * member of each parameter is in one list or more. Each pair of members is in one too, when a full table of the two
+ * longest lists of members fits in `MAX_ARGUMENTS`.
+ */
+function argumentsOf(lists: readonly (readonly unknown[])[], draws: Draws): readonly (readonly unknown[])[] {
+  const levels = lists.map((list) => list.length);
+  const total = levels.reduce((product, count) => product * count, 1);
+  if (total <= MAX_ARGUMENTS) {
+    return Array.from({ length: total }, (_unused, index) => {
+      let rest = index;
+      return lists.map((list) => {
+        const item = list[rest % list.length];
+        rest = Math.floor(rest / list.length);
+        return item;
+      });
     });
-  });
+  }
+  const [first = 1, second = 1] = [...levels].sort((a, b) => b - a);
+  // A row of strength 1 takes an open member of each parameter, thus more candidate rows gain nothing.
+  const rows = coveringArray(levels, draws, first * second <= MAX_ARGUMENTS ? { strength: 2 } : { strength: 1, candidates: 1 });
+  while (rows.length < MAX_ARGUMENTS) rows.push(levels.map((count) => draws.below(count)));
+  return rows.map((row) => row.map((at, index) => lists[index]?.[at]));
 }
 
 /** This function gives the names of the operations of a profile that its tables list. */
@@ -1570,11 +1592,19 @@ function checkSignatures(env: Env, profile: FormulaProfile, palette: readonly un
     return check?.(out, name) ?? ok(out);
   };
   for (const name of opNames(profile)) {
-    for (const sig of signaturesOf(profile, name)) {
+    for (const [index, sig] of signaturesOf(profile, name).entries()) {
       const types = [...sig.params, ...(sig.rest === undefined ? [] : [sig.rest])];
       // A bad type is a type issue of the check.
       if ([...types, sig.to].some((type) => typeIssues(type, domains).length > 0)) continue;
-      for (const args of argumentsOf(types, domains, palette)) {
+      const lists = types.map((type) => membersOf(type, domains, palette));
+      const empty = lists.findIndex((list) => list.length === 0);
+      if (empty >= 0) {
+        const which = empty < sig.params.length ? `the parameter ${empty}` : "the rest parameter";
+        const type = typeText(types[empty] as ValueType);
+        report(env, "samples", `The check has no member of the type ${type} for ${which} of the operation ${name}, thus it does not test the signature. Give a member in the option results, or in the list samples of a domain.`, () => opProbe(name, []));
+        continue;
+      }
+      for (const args of argumentsOf(lists, drawsOf(deriveSeed(env.seed, `${name} ${index}`)))) {
         // A throw and an error are the errors of the language (E-THROW). A signature describes only a value.
         const out = attempt(() => answer(name, args), `the operation ${name}`).result;
         const given = out.ok ? out.value : undefined;
@@ -1689,7 +1719,7 @@ function findingsOf(env: BaseEnv): readonly Finding[] {
  * The name can also select a walker or the code of a `deref` (D137). The checks of a walker are `result`, `local`,
  * `ladder`, `hops`, `typed` and `C4`. The checks of the code of a `deref` are `result`, `local` and `has`. The evaluators
  * `formula.op` and `formula.ext` also examine each operation and each extension that the tables of their profile list.
- * The checks `typed` and `result` test the functions of the profile directly.
+ * The checks `typed`, `samples` and `result` test the functions of the profile directly.
  *
  * @param machine - The machine with the code and the world of the kinds.
  * @param name - The name of the code. A runner wins over an evaluator of the same name, and each of them wins over a

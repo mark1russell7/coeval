@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type Json, type ValueType, agreeTypes, boundariesOf, context, evaluate, formulaMachine, member, prepare, random, run, typeCheck } from "./index.ts";
+import { seedAt } from "./corpus.test-support.ts";
 
 const LIT = { declaredType: "lit" } as const;
 const op = (name: string, ...value: Json[]): Json => ({ type: ["ops", name], value });
@@ -72,7 +73,7 @@ describe("the guards at the boundaries of types", () => {
   });
 
   it("[PLAN.GUARD] makes the rule of agreement hold for a context that does not obey its root types", () => {
-    const rng = random(23);
+    const rng = random(seedAt(23));
     const leaf = (): Json => [null, true, 1, "a", [], [1], { x: 1 }, { x: "a" }][rng.int(8)] as Json;
     const count = (depth: number): Json => {
       if (depth === 0) return rng.next() < 0.7 ? ref("self", "x") : 1;

@@ -91,13 +91,28 @@ function own<T>(table: Readonly<Record<string, T>> | undefined, key: string): T 
   return table !== undefined && Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
-/** This function gives a copy of a JSON value without the fields whose value is `undefined`, as JSON writes it. */
+/**
+ * This function gives a copy of a JSON value without the fields whose value is `undefined`, as JSON writes it. A copy
+ * goes into its place empty, and its items come later. Thus no depth uses the stack, and a cycle stays a cycle.
+ */
 function defined(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(defined);
-  if (!isRecord(value)) return value;
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(value)) if (value[key] !== undefined) setOwn(out, key, defined(value[key]));
-  return out;
+  const copies = new Map<object, unknown>();
+  const open: (() => void)[] = [];
+  const copy = (item: unknown): unknown => {
+    if (!Array.isArray(item) && !isRecord(item)) return item;
+    const known = copies.get(item);
+    if (known !== undefined) return known;
+    const out: unknown[] | Record<string, unknown> = Array.isArray(item) ? [] : {};
+    copies.set(item, out);
+    open.push(() => {
+      if (Array.isArray(item)) for (const one of item) (out as unknown[]).push(copy(one));
+      else for (const key of Object.keys(item)) if (item[key] !== undefined) setOwn(out as Record<string, unknown>, key, copy(item[key]));
+    });
+    return out;
+  };
+  const root = copy(value);
+  for (let fill = open.pop(); fill !== undefined; fill = open.pop()) fill();
+  return root;
 }
 
 /** Two values are the same when they are equal by `docEquals`. A function and a host value are equal only to themselves. */
@@ -109,21 +124,43 @@ function same(a: unknown, b: unknown): boolean {
  * Two domains are the same when they are one object. They are also the same when they have the same test `is`,
  * parents, summary, steps, codec, list of values, samples and covers. Thus two languages that give one test under one name give one
  * domain. Two codecs are the same when they have the same functions `encode` and `decode` (D80).
+ *
+ * Two domains with a content id are the same when they have one id and the same parents, steps and covers. Only those
+ * three fields change in an extension (`extendDomain`), and the id covers each other field (TYPE.CONTENT-ID).
  */
 function sameDomain(a: Domain, b: Domain): boolean {
   if (a === b) return true;
+  const ids = idsOf(a, b);
+  if (ids !== undefined && ids[0] !== ids[1]) return false;
+  const one = ids !== undefined;
   // The type names each field of Domain, thus a new field fails the check of types until the merge compares it (K180).
   const fields: { readonly [K in keyof Domain]-?: boolean } = {
-    is: a.is === b.is,
+    // Two ids that are not equal gave their answer before this record.
+    id: true,
+    is: one || a.is === b.is,
     under: same(a.under ?? [], b.under ?? []),
-    summary: a.summary === b.summary,
+    summary: one || a.summary === b.summary,
     steps: same(a.steps ?? {}, b.steps ?? {}),
-    codec: same(a.codec ?? null, b.codec ?? null),
-    values: same(a.values ?? null, b.values ?? null),
-    samples: same(a.samples ?? null, b.samples ?? null),
+    codec: one || same(a.codec ?? null, b.codec ?? null),
+    values: one || same(a.values ?? null, b.values ?? null),
+    samples: one || same(a.samples ?? null, b.samples ?? null),
     covers: same(a.covers ?? [], b.covers ?? []),
   };
   return Object.values(fields).every(Boolean);
+}
+
+/** This function gives the content ids of two domains, or `undefined` when one of them has no id. */
+function idsOf(a: Domain, b: Domain): readonly [string, string] | undefined {
+  const isId = (id: unknown): id is string => typeof id === "string" && id !== "";
+  return isId(a.id) && isId(b.id) ? [a.id, b.id] : undefined;
+}
+
+/** This function gives the reason of a conflict of two domains. Two content ids are in it (TYPE.CONTENT-ID). */
+function domainClash(a: Domain, b: Domain): string {
+  const ids = idsOf(a, b);
+  if (ids === undefined) return "Two parts give two different domains for this base type.";
+  if (ids[0] === ids[1]) return `Two parts extend the domain with the content id ${ids[0]} in two different ways.`;
+  return `Two parts give two different domains for this base type, with the content ids ${ids[0]} and ${ids[1]}.`;
 }
 
 /** What `extendDomain` adds to a domain: more parents, the types of more steps, and more covers. */
@@ -170,6 +207,8 @@ export function extendDomain(name: string, more: DomainExtension): (prev: Machin
     // The type names each field of Domain, thus a new field fails the check of types until the copy reads it (K180).
     const fields: { readonly [K in keyof Domain]-?: Domain[K] | undefined } = {
       is: found.is,
+      // An extension does not change the fields that the id covers (TYPE.CONTENT-ID).
+      id: found.id,
       under: under.length === 0 ? undefined : under,
       summary: found.summary,
       steps: Object.keys(steps).length === 0 ? undefined : steps,
@@ -240,7 +279,7 @@ function mergeLeaf<T>(
   part: number,
   replaces: ReadonlySet<string>,
   equal: (a: T, b: T) => boolean,
-  reason: string,
+  reason: string | ((a: T, b: T) => string),
 ): void {
   if (later === undefined) return;
   const earlier = own(table, key);
@@ -251,7 +290,7 @@ function mergeLeaf<T>(
     setOwn(table, key, later);
     m.replace(path, part);
   } else if (!equal(earlier, later)) {
-    m.clash(path, part, reason);
+    m.clash(path, part, typeof reason === "string" ? reason : reason(earlier, later));
   }
 }
 
@@ -610,7 +649,7 @@ export function mergeMachines(...parts: readonly (MachinePart | ((prev: Machine)
     }
     if (part.domains !== undefined) {
       const domains = (draft.domains ??= {});
-      for (const name of Object.keys(part.domains)) mergeLeaf(m, domains, name, part.domains[name], ["domains", name], index, replaces, sameDomain, "Two parts give two different domains for this base type.");
+      for (const name of Object.keys(part.domains)) mergeLeaf(m, domains, name, part.domains[name], ["domains", name], index, replaces, sameDomain, domainClash);
     }
     if (part.known !== undefined && !draft.hooks.some((hook) => hook.known === part.known)) draft.hooks.push({ part: index, known: part.known });
     if (part.facts !== undefined && !draft.factHooks.some((hook) => hook.facts === part.facts)) draft.factHooks.push({ part: index, facts: part.facts });

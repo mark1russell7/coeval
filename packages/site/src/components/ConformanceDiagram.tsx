@@ -2,6 +2,8 @@ import { useMemo, useState, type CSSProperties, type KeyboardEvent } from "react
 import type { Obligation } from "@mark1russell7/coeval";
 import { resultText } from "../lib/effects.ts";
 import { BREAKS, KIND, START_CONTRACT, codeLines, dutiesOf, examine, labelY, probeText, type BreakId, type Contract, type DutyRead, type DutyState } from "../lib/conformance.ts";
+import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 const WIDTH = 372;
 const HEIGHT = 300;
@@ -22,9 +24,9 @@ const STATE_TEXT: Readonly<Record<DutyState, string>> = {
 /** The look of a lamp: the color, the fill and the line of its ring. Each state has its own line, not only a color. */
 function lampStyle(state: DutyState): { stroke: string; fill: string; dash?: string; width: number } {
   if (state === "found" || state === "missed") return { stroke: "var(--ce-stop)", fill: "var(--ce-stop-wash)", width: 3 };
-  if (state === "hidden") return { stroke: "var(--ce-move)", fill: "var(--color-surface)", dash: "2 4", width: 2.5 };
-  if (state === "permitted") return { stroke: "var(--ce-answer)", fill: "var(--color-surface)", dash: "6 4", width: 2 };
-  return { stroke: "var(--ce-answer)", fill: "var(--ce-answer-wash)", width: 2 };
+  if (state === "hidden") return { stroke: "var(--color-ink-muted)", fill: "var(--color-surface)", dash: "2 4", width: 2.5 };
+  if (state === "permitted") return { stroke: "var(--color-ink-secondary)", fill: "var(--color-surface)", dash: "6 4", width: 2 };
+  return { stroke: "var(--color-ink-secondary)", fill: "var(--color-surface-sunken)", width: 2 };
 }
 
 /** The place of the lamp of a duty on the ring, from the top in the order of the duties. */
@@ -74,11 +76,11 @@ function Ring({ reads, breaks, selected, onSelect }: { readonly reads: readonly 
             onClick={choose}
             onKeyDown={onKey}
           >
-            {selected === read.duty && <circle cx={at.x} cy={at.y} r={LAMP + 6} style={{ fill: "none", stroke: "var(--color-ink)" }} strokeWidth="1.5" />}
+            {selected === read.duty && <circle cx={at.x} cy={at.y} r={LAMP + 6} style={{ fill: "none", stroke: "var(--ce-selected)" }} strokeWidth="2" strokeDasharray="5 3" />}
             <circle cx={at.x} cy={at.y} r={LAMP} style={{ fill: look.fill, stroke: look.stroke }} strokeWidth={look.width} strokeDasharray={look.dash} />
-            <text x={at.x} y={at.y + 5} textAnchor="middle" fontSize="13" fontWeight="700" style={{ fontFamily: "var(--font-mono)", fill: read.state === "found" ? "var(--ce-stop)" : undefined }}>
-              {read.duty === "local" ? "loc" : read.duty}
-            </text>
+            <text x={at.x} y={at.y + 5} textAnchor="middle" fontSize={read.duty === "local" ? "12" : "13"} letterSpacing={read.duty === "local" ? "-0.8" : undefined} fontWeight="700" style={{ fontFamily: "var(--font-mono)", fill: read.state === "found" ? "var(--ce-stop)" : undefined }}>
+              {read.duty}
+            </text>{" "}
             <text x={at.x} y={labelY(at, { x: CX, y: CY }, LAMP)} textAnchor="middle" fontSize="12" style={{ fill: "var(--color-ink-secondary)" }}>
               {item.short}
             </text>
@@ -89,13 +91,13 @@ function Ring({ reads, breaks, selected, onSelect }: { readonly reads: readonly 
   );
 }
 
-/** The look of the code. A line that is too long scrolls, and the class `scroll-cue` shows that more code is at the edge. */
-const CODE_STYLE = { margin: 0, padding: "var(--space-3)", overflowX: "auto", fontSize: "0.78rem", lineHeight: 1.6, background: "var(--color-surface-sunken)", borderRadius: "var(--radius)", "--scroll-cue-bg": "var(--color-surface-sunken)" } as CSSProperties;
+/** The look of the code. A line that is too long scrolls, and a mark shows that more code is at the edge. */
+const CODE_STYLE = { margin: 0, padding: "var(--space-3)", fontSize: "0.78rem", lineHeight: 1.6, background: "var(--color-surface-sunken)", borderRadius: "var(--radius)", "--scroll-cue-bg": "var(--color-surface-sunken)" } as CSSProperties;
 
 /** The code of the evaluator. Each line that a break changes has a mark and the name of its duty. */
 function Code({ breaks }: { readonly breaks: ReadonlySet<BreakId> }) {
   return (
-    <pre className="ce-mono scroll-cue" aria-label="The code of the evaluator" tabIndex={0} style={CODE_STYLE}>
+    <pre className="ce-mono scroll-cue" role="region" aria-label="The code of the evaluator" tabIndex={0} style={{ ...CODE_STYLE, overflowX: "auto" }}>
       {codeLines(breaks).map((line, index) => (
         <div key={index} style={line.broken === undefined ? undefined : { borderLeft: "3px solid var(--ce-stop)", marginLeft: "-0.75rem", paddingLeft: "calc(0.75rem - 3px)", background: "var(--ce-stop-wash)" }}>
           {line.text}
@@ -123,7 +125,7 @@ function Detail({ read }: { readonly read: DutyRead }) {
           <span>
             <strong>conforms:</strong> {finding.reason}
           </span>
-          <div className="ce-scroll scroll-cue">
+          <ScrollBox label="The probe of the finding">
             <table className="ce-matrix">
               <caption style={{ textAlign: "left", paddingBottom: "var(--space-1)" }}>The probe of the finding</caption>
               <tbody>
@@ -143,7 +145,7 @@ function Detail({ read }: { readonly read: DutyRead }) {
                 </tr>
               </tbody>
             </table>
-          </div>
+          </ScrollBox>
         </>
       )}
     </div>
@@ -151,7 +153,7 @@ function Detail({ read }: { readonly read: DutyRead }) {
 }
 
 /** This component lets the reader break an evaluator, and it shows each duty that `conforms` of the core finds broken. */
-export default function ConformanceDiagram() {
+function ConformanceDiagram() {
   const [breaks, setBreaks] = useState<ReadonlySet<BreakId>>(() => new Set<BreakId>(["widen"]));
   const [contract, setContract] = useState<Contract>(START_CONTRACT);
   const [chosen, setChosen] = useState<Obligation | undefined>(undefined);
@@ -220,8 +222,10 @@ export default function ConformanceDiagram() {
 
       <figcaption className="ce-caption">
         <span style={{ display: "block", marginBottom: "var(--space-2)" }}>Each check box changes one line of the code. A dashed spoke is a break that is on.</span>
-        Select a ring to show its finding and its probe. A <strong>thick red ring</strong> is a duty that <code>conforms</code> found broken. A <strong>solid blue ring</strong> is a kept duty. A <strong>dashed blue ring</strong> is a break that the contract permits. A <strong>dotted gray ring</strong> is a break that another break hides.
+        Select a ring to show its finding and its probe. A <strong>thick red ring</strong> is a duty that <code>conforms</code> found broken. A <strong>solid ring</strong> is a kept duty. A <strong>dashed ring</strong> is a break that the contract permits. A <strong>dotted ring</strong> is a break that another break hides. A dashed outline around a ring is your selection.
       </figcaption>
     </figure>
   );
 }
+
+export default island(ConformanceDiagram);

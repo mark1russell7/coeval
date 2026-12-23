@@ -4,9 +4,10 @@ import { type EvalError, type Result, describe, isStackOverflow, thrown } from "
 import { type CheckOptions, typeCheck } from "./static.ts";
 import { isPrecise, member, typeText } from "./types.ts";
 import { boundariesOf } from "./typing.ts";
-import { type Effect, type Machine, type Perform, type Read, type TraceNode, JOURNAL, evaluate, makeContext, prepare, run, sharedCopy } from "./evaluate.ts";
+import { type Effect, type Machine, type Perform, type Read, type TraceNode, JOURNAL, capText, evaluate, makeContext, prepare, run, sharedCopy } from "./evaluate.ts";
 import { type FormulaProfile, Held, isClosure } from "./formula.ts";
 import { type Definitions, reference, referenceRun } from "./reference.ts";
+import { jsRegions } from "./regions.ts";
 import { stepper } from "./stepper.ts";
 import { type ReplaySettle, recorder, relay, replayer } from "./replay.ts";
 
@@ -20,9 +21,13 @@ import { type ReplaySettle, recorder, relay, replayer } from "./replay.ts";
  *   it has folds when the option `observe` stops the folds of the plan.
  * - `fixed`: a plan that declares each name of plain data fixed (PLAN.FIXED). It evaluates with a frozen copy of
  *   each such name, and then with the context of `agree`. `agreeRun` does not have this tier.
+ * - `regions`: a plan with the regions of generated JavaScript of `jsRegions` (PLAN.REGION).
+ * - `each`: the list evaluation of the same plan, `evaluateEach`, with the root `self` of the context as its positions
+ *   (PLAN.EACH-AGREES). Without a mock and without the option `observe`, the list has the position two times, thus the
+ *   two positions can share one runtime. `agreeRun` does not have this tier.
  * - `other`: the second tier of a language, from the option `other`.
  */
-export type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "stepper" | "other";
+export type Tier = "reference" | "traced" | "again" | "folds" | "fixed" | "regions" | "each" | "stepper" | "other";
 
 /** What a second tier gives: its result, and its effects when it records them. */
 export interface TierResult {
@@ -51,8 +56,7 @@ export interface AgreeOptions {
   /** The definitional code of the compiled evaluators of the machine, for the reference. */
   readonly definitions?: Definitions;
   /**
-   * The tiers to compare with the plan. The default is the reference, the traced evaluation, a second evaluation, the
-   * plan with the other choice of folds and the plan with fixed names. The tier `stepper` is not a default.
+   * The tiers to compare with the plan. The default is each tier other than `stepper`.
    */
   readonly tiers?: readonly Exclude<Tier, "other">[];
   /** The profile of the formula kit, for the tier `stepper`. */
@@ -82,6 +86,12 @@ export interface AgreeOptions {
   /** `true`: two errors must also have the same reason, and each error must have a place. */
   readonly strict?: boolean;
   /**
+   * `true`: each tier must compare (AGREE.COMPLETE). A tier that compares nothing is then a disagreement. This occurs
+   * when the plan or the tier fills the stack of the host. It also occurs when `agreeRun` does not have a tier of the
+   * option `tiers`. The default is `false`, and the outcome then lists such tiers in `waived` and `skipped`.
+   */
+  readonly complete?: boolean;
+  /**
    * This function gives what the host saw since its last call, for example the calls of an operation. `agree` uses
    * it before the plan and after each tier, and compares the results. Thus a tier that evaluates a part that the plan
    * does not evaluate fails. A fold moves the calls of a part to the compilation, thus with this option the plan has
@@ -93,11 +103,24 @@ export interface AgreeOptions {
 }
 
 /** The tiers that `agree` compares when its options name none. */
-const DEFAULT_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "fixed"]);
+const DEFAULT_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "fixed", "regions", "each"]);
+
+/** The tiers that `agreeRun` has. A run has no tier with fixed names (PLAN.FIXED) and no list of positions (PLAN.EACH), and the stepper does no runs. */
+const RUN_TIERS: readonly Exclude<Tier, "other">[] = /* @__PURE__ */ Object.freeze(["reference", "traced", "again", "folds", "regions"]);
+
+/** What each tier did (AGREE.COMPLETE). Each tier of the options is in one of the lists, in the order of the options. */
+export interface TierReport {
+  /** The tiers that gave the result of the plan. */
+  readonly compared: readonly Tier[];
+  /** The tiers that compared nothing, because the plan or the tier filled the stack of the host (VALUE.DEPTH). */
+  readonly waived: readonly Tier[];
+  /** The tiers that `agreeRun` does not have. It is empty in `agree`. */
+  readonly skipped: readonly Tier[];
+}
 
 /** The outcome of `agree`: the result of the plan, or the first tier that disagrees with it. */
 export type Agreement =
-  | {
+  | (TierReport & {
       readonly ok: true;
       readonly result: Result;
       readonly effects: readonly Effect[];
@@ -106,7 +129,7 @@ export type Agreement =
        * when no read compared, for example in `agree`.
        */
       readonly reads?: readonly Read[];
-    }
+    })
   | {
       readonly ok: false;
       readonly tier: Tier;
@@ -169,6 +192,8 @@ function errorDiffers(a: EvalError, b: EvalError, strict: boolean): string | und
   return undefined;
 }
 
+const NOTHING = "The plan or the tier fills the stack of the host, thus the tier compares nothing.";
+
 /** A host stack overflow is the one permitted difference (VALUE.DEPTH): the tiers use different numbers of frames. */
 function overflowed(result: Result): boolean {
   return !result.ok && result.error.code === "#DEPTH!" && isStackOverflow(result.error.cause);
@@ -190,7 +215,7 @@ function effectsDiffer(a: readonly Effect[], b: readonly Effect[], options: Agre
   for (let index = 0; index < a.length; index += 1) {
     const x = a[index] as Effect;
     const y = b[index] as Effect;
-    if (x.kind !== y.kind || !docEquals(x.place as readonly Key[], y.place as readonly Key[]) || !sameValue(x.payload, y.payload, options.equal)) {
+    if (capText(x.path) !== capText(y.path) || !docEquals(x.place as readonly Key[], y.place as readonly Key[]) || !sameValue(x.payload, y.payload, options.equal)) {
       return `The effect ${index} differs: ${x.kind} at [${x.place.join(", ")}] in the plan, and ${y.kind} at [${y.place.join(", ")}] in the tier.`;
     }
     if (x.address !== undefined && y.address !== undefined && x.address !== y.address) {
@@ -206,7 +231,8 @@ function effectsDiffer(a: readonly Effect[], b: readonly Effect[], options: Agre
  * This function compares the plan with the tier `fixed` (PLAN.FIXED). The tier declares each name of plain data fixed,
  * with a frozen copy of its value. It evaluates with these copies, thus the folds with fixed names give the result.
  * Then it evaluates with the context of `agree`, thus the code without the fold gives the result. A fold moves the
- * calls of the host to the compilation, thus only the result and the effects compare.
+ * calls of the host to the compilation, thus only the result and the effects compare. An answer without a reason tells
+ * that an evaluation compared nothing.
  */
 function fixedDiffers(
   machine: Machine,
@@ -216,19 +242,23 @@ function fixedDiffers(
   effects: readonly Effect[],
   given: { readonly declaredType?: string; readonly verb?: string; readonly perform?: Perform },
   options: AgreeOptions,
-): { readonly other: Result; readonly reason: string } | undefined {
+): { readonly other: Result; readonly reason?: string } | undefined {
   const { perform, ...declared } = given;
   const held = fixedContext(context);
   const plan = prepare(machine, doc, { ...declared, fixed: { names: held.fixed } });
+  let waived: { readonly other: Result } | undefined;
   for (const each of [held.context, context]) {
     const tierEffects: Effect[] = [];
     const other = plan.evaluate(each, { effects: tierEffects, ...(perform === undefined ? {} : { perform }) });
     options.observe?.();
-    if (overflowed(result) || overflowed(other)) continue;
+    if (overflowed(result) || overflowed(other)) {
+      waived = { other };
+      continue;
+    }
     const reason = resultDiffers(result, other, options) ?? effectsDiffer(effects, tierEffects, options);
     if (reason !== undefined) return { other, reason };
   }
-  return undefined;
+  return waived;
 }
 
 /**
@@ -257,7 +287,8 @@ function fixedContext(context: Context): { readonly context: Context; readonly f
  * This function evaluates a document with a plan and with other tiers, and compares the results (PLAN.AGREES). Two
  * results agree when they have the same value by `sameValue`, or errors with the same code, and the same place when
  * both have one. The effects must have the same kinds, places and payloads, in the same order. A language gives its
- * own tier with the option `other`. Each tier gets the mock of the option `perform` (AGREE.MOCK).
+ * own tier with the option `other`. Each tier gets the mock of the option `perform` (AGREE.MOCK). The outcome names the
+ * tiers that compared and the tiers that did not (AGREE.COMPLETE).
  *
  * @param machine - The world and the code of the evaluators.
  * @param doc - The document.
@@ -281,11 +312,24 @@ export function agree(machine: Machine, doc: unknown, context: Context = makeCon
   const result = plan.evaluate(context, { effects, ...mock });
   const saw = observe?.();
 
-  const differs = (other: Result, otherEffects: readonly Effect[] | undefined): string | undefined => {
-    if (overflowed(result) || overflowed(other)) return undefined;
-    const why = resultDiffers(result, other, options) ?? (otherEffects === undefined ? undefined : effectsDiffer(effects, otherEffects, options));
-    if (why !== undefined || observe === undefined) return why;
-    return sameValue(saw, observe(), options.equal) ? undefined : "The host saw other calls in the tier.";
+  const compared: Tier[] = [];
+  const waived: Tier[] = [];
+  /** This function keeps a tier that compared nothing. With the option `complete`, it gives a disagreement. */
+  const waive = (tier: Tier, other: Result): Agreement | undefined => {
+    waived.push(tier);
+    return options.complete === true ? { ok: false, tier, plan: result, other, reason: NOTHING } : undefined;
+  };
+  const compare = (tier: Tier, other: Result, otherEffects: readonly Effect[] | undefined, calls: boolean): Agreement | undefined => {
+    // Each tier takes its own calls from the host, also when nothing compares. Thus the next tier does not get them.
+    const sees = observe?.();
+    if (overflowed(result) || overflowed(other)) return waive(tier, other);
+    const why =
+      resultDiffers(result, other, options) ??
+      (otherEffects === undefined ? undefined : effectsDiffer(effects, otherEffects, options)) ??
+      (observe !== undefined && calls && !sameValue(saw, sees, options.equal) ? "The host saw other calls in the tier." : undefined);
+    if (why !== undefined) return { ok: false, tier, plan: result, other, reason: why };
+    compared.push(tier);
+    return undefined;
   };
 
   for (const tier of options.tiers ?? DEFAULT_TIERS) {
@@ -295,29 +339,39 @@ export function agree(machine: Machine, doc: unknown, context: Context = makeCon
       other = reference(machine, doc, context, { ...declared, ...mock, effects: otherEffects, ...(options.definitions === undefined ? {} : { definitions: options.definitions }) });
     } else if (tier === "stepper") {
       other = stepper(machine, doc, context, { ...declared, ...mock, effects: otherEffects, ...(options.profile === undefined ? {} : { profile: options.profile }), ...(options.definitions === undefined ? {} : { definitions: options.definitions }) });
+    } else if (tier === "regions") {
+      const regions = prepare(machine, doc, { ...declared, fold: folds, regions: jsRegions });
+      // The compilation can call the operations of a profile that is a function, and an evaluation does not.
+      observe?.();
+      other = regions.evaluate(context, { effects: otherEffects, ...mock });
     } else if (tier === "traced") {
       const traced = evaluate(machine, doc, context, { ...declared, ...mock });
       other = traced.result;
       otherEffects = [...traced.effects];
     } else if (tier === "fixed") {
       const why = fixedDiffers(machine, doc, context, result, effects, { ...declared, ...mock }, options);
-      if (why !== undefined) return { ok: false, tier, plan: result, other: why.other, reason: why.reason };
+      if (why?.reason !== undefined) return { ok: false, tier, plan: result, other: why.other, reason: why.reason };
+      if (why === undefined) compared.push(tier);
+      const refused = why === undefined ? undefined : waive(tier, why.other);
+      if (refused !== undefined) return refused;
       continue;
+    } else if (tier === "each" && observe === undefined && options.perform === undefined) {
+      // Two positions without lists can share one runtime. Thus this tier compares only the results.
+      const [first, second] = plan.evaluateEach([context.self, context.self], context) as readonly [Result, Result];
+      const each = [first, second].find((one) => overflowed(one) || resultDiffers(result, one, options) !== undefined) ?? second;
+      const outcome = compare(tier, each, undefined, false);
+      if (outcome !== undefined) return outcome;
+      continue;
+    } else if (tier === "each") {
+      other = plan.evaluateEach([context.self], context, { effects: otherEffects, ...mock })[0] as Result;
     } else if (tier === "folds") {
       other = prepare(machine, doc, { ...declared, fold: !folds }).evaluate(context, { effects: otherEffects, ...mock });
-      if (observe !== undefined) {
-        // The folds of this tier call the host when it compiles. Thus only the result and the effects compare.
-        observe();
-        if (overflowed(result) || overflowed(other)) continue;
-        const why = resultDiffers(result, other, options) ?? effectsDiffer(effects, otherEffects, options);
-        if (why !== undefined) return { ok: false, tier, plan: result, other, reason: why };
-        continue;
-      }
     } else {
       other = plan.evaluate(context, { effects: otherEffects, ...mock });
     }
-    const why = differs(other, otherEffects);
-    if (why !== undefined) return { ok: false, tier, plan: result, other, reason: why };
+    // The folds of the tier folds call the host when it compiles. Thus only the result and the effects compare.
+    const outcome = compare(tier, other, otherEffects, tier !== "folds");
+    if (outcome !== undefined) return outcome;
   }
 
   if (options.other !== undefined) {
@@ -328,10 +382,10 @@ export function agree(machine: Machine, doc: unknown, context: Context = makeCon
       given = thrown(error, "the tier");
     }
     const other = "result" in given ? given.result : given;
-    const why = differs(other, "result" in given ? given.effects : undefined);
-    if (why !== undefined) return { ok: false, tier: "other", plan: result, other, reason: why };
+    const outcome = compare("other", other, "result" in given ? given.effects : undefined, true);
+    if (outcome !== undefined) return outcome;
   }
-  return { ok: true, result, effects };
+  return { ok: true, result, effects, compared, waived, skipped: [] };
 }
 
 /** The options of `agreeRun`: the options of `agree` without the second tier of a language. */
@@ -481,7 +535,7 @@ function readsDiffer(plan: readonly Read[], tier: readonly Read[], options: Agre
  *
  * The reference run must also give the free reads of the plan, in their order (RUN.AGREES-READS). Another replay of
  * the plan records these reads. A kept read does not compare. When the plan keeps each root, its reads are not known,
- * and no read compares.
+ * and no read compares. The outcome names the tiers that compared and the tiers that did not (AGREE.COMPLETE).
  *
  * One replayer of the log serves each tier and the replay for the reads (RUN.AGREES-ONE-REPLAYER). The replayer keeps
  * no state of a run (RUN.REPLAY-RUNS), thus each tier replays the same log as with a replayer of its own.
@@ -512,10 +566,16 @@ export async function agreeRun(machine: Machine, doc: unknown, context: Context 
   let compared: readonly Read[] | undefined;
   // The kernel tells the journal the count of the waits that settled, thus one replayer serves each tier (RUN.AGREES-ONE-REPLAYER).
   const replay = replayer(log);
+  const comparedTiers: Tier[] = [];
+  const waived: Tier[] = [];
+  const skipped: Tier[] = [];
 
-  for (const tier of options.tiers ?? DEFAULT_TIERS) {
-    // A run has no tier with fixed names (PLAN.FIXED), and the stepper does no runs.
-    if (tier === "fixed" || tier === "stepper") continue;
+  for (const tier of options.tiers ?? RUN_TIERS) {
+    if (!RUN_TIERS.includes(tier)) {
+      if (options.complete === true) return { ok: false, tier, plan: result, other: result, reason: `A run does not have the tier ${tier}.` };
+      skipped.push(tier);
+      continue;
+    }
     const tierReplay = watched(replay);
     const host = { perform: tierReplay.perform };
     let other: Result;
@@ -525,6 +585,10 @@ export async function agreeRun(machine: Machine, doc: unknown, context: Context 
       other = await referenceRun(machine, doc, context, { ...declared, ...host, reads: tierReads, ...(options.definitions === undefined ? {} : { definitions: options.definitions }) });
     } else if (tier === "traced") {
       other = (await run(machine, doc, context, { ...declared, ...host })).result;
+    } else if (tier === "regions") {
+      const regions = prepare(machine, doc, { ...declared, fold: folds, regions: jsRegions });
+      observe?.();
+      other = await regions.run(context, host);
     } else if (tier === "folds") {
       other = await prepare(machine, doc, { ...declared, fold: !folds }).run(context, host);
     } else {
@@ -533,7 +597,11 @@ export async function agreeRun(machine: Machine, doc: unknown, context: Context 
     // The folds of the tier folds call the host when it compiles. Thus only its result, effects and waits compare.
     const compareCalls = observe !== undefined && tier !== "folds";
     const calls = observe?.();
-    if (overflowed(result) || overflowed(other)) continue;
+    if (overflowed(result) || overflowed(other)) {
+      if (options.complete === true) return { ok: false, tier, plan: result, other, reason: NOTHING };
+      waived.push(tier);
+      continue;
+    }
     let why =
       resultDiffers(result, other, options) ??
       effectsDiffer(first.effects, tierReplay.effects, options) ??
@@ -551,8 +619,9 @@ export async function agreeRun(machine: Machine, doc: unknown, context: Context 
       if (why === undefined && !readsUnknown(planReads)) compared = resolutions(planReads);
     }
     if (why !== undefined) return { ok: false, tier, plan: result, other, reason: why };
+    comparedTiers.push(tier);
   }
-  return compared === undefined ? { ok: true, result, effects: first.effects } : { ok: true, result, effects: first.effects, reads: compared };
+  return { ok: true, result, effects: first.effects, compared: comparedTiers, waived, skipped, ...(compared === undefined ? {} : { reads: compared }) };
 }
 
 /** The result of `agreeTypes`: the agreement of a check of types and a traced evaluation (STATIC.TYPES-AGREE). */

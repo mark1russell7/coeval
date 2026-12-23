@@ -11,10 +11,12 @@ import {
   formulaDefinitions,
   formulaMachine,
   ok,
+  prepare,
   random,
   sameValue,
   typeCheck,
 } from "./index.ts";
+import { scaled, seedAt } from "./corpus.test-support.ts";
 
 const DOMAINS: Readonly<Record<string, Domain>> = {
   big: {
@@ -107,9 +109,10 @@ describe("the codec of values", () => {
     for (const doc of [domainDoc("big", "7"), domainDoc("big", 1), domainDoc("nothing", 1), domainDoc("wrong", "x"), domainDoc("color", "#fff")]) {
       expect(agree(machine, doc, context(), { ...LIT, definitions }).ok).toBe(true);
     }
-    // A profile extension with the name domain replaces the standard one.
+    // A profile extension with the name domain replaces the standard one in an evaluation. decodeValue reads the standard form.
     const own = formulaMachine({ ext: { domain: () => ok("own") } }, { domains: DOMAINS });
-    expect(decodeValue(own, domainDoc("big", "1"))).toEqual(ok("own"));
+    expect(prepare(own, domainDoc("big", "1"), LIT).evaluate(context())).toEqual(ok("own"));
+    expect(decodeValue(own, domainDoc("big", "1"))).toEqual(ok(1n));
   });
 
   it("[EXT.ENCODE] encodeValue writes each host value as a term document", () => {
@@ -134,6 +137,68 @@ describe("the codec of values", () => {
     const cycle: unknown[] = [Number.NaN];
     cycle.push(cycle);
     expect(() => encodeValue(machine, cycle)).toThrow(/cycle/);
+  });
+
+  it("[EXT.DECODE] decodeValue reads only the forms of encodeValue, without an evaluation", () => {
+    let calls = 0;
+    const counting = formulaMachine({ ops: { add: () => (calls += 1) }, ext: { now: () => ok((calls += 1)) } }, { domains: DOMAINS });
+    const list = (...value: unknown[]): unknown => ({ type: "list", value });
+    const refused: readonly unknown[] = [
+      { type: ["ops", "add"], value: [1, 2] },
+      { type: ["ext", "now"], value: null },
+      { type: "fn", value: { params: ["x"], body: { type: "ref", value: ["names", "x"] } } },
+      { type: "ref", value: ["caps"] },
+      { type: "let", value: { bind: { a: 1 }, body: 2 } },
+      { type: "number", value: 1 },
+      { type: "lit", value: 1, own: { eval: "formula.op" } },
+      { type: "lit", value: 1, name: "one" },
+      { type: "lit", value: Number.NaN },
+      { type: "list", value: { a: 1 } },
+      { type: "record", value: [1] },
+      { type: ["ext", "undefined"], value: 1 },
+      { type: ["ext", "number"], value: "1" },
+      { type: ["ext", "domain"], value: { domain: "big", data: undefined } },
+      undefined,
+      -0,
+      1n,
+      { a: undefined },
+      [Number.POSITIVE_INFINITY],
+      () => 1,
+    ];
+    for (const [index, doc] of refused.entries()) {
+      expect(decodeValue(counting, doc), `refused ${index}`).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [] } });
+      // The error has the place of the part.
+      expect(decodeValue(counting, list(1, { type: "record", value: { a: doc } })), `refused ${index}`).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [1, "a"] } });
+    }
+    expect(decodeValue(counting, list(domainDoc("nothing", 1)))).toMatchObject({ ok: false, error: { code: "#NAME?", place: [0] } });
+    expect(calls).toBe(0);
+    // An envelope in JSON is data. Only the root of a term is a form.
+    const data = { a: { type: ["ops", "add"], value: [1, 2] } };
+    expect(decodeValue({}, data)).toEqual(ok(data));
+    // A cycle ends, and one container at two places is not a cycle.
+    const cycle: unknown[] = [];
+    cycle.push(cycle);
+    const loop: { type: string; value: unknown[] } = { type: "list", value: [] };
+    loop.value.push(loop);
+    for (const doc of [cycle, loop, { type: "lit", value: { cycle } }]) expect(decodeValue({}, doc)).toMatchObject({ ok: false, error: { code: "#VALUE!" } });
+    const twice = [1];
+    expect(decodeValue({}, list(twice, twice, [twice, twice]))).toEqual(ok([[1], [1], [[1], [1]]]));
+  });
+
+  it("[EXT.DECODE] a document of any depth decodes, and the machine needs no evaluators and no limits", () => {
+    const depth = 50_000;
+    let term: unknown = { type: ["ext", "number"], value: "NaN" };
+    let json: unknown = 1;
+    for (let index = 0; index < depth; index += 1) {
+      term = index % 2 === 0 ? { type: "list", value: [term] } : { type: "record", value: { a: term } };
+      json = [json];
+    }
+    const back = decodeValue({}, term);
+    let value: unknown = back.ok ? back.value : undefined;
+    for (let index = depth - 1; index >= 0; index -= 1) value = index % 2 === 0 ? (value as readonly unknown[])[0] : (value as Readonly<Record<string, unknown>>)["a"];
+    expect(value).toBeNaN();
+    const same = decodeValue({}, json);
+    expect(same.ok && same.value === json).toBe(true);
   });
 
   it("[EXT.ROUNDTRIP] decodeValue gives each generated value again", () => {
@@ -164,11 +229,12 @@ describe("the codec of values", () => {
       return record;
     };
     const bad: string[] = [];
-    for (let seed = 1; seed <= 300; seed += 1) {
-      const original = value(random(seed), 0);
+    for (let seed = 1; seed <= scaled(300); seed += 1) {
+      const original = value(random(seedAt(seed)), 0);
       const doc = encodeValue(machine, original);
       const back = decodeValue(machine, doc);
-      if (!back.ok || !sameValue(back.value, original, sameDate)) bad.push(`seed ${seed}: ${JSON.stringify(doc)}`);
+      const term = prepare(machine, doc, LIT).evaluate(context());
+      if (!back.ok || !sameValue(back.value, original, sameDate) || !term.ok || !sameValue(back.value, term.value, sameDate)) bad.push(`seed ${seed}: ${JSON.stringify(doc)}`);
       if (!agree(machine, doc, context(), { ...LIT, definitions, equal: sameDate }).ok) bad.push(`seed ${seed} disagrees: ${JSON.stringify(doc)}`);
     }
     expect(bad.slice(0, 3)).toEqual([]);
@@ -251,8 +317,8 @@ describe("the text of a domain value (K143, D141)", () => {
     const parsed = parse(profile, `date(${text})`);
     expect(parsed).toEqual({ ok: true, doc });
     expect(print(profile, doc)).toEqual({ ok: true, value: `date(${text})` });
-    expect(parse(profile, `date(${text}, 1)`).ok).toBe(false);
-    expect(parse(profile, "big(self.a)").ok).toBe(false);
+    expect(parse(profile, `date(${text}, 1)`)).toMatchObject({ ok: false, issues: [{ offset: 0, length: 35, message: "The form date takes one literal that JSON writes." }] });
+    expect(parse(profile, "big(self.a)")).toMatchObject({ ok: false, issues: [{ offset: 0, length: 11, message: "The form big takes one literal that JSON writes." }] });
   });
 
   it("[SYNTAX.FORM-DOMAIN-VALUE] the codec of the machine reads the data of a parsed text", () => {
@@ -260,7 +326,7 @@ describe("the text of a domain value (K143, D141)", () => {
     expect(parsed.ok && decodeValue(machine, parsed.doc)).toEqual(ok(12345678901234567890n));
     const wrong = parse(profile, 'big("no")');
     expect(wrong.ok).toBe(true);
-    expect(wrong.ok && decodeValue(machine, wrong.doc).ok).toBe(false);
+    expect(wrong.ok && decodeValue(machine, wrong.doc)).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "The codec of the domain big cannot read the data: SyntaxError: Cannot convert no to a BigInt" } });
   });
 
   it("[SYNTAX.FORM-DOMAIN-ROUND] parse of print gives the same document for each data of each domain", () => {
@@ -276,12 +342,12 @@ describe("the text of a domain value (K143, D141)", () => {
   });
 
   it("[SYNTAX.FORM-DOMAIN-NONE] a domain without its form and data without a literal have no text", () => {
-    expect(print(profile, domainDoc("color", "#fff")).ok).toBe(false);
-    expect(print(profile, domainDoc("date", { y: 2026 })).ok).toBe(false);
-    expect(print(profile, domainDoc("date", [2026])).ok).toBe(false);
-    expect(print(profile, { type: ["ext", "domain"], value: { domain: "date", data: "a", more: 1 } }).ok).toBe(false);
-    expect(print(profile, { type: ["ext", "domain"], value: { domain: "date" } }).ok).toBe(false);
-    expect(print(profile, { type: ["ext", "domain"], value: "date" }).ok).toBe(false);
+    expect(print(profile, domainDoc("color", "#fff"))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, domainDoc("date", { y: 2026 }))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, domainDoc("date", [2026]))).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, { type: ["ext", "domain"], value: { domain: "date", data: "a", more: 1 } })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, { type: ["ext", "domain"], value: { domain: "date" } })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
+    expect(print(profile, { type: ["ext", "domain"], value: "date" })).toMatchObject({ ok: false, error: { code: "#VALUE!", place: [], reason: "This syntax has no text for the kind ext.domain." } });
   });
 
   it("[SYNTAX.FORM-DOMAIN-CHECK] the field domain goes only on a form literal of ext.domain, and such a form needs it", () => {

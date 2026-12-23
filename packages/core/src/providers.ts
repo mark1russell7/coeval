@@ -1,5 +1,6 @@
-import { type Json, type Key, docEquals, isRecord } from "./doc.ts";
-import { type PairMemo, type TypeIssue, type ValueType, isUnknown, join, keep, member, recall } from "./types.ts";
+import { type Json, type Key, isRecord } from "./doc.ts";
+import { WORK_LIMIT } from "./errors.ts";
+import { type PairMemo, type TypeIssue, type ValueType, isUnknown, join, keep, member, recall, spendTypeWork, typeWorkSpent, withTypeWork } from "./types.ts";
 
 /*
  * Type providers (R5 P4, D28). A provider makes a value type from data that a host already has: a JSON Schema or
@@ -161,6 +162,47 @@ function unionOf(types: readonly ValueType[]): ValueType {
   return types.reduce<ValueType>((all, type) => join(all, type), "never");
 }
 
+/** The most zeros of one value of `enum` or `const` that the type reads as 0 and as -0. */
+const MAX_ZEROS = 6;
+
+/**
+ * This function gives each form of a JSON value with 0 or -0 at the place of each zero. The value itself comes first.
+ * The result is `undefined` for a value with more than `MAX_ZEROS` zeros, or deeper than a type.
+ */
+function zeroForms(value: Json): readonly Json[] | undefined {
+  let zeros = 0;
+  // The lists and the records without a zero. Each of them has one reading, and each form shares them.
+  const clean = new Set<unknown>();
+  const count = (part: unknown, depth: number): boolean => {
+    if (part === 0) return (zeros += 1) <= MAX_ZEROS;
+    if (!(Array.isArray(part) || isRecord(part)) || clean.has(part)) return true;
+    if (depth >= MAX_SCHEMA_DEPTH) return false;
+    const before = zeros;
+    for (const item of Array.isArray(part) ? part : Object.values(part)) if (!count(item, depth + 1)) return false;
+    if (zeros === before) clean.add(part);
+    return true;
+  };
+  if (!count(value, 0)) return undefined;
+  if (zeros === 0) return [value];
+  let at = 0;
+  let flips = 0;
+  const form = (part: Json): Json => {
+    if (part === 0) return (flips >> at++) % 2 === 1 ? (Object.is(part, -0) ? 0 : -0) : part;
+    if (clean.has(part)) return part;
+    if (Array.isArray(part)) return part.map(form);
+    if (!isRecord(part)) return part;
+    const copy: Record<string, Json> = {};
+    for (const key of Object.keys(part)) setOwn(copy, key, form(part[key] as Json));
+    return copy;
+  };
+  const out: Json[] = [value];
+  for (flips = 1; flips < 2 ** zeros; flips += 1) {
+    at = 0;
+    out.push(form(value));
+  }
+  return out;
+}
+
 /** The state of one reading of a schema: the root, the issues and the definitions that it read. */
 class SchemaReader {
   readonly root: unknown;
@@ -203,6 +245,8 @@ class SchemaReader {
    * holds each value that the schema accepts. The parts of `allOf` add their keywords too.
    */
   parts(schema: unknown, at: readonly Key[], depth: number, types: ValueType[], conditions: Condition[]): void {
+    // Each schema costs one point of the count of the reading (TYPE.WORK, D207).
+    spendTypeWork();
     if (depth > MAX_SCHEMA_DEPTH) {
       this.issue(at, `The schema is deeper than ${MAX_SCHEMA_DEPTH} levels. The type reads it as unknown.`);
       return;
@@ -262,8 +306,7 @@ class SchemaReader {
       // A union holds each value of oneOf too. It does not test that only one schema fits.
       else types.push(unionOf(items.map((item, index) => this.read(item, [...at, key, index], depth + 1))));
     }
-    const values = this.values(schema, at);
-    if (values !== undefined) types.push({ one: values });
+    this.values(schema, at, types);
   }
 
   /** This method reads the target of a reference: a definition of the root schema, or `undefined` for each value. */
@@ -307,18 +350,31 @@ class SchemaReader {
     }
   }
 
-  /** This method reads `enum` and `const`: the values that the schema permits, or `undefined` without them. */
-  values(schema: Readonly<Record<string, unknown>>, at: readonly Key[]): Json[] | undefined {
-    let values: Json[] | undefined;
+  /** This method reads `enum` and `const`: a type for the values of each of them. */
+  values(schema: Readonly<Record<string, unknown>>, at: readonly Key[], types: ValueType[]): void {
     if (Object.hasOwn(schema, "enum")) {
-      if (Array.isArray(schema["enum"])) values = [...(schema["enum"] as Json[])];
+      if (Array.isArray(schema["enum"])) types.push(this.oneOf(schema["enum"] as readonly Json[], [...at, "enum"]));
       else this.issue([...at, "enum"], "The value of enum is a list of JSON values.");
     }
-    if (Object.hasOwn(schema, "const")) {
-      const one = schema["const"] as Json;
-      values = values === undefined ? [one] : values.filter((value) => docEquals(value, one));
+    if (Object.hasOwn(schema, "const")) types.push(this.oneOf([schema["const"] as Json], [...at, "const"]));
+  }
+
+  /**
+   * This method gives the type of some JSON values (TYPE.SCHEMA-ZERO). JSON Schema compares two numbers as numbers,
+   * thus a schema with the value 0 accepts -0. The term `one` tells them apart, thus it gets each form of a value.
+   */
+  oneOf(values: readonly Json[], at: readonly Key[]): ValueType {
+    const one: Json[] = [];
+    const wide: Json[] = [];
+    for (const value of values) {
+      const forms = zeroForms(value);
+      if (forms === undefined) wide.push(value);
+      else for (const form of forms) one.push(form);
     }
-    return values;
+    if (wide.length === 0) return { one };
+    this.issue(at, `A value has more than ${MAX_ZEROS} numbers 0, and each of them can be -0. The type reads the types of its parts, not the value.`);
+    const type = typeFromSamples(wide, { closed: true });
+    return one.length === 0 ? type : unionOf([{ one }, type]);
   }
 
   /** This method reads the keyword `type` with the keywords of an object and of an array. */
@@ -355,11 +411,12 @@ class SchemaReader {
       this.issue([...at, "properties"], "The value of properties is a record of schemas.");
     }
     const required = schema["required"] ?? [];
-    const needed = Array.isArray(required) ? required.filter((key): key is string => typeof key === "string") : [];
-    if (!Array.isArray(required) || needed.length !== required.length) this.issue([...at, "required"], "The value of required is a list of texts.");
+    const names = Array.isArray(required) ? required.filter((key): key is string => typeof key === "string") : [];
+    const needed = new Set(names);
+    if (!Array.isArray(required) || names.length !== required.length) this.issue([...at, "required"], "The value of required is a list of texts.");
     // A property that `required` names without a schema can hold each value.
     for (const key of needed) if (!Object.hasOwn(fields, key)) setOwn(fields, key, "unknown");
-    const optional = Object.keys(fields).filter((key) => !needed.includes(key));
+    const optional = Object.keys(fields).filter((key) => !needed.has(key));
     const other = schema["additionalProperties"];
     // Each property that a pattern names is permitted too, thus the record is closed only without patterns.
     let closed = other === false && !Object.hasOwn(schema, "patternProperties");
@@ -390,7 +447,8 @@ class SchemaReader {
  * - `type`: `null`, `boolean`, `number`, `integer` (as `number`), `string`, `object` and `array`, or a list of them.
  * - `properties`, `required` and `additionalProperties` give a record. `false` closes it, and a property that is not
  *   in `required` is optional.
- * - `items` gives a list. `enum` and `const` give `one`. `anyOf` and `oneOf` give a union.
+ * - `items` gives a list. `enum` and `const` give `one`. A number 0 in them gives 0 and -0, because a schema accepts
+ *   both (TYPE.SCHEMA-ZERO). `anyOf` and `oneOf` give a union.
  * - `$ref` reads a definition in `$defs` or `definitions` of the same schema (TYPE.SCHEMA-REF). Another reference, a
  *   missing definition and a reference in a cycle read as `unknown`.
  * - `allOf` and the other keywords of a schema give the meet of their types (TYPE.SCHEMA-ALLOF). Records merge their
@@ -400,18 +458,31 @@ class SchemaReader {
  * `unknown`, and the issues name it. Examples are `minimum` and `pattern`. A schema with `nullable` or `$dynamicRef`
  * reads as `unknown`, because these keywords can permit more values. The function does not throw.
  *
+ * The reading is a pass of types with the limit `WORK_LIMIT` (TYPE.WORK, D207). A schema that shares a part reads it
+ * at each place, and a definition reads one time. Past the limit, the type is `unknown`, and an issue tells the limit.
+ *
  * @param schema - The schema, as JSON.
  * @returns The type, and the problems of the reading with their keys in the schema.
  */
 export function typeFromSchema(schema: unknown): TypeReading {
   const reader = new SchemaReader(schema);
-  try {
-    return { type: reader.read(schema, [], 0), issues: reader.issues };
-  } catch (error) {
-    // A getter of a host value can throw. The reading then gives the top.
-    reader.issue([], `The schema cannot be read: ${error instanceof Error ? error.message : String(error)}`);
-    return { type: "unknown", issues: reader.issues };
-  }
+  return withTypeWork(
+    WORK_LIMIT,
+    () => {
+      try {
+        return { type: reader.read(schema, [], 0), issues: reader.issues };
+      } catch (error) {
+        if (typeWorkSpent()) throw error;
+        // A getter of a host value can throw. The reading then gives the top.
+        reader.issue([], `The schema cannot be read: ${error instanceof Error ? error.message : String(error)}`);
+        return { type: "unknown", issues: reader.issues };
+      }
+    },
+    () => {
+      reader.issue([], `The work of the reading is more than ${WORK_LIMIT} points (#WORK!). The type reads the schema as unknown.`);
+      return { type: "unknown", issues: reader.issues };
+    },
+  );
 }
 
 /** The options of `typeFromSamples`. */
@@ -423,44 +494,111 @@ export interface SampleOptions {
 /** The deepest sample that `typeFromSamples` reads. A deeper value gives `unknown`. */
 const MAX_SAMPLE_DEPTH = 256;
 
-/** This function gives the type of a group of sample values at one depth. */
-function samplesAt(values: readonly unknown[], closed: boolean, depth: number): ValueType {
-  if (depth > MAX_SAMPLE_DEPTH) return values.length === 0 ? "never" : "unknown";
-  const types: ValueType[] = [];
-  const bases = new Set<string>();
-  const items: unknown[] = [];
-  const records: Readonly<Record<string, unknown>>[] = [];
-  let lists = false;
-  for (const value of values) {
-    if (value === null) bases.add("null");
-    else if (value === undefined) bases.add("undefined");
-    else if (typeof value === "boolean") bases.add("bool");
-    else if (typeof value === "number") bases.add("number");
-    else if (typeof value === "string") bases.add("text");
-    else if (Array.isArray(value)) {
-      lists = true;
-      // A hole of a list holds undefined, thus a loop by index reads it too.
-      for (let index = 0; index < value.length; index += 1) items.push(value[index]);
-    } else if (isRecord(value)) records.push(value);
-    // A value without a type of the kernel, for example a function, has each type.
-    else return "unknown";
+/**
+ * The most values that one reading of samples reads again. JSON has each value at one place, thus a reading of JSON
+ * reads nothing again. A host value can hold one object at many places, and the groups of such objects can double at
+ * each level. After this count, a group with an object that the reading saw before gives `unknown`.
+ */
+const MAX_SAMPLE_REPEATS = 100_000;
+
+/** The first reading of a list or a record. When the object was alone in its group, it holds the type and the depth. */
+interface FirstReading {
+  readonly id: number;
+  depth: number;
+  type: ValueType | undefined;
+}
+
+/** The state of one reading of samples (TYPE.SAMPLES-SHARED). */
+class SampleReader {
+  readonly closed: boolean;
+  /** The first reading of each list and each record. */
+  readonly #first = new Map<object, FirstReading>();
+  /** The type of each group that holds a repeated object, by its depth and the numbers of its objects. */
+  readonly #groups = new Map<string, ValueType>();
+  #repeats = 0;
+
+  constructor(closed: boolean) {
+    this.closed = closed;
   }
-  for (const base of ["null", "undefined", "bool", "number", "text"]) if (bases.has(base)) types.push(base);
-  if (lists) types.push({ list: samplesAt(items, closed, depth + 1) });
-  if (records.length > 0) {
-    // All records join into one record. A field that a record does not have is optional.
-    const keys: string[] = [];
-    for (const record of records) for (const key of Object.keys(record)) if (!keys.includes(key)) keys.push(key);
+
+  /** This method gives the type of a group of sample values at one depth. */
+  read(values: readonly unknown[], depth: number): ValueType {
+    if (depth > MAX_SAMPLE_DEPTH) return values.length === 0 ? "never" : "unknown";
+    const bases = new Set<string>();
+    // A set holds each object one time, thus an object that is in the group two times has one reading.
+    const lists = new Set<readonly unknown[]>();
+    const records = new Set<Readonly<Record<string, unknown>>>();
+    for (const value of values) {
+      if (value === null) bases.add("null");
+      else if (value === undefined) bases.add("undefined");
+      else if (typeof value === "boolean") bases.add("bool");
+      else if (typeof value === "number") bases.add("number");
+      else if (typeof value === "string") bases.add("text");
+      else if (Array.isArray(value)) lists.add(value);
+      else if (isRecord(value)) records.add(value);
+      // A value without a type of the kernel, for example a function, has each type.
+      else return "unknown";
+    }
+    const types: ValueType[] = ["null", "undefined", "bool", "number", "text"].filter((base) => bases.has(base));
+    if (lists.size > 0) types.push(this.#shared(lists, depth, () => this.#list(lists, depth)));
+    if (records.size > 0) types.push(this.#shared(records, depth, () => this.#record(records, depth)));
+    return types.length === 1 ? (types[0] as ValueType) : unionOf(types);
+  }
+
+  /**
+   * This method gives the type of a group of objects. A memo keeps the type of each group with an object that the
+   * reading saw before. The first reading of a group makes no memo, thus JSON samples cost no memo. The first reading
+   * of one object alone keeps its type with the object, thus each place of a shared object has one type (D207).
+   */
+  #shared(group: ReadonlySet<object>, depth: number, read: () => ValueType): ValueType {
+    const before = this.#first.size;
+    const ids: number[] = [];
+    let last: FirstReading | undefined;
+    for (const item of group) {
+      last = this.#first.get(item);
+      if (last === undefined) this.#first.set(item, (last = { id: this.#first.size, depth: -1, type: undefined }));
+      ids.push(last.id);
+    }
+    const alone = ids.length === 1 ? last : undefined;
+    if (this.#first.size - before === ids.length) {
+      const type = read();
+      if (alone !== undefined) {
+        alone.depth = depth;
+        alone.type = type;
+      }
+      return type;
+    }
+    if (alone?.type !== undefined && alone.depth === depth) return alone.type;
+    const key = `${depth}:${ids.join(",")}`;
+    const known = this.#groups.get(key);
+    if (known !== undefined) return known;
+    for (const item of group) this.#repeats += 1 + (Array.isArray(item) ? item.length : Object.keys(item).length);
+    const type = this.#repeats > MAX_SAMPLE_REPEATS ? "unknown" : read();
+    this.#groups.set(key, type);
+    return type;
+  }
+
+  #list(lists: ReadonlySet<readonly unknown[]>, depth: number): ValueType {
+    const items: unknown[] = [];
+    // A hole of a list holds undefined, thus a loop by index reads it too.
+    for (const list of lists) for (let index = 0; index < list.length; index += 1) items.push(list[index]);
+    return { list: this.read(items, depth + 1) };
+  }
+
+  /** This method joins all records into one record. A field that a record does not have is optional. */
+  #record(records: ReadonlySet<Readonly<Record<string, unknown>>>, depth: number): ValueType {
+    const groups = new Map<string, unknown[]>();
+    for (const record of records) for (const key of Object.keys(record)) if (!groups.has(key)) groups.set(key, []);
+    // A record can hide a field of another record from its keys. The field is a part of the type, thus its value counts.
+    for (const record of records) for (const key of Object.getOwnPropertyNames(record)) groups.get(key)?.push(record[key]);
     const fields: Record<string, ValueType> = {};
     const optional: string[] = [];
-    for (const key of keys) {
-      const found = records.filter((record) => Object.hasOwn(record, key));
-      if (found.length < records.length) optional.push(key);
-      setOwn(fields, key, samplesAt(found.map((record) => record[key]), closed, depth + 1));
+    for (const [key, group] of groups) {
+      if (group.length < records.size) optional.push(key);
+      setOwn(fields, key, this.read(group, depth + 1));
     }
-    types.push({ record: fields, ...(optional.length === 0 ? {} : { optional }), ...(closed ? { closed: true } : {}) });
+    return { record: fields, ...(optional.length === 0 ? {} : { optional }), ...(this.closed ? { closed: true } : {}) };
   }
-  return types.length === 1 ? (types[0] as ValueType) : unionOf(types);
 }
 
 /**
@@ -473,6 +611,10 @@ function samplesAt(values: readonly unknown[], closed: boolean, depth: number): 
  * - Values of different forms give a union, as `join` gives. No samples give `never`.
  * - A value without a type of the kernel, for example a function, gives `unknown`.
  *
+ * The time is linear in the size of JSON samples. A host value can hold one object at many places. The function reads
+ * such an object one time for each group of samples, and the count of its repeated readings has a limit. Past the
+ * limit, a part of the type is `unknown` (TYPE.SAMPLES-SHARED).
+ *
  * Each sample is a member of the type. A record is open, because samples do not show that a field cannot exist. With
  * `closed: true`, each record is closed, and a reference to a field that no sample has gives `#TYPE!`.
  *
@@ -481,5 +623,5 @@ function samplesAt(values: readonly unknown[], closed: boolean, depth: number): 
  * @returns The type.
  */
 export function typeFromSamples(values: readonly unknown[], options: SampleOptions = {}): ValueType {
-  return samplesAt(values, options.closed === true, 0);
+  return new SampleReader(options.closed === true).read(values, 0);
 }

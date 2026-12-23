@@ -9,7 +9,7 @@ import GlyphKey from "../../../components/GlyphKey.tsx";
 
 A program that is a list of steps looks like a sequence. For pure steps, it is not. It is a graph that someone wrote down in one order.
 
-<GlyphKey page={7} />
+<GlyphKey page="derive-and-run" />
 
 <OrderDiagram client:visible />
 
@@ -17,11 +17,20 @@ A program that is a list of steps looks like a sequence. For pure steps, it is n
 
 A pure step reads values and gives a value. Two orders that obey the arrows give the same result. A step with an effect is different. A log line before a save and a log line after a save are two different histories. Thus each effect keeps its place among the other effects.
 
+Some effects can change places. Two writes to different keys leave the same store in both orders. The contract of a kind declares it in the field `commutes`. The functions of the order then drop the arrow between the two steps (decision D298):
+
+```ts
+const steps = stepsOf(STD_MACHINE, sequence);
+layers(steps, stepsCommute(STD_MACHINE.world)); // The steps of one layer can run at the same time.
+```
+
+Without a declaration, the written order stays.
+
 ## Two sides
 
 coeval puts each kind on one of two sides.
 
-| | Derive | Run |
+| Rule | Derive | Run |
 | --- | --- | --- |
 | Effects | None | Yes, with capabilities |
 | Order | Any order that obeys the data | The written order |

@@ -2,6 +2,7 @@
 import react from "@astrojs/react";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { GUIDE } from "./src/lib/guide.ts";
 
 const base = process.env["SITE_BASE"] ?? "/coeval";
 
@@ -29,30 +30,14 @@ export default defineConfig({
       ],
       // A long line of code wraps, thus a code block does not go out of view on a phone.
       expressiveCode: { defaultProps: { wrap: true } },
-      components: { Hero: "./src/components/Hero.astro" },
+      components: { Hero: "./src/components/Hero.astro", Search: "./src/components/Search.astro" },
       sidebar: [
         { label: "Start", items: [{ label: "Home", link: "/" }, "start/model"] },
         {
           label: "Learn, one glyph at a time",
-          items: [
-            "learn/documents",
-            "learn/syntax",
-            "learn/kinds",
-            "learn/ladder",
-            "learn/evaluation",
-            "learn/names",
-            "learn/choices",
-            "learn/effects",
-            "learn/replay",
-            "learn/conformance",
-            "learn/context",
-            "learn/paths",
-            "learn/direction",
-            "learn/derive-and-run",
-            "learn/schedules",
-          ],
+          items: GUIDE.map((page) => `learn/${page}`),
         },
-        { label: "Build", items: ["composition", "playground"] },
+        { label: "Build", items: ["composition", "playground", "workflows"] },
         {
           label: "Design",
           items: [

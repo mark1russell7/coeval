@@ -5,7 +5,8 @@ import type { CapsRule, Kind, KindFacts, Side } from "./world.ts";
 import { type Domain, type ValueType, member, typeText } from "./types.ts";
 import type { Boundary, TypeRule } from "./typing.ts";
 import type { StaticRead } from "./facts.ts";
-import { type ErrorCode, type EvalError, type Result, Failure, fail, ok, placed, thrown, describe } from "./errors.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
+import { type ErrorCode, type EvalError, type Result, Failure, WORK_LIMIT, effectFailed, fail, ok, overflowCount, placed, thrown, describe, workFailure } from "./errors.ts";
 import {
   type Cap,
   type CompiledPath,
@@ -20,16 +21,18 @@ import {
   ROOTS,
   context as makeRootContext,
   derefStep,
+  followCount,
   isHostThing,
   isRef,
   resolve,
   resolveFollowing,
   worldThing,
+  THING,
 } from "./deref.ts";
 
 export type { Context } from "./deref.ts";
 export type { ErrorCode, EvalError, Result } from "./errors.ts";
-export { fail, ok } from "./errors.ts";
+export { WORK_LIMIT, fail, ok, workFailure } from "./errors.ts";
 
 /**
  * This function makes a context with names and capabilities. The other roots are empty, and an evaluation sets
@@ -52,6 +55,35 @@ export function makeContext(names: Readonly<Record<string, unknown>> = {}, caps:
  */
 export function capKeys(kind: Cap): readonly string[] {
   return typeof kind === "string" ? kind.split(".") : kind.map(String);
+}
+
+/**
+ * This function gives the capability with the given keys: the inverse of `capKeys` (CAP.KEYS). The result is a text
+ * with dots when the text gives the keys back. Else a key holds a dot, or there is no key, and the result is the list
+ * of the keys. Thus two kinds of effects give two capabilities.
+ *
+ * @param keys - The keys of the kind.
+ * @returns The text, or the list of the keys.
+ */
+export function capOf(keys: readonly Key[]): Cap {
+  const texts = keys.map(String);
+  return texts.length === 0 || texts.some((key) => key.includes(".")) ? texts : texts.join(".");
+}
+
+/**
+ * This function gives the text of a capability for a reason: the text with dots, or the JSON of its keys. The form
+ * follows `capOf`, thus two kinds have two texts.
+ */
+export function capText(kind: Cap): string {
+  const cap = capOf(capKeys(kind));
+  return typeof cap === "string" ? cap : JSON.stringify(cap);
+}
+
+/** This function adds the kind with the given keys to a list of kinds, one time. */
+export function addKind(kinds: Cap[], keys: readonly Key[]): void {
+  const cap = capOf(keys);
+  if (typeof cap === "string" ? kinds.includes(cap) : kinds.some((kind) => typeof kind !== "string" && kind.length === cap.length && kind.every((key, index) => key === cap[index]))) return;
+  kinds.push(cap);
 }
 
 /**
@@ -93,8 +125,12 @@ const NO_CAPS: readonly Cap[] = /* @__PURE__ */ Object.freeze([]);
 const NO_RULES: readonly CapsRule[] = /* @__PURE__ */ Object.freeze([]);
 
 /**
- * This function gives the capabilities that two lists both permit. An effect is permitted by the result when each
- * list permits it. When the list `b` permits each capability of `a`, the result is the list `a` itself.
+ * This function gives the capabilities that two lists both permit: the meet (CAP.MEET). An effect is permitted by the
+ * result when each list permits it. Each tier uses this one function, thus a read of the root `caps` gives one list.
+ *
+ * When the list `b` permits each capability of `a`, the result is the list `a` itself. Else, when `a` permits each
+ * capability of `b`, the result is the list `b` itself. Each other result has each capability of the two lists that
+ * both permit, first those of `b` and then those of `a`. It has no capability that another one of the result permits.
  *
  * @param a - The first list, for example the capabilities of a document.
  * @param b - The second list, for example the list of a rule `only`.
@@ -102,9 +138,12 @@ const NO_RULES: readonly CapsRule[] = /* @__PURE__ */ Object.freeze([]);
  */
 export function intersectCaps(a: readonly Cap[], b: readonly Cap[]): readonly Cap[] {
   if (a.every((cap) => permits(b, cap))) return a;
-  const out: Cap[] = [];
-  for (const cap of b) if (permits(a, cap)) out.push(cap);
-  for (const cap of a) if (permits(b, cap) && !permits(out, cap)) out.push(cap);
+  if (b.every((cap) => permits(a, cap))) return b;
+  let out: readonly Cap[] = NO_CAPS;
+  for (const cap of [...b, ...a]) {
+    if (!permits(a, cap) || !permits(b, cap) || permits(out, cap)) continue;
+    out = [...out.filter((finer) => !permits([cap], finer)), cap];
+  }
   return out;
 }
 
@@ -138,10 +177,20 @@ export function partCaps(rules: readonly CapsRule[] | undefined, path: readonly 
   return capsUnder(rulesFor(rules, path), caps);
 }
 
+/**
+ * This function tells if a value names a kind of effects: a text, or a list of keys (CAP.KEYS).
+ *
+ * @param value - The value.
+ * @returns `true` for a text or a list of keys.
+ */
+export function isCap(value: unknown): value is Cap {
+  return typeof value === "string" || (Array.isArray(value) && value.every(isKey));
+}
+
 /** This function collects the values at a path in a value. The key `"*"` steps into each item of a list. */
 function collectAt(value: unknown, path: readonly Key[], index: number, out: Cap[]): void {
   if (index === path.length) {
-    if (typeof value === "string" || (Array.isArray(value) && value.every((key) => typeof key === "string" || typeof key === "number"))) out.push(value as Cap);
+    if (isCap(value)) out.push(value);
     return;
   }
   const key = path[index] as Key;
@@ -162,13 +211,41 @@ function collectAt(value: unknown, path: readonly Key[], index: number, out: Cap
  * @returns The capabilities that the rules add, or an empty list.
  */
 export function partGrants(rules: readonly CapsRule[] | undefined, path: readonly Key[], value: unknown): readonly Cap[] {
-  if (rules === undefined) return NO_CAPS;
+  return grantsOf(rules, path, value) ?? NO_CAPS;
+}
+
+/**
+ * This function gives the kinds that a runner can answer in one part (HANDLE.PART). The plan, the reference and
+ * `conforms` give the function `handled` only to a part that has them.
+ *
+ * @param rules - The capability rules of the kind (`Kind.caps`).
+ * @param path - The path of the part in the value of the document.
+ * @param value - The value of the document.
+ * @returns The kinds that the rules `grant` read from the document, or `undefined` when no rule `grant` covers the part.
+ */
+export function grantsOf(rules: readonly CapsRule[] | undefined, path: readonly Key[], value: unknown): readonly Cap[] | undefined {
+  if (rules === undefined) return undefined;
   let out: Cap[] | undefined;
   for (const rule of rules) {
     if (rule.rule !== "grant" || (rule.in !== undefined && !rule.in.some((pattern) => pathMatches(path, pattern)))) continue;
     collectAt(value, rule.from, 0, (out ??= []));
   }
-  return out ?? NO_CAPS;
+  return out;
+}
+
+/**
+ * This function gives the clause kinds of a part under a new frame (CAP.GRANT). They are the clause kinds of the
+ * document, and the kinds that both a clause answers and the rule `grant` reads from the document. Thus a clause for a
+ * kind that the document does not name permits no effect.
+ *
+ * @param own - The clause kinds of the document.
+ * @param grants - The kinds of `grantsOf`.
+ * @param clauses - The clauses of the frame.
+ * @returns The clause kinds of the part, before the rules of the kind narrow them.
+ */
+export function clauseKinds(own: readonly Cap[] | undefined, grants: readonly Cap[], clauses: readonly Clause[]): readonly Cap[] {
+  const added = intersectCaps(clauses.map((clause) => clause.op), grants);
+  return own === undefined ? added : [...own, ...added.filter((kind) => !permits(own, kind))];
 }
 
 /**
@@ -294,7 +371,7 @@ function grantedCaps(ctx: Context): readonly Cap[] {
  * is its own list of capabilities stays the same object. Each other context keeps the meet of its list and its grant,
  * and a context without a grant keeps none. The result has the grant of its capabilities.
  */
-function granted(ctx: Context): Context {
+export function granted(ctx: Context): Context {
   return (ctx as Granted)[GRANT] === ctx.caps ? ctx : regranted(ctx);
 }
 
@@ -535,9 +612,10 @@ function isFree(root: Context, ctx: Context, path: readonly unknown[]): boolean 
 }
 
 /**
- * The host side of a run: it does one effect, and gives its result. A throw or a rejection is an error value, and a
- * `Failure` gives its own error value. In an evaluation, this function is a mock: it answers at once, and a promise
- * from it gives `#CALC!` (RUN.MOCK).
+ * The host side of a run: it does one effect, and gives its result. A promise or another thenable makes the run wait
+ * (RUN.THENABLE). A throw or a rejection is an error value. A `Failure` gives its own error value, and a stack overflow
+ * gives `#DEPTH!`. In an evaluation, this function is a mock: it answers at once, and a promise from it gives `#CALC!`
+ * (RUN.MOCK).
  */
 export type Perform = (effect: Effect) => unknown;
 
@@ -574,16 +652,6 @@ function journalOf(perform: Perform | undefined): Journal | undefined {
 }
 
 /**
- * This function gives the outcome of an effect that the host failed. A `Failure` gives its own error value, for
- * example the recorded error of a replay or `#REPLAY!`. Each other exception gives `#CALC!`, with the exception as the
- * cause (RUN.CAUSE).
- */
-function hostFailed(kind: string, place: readonly Key[], error: unknown): Result {
-  if (error instanceof Failure) return placed({ ok: false, error: error.error }, place);
-  return fail("#CALC!", `The host failed the effect ${kind}: ${describe(error)}`, { place, cause: error });
-}
-
-/**
  * The scope of the addresses of effects (RUN.ADDRESS). The root of an evaluation is one scope, and each item of `all`
  * is a scope. The code of one scope does not interleave with itself, thus its counts do not depend on the host.
  */
@@ -616,23 +684,58 @@ export function placeText(place: readonly Key[]): string {
 /** An effect while the kernel waits for its outcome. */
 type Recorded = { -readonly [K in keyof Effect]: Effect[K] };
 
-/**
- * The most work of one evaluation for a machine without its own `maxWork` (WORK.LIMIT, D134). One application of a
- * closure is one point.
- */
-export const WORK_LIMIT = 200000;
-
 /** The work of one node that an equation makes (WORK.NODE, D134). A node costs more than an application. */
 export const NODE_WORK = 8;
 
 /**
- * This function gives the error of the limit of work. Each tier gives this error (WORK.AGREES).
- *
- * @param limit - The limit of the machine.
- * @returns The error.
+ * The count of the work of one evaluation: an object of the evaluation that keeps the count between two entries.
  */
-export function workFailure(limit: number): EvalError {
-  return fail("#WORK!", `The work of one evaluation is more than ${limit} points. The field maxWork of the machine sets the limit.`).error;
+export interface WorkCount {
+  work?: number;
+}
+
+/**
+ * The evaluation that runs at this time, and its count of work (WORK.CALLER). A closure adds its work here, also when
+ * another evaluation made it. `machine` is `undefined` when no evaluation runs, and its field `maxWork` is the limit.
+ *
+ * The record holds the machine and a number, and not the runtime. A runtime in a shared record escapes from the code
+ * of a plan, and the engine then allocates it at each evaluation.
+ */
+export const RUNNING: { machine: Machine | undefined; work: number } = { machine: undefined, work: 0 };
+
+/**
+ * This function runs a step of an evaluation. The work of the step goes in the count of that evaluation, and the
+ * evaluation around the step continues its own count after it.
+ *
+ * @param count - The object that holds the count of the evaluation.
+ * @param machine - The machine of the evaluation, with its limit.
+ * @param step - The step.
+ * @returns The result of the step.
+ */
+export function counting<T>(count: WorkCount, machine: Machine, step: () => T): T {
+  const outer = RUNNING.machine;
+  const spent = RUNNING.work;
+  RUNNING.machine = machine;
+  RUNNING.work = count.work ?? 0;
+  try {
+    return step();
+  } finally {
+    count.work = RUNNING.work;
+    RUNNING.machine = outer;
+    RUNNING.work = spent;
+  }
+}
+
+/**
+ * This function adds work to the count of the evaluation that runs (WORK.LIMIT).
+ *
+ * @param points - The work.
+ * @returns The error `#WORK!` when the count is over the limit, or `undefined`.
+ */
+export function overWork(points: number): EvalError | undefined {
+  RUNNING.work += points;
+  const limit = RUNNING.machine?.maxWork ?? WORK_LIMIT;
+  return RUNNING.work > limit ? workFailure(limit) : undefined;
 }
 
 /**
@@ -652,6 +755,14 @@ export interface Runtime {
    * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
    */
   spend?(points: number): void;
+  /**
+   * This optional function starts a call from the host when no evaluation runs (WORK.AFTER). The work of the call goes in
+   * one count.
+   *
+   * @param step - The call.
+   * @returns The result of the call.
+   */
+  entered?<T>(step: () => T): T;
   /**
    * This function resolves a path from a context.
    *
@@ -706,7 +817,8 @@ export interface Runtime {
 /**
  * The options of a drive of parts at the same time.
  *
- * - `concurrency`: the most parts that run at the same time. The default is each part.
+ * - `concurrency`: the most parts that run at the same time. The default is each part. A value that is not a finite
+ *   number of 1 or more gives the default (RUN.LIMIT).
  * - `failFast`: `true` stops at the first part that fails. The parts that did not start do not start, the parts that
  *   run stop at their wait, and the results come at once. Each part without a result gives `#ABORT`.
  */
@@ -854,8 +966,9 @@ export interface RunPart {
    */
   evaluate(context?: Context): Steps;
   /**
-   * This function evaluates the part under clauses that answer its effects (D146). The kernel sets it on each part of
-   * a kind with a rule `grant`. A part that a runner makes itself has none, and a compiled runner gets no such part.
+   * This function evaluates the part under clauses that answer its effects (D146). The kernel sets it on each part that
+   * a rule `grant` of the kind covers (HANDLE.PART). A part that a runner makes itself has none, and a compiled runner
+   * gets no such part. A clause answers only the kinds that the rule reads from the document (CAP.GRANT).
    *
    * @param clauses - The clauses, in order. An effect goes to the first clause that names its kind.
    * @returns The steps of the evaluation of the part.
@@ -906,7 +1019,11 @@ export interface RunInput {
 }
 
 /** An evaluator that is a function of its input. The kernel calls it for each evaluation. */
-export type EvalFn = (input: EvalInput) => Result;
+export interface EvalFn {
+  (input: EvalInput): Result;
+  /** The type rule of the evaluator (TYPE.RULE). Only a check reads it. */
+  readonly type?: TypeRule;
+}
 
 /** An evaluator that compiles a document one time into code. The code then evaluates it many times. */
 export interface CompiledEvaluator {
@@ -929,11 +1046,23 @@ export interface CompiledEvaluator {
   readonly keeps?: boolean;
 }
 
+/**
+ * A compiled evaluator whose code adds no work and applies no closure (WORK.QUIET). A plan with only such evaluators does
+ * not write the record `RUNNING`. The field is for the evaluators of this package, thus the public type does not have it.
+ */
+export interface QuietEvaluator extends CompiledEvaluator {
+  readonly quiet: true;
+}
+
 /** An evaluator: a function of its input, or a compiler. */
 export type Evaluator = EvalFn | CompiledEvaluator;
 
 /** A runner that is a generator function of its input. */
-export type RunFn = (input: RunInput) => Steps;
+export interface RunFn {
+  (input: RunInput): Steps;
+  /** The type rule of the runner (TYPE.RUNNER). Only a check reads it. A runner without a rule gives `unknown`. */
+  readonly type?: TypeRule;
+}
 
 /** A runner that compiles a document one time into code that can wait. */
 export interface CompiledRunner {
@@ -944,6 +1073,8 @@ export interface CompiledRunner {
    * @returns The code that runs the document.
    */
   readonly compileRun: (input: CompileInput) => RunCode;
+  /** The type rule of the runner (TYPE.RUNNER). Only a check reads it. A runner without a rule gives `unknown`. */
+  readonly type?: TypeRule;
 }
 
 /**
@@ -956,7 +1087,8 @@ export type Runner = RunFn | CompiledRunner;
  * A machine: a world of kinds, and the code of each evaluator name, of each `deref` and of each walker.
  *
  * - `maxDepth`: the deepest nesting of documents. The default is 1000.
- * - `maxWork`: the most work of one evaluation (WORK.LIMIT, D134). The default is `WORK_LIMIT`.
+ * - `maxWork`: the most work of one evaluation (WORK.LIMIT, D134) and of one check of types (TYPE.WORK, D207). The
+ *   default is `WORK_LIMIT`.
  * - `permits`: the rule of the host for an effect. The default is the function `permits` on the capabilities. A run,
  *   `check` and `effectsOf` ask it (CAP.PERMITS). In a check, its context has only the capabilities and the world.
  * - `known`: the names that the evaluators know, for `check`. Without it, `check` does not check such names.
@@ -1081,6 +1213,11 @@ export interface StopSignal {
   readonly aborted: boolean;
   readonly reason?: unknown;
   addEventListener(type: "abort", listener: () => void, options?: { readonly once?: boolean }): void;
+  /**
+   * This function removes a listener. A run removes its listener at its end, thus a signal that lives for many runs
+   * keeps nothing of them (RUN.LISTENER). A signal without the function keeps one listener for each run.
+   */
+  removeEventListener?(type: "abort", listener: () => void): void;
 }
 
 /**
@@ -1207,6 +1344,48 @@ function keptPath(nav: Navigator, root: Context, path: readonly unknown[]): Kept
   }
 }
 
+/** The largest count of values that `leavesRoot` reads. A root with more values keeps each whole root. */
+const LEAVES_LIMIT = 1000;
+
+/**
+ * This function tells if a walk in a root can reach another root (READS.CLOSURE-WALK). A step document can walk to each
+ * part of the root, thus a reference at each place of the data counts. A reference to the same root with keys only
+ * stays in the root. The function does not run code of a host. A host thing, a getter and a document whose kind has a
+ * `deref` can give a reference, thus they count as one.
+ *
+ * @param nav - The world and the code of the evaluators.
+ * @param value - The thing at the root.
+ * @param root - The name of the root.
+ * @returns `true` when a walk can leave the root, or when the root has too many values to tell.
+ */
+function leavesRoot(nav: Navigator, value: Thing, root: Root): boolean {
+  if (nav.plain === true) return false;
+  const adopt = nav.adopt ?? ((item: unknown): Thing => item);
+  const seen = new Set<object>();
+  const stack: unknown[] = [value];
+  let count = 1;
+  while (stack.length > 0) {
+    const item = adopt(stack.pop());
+    if (typeof item !== "object" || item === null || seen.has(item)) continue;
+    seen.add(item);
+    if (isHostThing(item)) return true;
+    if (isRef(item)) {
+      if (item.value[0] !== root || !item.value.every(isKey)) return true;
+      continue;
+    }
+    if (nav.derefs !== undefined && isEnvelope(item)) return true;
+    const names = Object.keys(item);
+    count += names.length;
+    if (count > LEAVES_LIMIT) return true;
+    for (const name of names) {
+      const field = Object.getOwnPropertyDescriptor(item, name);
+      if (field?.get !== undefined) return true;
+      stack.push(field?.value);
+    }
+  }
+  return false;
+}
+
 /**
  * This function resolves the path of a kept read. A reference on the path can reach a node of a schedule, thus the
  * resolution goes through `keeping` of the root `world` (SCHED.OWN-NODE).
@@ -1283,17 +1462,14 @@ function readingOf(list: Read[] | undefined, root: Context): Reading | undefined
 /** This class holds the state of one evaluation or run: the machine, the effects, the clock and the trace. */
 class Session implements Runtime {
   /**
-   * The count of the work, on the runtime of the root of the evaluation (WORK.LIMIT). The first count adds the field,
-   * thus an evaluation without a counted point has no field.
+   * The count of the work between two entries, on the runtime of the root of the evaluation (WORK.LIMIT). While the
+   * evaluation runs, the count is in `RUNNING`. The first entry adds the field.
    */
   declare work?: number;
   /** The count of the applications of closures that run at this time. `formula.fn` writes it (FORMULA.CALL-DEPTH). */
   declare applying?: number;
-  /**
-   * The count of the applications of closures that run at this time, on the root and on each runtime of an equation
-   * (WORK.AFTER). `formula.fn` writes it on the runtime of the root. The first application adds the field.
-   */
-  declare active?: number;
+  /** The text of each object that was `self` in the trace. The first text adds the field. */
+  declare private labels?: WeakMap<object, string>;
   readonly machine: Machine;
   /**
    * The epoch of the evaluation: the list of capabilities that the host gave the root (CAP.NARROW-KEPT). A context
@@ -1354,6 +1530,11 @@ class Session implements Runtime {
     this.current = this.holder;
   }
 
+  /** This getter gives the count of the effects. It makes no list. */
+  get caused(): number {
+    return this.list?.length ?? 0;
+  }
+
   /** This getter gives `true` for the runtime of an equation of a tree (WORK.NODE). */
   get nested(): boolean {
     const top = this.top;
@@ -1361,20 +1542,39 @@ class Session implements Runtime {
   }
 
   /**
-   * This function adds work to the count of the evaluation (WORK.LIMIT). One count is on the runtime of the root, thus
-   * each equation of a tree adds to it. After the end of the evaluation, each entry from the host starts a new count
-   * (WORK.AFTER). An entry is a point with no application of a closure that runs, on any runtime of the evaluation.
+   * This function adds work to the count of the evaluation that runs (WORK.LIMIT, WORK.CALLER). Each equation of a
+   * tree adds to the count of its tree. A closure adds to the count of the evaluation that applies it. When no
+   * evaluation runs, the point is an entry from the host.
    *
    * @param points - The work.
    * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
    */
   spend(points: number): void {
+    if (RUNNING.machine === undefined) {
+      this.entered(() => this.spend(points));
+      return;
+    }
+    const error = overWork(points);
+    if (error !== undefined) throw new Failure(error);
+  }
+
+  /**
+   * This function starts an entry from the host when no evaluation runs. After the end of the evaluation, each entry
+   * starts a new count (WORK.AFTER). Between two steps of a run, the entry adds to the count of the run.
+   */
+  entered<T>(step: () => T): T {
     const root = this.top ?? this;
-    const entry = root.top === root && (root.active ?? 0) === 0;
-    const work = (entry ? 0 : (root.work ?? 0)) + points;
-    root.work = work;
-    const limit = this.machine.maxWork ?? WORK_LIMIT;
-    if (work > limit) throw new Failure(workFailure(limit));
+    if (root.top === root) root.work = 0;
+    return counting(root, root.machine, step);
+  }
+
+  /**
+   * `true` when the runtime is as new after an evaluation, thus the next position of a list can use it (PLAN.EACH). No
+   * code counted work, caused an effect or started a scope. The plan did not mark the end, thus no value of the
+   * evaluation keeps the runtime (WORK.KEEPS).
+   */
+  get fresh(): boolean {
+    return this.top === undefined && this.work === undefined && this.list === undefined && this.scope === undefined;
   }
 
   /** The effects of the evaluation, in their order. */
@@ -1406,20 +1606,44 @@ class Session implements Runtime {
     return this.read(ctx, compiled.path, compiled, undefined);
   }
 
+  /**
+   * This function is `read` for the usual read of a formula: a name of the root context, without hops. Such a read is
+   * free, thus it needs no test of its context (READS.RECORD).
+   */
+  private readName({ list }: Reading, ctx: Context, compiled: CompiledPath): Resolution {
+    const { path } = compiled;
+    const follows = followCount();
+    let found: Resolution;
+    try {
+      found = compiled.resolve(ctx);
+    } catch (error) {
+      list.push({ path, reached: thrown(error, READ_FAILED), free: true });
+      throw error;
+    }
+    // Each reference of this read resolves in the context at the root, thus the count is enough for the mark (READS.BOUND-REF).
+    list.push(followCount() === follows ? { path, reached: reachedOf(found), free: true } : { path, reached: reachedOf(found), free: true, followed: true });
+    return found;
+  }
+
   /** This function resolves a path, and records its read when the evaluation has a list of reads (READS.RECORD). */
   private read(ctx: Context, path: readonly unknown[], compiled: CompiledPath | undefined, options: ResolveOptions | undefined): Resolution {
     const hops = options?.hops ?? this.traced;
     const reading = this.reading;
     if (reading === undefined) return this.find(ctx, path, compiled, hops);
+    if (ctx === reading.root && path[0] === "names" && !hops && compiled?.nav === this.machine) return this.readName(reading, ctx, compiled);
     const free = isFree(reading.root, ctx, path);
     // A kind that sets another self can give the old self on, as the parent of a node of a tree does (READS.KEPT).
     if (!free && path[0] === "self" && !reading.self) this.keep(reading, ["self"]);
     const start = FOLLOWED.length;
+    const follows = followCount();
     let found: Resolution;
     try {
       found = resolveFollowing(this.machine, ctx, path, FOLLOWED, hops, compiled);
     } catch (error) {
       FOLLOWED.length = start;
+      // The exception ends the walk, thus the followed references have no result. The evaluation then keeps each whole
+      // root (READS.BOUND-DATA).
+      if (followCount() !== follows && !rootLike(reading.root, ctx)) this.keepsContext();
       this.push(reading, path, thrown(error, READ_FAILED), free, undefined, false);
       throw error;
     }
@@ -1518,7 +1742,7 @@ class Session implements Runtime {
    * because the reads of its binding are already in the list. A reference in the data of the binding resolves in the
    * context of the closure, thus such a read keeps each whole root (READS.BOUND-REF).
    *
-   * @returns `false` when the path meets a reference in the data. Then the closure keeps each whole root.
+   * @returns `false` when the read can meet a reference to another root in the data. Then the closure keeps each whole root.
    */
   private keepRead(reading: Reading, ctx: Context, read: StaticRead): boolean {
     const root = read.root;
@@ -1535,6 +1759,8 @@ class Session implements Runtime {
     // A step document can walk outside the keys of its path, thus such a read keeps the whole root.
     const walk = keptPath(this.machine, reading.root, read.exact ? exact : [root]);
     if (walk === undefined) return false;
+    // Such a step can also reach a reference to another root, thus the closure then keeps each whole root (READS.CLOSURE-WALK).
+    if (!read.exact && leavesRoot(this.machine, reading.root[root], root)) return false;
     const path = walk.path;
     const paths = (reading.paths ??= new Set());
     const text = JSON.stringify(path);
@@ -1605,12 +1831,12 @@ class Session implements Runtime {
     let done: unknown;
     try {
       done = perform(effect);
+      if (!isThenable(done)) return (effect.outcome = ok(done));
     } catch (error) {
-      return (effect.outcome = hostFailed(effect.kind, place, error));
+      return (effect.outcome = effectFailed(effect.kind, place, error));
     }
-    if (!(done instanceof Promise)) return (effect.outcome = ok(done));
     // The evaluation does not read the promise, thus its rejection must not be unhandled.
-    void done.catch(() => undefined);
+    unread(done);
     return (effect.outcome = fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place }));
   }
 
@@ -1648,25 +1874,27 @@ class Session implements Runtime {
     if (clause !== undefined) return "ok" in clause ? clause : yield* clause.answer(payload);
     const made = this.record(ctx, kind, payload, place);
     if ("ok" in made) return made;
-    const perform = this.perform;
-    if (!this.running || perform === undefined) return this.answer(made, place);
+    if (!this.running) return this.answer(made, place);
     if (this.held > 0) {
-      // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD).
+      // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD). The test comes
+      // before the test of `perform`: a run without a host gives the same result as a run with one.
       made.outcome = fail("#CALC!", heldReason(made.kind), { place });
       // The drive stops at this wait, and gives the #CALC! of the runner.
       yield HELD;
       return made.outcome;
     }
+    const perform = this.perform;
+    if (perform === undefined) return this.answer(made, place);
     let done: unknown;
     try {
       done = perform(made);
+      if (!isThenable(done)) return (made.outcome = ok(done));
     } catch (error) {
-      return (made.outcome = hostFailed(made.kind, place, error));
+      return (made.outcome = effectFailed(made.kind, place, error));
     }
-    if (!(done instanceof Promise)) return (made.outcome = ok(done));
-    const result = (yield done.then(
+    const result = (yield Promise.resolve(done).then(
       (value: unknown) => ok(value),
-      (error: unknown) => hostFailed(made.kind, place, error),
+      (error: unknown) => effectFailed(made.kind, place, error),
     )) as Result;
     // A run that stops at this wait does not reach this line, thus the effect keeps no outcome (RUN.OUTCOME).
     return (made.outcome = result);
@@ -1674,7 +1902,7 @@ class Session implements Runtime {
 
   *all(list: readonly (() => Steps)[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
     const results: Result[] = new Array<Result>(list.length);
-    const limit = Math.max(1, options.concurrency ?? list.length);
+    const limit = limitOf(options.concurrency, list.length);
     const failFast = options.failFast === true;
     // The address of this call, and a scope for each item (RUN.ADDRESS). The journal of a replay reads the address.
     const outer = (this.scope ??= { prefix: "", counts: undefined, alls: 0 });
@@ -1686,9 +1914,23 @@ class Session implements Runtime {
     interface Active {
       readonly index: number;
       readonly steps: Steps;
-      pending: Promise<unknown>;
+    }
+    /** An item with a wait that settled, and the input of its next step. */
+    interface Settled {
+      readonly item: Active;
+      readonly value?: unknown;
+      readonly error?: unknown;
+      readonly threw: boolean;
     }
     const active: Active[] = [];
+    // The items whose wait settled, in the order of the host. Each wait gets one reaction, thus a slow wait keeps no
+    // reaction for each turn of the loop (RUN.ALL-QUEUE).
+    const queue: Settled[] = [];
+    let wake: () => void = () => undefined;
+    const arrive = (settled: Settled): void => {
+      queue.push(settled);
+      wake();
+    };
     let next = 0;
     let before = 0;
     const settle = (index: number, result: Result): void => {
@@ -1711,12 +1953,12 @@ class Session implements Runtime {
         settle(index, step.value);
         return;
       }
-      const item: Active = { index, steps, pending: Promise.resolve() };
-      item.pending = step.value.then(
-        (value) => ({ item, value, threw: false }),
-        (error: unknown) => ({ item, error, threw: true }),
-      );
+      const item: Active = { index, steps };
       active.push(item);
+      step.value.then(
+        (value) => arrive({ item, value, threw: false }),
+        (error: unknown) => arrive({ item, error, threw: true }),
+      );
     };
     const start = (): void => {
       while (!failed && active.length < limit && next < list.length) {
@@ -1739,34 +1981,55 @@ class Session implements Runtime {
         advance(index, steps, { threw: false });
       }
     };
-    start();
-    while (active.length > 0 && !failed) {
-      // A replay settles the waits in the recorded order. Each other run takes the first wait that settles.
-      const chosen = journal?.next?.(address, active.map((item) => item.index), before);
-      const pick = chosen === undefined ? undefined : active.find((item) => item.index === chosen);
-      const settled = (yield pick === undefined ? Promise.race(active.map((item) => item.pending)) : pick.pending) as {
-        readonly item: Active;
-        readonly value?: unknown;
-        readonly error?: unknown;
-        readonly threw: boolean;
-      };
-      journal?.settled?.(address, settled.item.index);
-      before += 1;
-      active.splice(active.indexOf(settled.item), 1);
-      advance(settled.item.index, settled.item.steps, settled);
-      start();
-    }
-    if (!failed) return results;
     const stopped = fail("#ABORT", "The part stopped: a part before it failed, and the parts run with failFast.");
-    for (const item of active) {
-      try {
-        item.steps.return(stopped);
-      } catch {
-        // The finally code of a part threw. The part stops with the abort.
+    try {
+      start();
+      while (active.length > 0 && !failed) {
+        // A replay settles the waits in the recorded order. Each other run takes the first wait that settles.
+        const chosen = journal?.next?.(address, active.map((item) => item.index), before);
+        const pick = chosen === undefined ? undefined : active.find((item) => item.index === chosen);
+        const at = (): number => (pick === undefined ? (queue.length === 0 ? -1 : 0) : queue.findIndex((entry) => entry.item === pick));
+        // Each item that goes on takes one wait of these steps, also when its own wait settled before. Thus an `all`
+        // around these steps counts the same waits in a run and in its replay (RUN.REPLAY).
+        yield new Promise<void>((resolve) => {
+          wake = () => {
+            if (at() >= 0) resolve();
+          };
+          wake();
+        });
+        const [settled] = queue.splice(at(), 1) as [Settled];
+        journal?.settled?.(address, settled.item.index);
+        before += 1;
+        active.splice(active.indexOf(settled.item), 1);
+        advance(settled.item.index, settled.item.steps, settled);
+        start();
+      }
+    } finally {
+      // The items that wait stop here: after a failure with `failFast`, and when the parent of these steps stops (RUN.UNWIND).
+      for (const item of active) {
+        const around: Scope | undefined = this.scope;
+        this.scope = scopes[item.index] as Scope;
+        unwind(item.steps, stopped);
+        this.scope = around;
       }
     }
-    for (let index = 0; index < list.length; index += 1) if (results[index] === undefined) results[index] = stopped;
+    if (failed) for (let index = 0; index < list.length; index += 1) results[index] ??= stopped;
     return results;
+  }
+
+  /**
+   * This function gives the text of the root `self` for a trace. The text needs the JSON of the whole object, thus the
+   * trace makes it one time for each object (TRACE.SELF).
+   */
+  private labelOf(self: Thing): string {
+    if (typeof self !== "object" || self === null || isHostThing(self)) return selfLabel(self);
+    const labels = (this.labels ??= new WeakMap());
+    let label = labels.get(self);
+    if (label === undefined) {
+      label = selfLabel(self);
+      labels.set(self, label);
+    }
+    return label;
   }
 
   enter(meta: Meta, ctx: Context): Building {
@@ -1780,7 +2043,7 @@ class Session implements Runtime {
       names: Object.keys(ctx.names),
       scope: ctx.names,
       caps: ctx.caps,
-      self: selfLabel(ctx.self),
+      self: this.labelOf(ctx.self),
       enter: this.tick,
       exit: this.tick,
       result: fail("#NOEVAL", "The evaluation did not end."),
@@ -1861,50 +2124,84 @@ export function heldReason(kind: Cap): string {
 /** The wait of an effect that a run does not give to the host. A drive without a wait stops at it (RUN.HELD). */
 const HELD: Promise<unknown> = /* @__PURE__ */ Promise.resolve(undefined);
 
+/** The limit of the turns of `unwind`. The code of a `finally` with an endless loop of waits then stops too. */
+const UNWIND_TURNS = 100;
+
+/**
+ * This function stops steps at their wait. The `finally` code of each runner in the steps runs, from the inner runner
+ * to the outer runner (RUN.UNWIND). A `finally` that waits gets no answer: it stops at its wait, and the runner around
+ * it stops next. An exception of such code ends the steps too, and it does not change the result.
+ */
+function unwind(steps: Pick<Steps, "return">, result: Result): void {
+  try {
+    for (let turn = 0; turn < UNWIND_TURNS; turn += 1) {
+      const step = steps.return(result);
+      if (step.done === true) return;
+      void step.value.catch(() => undefined);
+    }
+  } catch {
+    // The finally code of a runner threw. The steps end with the abort.
+  }
+}
+
 /** This function drives steps that cannot wait. A step that waits stops the steps, and gives `#CALC!`. */
 function drive(steps: Steps, kindText: string): Result {
   const step = steps.next();
   if (step.done === true) return step.value;
-  void step.value.catch(() => undefined);
+  unread(step.value);
   const waited = fail("#CALC!", waitedReason(kindText));
-  void steps.return(waited);
+  unwind(steps, waited);
   return waited;
 }
 
 const ABORTED = /* @__PURE__ */ Symbol("aborted");
 
-/** This function drives steps that can wait. The steps before the first wait happen at once, in the call. */
-async function driveWaiting(steps: Steps, signal: StopSignal | undefined): Promise<Result> {
+/**
+ * This function drives steps that can wait. The steps before the first wait happen at once, in the call. One listener
+ * serves the run: it settles the current wait, and the run removes it at its end (RUN.LISTENER).
+ */
+async function driveWaiting(s: Session, given: Steps, signal: StopSignal | undefined): Promise<Result> {
+  // The work of each step goes in the count of the run, and no count stays open while the run waits (WORK.CALLER).
+  const step = (go: () => IteratorResult<Promise<unknown>, Result>): IteratorResult<Promise<unknown>, Result> => counting(s, s.machine, go);
+  const steps = {
+    next: (value?: unknown) => step(() => given.next(value)),
+    throw: (error: unknown) => step(() => given.throw(error)),
+    return: (result: Result) => step(() => given.return(result)),
+  };
   const abort = (): Result => {
     const reason = fail("#ABORT", `The host stopped the run: ${describe(signal?.reason ?? "no reason")}`, { cause: signal?.reason });
-    try {
-      steps.return(reason);
-    } catch {
-      // The finally code of a runner threw. The run stops with the abort.
-    }
+    unwind(steps, reason);
     return reason;
   };
-  const aborted =
-    signal === undefined
-      ? undefined
-      : new Promise<typeof ABORTED>((resolve) => {
-          if (signal.aborted) resolve(ABORTED);
-          else signal.addEventListener("abort", () => resolve(ABORTED), { once: true });
-        });
   if (signal?.aborted === true) return abort();
-  let step = steps.next();
-  while (step.done !== true) {
-    let value: unknown;
-    try {
-      value = aborted === undefined ? await step.value : await Promise.race([step.value, aborted]);
-    } catch (error) {
-      step = steps.throw(error);
-      continue;
+  let stop: (() => void) | undefined;
+  const onAbort = (): void => stop?.();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  /** This function gives a wait that also settles when the signal aborts. Only the current wait holds a reaction. */
+  const orAbort = (wait: Promise<unknown>): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      stop = () => resolve(ABORTED);
+      wait.then(resolve, reject);
+      if (signal?.aborted === true) stop();
+    });
+  try {
+    let step = steps.next();
+    while (step.done !== true) {
+      let value: unknown;
+      try {
+        value = await (signal === undefined ? step.value : orAbort(step.value));
+      } catch (error) {
+        step = steps.throw(error);
+        continue;
+      }
+      if (value === ABORTED) return abort();
+      step = steps.next(value);
     }
-    if (value === ABORTED) return abort();
-    step = steps.next(value);
+    return step.value;
+  } finally {
+    stop = undefined;
+    signal?.removeEventListener?.("abort", onAbort);
   }
-  return step.value;
 }
 
 function isCompiledEvaluator(evaluator: Evaluator): evaluator is CompiledEvaluator {
@@ -1945,6 +2242,42 @@ export interface PrepareOptions {
    * its boundary gives `#VALUE!` at that place. The default is none, and a plan then has no test.
    */
   readonly guards?: readonly Boundary[];
+  /**
+   * The compiler of regions, for example `jsRegions` (PLAN.REGION, D316). Formula documents that are next to each other
+   * then go into one function of generated JavaScript. The default is none, and each document then keeps its closure.
+   *
+   * Give it only to a plan that evaluates many times, because each region costs a compilation of the host. A plan with a
+   * trace has no regions. A host that refuses generated code gets the closures (PLAN.REGION-REFUSED).
+   */
+  readonly regions?: RegionCompiler;
+}
+
+/** A document that a region can hold. Only the compiler of regions reads it. */
+export interface RegionNode {
+  /** The count of the documents in the region of this node. */
+  readonly size: number;
+  /** The closure of the document. */
+  readonly code: Code;
+}
+
+/**
+ * A compiler of regions (PLAN.REGION). The kernel gives one, `jsRegions`, and a host does not write its own. The
+ * plan calls it while it compiles.
+ */
+export interface RegionCompiler {
+  /**
+   * This function tells if a document can go in a region. It gives the function that makes the node of the document from
+   * its closure, or `undefined` when the document keeps its closure.
+   *
+   * @param evaluator - The evaluator of the document.
+   * @param input - The document with the closures of its parts.
+   * @param parts - The node of each part, or `undefined` for a part that keeps its closure.
+   */
+  readonly join: (evaluator: Evaluator, input: CompileInput, parts: readonly (RegionNode | undefined)[]) => ((code: Code) => RegionNode) | undefined;
+  /** This function gives the node of a part that folded to a value. */
+  readonly constant: (value: unknown, code: Code) => RegionNode;
+  /** This function gives the code of the region that starts at a node, or the closure of the node. */
+  readonly code: (node: RegionNode, machine: Machine) => Code;
 }
 
 /** A compiled document. It evaluates many times, and it does the work of the ladder one time. */
@@ -1964,6 +2297,17 @@ export interface Plan {
    */
   evaluate(context?: Context, options?: EvalOptions): Result;
   /**
+   * This function evaluates the document at many positions, for example in each row of a sheet column (PLAN.EACH). The
+   * root `self` is the position, and each other root comes from one context. The results are the same as those of one
+   * `evaluate` for each position with the context `{ ...context, self }`. The document does not compile again.
+   *
+   * @param positions - The value of the root `self` at each position.
+   * @param context - The other roots of each position.
+   * @param options - The options of `evaluate`. Each position adds to the same lists, and the same mock answers it.
+   * @returns The result of each position, in the order of the positions.
+   */
+  evaluateEach(positions: readonly unknown[], context?: Context, options?: EvalOptions): readonly Result[];
+  /**
    * This function runs the document: the host does each effect, and the run waits when the host waits.
    *
    * @param context - The names and the capabilities at the root.
@@ -1972,6 +2316,21 @@ export interface Plan {
    */
   run(context?: Context, options?: PlanRunOptions): Promise<Result>;
 }
+
+/** The counts of one part of a watched plan. The code of the part calls it only in an evaluation or a run (TUNE.COUNT). */
+export interface PartCounter {
+  /** The function gets the context of the part at the start of each call. It must not throw. */
+  enter(ctx: Context): void;
+  /** The function gets the result of each call that ends without an exception. It must not throw. */
+  leave(result: Result): void;
+}
+
+/**
+ * This function gives the counter of a part, or `undefined` for a part that needs no counts. The compiler calls it one
+ * time for each part, with the names that the part reads and does not bind. The names are `undefined` when the part
+ * cannot fold (PLAN.FOLD).
+ */
+export type PartWatch = (place: readonly Key[], free: readonly string[] | undefined) => PartCounter | undefined;
 
 interface Compiler {
   readonly machine: Machine;
@@ -1987,10 +2346,65 @@ interface Compiler {
   readonly fixed: Readonly<Record<string, unknown>> | undefined;
   /** The types of the boundaries by their place, or `undefined` when the plan has no guard (PLAN.GUARD). */
   readonly guards: ReadonlyMap<string, ValueType> | undefined;
+  /** The compiler of regions, or `undefined` for closures only (PLAN.REGION). */
+  readonly regions: RegionCompiler | undefined;
+  /** The watch of the parts, or `undefined` when the plan counts nothing (TUNE.COUNT). */
+  readonly watch: PartWatch | undefined;
   /** The runtime of the folds of this compilation. The first fold makes it. */
   probe?: Probe;
   /** `true` when a document of this compilation can use its runtime after the end of the evaluation (WORK.KEEPS). */
   keeps?: boolean;
+  /**
+   * Each object with parts that this compilation read, with its shared code when it has one (PLAN.SHARED-PART). The
+   * value `null` marks an object without shared code.
+   */
+  readonly seen: Map<object, SharedPart | null>;
+  /** The count of the objects with parts that compiled again (PLAN.SHARED-WORK). */
+  again: number;
+  /** The most objects with parts that can compile again (PLAN.SHARED-WORK). */
+  readonly maxAgain: number;
+  /** The count of the open second compilations. Inside one, the compiler watches each place and each region (PLAN.SHARED-PART). */
+  watching: number;
+  /** The deepest document of the subtree that compiles at this time. */
+  deepest: number;
+  /** `true` when a document of the subtree that compiles at this time read its place, or has an error with a place. */
+  placed: boolean;
+  /** `true` when a document of this compilation can add work or apply a closure (WORK.QUIET). */
+  counts?: boolean;
+}
+
+/** The code of an object that a document holds at more than one place (PLAN.SHARED-PART). */
+interface SharedPart {
+  /** The declared type of the object. Another declared type reads the object as another document. */
+  readonly declared: string | undefined;
+  readonly compiled: Compiled;
+  /** The count of the levels of documents under the object. */
+  readonly height: number;
+}
+
+/**
+ * This function gives a compiled part with its counter. The probe of a fold is not an evaluation, thus it adds nothing.
+ * A plan without a watch gets the part as it is.
+ */
+function watched(c: Compiler, own: Compiled, place: readonly Key[]): Compiled {
+  const counter = c.watch?.(place, own.free);
+  if (counter === undefined) return own;
+  const { code, run } = own;
+  const counted: Code = (ctx, rt) => {
+    if (rt instanceof Probe) return code(ctx, rt);
+    counter.enter(ctx);
+    const result = code(ctx, rt);
+    counter.leave(result);
+    return result;
+  };
+  if (run === undefined) return { ...own, code: counted };
+  const steps: RunCode = function* (ctx, rt) {
+    counter.enter(ctx);
+    const result = yield* run(ctx, rt);
+    counter.leave(result);
+    return result;
+  };
+  return { ...own, code: counted, run: steps };
 }
 
 function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode, reason: string): Compiled {
@@ -1999,8 +2413,27 @@ function failing(c: Compiler, meta: Meta, place: readonly Key[], code: ErrorCode
 
 /** This function gives the code of a document that fails with one result at each evaluation. */
 function failingWith(c: Compiler, meta: Meta, result: Result): Compiled {
+  c.placed = true;
   const plain: Code = () => result;
   return finish(c, meta, plain, undefined);
+}
+
+/**
+ * This function gives the code of a document whose compilation throws outside a compiler of the machine. An example is
+ * an overflow of the stack of the host. The document fails at its place, and it has a node in a trace
+ * (PLAN.FAIL-PART).
+ */
+function broken(c: Compiler, item: unknown, place: readonly Key[], declared: string | undefined, error: unknown): Compiled {
+  let meta = NO_META;
+  if (c.traced) {
+    meta = { path: place.map(String), doc: { type: declared ?? "?", value: item as Json }, declared: true, answer: c.noAnswer, side: "derive" };
+    try {
+      if (isEnvelope(item)) meta = { ...meta, doc: item, declared: false };
+    } catch {
+      // A read of the document can throw again. The node then holds the value without its type.
+    }
+  }
+  return failingWith(c, meta, placed(thrown(error, "the compilation"), place));
 }
 
 /**
@@ -2032,35 +2465,85 @@ function finish(c: Compiler, meta: Meta, code: Code, steps: RunCode | undefined)
     const steps = run(ctx, rt);
     let input: unknown;
     let threw = false;
-    for (;;) {
-      const before = s.current;
-      s.current = node;
-      let step: IteratorResult<Promise<unknown>, Result>;
-      try {
-        step = threw ? steps.throw(input) : steps.next(input);
-      } finally {
+    // `true` while the steps of the document wait. A parent that stops these steps then ends them here (RUN.UNWIND).
+    let waits = false;
+    try {
+      for (;;) {
+        const before = s.current;
+        s.current = node;
+        let step: IteratorResult<Promise<unknown>, Result>;
+        try {
+          step = threw ? steps.throw(input) : steps.next(input);
+        } finally {
+          s.current = before;
+        }
+        if (step.done === true) {
+          s.exit(node, step.value);
+          return step.value;
+        }
+        waits = true;
+        try {
+          input = yield step.value;
+          threw = false;
+        } catch (error) {
+          input = error;
+          threw = true;
+        }
+        waits = false;
+      }
+    } finally {
+      if (waits) {
+        const before = s.current;
+        s.current = node;
+        unwind(steps, UNWOUND);
         s.current = before;
-      }
-      if (step.done === true) {
-        s.exit(node, step.value);
-        return step.value;
-      }
-      try {
-        input = yield step.value;
-        threw = false;
-      } catch (error) {
-        input = error;
-        threw = true;
       }
     }
   };
   return { code: tracedCode, run: tracedRun };
 }
 
+/** The result that a traced document gives its steps when its parent stops it. No reader sees it. */
+const UNWOUND: Result = /* @__PURE__ */ fail("#ABORT", "The parent stopped the document.");
+
 /** The meta of a node of a compilation without a trace. Only a trace reads the meta of a node. */
 const NO_META: Meta = /* @__PURE__ */ Object.freeze({ path: [], doc: { type: "?", value: null }, declared: false, answer: NO_ANSWER, side: "derive" });
 
-function compileNode(c: Compiler, value: unknown, place: readonly Key[], declared: string | undefined, depth: number, address = false): Compiled {
+/**
+ * This function compiles an object again, at one more place. An object that the document holds at more than one place
+ * compiles two times at most, when its code does not depend on its place. The second compilation finds this. Thus an
+ * object at one place costs only its entry in the map (PLAN.SHARED-PART). Each other compilation again adds to one
+ * count (PLAN.SHARED-WORK). The first compilation does not call the function, thus the stack gets no frame for it.
+ *
+ * @throws {Failure} The error `#WORK!`, when the count is over the limit of the machine.
+ */
+function compileAgain(c: Compiler, value: object, shared: SharedPart | null, place: readonly Key[], declared: string | undefined, depth: number, address: boolean): Compiled {
+  if (shared !== null && shared.declared === declared && depth + shared.height <= c.maxDepth) {
+    c.deepest = Math.max(c.deepest, depth + shared.height);
+    return shared.compiled;
+  }
+  c.again += 1;
+  if (c.again > c.maxAgain) throw new Failure(workFailure(c.maxAgain));
+  // A trace, a guard, an address and a counter have the place of the document in them.
+  if (!c.fold || c.guards !== undefined || address || c.watch !== undefined) return compileNode(c, value, place, declared, depth, address);
+  const { deepest, placed: before } = c;
+  c.deepest = depth;
+  c.placed = false;
+  c.watching += 1;
+  // The compilation goes on after an exception in a part (PLAN.FAIL-PART), thus the state comes back in each case.
+  try {
+    const compiled = compileNode(c, value, place, declared, depth, address, true);
+    if (!c.placed && compiled.fixed === true) c.seen.set(value, { declared, compiled, height: c.deepest - depth });
+    return compiled;
+  } finally {
+    c.watching -= 1;
+    c.deepest = Math.max(c.deepest, deepest);
+    c.placed ||= before;
+  }
+}
+
+function compileNode(c: Compiler, value: unknown, place: readonly Key[], declared: string | undefined, depth: number, address = false, again = false): Compiled {
+  if (depth > c.deepest) c.deepest = depth;
   const world = c.machine.world;
   const read = partsOf(world, value, declared);
   if (!read.ok) {
@@ -2099,13 +2582,28 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
   if (!split.ok) return failing(c, meta, place, "#VALUE!", split.reason);
   // The free names of each part, for the fold of this document (PLAN.FOLD). A plan without folds does not collect them.
   const frees: (readonly string[] | undefined)[] | undefined = c.fold ? [] : undefined;
-  const parts: CompiledPart[] = split.parts.map((slot) => {
+  if (split.parts.length > 0 && !again && typeof value === "object" && value !== null) c.seen.set(value, null);
+  // The compiled parts, for the regions of this document (PLAN.REGION). A plan without regions does not collect them.
+  const owns: Compiled[] | undefined = c.regions === undefined ? undefined : [];
+  let parts: CompiledPart[] = split.parts.map((slot) => {
     const item = slot.item;
     // The capability rules of the contract narrow the context of the part, thus no evaluator can forget them.
-    const own = compileNode(c, item, place.concat(slot.path), slot.of, depth + 1, slot.address === true);
+    const at = slot.path.length === 0 ? place : place.concat(slot.path);
+    const shared = typeof item === "object" && item !== null ? c.seen.get(item) : undefined;
+    let own: Compiled;
+    try {
+      own = shared === undefined ? compileNode(c, item, at, slot.of, depth + 1, slot.address === true) : compileAgain(c, item as object, shared, at, slot.of, depth + 1, slot.address === true);
+    } catch (error) {
+      // Past its limit of work, the compilation stops, and the plan fails (PLAN.SHARED-WORK).
+      if (c.again > c.maxAgain) throw error;
+      own = broken(c, item, at, slot.of, error);
+    }
+    own = watched(c, own, at);
     frees?.push(own.free);
     const rules = rulesFor(kind?.caps, slot.path);
-    const compiled = rules.length === 0 ? own : gated(rules, own);
+    // The gate of a part is code of its own, thus a region starts under it.
+    const compiled = rules.length === 0 ? own : gated(rules, regioned(c, own));
+    owns?.push(compiled);
     // The binding name is in the header of an envelope. Most parts have no name, thus the cheap test comes first.
     const header = typeof (item as { readonly name?: unknown } | null)?.name === "string" && isEnvelope(item) ? (item as { readonly name: string }).name : undefined;
     const run = compiled.run ?? runOf(compiled.code);
@@ -2114,7 +2612,7 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
       : { key: slot.key, path: slot.path, name: header, code: compiled.code, run };
   });
   const typePath = read.typePath ?? [];
-  const input: CompileInput = {
+  const inputOf = (parts: readonly CompiledPart[]): CompileInput => ({
     kind: kindText,
     typePath,
     doc,
@@ -2125,39 +2623,55 @@ function compileNode(c: Compiler, value: unknown, place: readonly Key[], declare
     machine: c.machine,
     fill: fillOf(split, doc),
     ...(address ? { address: true } : {}),
-  };
+  });
+  let input = inputOf(parts);
+  const guard = guardOf(c, place);
+  const joined = owns === undefined || runner !== undefined || guard !== undefined ? undefined : c.regions?.join(evaluator as Evaluator, input, owns.map((own) => own.node));
+  // A document outside a region calls the region of each part (PLAN.REGION).
+  if (joined === undefined && owns?.some((own) => own.node !== undefined) === true) {
+    parts = parts.map((part, index) => {
+      const own = owns[index] as Compiled;
+      const compiled = regioned(c, own);
+      return compiled === own ? part : { ...part, code: compiled.code, run: runOf(compiled.code) };
+    });
+    input = inputOf(parts);
+  }
+  // A region uses its place only for an error, and `watchFailure` tells the probe about each error.
+  if (c.watching > 0) watchPlace(c, input);
   // A compiler that throws fails its own document when that document evaluates, with its place (PLAN.FAIL-LATE).
   if (runner !== undefined) {
     c.keeps = true;
+    c.counts = true;
     let inner: RunCode;
     try {
-      inner = isCompiledRunner(runner) ? runner.compileRun(input) : interpretRun(runner, input, split.fill, kind?.caps?.some((rule) => rule.rule === "grant") === true);
+      inner = isCompiledRunner(runner) ? runner.compileRun(input) : interpretRun(runner, input, split.fill, kind?.caps);
     } catch (error) {
       return failingWith(c, meta, placed(thrown(error, `the runner ${name}`), place));
     }
-    const guard = guardOf(c, place);
     const run = placedRun(guard === undefined ? inner : guardRun(inner, guard, c.machine.domains), place, name);
     return finish(c, meta, runnerCode(run, place, kindText), run);
   }
 
   if (!isCompiledEvaluator(evaluator as Evaluator) || (evaluator as CompiledEvaluator).keeps === true) c.keeps = true;
+  if ((evaluator as Partial<QuietEvaluator>).quiet !== true) c.counts = true;
   let inner: Code;
   try {
     inner = isCompiledEvaluator(evaluator as Evaluator) ? (evaluator as CompiledEvaluator).compile(input) : interpret(evaluator as EvalFn, input, split.fill);
   } catch (error) {
     return failingWith(c, meta, placed(thrown(error, `the evaluator ${name}`), place));
   }
-  const guard = guardOf(c, place);
   // Code that cannot fail needs no place and no catch, and it does not read the context of its grant (PLAN.TOTAL).
   const done = finish(c, meta, guard !== undefined ? placedCode(guardCode(inner, guard, c.machine.domains), place, name) : TOTAL.has(inner) ? inner : placedCode(inner, place, name), undefined);
-  if (frees === undefined || kind === undefined || !pureCode(c, envelope, kind, typePath, name, quick)) return done;
+  // A document that folds becomes a constant of the region around it, thus only the other returns have the node.
+  const node = joined?.(done.code);
+  if (frees === undefined || kind === undefined || !pureCode(c, envelope, kind, typePath, name, quick)) return withNode(done, node);
   const free = freeOf(doc, kind, split.parts, frees);
-  if (free === undefined) return done;
+  if (free === undefined) return withNode(done, node);
   if (free.length === 0) return folded(c, done, undefined);
   // A part that reads only fixed names folds, and its code compares the values of these names (PLAN.FIXED).
   const fixed = c.fixed;
   if (fixed !== undefined && free.every((each) => Object.hasOwn(fixed, each))) return folded(c, done, free);
-  return { code: done.code, run: done.run, free };
+  return withNode({ code: done.code, run: done.run, free }, node);
 }
 
 /*
@@ -2251,6 +2765,8 @@ class Probe implements Runtime {
   readonly nested = true;
   /** The count of the names that the part read. */
   reads = 0;
+  /** `true` after a document in the part gave an error. The value of the part can then hold the place of the error. */
+  failed = false;
   /**
    * The context of the folded part. Its roots `self`, `event` and `names` are traps: a direct read of a field
    * refuses the fold, as a resolution of these roots does. A copy of the record of the names reads no field.
@@ -2378,21 +2894,34 @@ function folded(c: Compiler, done: Compiled, fixed: readonly string[] | undefine
   probe.refused = false;
   probe.reads = 0;
   probe.fixed = fixed === undefined ? undefined : c.fixed;
+  probe.failed = false;
   let constant: Result | undefined;
+  let clean = false;
+  const before = overflowCount();
   try {
     const root = fixed === undefined ? probe.root : probe.fixedRoot(c.fixed as Readonly<Record<string, unknown>>);
     const result = done.code(root, probe);
-    if (!probe.refused && (result.ok || result.error.code !== "#DEPTH!")) constant = sharedCopy(result) as Result | undefined;
+    // A part that caught a stack overflow gives a value of the depth of the stack, thus it does not fold (D208).
+    const whole = overflowCount() === before;
+    clean = result.ok && whole;
+    if (!probe.refused && whole && (result.ok || result.error.code !== "#DEPTH!")) constant = sharedCopy(result) as Result | undefined;
   } catch {
     constant = undefined;
   }
-  if (constant === undefined) return { code: done.code, run: done.run };
+  // The part is pure and closed, thus each evaluation takes the way of this one. Without an error, no place can show.
+  const steady = fixed === undefined && !probe.refused && !probe.failed && clean;
+  // A cancelled fold keeps the closure, thus the document stays outside each region.
+  if (constant === undefined) return steady ? { code: done.code, run: done.run, fixed: true } : { code: done.code, run: done.run };
   const value = constant;
+  if (!value.ok) c.placed = true;
   const original = done.code;
   if (fixed !== undefined) return { code: fixedCode(fixed, c.fixed as Readonly<Record<string, unknown>>, value, original), run: undefined, free: fixed };
-  if (probe.reads === 0) return { code: () => value, run: undefined, free: CLOSED };
+  if (probe.reads === 0) {
+    const code: Code = () => value;
+    return withNode({ code, run: undefined, free: CLOSED, fixed: steady }, value.ok ? c.regions?.constant(value.value, code) : undefined);
+  }
   // The part reads its own names. A list of reads gets each read, thus the code evaluates again (READS.RECORD).
-  return { code: (ctx, rt) => (rt instanceof Session && !rt.traced && !rt.recording ? value : original(ctx, rt)), run: undefined, free: CLOSED };
+  return { code: (ctx, rt) => (rt instanceof Session && !rt.traced && !rt.recording ? value : original(ctx, rt)), run: undefined, free: CLOSED, fixed: steady };
 }
 
 /**
@@ -2454,7 +2983,7 @@ function fixedNamesOf(given: Readonly<Record<string, unknown>> | undefined): Rea
  * This function tells if a value is plain data, as `sharedCopy` reads it, and if each of its objects is frozen. The walk
  * keeps its own stack, thus a value of any depth gets an answer (PLAN.DEEP).
  */
-function frozenPlain(value: unknown): boolean {
+export function frozenPlain(value: unknown): boolean {
   const seen = new Set<object>();
   const stack: unknown[] = [value];
   try {
@@ -2619,15 +3148,51 @@ export function totalCode(code: Code): Code {
 /**
  * This function gives the code of a document: the code of its evaluator, with the place of each error and of each
  * exception. The code gets the context that its grant permits, thus a compiled parent cannot widen it (CAP.NARROW-CODE).
+ *
+ * Each document of a plan calls `placedCall`. The first optimizing compiler of V8 puts a function into its caller only
+ * below 100 bytes of bytecode. Thus `placedCall` has only the path of a value, and one call for all other paths.
+ * `bench/inline.test.ts` holds the size.
  */
 function placedCode(inner: Code, place: readonly Key[], name: string): Code {
-  return (ctx, rt) => {
+  const placedCall: Code = (ctx, rt) => {
+    let result: Result | undefined;
+    let caught: unknown;
     try {
-      return placed(inner(granted(ctx), rt), place);
+      result = inner(granted(ctx), rt);
+      if (result.ok) return result;
     } catch (error) {
-      return placed(thrown(error, `the evaluator ${name}`), place);
+      result = undefined;
+      caught = error;
     }
+    return failedCall(result, caught, rt, place, name);
   };
+  return placedCall;
+}
+
+/**
+ * This function is the path of `placedCode` for all that is not a value: an error, or an exception when `result` is
+ * `undefined`. A bad result of a host, for example a failure with no error, is an exception too.
+ */
+function failedCall(result: Result | undefined, caught: unknown, rt: Runtime, place: readonly Key[], name: string): Result {
+  if (result === undefined) return threwAt(caught, name, rt, place);
+  try {
+    return failedAt(result, rt, place);
+  } catch (error) {
+    return threwAt(error, name, rt, place);
+  }
+}
+
+/** This function changes an exception into an error with its place. */
+function threwAt(error: unknown, name: string, rt: Runtime, place: readonly Key[]): Result {
+  return failedAt(thrown(error, `the evaluator ${name}`), rt, place);
+}
+
+/**
+ * This function gives an error its place. It also tells the probe of a fold about the error (PLAN.SHARED-PART).
+ */
+function failedAt(result: Result, rt: Runtime, place: readonly Key[]): Result {
+  if (rt instanceof Probe) rt.failed = true;
+  return placed(result, place);
 }
 
 /** This function narrows a context with clause kinds by capability rules. The rules narrow the clause kinds as they narrow the capabilities (HANDLE.NARROW). */
@@ -2733,6 +3298,53 @@ interface Compiled {
    * `undefined` marks a document that cannot fold, or a plan without folds (PLAN.FOLD).
    */
   readonly free?: readonly string[];
+  /** `true` for a closed pure document that gave a value with no error in its fold (PLAN.SHARED-PART). */
+  readonly fixed?: boolean;
+  /** The node of the document in a region, when the plan has regions and the document can join one (PLAN.REGION). */
+  readonly node?: RegionNode | undefined;
+}
+
+/** This function tells the compiler when the code of a document reads its place (PLAN.SHARED-PART). */
+function watchPlace(c: Compiler, input: CompileInput): void {
+  const place = input.place;
+  const get = (): readonly Key[] => {
+    c.placed = true;
+    return place;
+  };
+  Object.defineProperty(input, "place", { enumerable: true, configurable: true, get });
+}
+
+/** This function gives a compiled document with its node. A plan without regions makes no new object. */
+function withNode(own: Compiled, node: RegionNode | undefined): Compiled {
+  return node === undefined ? own : { ...own, node };
+}
+
+/** This function gives the code of a region that tells the probe of a fold about each error (PLAN.SHARED-PART). The code of a document does the same. */
+function watchFailure(code: Code): Code {
+  return (ctx, rt) => {
+    const result = code(ctx, rt);
+    if (!result.ok && rt instanceof Probe) rt.failed = true;
+    return result;
+  };
+}
+
+/** This function gives a compiled document whose code is its region, for a parent that calls its closure (PLAN.REGION). */
+function regioned(c: Compiler, own: Compiled): Compiled {
+  if (c.regions === undefined || own.node === undefined) return own;
+  const code = c.regions.code(own.node, c.machine);
+  if (code === own.code) return own;
+  return { ...own, code: c.watching > 0 ? watchFailure(code) : code, node: undefined };
+}
+
+/**
+ * This function gives the names of a context for the quick reads of a region, or `undefined` when each reference goes to
+ * its closure (PLAN.REGION-READ). A list of reads, a trace, another runtime, another machine and names that are not a
+ * plain record go there. The package does not export the function.
+ */
+export function plainNames(ctx: Context, rt: Runtime, machine: Machine): Readonly<Record<string, unknown>> | undefined {
+  if (!(rt instanceof Session) || rt.recording || rt.traced || rt.machine !== machine) return undefined;
+  const names = ctx.names as Readonly<Record<string, unknown>> & { readonly [THING]?: unknown };
+  return typeof names === "object" && names !== null && names["type"] === undefined && names[THING] !== true && !Array.isArray(names) ? names : undefined;
 }
 
 /** This function gives the steps of a run of an evaluator. The code runs at the first step, and it does not wait. */
@@ -2760,6 +3372,28 @@ export interface InputWithRuntime extends EvalInput {
 }
 
 /**
+ * This function gives the runtime of the root of an evaluation. A tree and its equations have one root, and an
+ * evaluation that a host operation starts has its own root (TREE.CIRCULAR-NESTED).
+ *
+ * @param runtime - The runtime of a document or of an equation, or `undefined`.
+ * @returns The runtime of the root, or the argument when it has no root.
+ */
+export function rootRuntime(runtime: Runtime | undefined): Runtime | undefined {
+  return runtime instanceof Session ? (runtime.top ?? runtime) : runtime;
+}
+
+/**
+ * This function gives the count of the effects of an evaluation. The kit of the tree evaluates a tree a second time only
+ * when the first time caused no effect (TREE.LONG-CHAIN).
+ *
+ * @param runtime - The runtime of a document or of an equation, or `undefined`.
+ * @returns The count.
+ */
+export function effectCount(runtime: Runtime | undefined): number {
+  return runtime instanceof Session ? runtime.caused : 0;
+}
+
+/**
  * This function evaluates a plan inside the evaluation of another runtime, for example an equation of a tree inside
  * the evaluation of its tree (READS.EQUATION). The plan gets its own runtime, as in `plan.evaluate`. The reads of the
  * plan go in the record of the reads of `outer`, and its work goes in the count of `outer` (WORK.EQUATION). The context
@@ -2772,6 +3406,8 @@ export interface InputWithRuntime extends EvalInput {
  */
 export function evaluateWithin(plan: Plan, context: Context, outer: Runtime | undefined): Result {
   if (!(outer instanceof Session) || !(plan instanceof CompiledPlan)) return plan.evaluate(context);
+  // A host reads a node after the end of its evaluation: the equations of that read share one count (WORK.AFTER).
+  if (RUNNING.machine === undefined) return outer.entered(() => evaluateWithin(plan, context, outer));
   const machine = plan.machine;
   const ctx = rootContext(machine, context);
   return plan.code(ctx, new Session(machine, ctx.caps, false, plan.traced, undefined, outer.top ?? outer, undefined, outer.reading));
@@ -2815,11 +3451,10 @@ function interpret(fn: EvalFn, input: CompileInput, fill: <P>(handles: readonly 
  * kinds of the clauses as clause kinds, not as capabilities (CAP.GRANT, D198). A rule around an effect narrows them as
  * it narrows a capability (HANDLE.NARROW). The frame ends with the steps.
  */
-function* handling(given: Context, clauses: readonly Clause[], rt: Runtime, run: (ctx: Context) => Steps): Steps {
+function* handling(given: Context, grants: readonly Cap[], clauses: readonly Clause[], rt: Runtime, run: (ctx: Context) => Steps): Steps {
   const ctx = granted(given);
   const frame: Frame = { clauses, outer: frameOf(ctx), owner: rt, ended: false };
-  const handles = [...((ctx as Handling)[HANDLES] ?? NO_CAPS)];
-  for (const clause of clauses) if (!permits(handles, clause.op)) handles.push(clause.op);
+  const handles = clauseKinds((ctx as Handling)[HANDLES], grants, clauses);
   const inner: Handling & Framed = { ...ctx, [FRAME]: frame, [HANDLES]: handles };
   try {
     return yield* run(inner);
@@ -2828,19 +3463,32 @@ function* handling(given: Context, clauses: readonly Clause[], rt: Runtime, run:
   }
 }
 
-function interpretRun(fn: RunFn, input: CompileInput, fill: <P>(handles: readonly P[]) => unknown, grants: boolean): RunCode {
+/**
+ * This function gives the field `handled` of a part, or no field (HANDLE.PART). A part has it only when a rule `grant` of
+ * its kind covers the part.
+ *
+ * @param grants - The kinds of `grantsOf`.
+ * @param run - The steps of the part under a frame, with the kinds of the rule and the clauses.
+ * @returns An object to spread into the part.
+ */
+export function handledPart(grants: readonly Cap[] | undefined, run: (grants: readonly Cap[], clauses: readonly Clause[]) => Steps): Pick<RunPart, "handled"> {
+  return grants === undefined ? {} : { handled: (clauses) => run(grants, clauses) };
+}
+
+function interpretRun(fn: RunFn, input: CompileInput, fill: <P>(handles: readonly P[]) => unknown, rules: readonly CapsRule[] | undefined): RunCode {
   const { kind, typePath, doc, data, place, machine } = input;
   const refill = input.fill;
   const compiled = input.parts;
   const hasParts = compiled.length > 0;
+  // Only a kind with a rule grant pays for the kinds of its parts: most runners stay as fast as before.
+  const grants = rules?.some((rule) => rule.rule === "grant") === true ? compiled.map((part) => grantsOf(rules, part.path, doc.value)) : undefined;
   return (ctx, rt) => {
-    const parts: RunPart[] = compiled.map((part) => ({
+    const parts: RunPart[] = compiled.map((part, index) => ({
       key: part.key,
       path: part.path,
       ...(part.name === undefined ? {} : { name: part.name }),
       evaluate: (override?: Context) => part.run(override === undefined ? ctx : handed(ctx, override), rt),
-      // Only a kind with a rule grant pays for this function: most runners stay as fast as before.
-      ...(grants ? { handled: (clauses: readonly Clause[]) => handling(ctx, clauses, rt, (inner) => part.run(inner, rt)) } : {}),
+      ...handledPart(grants?.[index], (kinds, clauses) => handling(ctx, kinds, clauses, rt, (inner) => part.run(inner, rt))),
     }));
     return fn({
       kind,
@@ -2885,6 +3533,26 @@ export function rootContext(machine: Machine, ctx: Context): Context {
   return root;
 }
 
+/** The count of the keys of a root context without extra fields: the roots, the capabilities and the grant. */
+const ROOT_KEYS = 6;
+
+/**
+ * This function gives the function that makes the root context of a position (PLAN.EACH): the root of the list of
+ * positions with another `self`. The grant and the epoch stay, because each position has the capabilities of the host.
+ *
+ * The function reads the fields of the root one time. A root with only the fields of the kernel gives each position in
+ * one object literal, which is faster than a spread. A root with another field gives a spread, thus no field gets lost.
+ *
+ * @param root - The root context of the list.
+ * @returns The function that gives the context of a position.
+ */
+function positionsOf(root: Context): (self: unknown) => Context {
+  const { event, names, world, caps } = root;
+  const plain = Reflect.ownKeys(root).length === ROOT_KEYS && ["self", "event", "names", "world", "caps", GRANT].every((key) => Object.hasOwn(root, key));
+  if (!plain) return (self) => ({ ...root, self });
+  return (self): Granted => ({ self, event, names, world, caps, [GRANT]: caps });
+}
+
 /**
  * This function compiles a document into a plan. The ladder, the kinds and the parts are known after it. A plan
  * evaluates many times. A document that does not compile gives a plan that fails with the reason, when it evaluates.
@@ -2899,21 +3567,62 @@ export function rootContext(machine: Machine, ctx: Context): Context {
  * @returns The plan.
  */
 export function prepare(machine: Machine, doc: unknown, options: PrepareOptions = {}): Plan {
+  return planOf(machine, doc, options, undefined);
+}
+
+/**
+ * This function gives the most objects with parts that a compilation of a machine can compile again (PLAN.SHARED-WORK).
+ * A small `maxWork` limits the closures of an evaluation. It must not stop the compilation of a usual document. The
+ * package does not export the function.
+ *
+ * @param machine - The machine.
+ * @returns The field `maxWork` of the machine, or `WORK_LIMIT` when it is larger.
+ */
+export function compileLimit(machine: Machine): number {
+  return Math.max(machine.maxWork ?? WORK_LIMIT, WORK_LIMIT);
+}
+
+/**
+ * This function is `prepare` with a limit of its own for the compilations again (PLAN.SHARED-WORK). The tests use it:
+ * a compilation up to the usual limit takes seconds. The package does not export it.
+ *
+ * @param machine - The world and the code of the evaluators.
+ * @param doc - The document, as JSON.
+ * @param options - The options of `prepare`.
+ * @param maxAgain - The most objects with parts that can compile again.
+ * @param watch - The watch of the parts, for a counting plan (TUNE.COUNT).
+ * @returns The plan.
+ */
+export function prepareWithin(machine: Machine, doc: unknown, options: PrepareOptions, maxAgain: number, watch?: PartWatch): Plan {
+  return planOf(machine, doc, options, watch, maxAgain);
+}
+
+/**
+ * This function is `prepare` with a watch of the parts (TUNE.COUNT). The entry `/tune` uses it, and the main entry does
+ * not export it.
+ */
+export function prepareWatched(machine: Machine, doc: unknown, options: PrepareOptions, watch: PartWatch | undefined): Plan {
+  return planOf(machine, doc, options, watch);
+}
+
+function planOf(machine: Machine, doc: unknown, options: PrepareOptions, watch: PartWatch | undefined, maxAgain = compileLimit(machine)): Plan {
   const verb = options.verb ?? "eval";
   const noAnswer: Answer = verb === "eval" ? NO_ANSWER : { verb, error: "no-answer", steps: [] };
   const traced = options.trace === true;
   const fold = !traced && options.fold !== false;
   const fixed = fold ? fixedNamesOf(options.fixed?.names) : undefined;
   const guards = options.guards === undefined || options.guards.length === 0 ? undefined : new Map(options.guards.map((each) => [guardKey(each.place), each.type]));
-  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards };
+  const c: Compiler = { machine, traced, maxDepth: machine.maxDepth ?? 1000, verb, noAnswer, fold, fixed, guards, watch, regions: traced || watch !== undefined ? undefined : options.regions, seen: new Map(), again: 0, maxAgain, watching: 0, deepest: 0, placed: false };
   let root: Compiled;
   try {
-    root = compileNode(c, doc, [], options.declaredType, 0);
+    root = watched(c, regioned(c, compileNode(c, doc, [], options.declaredType, 0)), []);
   } catch (error) {
-    const result = placed(thrown(error, "the compilation"), []);
-    root = { code: () => result, run: undefined };
+    // Counters keep the code of each place apart. Past the limit, the plan has no counters, and its result stays (TUNE.SAME).
+    if (watch !== undefined && c.again > maxAgain) return planOf(machine, doc, options, undefined, maxAgain);
+    root = broken(c, doc, [], options.declaredType, error);
   }
-  return new CompiledPlan(machine, c.traced, c.keeps === true ? endingCode(root.code) : root.code, root.run);
+  const code = c.keeps === true ? endingCode(root.code) : root.code;
+  return c.counts === true ? new CountingPlan(machine, c.traced, code, root.run) : new CompiledPlan(machine, c.traced, code, root.run);
 }
 
 /**
@@ -2975,19 +3684,65 @@ class CompiledPlan implements Plan {
     return this.code(ctx, s);
   }
 
+  evaluateEach(positions: readonly unknown[], context: Context = makeContext(), evalOptions: EvalOptions = {}): readonly Result[] {
+    const { machine, code, traced } = this;
+    const { perform, effects, reads } = evalOptions;
+    const at = positionsOf(rootContext(machine, context));
+    const results: Result[] = [];
+    // One runtime serves each position while it stays as new. A trace, a mock and a list need one for each position.
+    const shares = !traced && perform === undefined && effects === undefined && reads === undefined;
+    let shared: Session | undefined;
+    for (let index = 0; index < positions.length; index += 1) {
+      const ctx = at(positions[index]);
+      const s = shared ?? new Session(machine, ctx.caps, false, traced, perform, undefined, effects, readingOf(reads, ctx));
+      results.push(code(ctx, s));
+      shared = shares && s.fresh ? s : undefined;
+    }
+    return results;
+  }
+
   run(context: Context = makeContext(), runOptions: PlanRunOptions = {}): Promise<Result> {
     const machine = this.machine;
     const ctx = rootContext(machine, context);
     const s = new Session(machine, ctx.caps, true, this.traced, runOptions.perform, undefined, undefined, readingOf(runOptions.reads, ctx));
-    return driveWaiting(this.runCode()(ctx, s), runOptions.signal).finally(() => {
+    return driveWaiting(s, this.runCode()(ctx, s), runOptions.signal).finally(() => {
       s.top = s;
     });
   }
 }
 
 /**
+ * A plan with a document that can add work or apply a closure. Its evaluation has its own count in `RUNNING`
+ * (WORK.CALLER). The mark is a class and not a field, thus each other plan keeps its code and its size (WORK.QUIET,
+ * PLAN.LEAN).
+ */
+class CountingPlan extends CompiledPlan {
+  /*
+   * This is the hot path of a formula. Thus it has the lines of `counting` without a closure, and the lines of the
+   * parent without a call of `super`. The count is open only around the code of the plan. With the call of `super` in the
+   * `try`, V8 compiled the preparation of the context as its own function, and a formula was slower.
+   */
+  override evaluate(context: Context = makeContext(), evalOptions?: EvalOptions): Result {
+    const machine = this.machine;
+    const ctx = rootContext(machine, context);
+    const s = new Session(machine, ctx.caps, false, this.traced, evalOptions?.perform, undefined, evalOptions?.effects, readingOf(evalOptions?.reads, ctx));
+    const outer = RUNNING.machine;
+    const spent = RUNNING.work;
+    RUNNING.machine = machine;
+    RUNNING.work = 0;
+    try {
+      return this.code(ctx, s);
+    } finally {
+      RUNNING.machine = outer;
+      RUNNING.work = spent;
+    }
+  }
+}
+
+/**
  * This function makes a cache of plans for one machine. A document object compiles one time. Use it only for
- * documents that do not change after they are made.
+ * documents that do not change after they are made. The plan of a compilation with a stack overflow depends on the
+ * depth of the stack. Thus the cache does not keep that plan (PLAN.CACHE-OVERFLOW, D208).
  *
  * @param machine - The machine.
  * @param options - The options of each compilation.
@@ -3000,8 +3755,9 @@ export function planner(machine: Machine, options: PrepareOptions = {}): (doc: u
     if (typeof doc === "object" && doc !== null) {
       let plan = objects.get(doc);
       if (plan === undefined) {
+        const before = overflowCount();
         plan = prepare(machine, doc, options);
-        objects.set(doc, plan);
+        if (overflowCount() === before) objects.set(doc, plan);
       }
       return plan;
     }
@@ -3009,7 +3765,9 @@ export function planner(machine: Machine, options: PrepareOptions = {}): (doc: u
     if (Object.is(doc, -0)) return prepare(machine, doc, options);
     let plan = values.get(doc);
     if (plan === undefined) {
+      const before = overflowCount();
       plan = prepare(machine, doc, options);
+      if (overflowCount() !== before) return plan;
       if (values.size > 1000) values.clear();
       values.set(doc, plan);
     }
@@ -3050,7 +3808,7 @@ export function evaluate(machine: Machine, doc: unknown, context: Context = make
   });
   const ctx = rootContext(machine, context);
   const s = new Session(machine, ctx.caps, false, true, given.perform, undefined, undefined, readingOf(given.reads, ctx));
-  return record(s, (plan as CompiledPlan).code(ctx, s));
+  return record(s, counting(s, machine, () => (plan as CompiledPlan).code(ctx, s)));
 }
 
 /**
@@ -3073,7 +3831,7 @@ export async function run(machine: Machine, doc: unknown, context: Context = mak
   });
   const ctx = rootContext(machine, context);
   const s = new Session(machine, ctx.caps, true, true, options.perform, undefined, undefined, readingOf(options.reads, ctx));
-  const result = await driveWaiting((plan as CompiledPlan).runCode()(ctx, s), options.signal);
+  const result = await driveWaiting(s, (plan as CompiledPlan).runCode()(ctx, s), options.signal);
   s.top = s;
   return record(s, result);
 }

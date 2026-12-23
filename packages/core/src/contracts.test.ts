@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type DocVisit, type EvalError, type Machine, check, context, formulaKinds, formulaMachine, ok, prepare, refsOf, splitParts, walk } from "./index.ts";
+import { type DocVisit, type EvalError, type Json, type Machine, check, context, formulaKinds, formulaMachine, ok, prepare, refsOf, splitParts, walk } from "./index.ts";
 
 const ref = (...path: unknown[]): unknown => ({ type: "ref", value: path });
 const op = (name: string, ...args: unknown[]): unknown => ({ type: ["ops", name], value: args });
@@ -35,7 +35,7 @@ describe("contracts with data", () => {
     expect(splitParts(axis, { type: ["ops", "add"], value: [] })).toMatchObject({ ok: false, reason: "The kind ops.add is not permitted here. The permitted kinds are axes, ref." });
     expect(splitParts(axis, 3)).toMatchObject({ ok: false, reason: "A value without an envelope is not permitted here. The permitted kinds are axes, ref." });
     expect(splitParts({ shape: "term", of: "lit", kinds: [["lit"]] }, 3)).toMatchObject({ ok: true });
-    expect(splitParts({ shape: "term", kinds: [["axes", "all"]] }, { type: ["axes"], value: {} })).toMatchObject({ ok: false });
+    expect(splitParts({ shape: "term", kinds: [["axes", "all"]] }, { type: ["axes"], value: {} })).toMatchObject({ ok: false, reason: "The kind axes is not permitted here. The permitted kinds are axes.all." });
   });
 
   it("[SHAPE.DISTINCT] a list can permit no two equal items", () => {
@@ -43,6 +43,34 @@ describe("contracts with data", () => {
     expect(splitParts(params, ["a", "b"])).toMatchObject({ ok: true, parts: [] });
     expect(splitParts(params, ["a", "b", "a"])).toMatchObject({ ok: false, reason: "The items of the list must be different.", at: [2] });
     expect(splitParts(params, ["a", 1])).toMatchObject({ ok: false, reason: "The value must be a text.", at: [1] });
+    // The shape of each item comes before the test of the equal items.
+    expect(splitParts(params, ["a", "a", 1])).toMatchObject({ ok: false, reason: "The value must be a text.", at: [2] });
+    const data = { shape: "list", item: { shape: "none" }, distinct: true } as const;
+    const twice = (...items: unknown[]): unknown => splitParts(data, items as Json[]);
+    const fault = (at: number): object => ({ ok: false, reason: "The items of the list must be different.", at: [at] });
+    // The equality is that of docEquals: by content for lists and records, and by Object.is for each other value.
+    expect(twice({ a: [1] }, { a: [2] }, 1, { a: [1] })).toMatchObject(fault(3));
+    expect(twice([], {}, [])).toMatchObject(fault(2));
+    expect(twice(Number.NaN, 0, Number.NaN)).toMatchObject(fault(2));
+    expect(twice(-0, 0, "0", null, undefined, false)).toMatchObject({ ok: true });
+    expect(twice(0, -0, -0)).toMatchObject(fault(2));
+    const day = new Date(0);
+    expect(twice(day, new Date(0))).toMatchObject({ ok: true });
+    expect(twice(day, new Date(0), day)).toMatchObject(fault(2));
+  });
+
+  it("a hole of a list is not a part, and it stays a hole in the filled value", () => {
+    const list = { shape: "list", of: "lit" } as const;
+    const holes: Json[] = [];
+    holes.length = 4;
+    holes[1] = 1;
+    const split = splitParts(list, holes);
+    expect(split.ok && split.parts.map((part) => part.key)).toEqual(["1"]);
+    const filled = split.ok ? (split.fill(["x"]) as unknown[]) : [];
+    expect(filled).toHaveLength(4);
+    expect(Object.keys(filled)).toEqual(["1"]);
+    // An item that is undefined is not a hole.
+    expect(splitParts(list, [undefined, 1] as unknown as Json[])).toMatchObject({ ok: true, parts: [{ key: "0" }, { key: "1" }] });
   });
 });
 

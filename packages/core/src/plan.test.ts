@@ -2,6 +2,7 @@ import { getHeapSpaceStatistics, setFlagsFromString } from "node:v8";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import {
+  type Json,
   type CompiledEvaluator,
   type Context,
   type CompiledRunner,
@@ -15,6 +16,9 @@ import {
   STD_CAPS,
   STD_MACHINE,
   THING,
+  agree,
+  check,
+  context,
   evaluate,
   fail,
   failures,
@@ -29,6 +33,7 @@ import {
   planner,
   prepare,
   run,
+  stepper,
 } from "./index.ts";
 
 /**
@@ -105,7 +110,10 @@ describe("plans", () => {
     expect(ref.plan.evaluate(makeContext({ x: { y: 5 } }))).toEqual({ ok: true, value: 5 });
   });
 
-  it("[PLAN.LEAN] a plan of one bare reference keeps less than 393.4 bytes of data", () => {
+  // The limit applies only in the job `measure`, because that job measured it (D104). The full suite of the job
+  // `checks` gave 396.0 bytes in run 41442630692 and 418.5 bytes in run 41488821854. Without the variable, the test
+  // shows as skipped, and the reporter names the rule with the skipped test (D312).
+  it.skipIf(process.env["COEVAL_MEASURE"] === undefined)("[PLAN.LEAN] a plan of one bare reference keeps less than 393.4 bytes of data", () => {
     setFlagsFromString("--expose-gc");
     const gc = runInNewContext("gc") as () => void;
     const machine = formulaMachine();
@@ -135,17 +143,14 @@ describe("plans", () => {
     expect(plans[4]?.evaluate(makeContext({ row }))).toEqual({ ok: true, value: 8 });
     // The value is the retained bytes of each plan: gc() runs before both readings, and the plans stay alive.
     // The limit is the worst value of `data` plus the spread of the values (K200, D171). See DATA_LIMIT.
-    // The limit applies only in the job `measure`, because that job measured it (K211, D104). The full suite of
-    // the job `checks` gave 396.0 bytes in run 41442630692 and 418.5 bytes in run 41488821854.
-    const measure = process.env["COEVAL_MEASURE"] !== undefined;
     // K229: `data` reads the spaces of the heap without the code and the trusted spaces. Those spaces hold the code of
     // the JIT, and a compile in the window of the measure gave the second level of `bytes` (D170).
-    if (measure) console.log(`MEASURE ${JSON.stringify({ id: "PLAN.LEAN", bytes: Number(bytes.toFixed(1)), data: Number(data.toFixed(1)) })}`);
+    console.log(`MEASURE ${JSON.stringify({ id: "PLAN.LEAN", bytes: Number(bytes.toFixed(1)), data: Number(data.toFixed(1)) })}`);
     // Before K105, such a plan kept approximately 1500 bytes: closures for each path, the split and the document.
     // The limit reads `data`, and `bytes` stays on the line above as a report (K229, D170).
     // The first flip row of `measure.yml` adds a stated number of bytes to the value that the limit reads (K227, D162). The line above stays the true value.
     const read = data + Number(process.env["COEVAL_MEASURE_INJECT"] ?? 0);
-    if (measure) expect(read, `${read.toFixed(1)} bytes of data for each plan`).toBeLessThan(DATA_LIMIT);
+    expect(read, `${read.toFixed(1)} bytes of data for each plan`).toBeLessThan(DATA_LIMIT);
   });
 
   it("[PLAN.TRACE] a traced plan gives the trace of evaluate, an untraced one gives none", () => {
@@ -153,12 +158,56 @@ describe("plans", () => {
     expect(traced.trace.children).toHaveLength(3);
     expect(traced.trace.children[2]?.path).toEqual(["2"]);
     expect(traced.time).toBeGreaterThan(0);
+    // The evaluator keeps the session of its plan, thus the test reads the record of the plan with no trace too.
+    const sessions: { readonly holder?: { readonly children: readonly unknown[] }; readonly current?: unknown }[] = [];
+    const probe: CompiledEvaluator = {
+      compile: () => (_ctx, rt) => {
+        sessions.push(rt as (typeof sessions)[number]);
+        return ok(1);
+      },
+    };
+    const machine: Machine = { world: { kinds: { one: { verbs: { eval: "one" } } }, defaults: {} }, evaluators: { one: probe } };
+    const doc = { type: "one", value: null };
+    expect(prepare(machine, doc, { trace: true }).evaluate()).toEqual(ok(1));
+    expect(prepare(machine, doc).evaluate()).toEqual(ok(1));
+    expect(sessions.map((session) => session.holder?.children.length)).toEqual([1, undefined]);
+    expect(sessions[1]?.current).toBeUndefined();
   });
 
   it("[PLAN.CACHE] a planner compiles one document object one time", () => {
     const plans = planner(STD_MACHINE);
     expect(plans(sum)).toBe(plans(sum));
     expect(plans(7)).toBe(plans(7));
+  });
+
+  it("[PLAN.CACHE-OVERFLOW] a planner keeps no plan of a compilation with a stack overflow, thus the next call compiles again", () => {
+    let armed = false;
+    let compiles = 0;
+    // The compilation throws the error of a stack overflow on demand. Thus the test needs no deep document.
+    const deep: CompiledEvaluator = {
+      compile: () => {
+        compiles += 1;
+        if (armed) throw new RangeError("Maximum call stack size exceeded");
+        return () => ok(1);
+      },
+    };
+    const machine: Machine = { world: { kinds: { deep: { verbs: { eval: "deep" } } }, defaults: {} }, evaluators: { deep } };
+    for (const [doc, options] of [
+      [{ type: "deep", value: null }, {}],
+      ["x", { declaredType: "deep" }],
+    ] as const) {
+      const plans = planner(machine, options);
+      armed = true;
+      const first = plans(doc);
+      armed = false;
+      expect(first.evaluate()).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+      // The plan of the overflow depends on the depth of the stack, not on the document. The next call compiles again.
+      const second = plans(doc);
+      expect(second).not.toBe(first);
+      expect(second.evaluate()).toEqual(ok(1));
+      expect(plans(doc)).toBe(second);
+    }
+    expect(compiles).toBe(4);
   });
 
   it("[PLAN.CACHE-ZERO] a planner keeps -0 and 0 apart", () => {
@@ -191,6 +240,21 @@ describe("plans", () => {
     expect(result).toMatchObject({ ok: false, error: { code: "#CALC!", cause: boom, place: [] } });
   });
 
+  it.each([
+    ["no result", undefined],
+    ["null", null],
+    ["a failure with no error", { ok: false }],
+  ])("[VALUE.THROW] an evaluator that gives %s gives #CALC! at its place, and it throws nothing", (_, bad) => {
+    const machine: Machine = {
+      ...STD_MACHINE,
+      world: { ...STD_MACHINE.world, kinds: { ...STD_MACHINE.world.kinds, bad: { verbs: { eval: "bad" } } } },
+      evaluators: { ...STD_MACHINE.evaluators, bad: () => bad as never },
+    };
+    expect(prepare(machine, { type: "bad", value: null }).evaluate()).toMatchObject({ ok: false, error: { code: "#CALC!", place: [] } });
+    const inside = prepare(machine, { type: "add", value: [1, { type: "bad", value: null }] }).evaluate();
+    expect(inside).toMatchObject({ ok: false, error: { code: "#CALC!", place: [1] } });
+  });
+
   it("[VALUE.DEPTH] a stack overflow in an evaluator gives #DEPTH!", () => {
     const deep = (n: number): number => deep(n + 1) + 1;
     const machine: Machine = {
@@ -206,6 +270,137 @@ describe("plans", () => {
     const machine: Machine = { ...STD_MACHINE, maxDepth: 10 };
     expect(prepare(machine, doc).evaluate()).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
     expect(prepare(STD_MACHINE, doc).evaluate()).toEqual({ ok: true, value: 1 });
+  });
+
+  /** A nest of lists of the formula language, deeper than the stack of the host. */
+  const nest = (levels: number): Json => {
+    let doc: Json = 1;
+    for (let index = 0; index < levels; index += 1) doc = { type: "list", value: [doc] };
+    return doc;
+  };
+
+  const refTo = (name: string): Json => ({ type: "ref", value: ["names", name] });
+  const namesOf = (width: number): string[] => Array.from({ length: width }, (_, index) => `p${String(index)}`);
+  /** The documents of PLAN.WIDE: a wide function, operator, `let` and list. `seen` counts the reads of the wide part. */
+  const wide: Readonly<Record<string, (width: number, seen: <T extends object>(value: T) => T) => Json>> = {
+    fn: (width, seen) => ({ type: "fn", value: { params: seen(namesOf(width)), body: refTo("p0") } }),
+    operator: (width, seen) => ({ type: "fn", value: { params: ["x"], body: { type: ["ops", "add"], value: seen(namesOf(width).map(() => refTo("x"))) } } }),
+    let: (width, seen) => ({ type: "let", value: { bind: seen(Object.fromEntries(namesOf(width).map((name) => [name, 1]))), body: { type: "list", value: namesOf(width).map(refTo) } } }),
+    children: (width, seen) => ({ type: "list", value: seen(namesOf(width).map((name) => ({ type: "list", value: [name] }))) }),
+  };
+  const adder = formulaMachine({ ops: { add: (...terms: number[]) => terms.length } });
+
+  it("[PLAN.WIDE] prepare and check read a wide document in linear steps", () => {
+    // The count of the reads of the wide list or record: a scan of the earlier items for each item reads its square.
+    const reads = (make: (typeof wide)[string], width: number, use: (doc: Json) => unknown): number => {
+      let count = 0;
+      const seen = <T extends object>(value: T): T =>
+        new Proxy(value, {
+          get: (target, key, receiver) => {
+            count += 1;
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        });
+      use(make(width, seen));
+      return count;
+    };
+    for (const [name, make] of Object.entries(wide)) {
+      for (const use of [(doc: Json) => prepare(adder, doc), (doc: Json) => check(adder, doc)]) {
+        const small = reads(make, 200, use);
+        expect(small, name).toBeGreaterThan(199);
+        expect(reads(make, 800, use) / small, name).toBeLessThan(4.5);
+      }
+    }
+  });
+
+  it.each(Object.entries(wide))("[PLAN.WIDE] prepare and check read a document with 40,000 parts: %s", (_name, make) => {
+    // The old test of the parameters took more than the time limit of a test for this width.
+    const doc = make(40_000, (value) => value);
+    expect(check(adder, doc)).toEqual([]);
+    expect(prepare(adder, doc).evaluate()).toMatchObject({ ok: true });
+  });
+
+  it("[PLAN.FAIL-PART] a document too deep for the stack of the host fails under plan, evaluate and run, and an untaken part of that depth does not", async () => {
+    const machine: Machine = { ...formulaMachine(), maxDepth: Number.POSITIVE_INFINITY };
+    const deep = nest(50000);
+    expect(prepare(machine, deep).evaluate()).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    const traced = evaluate(machine, deep);
+    expect(traced.result).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    expect(traced.trace.path).toEqual([]);
+    const ran = await run(machine, deep);
+    expect(ran.result).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    expect(ran.trace.path).toEqual([]);
+    const untaken = { type: "if", value: { test: true, then: "yes", else: deep } };
+    expect(prepare(machine, untaken).evaluate()).toEqual(ok("yes"));
+    expect(evaluate(machine, untaken).result).toEqual(ok("yes"));
+    expect((await run(machine, untaken)).result).toEqual(ok("yes"));
+  });
+
+  it("[PLAN.FAIL-PART] a compilation that throws outside a compiler fails at the place of the part, with a node in the trace", async () => {
+    const machine = formulaMachine();
+    const trap = {
+      type: "list",
+      get value(): Json {
+        throw new Error("The value has no read.");
+      },
+    };
+    const error = { code: "#CALC!", reason: "The compilation threw: Error: The value has no read." };
+    for (const [doc, place] of [
+      [trap, []],
+      [{ type: "list", value: [1, trap] }, [1]],
+      [{ type: "if", value: { test: true, then: { type: "list", value: [trap] }, else: 2 } }, ["then", 0]],
+    ] as const) {
+      const failed = { ok: false, error: { ...error, place } };
+      expect(prepare(machine, doc).evaluate()).toMatchObject(failed);
+      const traced = evaluate(machine, doc);
+      expect(traced.result).toMatchObject(failed);
+      expect(nodeAt(traced.trace, place)?.result).toMatchObject(failed);
+      expect((await run(machine, doc)).result).toMatchObject(failed);
+    }
+    const untaken = { type: "if", value: { test: true, then: "yes", else: trap } };
+    expect(prepare(machine, untaken).evaluate()).toEqual(ok("yes"));
+    expect(evaluate(machine, untaken).result).toEqual(ok("yes"));
+  });
+
+  it("[TRACE.SELF] a trace makes the text of an object self one time, also when each node has it", () => {
+    let reads = 0;
+    const self = {
+      get size(): number {
+        reads += 1;
+        return 1;
+      },
+    };
+    const doc = { type: "list", value: Array.from({ length: 200 }, (_, index) => ({ type: "list", value: [index] })) };
+    const traced = evaluate(formulaMachine(), doc, { ...makeContext(), self });
+    expect(traced.trace.children).toHaveLength(200);
+    for (const child of traced.trace.children) expect(child.self).toBe('{"size":1}');
+    expect(reads).toBe(1);
+  });
+
+  it("[PLAN.DEPTH] each tier permits exactly maxDepth levels of documents, and one more level gives #DEPTH!", () => {
+    // The root has the depth 0, thus a chain of `depth` lists around a number has the depth `depth`.
+    const chain = (depth: number): unknown => {
+      let doc: unknown = { type: "number", value: 7 };
+      for (let index = 0; index < depth; index += 1) doc = { type: "list", value: [doc] };
+      return doc;
+    };
+    const limits = [[10, { ...STD_MACHINE, maxDepth: 10 }], [1000, STD_MACHINE]] as const;
+    for (const [limit, machine] of limits) {
+      // The reference and the trace can fill the stack of the host at 1000 levels, thus only the small limit needs each tier.
+      const options = { strict: true, complete: limit === 10 };
+      const inside = agree(machine, chain(limit), context(), options);
+      expect(inside.ok && inside.result.ok, inside.ok ? "" : inside.reason).toBe(true);
+      expect(check(machine, chain(limit))).toEqual([]);
+      const error = { code: "#DEPTH!", reason: `The nesting is deeper than ${limit} documents.`, place: Array.from({ length: limit + 1 }, () => 0) };
+      const outside = agree(machine, chain(limit + 1), context(), options);
+      expect(outside, outside.ok ? "" : outside.reason).toMatchObject({ ok: true, result: { ok: false, error } });
+      // The stepper runs the formula kit, thus its chain is the same lists of that kit.
+      const kit = formulaMachine({ ops: {} }, { maxDepth: limit });
+      const lists = (depth: number): unknown => JSON.parse(JSON.stringify(chain(depth)).replace('"number"', '"lit"'));
+      expect(stepper(kit, lists(limit + 1), context())).toMatchObject({ ok: false, error });
+      expect(stepper(kit, lists(limit), context())).toMatchObject({ ok: true });
+      expect(check(machine, chain(limit + 1)).map(({ code, place }) => ({ code, place }))).toEqual([{ code: "#DEPTH!", place: error.place }]);
+    }
   });
 
   it("[VALUE.FAILURES] failures lists the errors where they started", () => {
@@ -641,6 +836,6 @@ describe("the run side", () => {
     const result = prepare(STD_MACHINE, { type: "log", value: ["x"] }).evaluate(makeContext({}, STD_CAPS), { effects });
     expect(result).toEqual({ ok: true, value: "x" });
     expect(effects.map((effect) => effect.kind)).toEqual(["log"]);
-    expect(fail("#CAP!", "x").ok).toBe(false);
+    expect(fail("#CAP!", "x")).toMatchObject({ ok: false, error: { code: "#CAP!", reason: "x" } });
   });
 });

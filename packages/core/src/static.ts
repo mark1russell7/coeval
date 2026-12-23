@@ -1,10 +1,10 @@
 import { type Envelope, type Json, type Key, field, isEnvelope, isKey, isRecord, typeName } from "./doc.ts";
 import { type CapsRule, type Kind, type LazyRule, type World, type WorldEntry, atArgsOf, atRuleOf, circularOf, collectOf, eachKind, effectsOfVerb, equationType, isKind, isNamespace } from "./world.ts";
-import { answerOf, ask } from "./ladder.ts";
+import { type QuickAnswer, answerOf } from "./ladder.ts";
 import { type NameCount, type PartSlot, ScopeLayer, partsOf, rulesCover } from "./parts.ts";
 import { type Cap, type Context, type Root, ROOTS, context, isRef, walkerOf, worldThing } from "./deref.ts";
 import type { ErrorCode } from "./errors.ts";
-import { type Machine, partCaps, partGrants, permits, waitedReason } from "./evaluate.ts";
+import { type Machine, capKeys, capText, partCaps, partGrants, permits, waitedReason } from "./evaluate.ts";
 import type { ValueType } from "./types.ts";
 import { type RootTypes, type TypeNode, type Typed, machineTypeIssues, typePass } from "./typing.ts";
 import { cycleIssues } from "./instances.ts";
@@ -252,6 +252,7 @@ class Visit implements DocVisit {
   readonly #scope: ScopeLayer | undefined;
   readonly #part: number;
   readonly #expect: ValueType | undefined;
+  readonly #parts: readonly PartSlot[] | undefined;
 
   constructor(
     place: Trail | undefined,
@@ -271,6 +272,7 @@ class Visit implements DocVisit {
     part: number,
     expect: ValueType | undefined,
     handled: readonly Cap[] | undefined,
+    parts: readonly PartSlot[] | undefined,
   ) {
     this.doc = doc;
     this.declared = declared;
@@ -289,6 +291,7 @@ class Visit implements DocVisit {
     this.#scope = scope;
     this.#part = part;
     this.#expect = expect;
+    this.#parts = parts;
   }
 
   /** The layer of the scope rules of the parent. With `part`, it gives the names that the parent binds for this document. */
@@ -306,12 +309,25 @@ class Visit implements DocVisit {
     return this.#expect;
   }
 
+  /**
+   * The parts of the split of the document by the shape of its kind. A value without that shape has none. The selves of
+   * a walk read them, thus a node does not split its value again (K297).
+   */
+  get parts(): readonly PartSlot[] | undefined {
+    return this.#parts;
+  }
+
   get place(): readonly Key[] {
     return keysOf(this.#place);
   }
 
   get at(): readonly Key[] {
     return keysOf(this.#at);
+  }
+
+  /** The path of `at` as a trail. The changes of a document read it, thus they copy no path. */
+  get trail(): Trail | undefined {
+    return this.#at;
   }
 }
 
@@ -414,10 +430,11 @@ export function walk(world: World, doc: unknown, visit: (visit: DocVisit) => voi
         item.part,
         item.expect,
         item.handled,
+        split.ok ? split.parts : undefined,
       );
       const answer = visit(here);
       if (answer === "skip" || kind === undefined) continue;
-      const base: Trail | undefined = read.declared ? item.at : { up: item.at, keys: ["value"] };
+      const base: Trail | undefined = read.declared ? item.at : { up: item.at, keys: VALUE_KEYS };
       if (!split.ok) {
         options.problem?.({ place: keysOf(item.place), at: keysOf({ up: base, keys: split.at }), code: "#VALUE!", reason: split.reason });
         continue;
@@ -426,7 +443,7 @@ export function walk(world: World, doc: unknown, visit: (visit: DocVisit) => voi
       const layer = ScopeLayer.of(kind.scope, doc.value, split.parts);
       if (layer !== undefined) frames[item.depth] = { layer, at: -1 };
       // The rules of a grant are read one time for each kind, not for each part. A kind without such a rule gives no list (K238).
-      const grantRules = kind.caps !== undefined && kind.caps.some((rule) => rule.rule === "grant") ? kind.caps : undefined;
+      const grantRules = kind.caps !== undefined && kind.caps.some(isGrant) ? kind.caps : undefined;
       for (let index = split.parts.length - 1; index >= 0; index -= 1) {
         const slot = split.parts[index] as PartSlot;
         const grants = grantRules === undefined ? undefined : partGrants(grantRules, slot.path, doc.value);
@@ -458,6 +475,14 @@ export function walk(world: World, doc: unknown, visit: (visit: DocVisit) => voi
   }
 }
 
+/** The keys from an envelope to its value. One frozen list serves each visit of a walk (K297). */
+const VALUE_KEYS: readonly Key[] = /* @__PURE__ */ Object.freeze(["value"]);
+
+/** This function tells if a capability rule is a grant. The walk uses it for each kind, without a new function (K297). */
+function isGrant(rule: CapsRule): boolean {
+  return rule.rule === "grant";
+}
+
 /**
  * This function gives the clause kinds of a part, as a run gives them. They are the kinds of the document and the
  * kinds of a grant. Then the rules of the kind narrow them (HANDLE.NARROW, D198). The walk uses it only for a part
@@ -482,8 +507,30 @@ export interface RefUse {
   readonly root: string;
   /** `false` when a kind around the reference binds its first name. A reference to another root is free. */
   readonly free: boolean;
+  /**
+   * The place of the document that binds the first name (STATIC.BINDING). A free reference has none. For a sequence, it is
+   * the nearest earlier step that gives the name. For a name with a part of its own, for example a binding of `let`,
+   * it is that part. For each other name, for example `payload` in a clause of `handle`, it is the document of the kind
+   * with the scope rule.
+   */
+  readonly binding?: readonly Key[] | undefined;
   /** `true` when the reference is an address: its position declares it. An address does not read a value. */
   readonly address: boolean;
+}
+
+/**
+ * This function finds the place of the document that binds a name for a visit. It goes from the visit to the root, and
+ * the first kind with the name in its scope rules answers.
+ */
+function bindingOf(visit: DocVisit, name: string): readonly Key[] | undefined {
+  let here: DocVisit | undefined = visit;
+  while (here !== undefined) {
+    const { scope, part, parent } = here as Visit;
+    const path = scope?.binder(part, name);
+    if (path !== undefined && parent !== undefined) return [...parent.place, ...path];
+    here = parent;
+  }
+  return undefined;
 }
 
 /**
@@ -498,6 +545,14 @@ export interface RefUse {
  */
 export function refsOf(world: World, doc: unknown, options: WalkOptions = {}): readonly RefUse[] {
   const out: RefUse[] = [];
+  eachRef(world, doc, options, (use) => {
+    out.push(use);
+  });
+  return out;
+}
+
+/** This function gives each reference of a document to `visit`. With the answer `"skip"`, it does not go into the steps of the reference. */
+function eachRef(world: World, doc: unknown, options: WalkOptions, visit: (use: RefUse) => void | "skip"): void {
   // The walk gets no names of the host: a name that the host binds is a dependency, thus its reference is free.
   const rest: WalkOptions = options.names === undefined ? options : withoutNames(options);
   walk(
@@ -509,37 +564,114 @@ export function refsOf(world: World, doc: unknown, options: WalkOptions = {}): r
       const root = typeof path[0] === "string" ? path[0] : "";
       const first = path[1];
       const bound = root === "names" && isKey(first) && v.names.has(String(first));
-      // The place and the path of a reference are made only when a reader asks for them.
+      // The place, the path and the binding of a reference are made only when a reader asks for them.
       const use = { path, root, free: !bound, address: v.address === true } as RefUse;
       Object.defineProperty(use, "place", { enumerable: true, get: () => v.place });
       Object.defineProperty(use, "at", { enumerable: true, get: () => v.at });
+      Object.defineProperty(use, "binding", { enumerable: true, get: () => (bound ? bindingOf(v, String(first)) : undefined) });
       Object.defineProperty(use, "visit", { enumerable: false, value: v });
-      out.push(use);
-      return undefined;
+      return visit(use);
     },
     rest,
   );
-  return out;
 }
 
-function setAt(value: unknown, path: readonly Key[], next: unknown): unknown {
-  if (path.length === 0) return next;
-  const [key, ...rest] = path as [Key, ...Key[]];
+/** One value on the way to a change: the key from its parent, and the values below it that hold a change. */
+interface Place {
+  readonly up: Place | undefined;
+  readonly key: Key;
+  /** The new value of this place. Without a change of its own, it is `undefined`. */
+  change: { readonly to: unknown } | undefined;
+  below: Map<string, Place> | undefined;
+  /** The value of this place: the value before its changes, and then the new value. */
+  value: unknown;
+}
+
+/** This function gives the value at one key of a value. A key that the value does not own gives `undefined`. */
+function under(value: unknown, key: Key): unknown {
+  if (Array.isArray(value)) return value[Number(key)];
+  return isRecord(value) && Object.hasOwn(value, String(key)) ? value[String(key)] : undefined;
+}
+
+/** This function gives a copy of a list or a record with the new value of each place below it. */
+function withBelow(value: unknown, below: ReadonlyMap<string, Place>): unknown {
   if (Array.isArray(value)) {
-    const copy = [...value];
-    copy[Number(key)] = setAt(value[Number(key)], rest, next);
+    const copy: unknown[] = [...value];
+    for (const place of below.values()) copy[Number(place.key)] = place.value;
     return copy;
   }
-  const record = (isRecord(value) ? value : {}) as Readonly<Record<string, unknown>>;
   const copy: Record<string, unknown> = {};
-  for (const name of Object.keys(record)) Object.defineProperty(copy, name, { value: record[name], enumerable: true, writable: true, configurable: true });
-  Object.defineProperty(copy, String(key), { value: setAt(record[String(key)], rest, next), enumerable: true, writable: true, configurable: true });
+  // The function defines each field, because an assignment to `__proto__` changes the prototype.
+  const put = (name: string, item: unknown): unknown => Object.defineProperty(copy, name, { value: item, enumerable: true, writable: true, configurable: true });
+  if (isRecord(value)) for (const name of Object.keys(value)) put(name, value[name]);
+  for (const [name, place] of below) put(name, place.value);
   return copy;
+}
+
+/**
+ * The changes of one document (STATIC.EDIT-LINEAR). A walk adds each change with the trail of its visit, from the root
+ * to the parts. Then `build` makes the new document one time, from the leaves to the root. Each list and each record on
+ * the way to a change gets one copy. No function calls itself, thus the depth of a change has no limit.
+ */
+class Edits {
+  readonly #root: Place = { up: undefined, key: "", change: undefined, below: undefined, value: undefined };
+  /** Each place, with a parent before its parts. */
+  readonly #places: Place[] = [this.#root];
+  readonly #trails = new Map<Trail, Place>();
+
+  /** This function gives the place of a trail. Two trails with the same keys have one place. */
+  #placeOf(trail: Trail | undefined): Place {
+    const steps: Trail[] = [];
+    let here = trail;
+    let place: Place | undefined;
+    while (here !== undefined && (place = this.#trails.get(here)) === undefined) {
+      steps.push(here);
+      here = here.up;
+    }
+    let at = place ?? this.#root;
+    for (let index = steps.length - 1; index >= 0; index -= 1) {
+      const step = steps[index] as Trail;
+      for (const key of step.keys) at = this.#below(at, key);
+      this.#trails.set(step, at);
+    }
+    return at;
+  }
+
+  #below(up: Place, key: Key): Place {
+    const below = (up.below ??= new Map());
+    let place = below.get(String(key));
+    if (place === undefined) {
+      place = { up, key, change: undefined, below: undefined, value: undefined };
+      below.set(String(key), place);
+      this.#places.push(place);
+    }
+    return place;
+  }
+
+  /** This function puts a value in the place of a visit. A later change of a part goes into the new value. */
+  put(visit: DocVisit, to: unknown): void {
+    this.#placeOf((visit as Visit).trail).change = { to };
+  }
+
+  /** This function gives the new document. Without a change, it gives the old document itself. */
+  build(doc: unknown): unknown {
+    for (const place of this.#places) {
+      place.value = place.change === undefined ? (place.up === undefined ? doc : under(place.up.value, place.key)) : place.change.to;
+    }
+    for (let index = this.#places.length - 1; index >= 0; index -= 1) {
+      const place = this.#places[index] as Place;
+      if (place.below !== undefined) place.value = withBelow(place.value, place.below);
+    }
+    return this.#root.value;
+  }
 }
 
 /**
  * This function changes the free references of a document. The document is not changed: the function gives a new
  * document that shares each part without a change.
+ *
+ * A path can hold references in its step documents. When a reference gets a change, the function does not go into its
+ * steps, because the new document of the reference takes their place (STATIC.MAP-NESTED).
  *
  * @param world - The world of the kinds.
  * @param doc - The document, as JSON.
@@ -548,13 +680,14 @@ function setAt(value: unknown, path: readonly Key[], next: unknown): unknown {
  * @returns The new document.
  */
 export function mapRefs(world: World, doc: unknown, change: (use: RefUse) => unknown, options: WalkOptions = {}): unknown {
-  let out = doc;
-  for (const use of refsOf(world, doc, options)) {
-    if (!use.free) continue;
-    const next = change(use);
-    if (next !== undefined) out = setAt(out, use.at, next);
-  }
-  return out;
+  const edits = new Edits();
+  eachRef(world, doc, options, (use) => {
+    const next = use.free ? change(use) : undefined;
+    if (next === undefined) return undefined;
+    edits.put(use.visit, next);
+    return "skip";
+  });
+  return edits.build(doc);
 }
 
 /**
@@ -581,19 +714,19 @@ export type DocChange = undefined | "skip" | { readonly to: unknown; readonly in
  * @returns The new document, or `doc` itself when no document changes.
  */
 export function mapDocs(world: World, doc: unknown, change: (visit: DocVisit) => DocChange, options: WalkOptions = {}): unknown {
-  let out = doc;
+  const edits = new Edits();
   walk(
     world,
     doc,
     (visit) => {
       const next = change(visit);
       if (next === undefined || next === "skip") return next;
-      out = setAt(out, visit.at, next.to);
+      edits.put(visit, next.to);
       return next.into === true ? undefined : "skip";
     },
     options,
   );
-  return out;
+  return edits.build(doc);
 }
 
 /** A problem that a check finds before a document runs. */
@@ -716,9 +849,9 @@ function hookEffects(v: DocVisit, verb: string, machine: Machine | undefined, na
  * This function gives the keys of a declaration of effects at a visit (D27). The text `"type"` gives the type of the
  * document after each alias.
  */
-export function effectKeys(v: DocVisit, effects: "type" | readonly string[]): readonly (readonly Key[])[] {
+export function effectKeys(v: DocVisit, effects: "type" | readonly Cap[]): readonly (readonly Key[])[] {
   if (effects.length === 0) return NO_EFFECTS;
-  return effects === "type" ? [v.typePath ?? []] : effects.map((kind) => kind.split("."));
+  return effects === "type" ? [v.typePath ?? []] : effects.map(capKeys);
 }
 
 /**
@@ -754,7 +887,7 @@ export function permitsOf(machine: Machine): (caps: readonly Cap[], kind: readon
  * reason names the nearest such kind.
  */
 function capReason(v: DocVisit, kind: readonly Key[], allowed: (caps: readonly Cap[], kind: readonly Key[]) => boolean): string {
-  const text = kind.join(".");
+  const text = capText(kind);
   for (let up = v.parent; up !== undefined; up = up.parent) {
     if (up.caps !== undefined && allowed(up.caps, kind)) {
       return `The capabilities do not permit the effect ${text} here. The kind ${typeName(up.doc.type)} around it narrows them for its parts.`;
@@ -1065,6 +1198,37 @@ export interface Selves {
 }
 
 /**
+ * This function gives the parts of the split of a visit, or `undefined` when its value does not have the shape of its
+ * kind. A visit of `walk` keeps the parts of its split, thus the function splits only the value of another visit (K297).
+ */
+function partsOfVisit(world: World, v: DocVisit): readonly PartSlot[] | undefined {
+  if (v instanceof Visit) return v.parts;
+  const read = partsOf(world, v.declared ? v.doc.value : v.doc, v.declared ? typeName(v.doc.type) : undefined);
+  return read.ok && read.split.ok ? read.split.parts : undefined;
+}
+
+/**
+ * This function finds the evaluator of the code of a visit for a verb, as `ask` finds it, without the record of the
+ * rungs (K297). The kind of the visit is the kind that `ask` finds for the type of the document. A visit without a kind
+ * has a type that the world does not have. Then only an own entry can answer, as in `ask`.
+ *
+ * @param world - The world, for its defaults.
+ * @param v - The visit of the document.
+ * @param verb - The verb, for example `eval`.
+ * @returns The evaluator name and its rung, or `undefined` when no rung answers.
+ */
+export function visitAnswer(world: World, v: DocVisit, verb: string): QuickAnswer | undefined {
+  return answerOf(world, v.declared ? undefined : v.doc.own, v.kind ?? null, verb);
+}
+
+/** This function gives the set of the keys of a list of parts, in the order of the parts. */
+function partKeys(parts: readonly PartSlot[]): Set<string> {
+  const keys = new Set<string>();
+  for (const part of parts) keys.add(part.key);
+  return keys;
+}
+
+/**
  * This function makes the selves of one walk (D106). Only `eval` reads attributes, and only when the root `self` is
  * open. A node gets the self of its code as its parent. The standard code that keeps self gives its parts its own self.
  * Other code gives its parts a self that the walk does not know.
@@ -1088,8 +1252,8 @@ export function selvesOf(machine: Machine, verb: string, root: SeenNode | undefi
         return { self, node: undefined };
       }
       // The own parts are the parts of the split, as in a run. A field without a part is data, and no step reads it.
-      const read = partsOf(machine.world, v.declared ? v.doc.value : v.doc, v.declared ? typeName(v.doc.type) : undefined);
-      const own = read.ok && read.split.ok ? new Set(read.split.parts.map((part) => part.key)) : undefined;
+      const parts = partsOfVisit(machine.world, v);
+      const own = parts === undefined ? undefined : partKeys(parts);
       const node: SeenNode = { kind: v.kind, text: typeName(v.doc.type), own, parent: self };
       selves.set(v, node);
       return { self, node };
@@ -1234,18 +1398,28 @@ function contractIssues(kind: Kind, kindText: string): readonly Issue[] {
 }
 
 /**
+ * This function gives the JSON path of a value inside the value of a document (STATIC.AT). An envelope has its value
+ * in the field `value`. A bare value has no envelope, thus it is its own value.
+ */
+function insideOf(v: DocVisit, ...keys: readonly Key[]): readonly Key[] {
+  return [...v.at, ...(v.declared ? [] : ["value"]), ...keys];
+}
+
+/**
  * This function finds the issues of a node of a document (D106). An own part with the name of a structural step is
  * not read at any time (TREE.CHECK-RESERVED). Each need of the kind gets an answer from a rung (TREE.CHECK-COMPLETE).
  */
 function nodeIssues(machine: Machine, node: SeenNode, state: TreeState, v: DocVisit): readonly Issue[] {
   const out: Issue[] = [];
-  const at = (key: string): readonly Key[] => [...v.at, ...(v.declared ? [] : ["value"]), key];
   for (const name of node.own ?? []) {
     const why = Object.hasOwn(STRUCTURAL, name) ? STRUCTURAL[name] : undefined;
-    if (why !== undefined) out.push({ code: "#NAME?", place: v.place, reason: `The part ${name} of the kind ${node.text} has a reserved name: ${why}.`, at: at(name) });
+    if (why !== undefined) out.push({ code: "#NAME?", place: v.place, reason: `The part ${name} of the kind ${node.text} has a reserved name: ${why}.`, at: insideOf(v, name) });
   }
+  // A kind without needs makes no set of the names that the loop examined (K297).
+  const needs = state.needs.get(node.kind);
+  if (needs === undefined || needs.length === 0) return out;
   const done = new Set<string>();
-  for (const need of state.needs.get(node.kind) ?? []) {
+  for (const need of needs) {
     if (done.has(need.name) || (need.hidden !== undefined && node.own?.has(need.hidden) === true)) continue;
     done.add(need.name);
     if (answered(machine.world, node, need.name)) continue;
@@ -1319,11 +1493,21 @@ export function atStepOf(kind: Kind, kindText: string, data: unknown): AtStep {
   return { kind: "exact", attr, key: given.key, equation: rule.equation, params: rule.params, names: given.names };
 }
 
-/** This function tells if a value holds a document. A document in the data of a step can be a part, thus only the run knows its value. */
+/**
+ * This function tells if a value holds a document. A document in the data of a step can be a part, thus only the run
+ * knows its value. The function keeps its own stack, and it visits each list and each record one time.
+ */
 function holdsDocument(value: unknown): boolean {
-  if (isEnvelope(value)) return true;
-  if (Array.isArray(value)) return value.some(holdsDocument);
-  return isRecord(value) && Object.values(value).some(holdsDocument);
+  const todo = [value];
+  const seen = new Set<unknown>();
+  while (todo.length > 0) {
+    const item = todo.pop();
+    if (isEnvelope(item)) return true;
+    if ((!Array.isArray(item) && !isRecord(item)) || seen.has(item)) continue;
+    seen.add(item);
+    for (const child of Object.values(item)) todo.push(child);
+  }
+  return false;
 }
 
 /** The self of the root of a walk for the checks of attributes: the node of an equation, and the function for its reads. */
@@ -1391,24 +1575,23 @@ function checkAll(
         push({ code: "#DEPTH!", place: v.place, reason: `The nesting is deeper than ${maxDepth} documents.`, at: v.at });
         return "skip";
       }
-      const header = v.declared ? {} : v.doc;
-      const answer = ask(machine.world, header, verb, v.declared ? { declaredType: typeName(v.doc.type) } : {});
-      if (answer.error === "unknown-kind") {
+      const answer = visitAnswer(machine.world, v, verb);
+      if (answer === undefined && v.kind === undefined) {
         push({ code: "#KIND?", place: v.place, reason: `The world has no kind ${typeName(v.doc.type)}.`, at: v.at });
         return "skip";
       }
       // The equations of a kind are code of the kind. The check walks them at the first document of the kind (D42).
-      const node = selves.isNode(v, answer.evaluator);
+      const name = answer?.name;
+      const node = selves.isNode(v, name);
       if (v.kind !== undefined && (v.kind.tree !== undefined || node) && !seen.has(v.kind)) {
         seen.add(v.kind);
         const kindText = typeName(v.doc.type);
         for (const issue of [...contractIssues(v.kind, kindText), ...equationIssues(machine, v.kind, kindText, options, state)]) push({ ...issue, place: v.place, at: v.at });
       }
       // The self of the code of this document, and the self that its parts get (D106).
-      const { self, node: here } = selves.enter(v, answer.evaluator);
+      const { self, node: here } = selves.enter(v, name);
       if (here !== undefined) trees = true;
       if (here?.own !== undefined) for (const issue of nodeIssues(machine, here, state, v)) push(issue);
-      const name = answer.evaluator;
       if (current !== undefined) current.evaluator = name;
       // A runner hides the evaluator of its name (MACHINE.RUNNER), as in the compilation of a plan.
       const runner = name !== undefined && has(machine.runners, name);
@@ -1448,7 +1631,7 @@ function checkAll(
         }
         waits.set(v, chain);
         if (runner && v.kind !== undefined) {
-          const own = driveRules(machine, v, v.kind, name, answer.rung, verb);
+          const own = driveRules(machine, v, v.kind, name, answer?.rung, verb);
           if (own !== undefined && own.length > 0) driven.set(v, own);
         }
         // A runner waits only for an effect that reaches the host (C6). A refused effect gives #CAP! without a wait. A
@@ -1461,18 +1644,18 @@ function checkAll(
         // In a run, the host does each effect, thus an evaluator cannot cause one.
         const first = declared[0];
         if (!runner && first !== undefined) {
-          push({ code: "#CALC!", place: v.place, reason: `The effect ${first.join(".")} needs a runner: in a run, the host does each effect.`, at: v.at });
+          push({ code: "#CALC!", place: v.place, reason: `The effect ${capText(first)} needs a runner: in a run, the host does each effect.`, at: v.at });
         }
       }
       const isPath = isRef(v.doc);
       if (!isPath && v.typePath?.length === 1 && v.typePath[0] === "ref") {
-        push({ code: "#VALUE!", place: v.place, reason: "The value of ref is a path: a list that starts with a root.", at: [...v.at, ...(v.declared ? [] : ["value"])] });
+        push({ code: "#VALUE!", place: v.place, reason: "The value of ref is a path: a list that starts with a root.", at: insideOf(v) });
       }
       if (!isPath) return undefined;
       const path = v.doc.value as readonly Json[];
       const root = path[0];
       // The JSON path of a problem of a path goes to its step.
-      const stepAt = (index: number): readonly Key[] => [...v.at, "value", ...(index < path.length ? [index] : [])];
+      const stepAt = (index: number): readonly Key[] => (index < path.length ? insideOf(v, index) : insideOf(v));
       if (typeof root !== "string" || !(ROOTS as readonly string[]).includes(root)) {
         push({ code: "#REF!", place: v.place, reason: `A path starts with a root: ${ROOTS.join(", ")}.`, at: stepAt(0) });
         // The step documents of the path are parts, and they evaluate before the path, thus the walk visits them.

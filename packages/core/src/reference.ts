@@ -7,6 +7,7 @@ import {
   type Kind,
   type TreeContract,
   GENERATION_LIMIT,
+  MAX_KEY_LENGTH,
   atArgsOf,
   atRuleOf,
   circularOf,
@@ -33,7 +34,7 @@ import {
   worldThing,
 } from "./deref.ts";
 import { type AttributeRung, AT_READERS, STD_EVALUATORS } from "./stdlib.ts";
-import { type EvalError, type Failed, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
+import { type EvalError, type Failed, type Result, Failure, describe, effectFailed, fail, ok, placed, thrown } from "./errors.ts";
 import {
   type AllOptions,
   type Clause,
@@ -52,16 +53,23 @@ import {
   type StopSignal,
   JOURNAL,
   NODE_WORK,
-  WORK_LIMIT,
+  RUNNING,
+  counting,
+  clauseKinds,
+  grantsOf,
+  handledPart,
   heldReason,
+  intersectCaps,
   makeContext,
+  narrow,
+  overWork,
   permits,
   placeText,
   reachedOf,
   waitedReason,
-  workFailure,
 } from "./evaluate.ts";
-import { type FormulaProfile, type OpFn, Held, STD_EXT } from "./formula.ts";
+import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
+import { isThenable, limitOf, unread } from "./waits.ts";
 
 /*
  * The reference interpreter: a direct reading of the rules of docs/SPEC.md. It compiles nothing and caches nothing.
@@ -131,11 +139,11 @@ interface Reading {
 
 /** The count of the work of one evaluation of the reference (WORK.LIMIT). */
 interface Meter {
-  spent: number;
+  work: number;
   /** `true` after the end of the evaluation. Then each entry from the host starts a new count (WORK.AFTER). */
   ended: boolean;
-  /** The count of the applications of closures that run at this time, in each state of the evaluation (WORK.AFTER). */
-  active: number;
+  /** The fixed point of the trees of the evaluation (TREE.CIRCULAR-NESTED). */
+  readonly flow: RefFlow;
 }
 
 /** The state of one evaluation of the reference. */
@@ -157,8 +165,6 @@ interface Env {
   held: number;
   /** The count of the applications of closures that run at this time: the clock of `call` (FORMULA.CALL-DEPTH, D125). */
   applying: number;
-  /** The most work of one evaluation (WORK.LIMIT, D134). */
-  readonly maxWork: number;
   /** The count of the work. An equation of a tree shares the count around it (WORK.EQUATION). */
   readonly meter: Meter;
   /** `true` for an equation of a tree (WORK.NODE). */
@@ -238,22 +244,15 @@ function examine(env: Env, at: At): Seen | Failed {
 }
 
 /**
- * This function gives the effects that two lists of capabilities both permit (CAP.ONLY). The reference reads the rule
- * from SPEC directly, and not from the intersection of the plan. Thus `agree` finds a bug in either one (D15).
+ * This function gives the capabilities that the rules of a kind give one part (D14, CAP.CONTRACT, CAP.ONLY). The meet is
+ * the function of each tier (CAP.MEET), and a property test compares it with its definition.
  */
-function bothPermit(a: readonly Cap[], b: readonly Cap[]): readonly Cap[] {
-  const out: Cap[] = [];
-  for (const cap of [...a, ...b]) if (permits(a, cap) && permits(b, cap) && !permits(out, cap)) out.push(cap);
-  return out;
-}
-
-/** This function gives the capabilities that the rules of a kind give one part (D14, CAP.CONTRACT, CAP.ONLY). */
 function capsOfPart(rules: readonly CapsRule[] | undefined, path: readonly Key[], caps: readonly Cap[]): readonly Cap[] {
   let out = caps;
   for (const rule of rules ?? []) {
     if (rule.in !== undefined && !rule.in.some((pattern) => pathMatches(path, pattern))) continue;
     if (rule.rule === "mask") return [];
-    if (rule.rule === "only") out = bothPermit(out, rule.caps);
+    if (rule.rule === "only") out = intersectCaps(out, rule.caps);
   }
   return out;
 }
@@ -265,7 +264,7 @@ function capsOfPart(rules: readonly CapsRule[] | undefined, path: readonly Key[]
  */
 function contextOfPart(seen: Seen, slot: PartSlot, parent: Context, given: Context | undefined): Context {
   const own = given === undefined || given === parent;
-  const base = own ? parent : given.caps.every((cap) => permits(parent.caps, cap)) ? given : { ...given, caps: bothPermit(parent.caps, given.caps) };
+  const base = own ? parent : narrow(parent, given);
   const handles = own ? refHandles(parent) : givenHandles(parent, given);
   const caps = capsOfPart(seen.kind?.caps, slot.path, base.caps);
   // The rules of the kind narrow the clause kinds as they narrow the capabilities (HANDLE.NARROW).
@@ -298,8 +297,8 @@ function refHandles(ctx: Context): readonly Cap[] | undefined {
 function givenHandles(parent: Context, given: Context): readonly Cap[] | undefined {
   const own = refHandles(given);
   if (own === undefined) return undefined;
-  const kept = given.caps === parent.caps ? own : bothPermit(own, given.caps);
-  return bothPermit(kept, [...parent.caps, ...(refHandles(parent) ?? [])]);
+  const kept = given.caps === parent.caps ? own : intersectCaps(own, given.caps);
+  return intersectCaps(kept, [...parent.caps, ...(refHandles(parent) ?? [])]);
 }
 
 function headerOf(item: Json): string | undefined {
@@ -452,24 +451,24 @@ function* causeAndWait(env: Env, ctx: Context, kind: Cap, payload: unknown, plac
   if (!env.running) return cause(env, ctx, kind, payload, place);
   const effect = recordEffect(env, ctx, kind, payload, place);
   if ("ok" in effect) return effect;
-  const perform = env.perform;
-  if (perform === undefined) return (effect.outcome = ok(payload));
   if (env.held > 0) {
     // The parent cannot wait for the answer of the host, thus the host does not get the effect (RUN.HELD).
     effect.outcome = fail("#CALC!", heldReason(kind), { place });
     yield Promise.resolve(undefined);
     return effect.outcome;
   }
+  const perform = env.perform;
+  if (perform === undefined) return (effect.outcome = ok(payload));
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return (effect.outcome = ok(given));
   } catch (error) {
-    return (effect.outcome = hostError(effect, place, error));
+    return (effect.outcome = effectFailed(effect.kind, place, error));
   }
-  if (!(given instanceof Promise)) return (effect.outcome = ok(given));
-  const outcome = (yield given.then(
+  const outcome = (yield Promise.resolve(given).then(
     (value: unknown) => ok(value),
-    (error: unknown) => hostError(effect, place, error),
+    (error: unknown) => effectFailed(effect.kind, place, error),
   )) as Result;
   return (effect.outcome = outcome);
 }
@@ -499,26 +498,20 @@ function recordEffect(env: Env, ctx: Context, kind: Cap, payload: unknown, place
   return effect;
 }
 
-/** This function gives the outcome of an effect that the host failed. A `Failure` gives its own error value (RUN.CAUSE). */
-function hostError(effect: Effect, place: readonly Key[], error: unknown): Result {
-  if (error instanceof Failure) return placed({ ok: false, error: error.error }, place);
-  return fail("#CALC!", `The host failed the effect ${effect.kind}: ${describe(error)}`, { place, cause: error });
-}
-
 /**
- * This function gives the answer of the mock to an effect. A throw gives `#CALC!` with the cause, and a `Failure`
- * gives its own error value. A promise gives `#CALC!`, because an evaluation does not wait.
+ * This function gives the answer of the mock to an effect. A throw gives `#CALC!` with the cause, a `Failure` gives
+ * its own error value, and a stack overflow gives `#DEPTH!`. A promise gives `#CALC!`, because an evaluation does not wait.
  */
 function answer(perform: Perform | undefined, effect: Effect, place: readonly Key[]): Result {
   if (perform === undefined) return ok(effect.payload);
   let given: unknown;
   try {
     given = perform(effect);
+    if (!isThenable(given)) return ok(given);
   } catch (error) {
-    return hostError(effect, place, error);
+    return effectFailed(effect.kind, place, error);
   }
-  if (!(given instanceof Promise)) return ok(given);
-  void given.catch(() => undefined);
+  unread(given);
   return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
 }
 
@@ -571,9 +564,9 @@ function* runSeen(env: Env, seen: Seen, at: At, runner: RunFn): Steps {
 function drive(steps: Steps, place: readonly Key[], kindText: string): Result {
   const step = steps.next();
   if (step.done === true) return step.value;
-  void step.value.catch(() => undefined);
+  unread(step.value);
   const waited = fail("#CALC!", waitedReason(kindText), { place });
-  steps.return(waited);
+  stopSteps(steps, waited);
   return waited;
 }
 
@@ -585,7 +578,12 @@ function evalInput(env: Env, seen: Seen, at: At): EvalInput {
       key: slot.key,
       path: slot.path,
       ...(name === undefined ? {} : { name }),
-      evaluate: (given?: Context) => evaluateAt(env, partAt(seen, at, slot, given)),
+      // An equation can demand a part of the text later, through the node (TREE.LAZY). The part evaluates in the state of
+      // its own evaluation, thus a node of the text counts nothing (WORK.NODE).
+      evaluate: (given?: Context) => {
+        const part = partAt(seen, at, slot, given);
+        return activeEnvs[activeEnvs.length - 1] === env ? evaluateAt(env, part) : within(env, () => evaluateAt(env, part));
+      },
     };
   });
   const fill = (items: readonly unknown[]): unknown => (split.parts.length === 0 ? doc.value : split.fill(items));
@@ -610,9 +608,9 @@ function evalInput(env: Env, seen: Seen, at: At): EvalInput {
  * This function evaluates a part under a frame. The part gets the kinds of the clauses as clause kinds, and its
  * capabilities stay (CAP.GRANT). The rules of the kind narrow the clause kinds after the grant (HANDLE.NARROW).
  */
-function* handledAt(env: Env, part: At, clauses: readonly Clause[], rules: readonly CapsRule[] | undefined, path: readonly Key[]): Steps {
+function* handledAt(env: Env, part: At, grants: readonly Cap[], clauses: readonly Clause[], rules: readonly CapsRule[] | undefined, path: readonly Key[]): Steps {
   const frame: RefFrame = { clauses, outer: refFrame(part.ctx), owner: env.effects, ended: false };
-  const kinds = capsOfPart(rules, path, [...(refHandles(part.ctx) ?? []), ...clauses.map((clause) => clause.op)]);
+  const kinds = capsOfPart(rules, path, clauseKinds(refHandles(part.ctx), grants, clauses));
   const ctx = { ...part.ctx, [REF_FRAME]: frame, [REF_HANDLES]: kinds };
   try {
     return yield* stepsAt(env, { ...part, ctx });
@@ -630,7 +628,7 @@ function runInput(env: Env, seen: Seen, at: At): RunInput {
       path: slot.path,
       ...(name === undefined ? {} : { name }),
       evaluate: (given?: Context) => stepsAt(env, partAt(seen, at, slot, given)),
-      handled: (clauses: readonly Clause[]) => handledAt(env, partAt(seen, at, slot, undefined), clauses, seen.kind?.caps, slot.path),
+      ...handledPart(grantsOf(seen.kind?.caps, slot.path, doc.value), (kinds, clauses) => handledAt(env, partAt(seen, at, slot, undefined), kinds, clauses, seen.kind?.caps, slot.path)),
     };
   });
   const fill = (items: readonly unknown[]): unknown => (split.parts.length === 0 ? doc.value : split.fill(items));
@@ -651,11 +649,10 @@ function runInput(env: Env, seen: Seen, at: At): RunInput {
   };
 }
 
-/** A part of `all` that waits, and the promise that gives its next input. */
+/** A part of `all` that waits, and its next input after its wait settled. */
 interface Waiter {
   readonly index: number;
   readonly steps: Steps;
-  next: Promise<Resumed>;
 }
 
 /** The input of a part after its wait: the value of the promise, or its rejection. */
@@ -675,11 +672,14 @@ interface Resumed {
  * (RUN.REPLAY), and it gets each part that settled (RUN.RECORD). In an evaluation, the drive stops at the first wait
  * and gives `#CALC!`. In a run, the host settles the wait, and the part goes on in its own scope.
  *
+ * The parts stop when a part failed with `failFast`, or when the parent stops these steps. Then each part that waits
+ * stops at its wait, in the order of the list (RUN.UNWIND).
+ *
  * Each part has its own scope of addresses. Its prefix names the use of `all` in the scope around it, and the part
  * (RUN.ADDRESS).
  */
 function* together(env: Env, list: readonly RunPart[], options: AllOptions = {}): Generator<Promise<unknown>, readonly Result[], unknown> {
-  const limit = Math.max(1, options.concurrency ?? list.length);
+  const limit = limitOf(options.concurrency, list.length);
   const failFast = options.failFast === true;
   const results: (Result | undefined)[] = list.map(() => undefined);
   const scopes: Scope[] = [];
@@ -687,9 +687,11 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
   const outer = env.scope;
   const address = `${outer.prefix}all${outer.alls}`;
   outer.alls += 1;
+  const settled: Resumed[] = [];
   let failed = false;
   let started = 0;
   let before = 0;
+  let tell: () => void = () => undefined;
   const end = (index: number, result: Result): void => {
     results[index] = result;
     if (failFast && !result.ok) failed = true;
@@ -711,12 +713,16 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
       end(index, step.value);
       return;
     }
-    const waiter: Waiter = { index, steps, next: Promise.resolve() as unknown as Promise<Resumed> };
-    waiter.next = step.value.then(
-      (value: unknown): Resumed => ({ waiter, value, threw: false }),
-      (error: unknown): Resumed => ({ waiter, error, threw: true }),
-    );
+    const waiter: Waiter = { index, steps };
     waiting.push(waiter);
+    const done = (resumed: Resumed): void => {
+      settled.push(resumed);
+      tell();
+    };
+    step.value.then(
+      (value: unknown) => done({ waiter, value, threw: false }),
+      (error: unknown) => done({ waiter, error, threw: true }),
+    );
   };
   /** This function starts the next parts in their order, while the limit permits it and no part failed. */
   const startMore = (): void => {
@@ -738,27 +744,56 @@ function* together(env: Env, list: readonly RunPart[], options: AllOptions = {})
       goOn(index, steps, { threw: false });
     }
   };
-  startMore();
-  while (waiting.length > 0 && !failed) {
-    const chosen = env.journal?.next?.(address, waiting.map((waiter) => waiter.index), before);
-    const pick = chosen === undefined ? undefined : waiting.find((waiter) => waiter.index === chosen);
-    const resumed = (yield pick === undefined ? Promise.race(waiting.map((waiter) => waiter.next)) : pick.next) as Resumed;
-    env.journal?.settled?.(address, resumed.waiter.index);
-    before += 1;
-    waiting.splice(waiting.indexOf(resumed.waiter), 1);
-    goOn(resumed.waiter.index, resumed.waiter.steps, resumed);
-    startMore();
-  }
-  if (!failed) return results as readonly Result[];
   const stopped = fail("#ABORT", "The part stopped: a part before it failed, and the parts run with failFast.");
-  for (const waiter of waiting) {
-    try {
-      waiter.steps.return(stopped);
-    } catch {
-      // The finally code of a part threw. The part stops with the abort.
+  try {
+    startMore();
+    while (waiting.length > 0 && !failed) {
+      const chosen = env.journal?.next?.(address, waiting.map((waiter) => waiter.index), before);
+      const known = waiting.some((waiter) => waiter.index === chosen);
+      /** The part that goes on next, or `undefined` while its wait has not settled. */
+      const ready = (): Resumed | undefined => (known ? settled.find((entry) => entry.waiter.index === chosen) : settled[0]);
+      // Each part that goes on takes one wait of these steps, also when its own wait settled before. Thus an `all` around
+      // these steps counts the same waits in a run and in its replay.
+      yield new Promise<void>((resolve) => {
+        tell = () => {
+          if (ready() !== undefined) resolve();
+        };
+        tell();
+      });
+      const resumed = ready() as Resumed;
+      settled.splice(settled.indexOf(resumed), 1);
+      env.journal?.settled?.(address, resumed.waiter.index);
+      before += 1;
+      waiting.splice(waiting.indexOf(resumed.waiter), 1);
+      goOn(resumed.waiter.index, resumed.waiter.steps, resumed);
+      startMore();
+    }
+  } finally {
+    for (const waiter of waiting) {
+      const around = env.scope;
+      env.scope = scopes[waiter.index] as Scope;
+      stopSteps(waiter.steps, stopped);
+      env.scope = around;
     }
   }
   return results.map((result) => result ?? stopped);
+}
+
+/**
+ * This function stops steps at their wait, thus the `finally` code of each runner runs (RUN.UNWIND). A wait in that
+ * code gets no answer, and it stops too. After 100 waits, the steps stop without their last `finally` code.
+ */
+function stopSteps(steps: Steps, result: Result): void {
+  let left = 100;
+  try {
+    let step = steps.return(result);
+    while (step.done !== true && (left -= 1) > 0) {
+      void step.value.catch(() => undefined);
+      step = steps.return(result);
+    }
+  } catch {
+    // The finally code of a part threw. The part stops with the abort.
+  }
 }
 
 /**
@@ -787,8 +822,10 @@ export function reference(machine: Machine, doc: unknown, context: Context = mak
 function evaluateRoot(machine: Machine, doc: unknown, context: Context, options: ReferenceOptions, outer: Reading | undefined, meter: Meter | undefined): Result {
   const at = rootAt(machine, doc, context, options);
   const env = envOf(machine, options, false, at.ctx, outer, meter);
+  const steps = (): Result => within(env, () => evaluateAt(env, at));
   try {
-    return within(env, () => evaluateAt(env, at));
+    // An equation adds to the count of the evaluation that runs. Each other root has its own count (WORK.EQUATION).
+    return env.nested && RUNNING.machine !== undefined ? steps() : entered(env, steps);
   } catch (error) {
     return placed(thrown(error, "the reference"), []);
   } finally {
@@ -797,14 +834,22 @@ function evaluateRoot(machine: Machine, doc: unknown, context: Context, options:
 }
 
 /**
- * WORK.LIMIT: this function adds work to the count of an evaluation. After the end of the evaluation, each entry from
- * the host starts a new count (WORK.AFTER). A count over the limit throws `#WORK!`.
+ * WORK.LIMIT: this function adds work to the count of the evaluation that runs (WORK.CALLER). When no evaluation runs,
+ * the point is an entry from the host. A count over the limit throws `#WORK!`.
  */
-function spend(env: Pick<Env, "maxWork" | "meter" | "applying">, points: number): void {
-  const meter = env.meter;
-  if (meter.ended && meter.active === 0) meter.spent = 0;
-  meter.spent += points;
-  if (meter.spent > env.maxWork) throw new Failure(workFailure(env.maxWork));
+function spend(env: Pick<Env, "machine" | "meter">, points: number): void {
+  if (RUNNING.machine === undefined) {
+    entered(env, () => spend(env, points));
+    return;
+  }
+  const error = overWork(points);
+  if (error !== undefined) throw new Failure(error);
+}
+
+/** WORK.AFTER: this function starts a root or an entry from the host. After the end of the evaluation, the count starts again. */
+function entered<T>(env: Pick<Env, "machine" | "meter">, step: () => T): T {
+  if (env.meter.ended) env.meter.work = 0;
+  return counting(env.meter, env.machine, step);
 }
 
 /**
@@ -851,8 +896,7 @@ function envOf(machine: Machine, options: ReferenceOptions, running: boolean, ro
     scope: { prefix: "", counts: new Map(), alls: 0 },
     held: 0,
     applying: 0,
-    maxWork: machine.maxWork ?? WORK_LIMIT,
-    meter: meter ?? { spent: 0, ended: false, active: 0 },
+    meter: meter ?? { work: 0, ended: false, flow: { point: undefined } },
     nested: meter !== undefined,
     reading: outer ?? (options.reads === undefined ? undefined : { list: options.reads, root }),
   };
@@ -882,39 +926,50 @@ const STOPPED: unique symbol = /* @__PURE__ */ Symbol("stopped");
 
 /**
  * This function drives the steps of a run. Each step waits for its promise. A rejection goes into the steps as an
- * exception. A signal that aborts stops the steps with `#ABORT`, also before the first step (RUN.ABORT).
+ * exception. A signal that aborts stops the steps with `#ABORT`, also before the first step (RUN.ABORT). The run
+ * listens to the signal one time, and it stops to listen at its end (RUN.LISTENER).
  */
 async function driveRun(env: Env, steps: Steps, signal: StopSignal | undefined): Promise<Result> {
+  // WORK.CALLER: the count of the run is open only during a step, and not while the run waits.
+  const turn = <T>(step: () => T): T => entered(env, () => within(env, step));
   const stop = (): Result => {
     const why = signal?.reason ?? "no reason";
     const aborted = fail("#ABORT", `The host stopped the run: ${describe(why)}`, { cause: signal?.reason });
-    try {
-      within(env, () => steps.return(aborted));
-    } catch {
-      // The finally code of a runner threw. The run stops with the abort.
-    }
+    turn(() => stopSteps(steps, aborted));
     return aborted;
   };
   if (signal?.aborted === true) return stop();
-  const stopping =
-    signal === undefined
-      ? undefined
-      : new Promise<typeof STOPPED>((resolve) => {
-          signal.addEventListener("abort", () => resolve(STOPPED), { once: true });
-        });
-  let step = within(env, () => steps.next());
-  while (step.done !== true) {
-    let input: unknown;
-    try {
-      input = await (stopping === undefined ? step.value : Promise.race([step.value, stopping]));
-    } catch (error) {
-      step = within(env, () => steps.throw(error));
-      continue;
+  let end: (mark: typeof STOPPED) => void = () => undefined;
+  const listener = (): void => end(STOPPED);
+  const settled = (wait: Promise<unknown>): Promise<unknown> => {
+    if (signal === undefined) return wait;
+    if (signal.aborted) {
+      void wait.catch(() => undefined);
+      return Promise.resolve(STOPPED);
     }
-    if (input === STOPPED) return stop();
-    step = within(env, () => steps.next(input));
+    return new Promise((resolve, reject) => {
+      end = resolve;
+      wait.then(resolve, reject);
+    });
+  };
+  signal?.addEventListener("abort", listener, { once: true });
+  try {
+    let step = turn(() => steps.next());
+    while (step.done !== true) {
+      let input: unknown;
+      try {
+        input = await settled(step.value);
+      } catch (error) {
+        step = turn(() => steps.throw(error));
+        continue;
+      }
+      if (input === STOPPED) return stop();
+      step = turn(() => steps.next(input));
+    }
+    return step.value;
+  } finally {
+    signal?.removeEventListener?.("abort", listener);
   }
-  return step.value;
 }
 
 /** The evaluations of the reference that run at this time, the innermost last. */
@@ -928,6 +983,8 @@ const activeEnvs: Env[] = [];
 /** One tree of the reference in one evaluation. */
 interface RefTree {
   open: boolean;
+  /** The evaluation of the tree. A node from a nested evaluation in an open tree belongs to the evaluation of the tree. */
+  readonly flow: RefFlow;
 }
 
 /** A node of the reference. Its host thing is the key of the table `refNodes`. */
@@ -957,8 +1014,18 @@ interface RefNode {
 
 const refNodes = /* @__PURE__ */ new WeakMap<object, RefNode>();
 
+/** TREE.CIRCULAR-NESTED: one evaluation, with its open fixed point. An evaluation in a host operation has its own. */
+interface RefFlow {
+  point: RefPoint | undefined;
+}
+
 /** The attributes in evaluation in the reference, in the order of their demands (TREE.CYCLE). */
-const inEvaluation: { readonly node: RefNode; readonly name: string; readonly circular: boolean; tentative: boolean }[] = [];
+const inEvaluation: { readonly flow: RefFlow; readonly node: RefNode; readonly name: string; readonly circular: boolean; tentative: boolean }[] = [];
+
+/** TREE.CIRCULAR-NESTED: the open demands of one evaluation, from an index up. */
+function chainFrom(flow: RefFlow, from: number): (typeof inEvaluation)[number][] {
+  return inEvaluation.slice(from).filter((entry) => entry.flow === flow);
+}
 
 function nameOfAttribute(node: RefNode, name: string): string {
   return `${name} of ${node.kind} at [${node.place.join(", ")}]`;
@@ -1059,16 +1126,14 @@ function collectIn(node: RefNode, name: string, declared: unknown): Result {
   return visit(node) ?? acc;
 }
 
-/** TREE.HIGHER-DEPTH: the depth of each root of a generated document in the reference. */
-const refGenerations = /* @__PURE__ */ new WeakMap<RefNode, number>();
-
-/** TREE.HIGHER-DEPTH: the depth of the nearest root of a generated document at or above a node of the reference, or 0. */
+/**
+ * TREE.HIGHER-DEPTH: the count of the generated documents from the root of the tree to a node. The root of a generated
+ * document is a node that another evaluation than the one of its parent made.
+ */
 function generationIn(node: RefNode): number {
-  for (let at: RefNode | undefined = node; at !== undefined; at = at.up) {
-    const depth = refGenerations.get(at);
-    if (depth !== undefined) return depth;
-  }
-  return 0;
+  let depth = 0;
+  for (let at = node; at.up !== undefined; at = at.up) if (at.up.env !== at.env) depth += 1;
+  return depth;
 }
 
 /**
@@ -1079,15 +1144,12 @@ function higherOf(node: RefNode, name: string, term: Json): Result {
   const value = equationOf(node, term, {});
   if (!value.ok) return value;
   const text = nameOfAttribute(node, name);
-  if (documentKey(value.value) === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data.`);
+  if (documentKey(value.value) === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data, or a value with a key of more than ${MAX_KEY_LENGTH} characters.`);
   const depth = generationIn(node) + 1;
   if (depth > GENERATION_LIMIT) return fail("#DEPTH!", `The higher-order attribute ${text} is under more than ${GENERATION_LIMIT} generated documents.`);
   const root = equationOf(node, value.value as Json, {});
   if (!root.ok) return root;
-  const made = refNodeOf(root.value);
-  if (made === undefined) return fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`);
-  refGenerations.set(made, depth);
-  return root;
+  return refNodeOf(root.value) === undefined ? fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`) : root;
 }
 
 /** TREE.FORWARD: the last rung. The attribute `forwards` gives a node, and that node answers through its own ladder. */
@@ -1100,11 +1162,7 @@ function forwardOf(node: RefNode, name: string): Result | undefined {
   if (value === undefined || !value.ok) return value;
   const to = refNodeOf(value.value);
   if (to === undefined) return fail("#VALUE!", `The attribute ${target} that ${text} forwards to gives no node of a tree.`);
-  if (!refGenerations.has(to)) {
-    const depth = generationIn(node) + 1;
-    if (depth > GENERATION_LIMIT) return fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`);
-    refGenerations.set(to, depth);
-  }
+  if (generationIn(to) > GENERATION_LIMIT) return fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`);
   return attributeOf(to, name);
 }
 
@@ -1170,6 +1228,9 @@ interface RefApproximation {
  * each circular attribute that a demand reaches during its rounds joins it.
  */
 interface RefPoint {
+  readonly flow: RefFlow;
+  /** TREE.CIRCULAR-LIMIT: the largest limit of the circular attributes that joined. */
+  limit: number;
   /** The index of the leader in `inEvaluation`. */
   readonly depth: number;
   round: number;
@@ -1177,9 +1238,6 @@ interface RefPoint {
   /** The values of the fixed point, by the node or by the list of the instances of a node (TREE.AT), and by the key. */
   readonly values: Map<object, Map<string, RefApproximation>>;
 }
-
-/** The open fixed point of the reference, or `undefined`. */
-let refPoint: RefPoint | undefined;
 
 /** TREE.CIRCULAR-CHECK: the declaration `circular` of an attribute of a node, or `undefined`. */
 function circularRuleOf(node: RefNode, name: string): CircularRule | undefined {
@@ -1197,7 +1255,7 @@ function sameApproximation(a: Result | undefined, b: Result | undefined): boolea
 
 /** TREE.CIRCULAR: the attributes above the leader read an approximation, thus their results are not final. */
 function readApproximation(point: RefPoint): void {
-  for (const entry of inEvaluation.slice(point.depth + 1)) entry.tentative = true;
+  for (const entry of inEvaluation.slice(point.depth + 1)) if (entry.flow === point.flow) entry.tentative = true;
 }
 
 function approximationsOf(point: RefPoint, owner: object): Map<string, RefApproximation> {
@@ -1225,8 +1283,9 @@ function tentativeIn(point: RefPoint, owner: object, key: string): RefApproximat
  * round of the limit gives `#CYCLE!` at the place of the node of the leader.
  */
 function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readonly ok: true }): Result | undefined {
-  const point: RefPoint = { depth: inEvaluation.length - 1, round: 0, changed: false, values: new Map() };
-  refPoint = point;
+  const { flow } = node.tree;
+  const point: RefPoint = { flow, limit: rule.limit, depth: inEvaluation.length - 1, round: 0, changed: false, values: new Map() };
+  flow.point = point;
   try {
     let before: Result | undefined = ok(rule.start);
     for (;;) {
@@ -1243,14 +1302,14 @@ function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readon
         }
         return result;
       }
-      if (point.round >= rule.limit) {
-        return fail("#CYCLE!", `The cycle of the circular attribute ${nameOfAttribute(node, name)} does not become stable within its limit of ${rule.limit} ${rule.limit === 1 ? "round" : "rounds"}.`, {
+      if (point.round >= point.limit) {
+        return fail("#CYCLE!", `The cycle of the circular attribute ${nameOfAttribute(node, name)} does not become stable within its limit of ${point.limit} ${point.limit === 1 ? "round" : "rounds"}.`, {
           place: node.place,
         });
       }
     }
   } finally {
-    refPoint = undefined;
+    flow.point = undefined;
   }
 }
 
@@ -1258,8 +1317,9 @@ function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readon
 function roundOf(point: RefPoint, node: RefNode, name: string, rule: CircularRule & { readonly ok: true }): Result | undefined {
   let value = point.values.get(node)?.get(name);
   if (value === undefined || value.round !== point.round) {
+    point.limit = Math.max(point.limit, rule.limit);
     node.pending.add(name);
-    inEvaluation.push({ node, name, circular: true, tentative: false });
+    inEvaluation.push({ flow: point.flow, node, name, circular: true, tentative: false });
     let result: Result | undefined;
     try {
       result = ladderOf(node, name);
@@ -1285,15 +1345,15 @@ function attributeOf(node: RefNode, name: string): Result | undefined {
   if (done !== undefined) return done;
   if (node.pending.has(name)) {
     const from = inEvaluation.findIndex((entry) => entry.node === node && entry.name === name);
-    const point = refPoint;
-    if (point !== undefined && from >= point.depth && inEvaluation.slice(from).every((entry) => entry.circular)) {
+    const { point } = node.tree.flow;
+    if (point !== undefined && from >= point.depth && chainFrom(point.flow, from).every((entry) => entry.circular)) {
       readApproximation(point);
       const kept = point.values.get(node)?.get(name);
       if (kept !== undefined) return kept.result;
       const rule = circularRuleOf(node, name);
       return ok(rule?.ok === true ? rule.start : null);
     }
-    const steps = from < 0 ? [nameOfAttribute(node, name)] : inEvaluation.slice(from).map((entry) => nameOfAttribute(entry.node, entry.name));
+    const steps = from < 0 ? [nameOfAttribute(node, name)] : chainFrom(node.tree.flow, from).map((entry) => nameOfAttribute(entry.node, entry.name));
     return fail("#CYCLE!", `The attributes form a cycle: ${[...steps, nameOfAttribute(node, name)].join(" -> ")}.`);
   }
   const rule = circularRuleOf(node, name);
@@ -1302,11 +1362,11 @@ function attributeOf(node: RefNode, name: string): Result | undefined {
     node.values.set(name, bad);
     return bad;
   }
-  const point = refPoint;
+  const { point } = node.tree.flow;
   if (point !== undefined && rule !== undefined) return roundOf(point, node, name, rule);
   const kept = point === undefined ? undefined : tentativeIn(point, node, name);
   if (kept !== undefined) return kept.result;
-  const entry = { node, name, circular: rule !== undefined, tentative: false };
+  const entry = { flow: node.tree.flow, node, name, circular: rule !== undefined, tentative: false };
   node.pending.add(name);
   inEvaluation.push(entry);
   let result: Result | undefined;
@@ -1352,17 +1412,17 @@ function instanceOf(node: RefNode, attr: string, args: unknown): Result | undefi
   if (found?.result !== undefined) return found.result;
   if (found !== undefined) {
     const from = inEvaluation.findIndex((entry) => entry.node === node && entry.name === name);
-    const steps = inEvaluation.slice(from).map((entry) => nameOfAttribute(entry.node, entry.name));
+    const steps = chainFrom(node.tree.flow, from).map((entry) => nameOfAttribute(entry.node, entry.name));
     return fail("#CYCLE!", `The attributes form a cycle: ${[...steps, nameOfAttribute(node, name)].join(" -> ")}.`);
   }
   // TREE.CIRCULAR-ONCE: the key of the instance in the values of an open fixed point.
   const key = `[${JSON.stringify(attr)},${given.key}]`;
-  const point = refPoint;
+  const { point } = node.tree.flow;
   const kept = point === undefined ? undefined : tentativeIn(point, list, key);
   if (kept !== undefined) return kept.result;
   const item: RefInstance = { attr, names: given.names, result: undefined };
   list.push(item);
-  const entry = { node, name, circular: false, tentative: false };
+  const entry = { flow: node.tree.flow, node, name, circular: false, tentative: false };
   inEvaluation.push(entry);
   let result: Result | undefined;
   try {
@@ -1377,56 +1437,66 @@ function instanceOf(node: RefNode, attr: string, args: unknown): Result | undefi
   return result;
 }
 
-/** TREE.RESULT: the JSON of a node. `open` holds the nodes and the containers whose JSON is in progress. */
-function jsonOfNode(node: RefNode, self: HostThing, open: readonly object[], seen: Set<object>): Result {
-  try {
-    const record: Record<string, unknown> = {};
-    for (const part of node.parts) {
-      const result = attributeOf(node, part.key) as Result;
-      if (!result.ok) return result;
-      const value = plainValue(node, result.value, [...open, self], seen);
-      if (!value.ok) return value;
-      setField(record, part.key, value.value);
-    }
-    return ok(record);
-  } finally {
-    seen.add(self);
-  }
+/** A node, a list or a record in the walk of `jsonOfNode`. The copy `out` gets the JSON of each item in turn. */
+interface RefJson {
+  readonly source: object;
+  readonly keys: readonly Key[];
+  readonly out: Record<string, unknown> | unknown[];
+  /** The node whose attribute holds the source, or the source itself when it is a node. */
+  readonly owner: RefNode;
+  readonly node: boolean;
+  next: number;
+}
+
+function refJson(source: object, node: RefNode | undefined, owner: RefNode): RefJson {
+  const keys = node !== undefined ? node.parts.map((part) => part.key) : Array.isArray(source) ? Array.from(source, (_, index) => index) : Object.keys(source);
+  return { source, keys, out: Array.isArray(source) ? [] : {}, owner: node ?? owner, node: node !== undefined, next: 0 };
 }
 
 /**
- * This function gives a copy of a value with the JSON of each node in it. The set `seen` holds each node, list and
- * record that the walk left. A second visit of one of them counts one point on the evaluation of `owner` (WORK.SHARED).
+ * This function gives the JSON of a source. A list or a record without a node in it stays the same object, as in the
+ * plan. Thus a later walk of that JSON knows a second visit of the object (WORK.SHARED).
  */
-function plainValue(owner: RefNode, value: unknown, open: readonly object[], seen: Set<object>): Result {
-  const node = refNodeOf(value);
-  if (node !== undefined) {
-    if (open.includes(value as object)) return fail("#CYCLE!", `The JSON of the node ${node.kind} at [${node.place.join(", ")}] holds the node itself.`);
-    if (seen.has(value as object) && owner.env !== undefined) spend(owner.env, 1);
-    return jsonOfNode(node, value as HostThing, open, seen);
-  }
-  if (typeof value !== "object" || value === null || isHostThing(value) || open.includes(value)) return ok(value);
-  if (!Array.isArray(value) && !isRecord(value)) return ok(value);
-  if (seen.has(value) && owner.env !== undefined) spend(owner.env, 1);
-  try {
-    if (Array.isArray(value)) {
-      const items: unknown[] = [];
-      for (const item of value) {
-        const plain = plainValue(owner, item, [...open, value], seen);
-        if (!plain.ok) return plain;
-        items.push(plain.value);
-      }
-      return ok(items);
+function jsonOut({ source, keys, out, node }: RefJson): unknown {
+  const same = !node && keys.every((key) => Object.is((source as Record<Key, unknown>)[key], (out as Record<Key, unknown>)[key]));
+  return same ? source : out;
+}
+
+/**
+ * TREE.RESULT: the JSON of a node, with a copy of each list and record in its attributes that holds a node. The walk keeps its own stack
+ * (TREE.DEEP). The set `open` holds the nodes and the containers whose JSON is in progress. The set `seen` holds each
+ * node, list and record that the walk left. A second visit of one of them counts one point (WORK.SHARED).
+ */
+function jsonOfNode(root: RefNode, self: HostThing): Result {
+  const stack = [refJson(self, root, root)];
+  const open = new Set<unknown>([self]);
+  const seen = new Set<unknown>();
+  for (;;) {
+    const top = stack[stack.length - 1] as RefJson;
+    if (top.next === top.keys.length) {
+      stack.pop();
+      open.delete(top.source);
+      seen.add(top.source);
+      const parent = stack[stack.length - 1];
+      if (parent === undefined) return ok(top.out);
+      setField(parent.out as Record<string, unknown>, String(parent.keys[parent.next]), jsonOut(top));
+      parent.next += 1;
+      continue;
     }
-    const copy: Record<string, unknown> = {};
-    for (const key of Object.keys(value)) {
-      const plain = plainValue(owner, value[key], [...open, value], seen);
-      if (!plain.ok) return plain;
-      setField(copy, key, plain.value);
+    const key = top.keys[top.next] as Key;
+    const read = top.node ? (attributeOf(top.owner, key as string) as Result) : ok((top.source as Readonly<Record<Key, unknown>>)[key]);
+    if (!read.ok) return read;
+    const item = read.value;
+    const node = refNodeOf(item);
+    if (node !== undefined && open.has(item)) return fail("#CYCLE!", `The JSON of the node ${node.kind} at [${node.place.join(", ")}] holds the node itself.`);
+    if (node === undefined && (isHostThing(item) || open.has(item) || (!Array.isArray(item) && !isRecord(item)))) {
+      setField(top.out as Record<string, unknown>, String(key), item);
+      top.next += 1;
+      continue;
     }
-    return ok(copy);
-  } finally {
-    seen.add(value);
+    if (seen.has(item) && top.owner.env !== undefined) spend(top.owner.env, 1);
+    open.add(item);
+    stack.push(refJson(item as object, node, top.owner));
   }
 }
 
@@ -1447,7 +1517,7 @@ const treeDefinition: EvalFn = ({ parts, context, kind, place, machine, typePath
   const contract = found?.ok === true ? found.kind.tree : undefined;
   const of = contract === undefined || found?.ok !== true ? undefined : equationType(found.kind);
   const node: RefNode = {
-    tree: nested ? outer.tree : { open: true },
+    tree: nested ? outer.tree : { open: true, flow: maker?.meter.flow ?? { point: undefined } },
     kind,
     name: doc.name,
     place,
@@ -1474,7 +1544,7 @@ const treeDefinition: EvalFn = ({ parts, context, kind, place, machine, typePath
     },
     has: (key) => key === "parent" || key === "type" || parts.some((part) => part.key === String(key)) || node.values.has(String(key)),
     toJson: () => {
-      const result = jsonOfNode(node, self, [], new Set());
+      const result = jsonOfNode(node, self);
       if (result.ok) return result.value;
       throw new Failure(result.error);
     },
@@ -1484,7 +1554,7 @@ const treeDefinition: EvalFn = ({ parts, context, kind, place, machine, typePath
   AT_READERS.set(self, (attr, args) => instanceOf(node, attr, args));
   if (nested) return ok(self);
   try {
-    return jsonOfNode(node, self, [], new Set());
+    return jsonOfNode(node, self);
   } finally {
     node.tree.open = false;
   }
@@ -1623,14 +1693,15 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
     const body = partNamed(parts, "body") as Part;
     // FORMULA.CALL-DEPTH: the evaluation that makes the closure counts its applications. A quarter of maxDepth is the limit.
     const maker = activeEnvs[activeEnvs.length - 1];
-    const clock = maker ?? { applying: 0, maxDepth: 1000, maxWork: WORK_LIMIT, meter: { spent: 0, ended: false, active: 0 } };
+    const clock = maker ?? { applying: 0, maxDepth: 1000 };
     const limit = Math.ceil(clock.maxDepth / 4);
     const closure = (...args: readonly unknown[]): unknown => {
-      if (clock.applying >= limit) throw new Failure(fail("#DEPTH!", `The applications of functions nest deeper than ${limit} levels.`).error);
+      // WORK.AFTER: a call from the host starts a count, and the applications in it share that count.
+      if (RUNNING.machine === undefined && maker !== undefined) return entered(maker, () => closure(...args));
+      if (clock.applying >= limit) throw new Failure(callTooDeep(limit).error);
       // WORK.LIMIT: each application counts one point, after the clock of its depth.
-      spend(clock, 1);
+      if (maker !== undefined) spend(maker, 1);
       clock.applying += 1;
-      clock.meter.active += 1;
       try {
         const scope: Record<string, unknown> = {};
         for (const key of Object.keys(context.names)) setField(scope, key, context.names[key]);
@@ -1643,7 +1714,6 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
         return result.value;
       } finally {
         clock.applying -= 1;
-        clock.meter.active -= 1;
       }
     };
     Object.defineProperty(closure, CLOSURE, { value: { params: names } });

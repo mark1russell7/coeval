@@ -390,7 +390,7 @@ R5 also asks three open questions. Does a type rule live in the contract or in t
 
 - A type rule is code with two functions. `part` gives the type that a part must have, and the types of the names of the part. `synth` gives the type of the document from the types of its parts.
 - An evaluator object holds its rule in its field `type`. The rule of a document is the rule of the evaluator that the ladder gives for the verb of the check (TYPE.RULE). Thus an own entry gets the rule of its own evaluator.
-- A runner has no rule yet. The types of the run side wait for K29.
+- A runner had no rule here. D340 gives a runner its rule.
 - The contract holds value types as data. `Kind.result` gives the type of each document of a kind. The `expect` of a shape gives the type that a part must have. They describe the verb `eval`, as `side` and `effects` do.
 - A formula profile gives a signature, or a list of overloads, for each operation (`sigs`). One signature gives the types of the arguments before their check, thus an issue goes to the wrong argument.
 - Overloads select after the check of the arguments, and the first overload that fits gives the result. When an argument has `unknown` in it and two results differ, the result is `unknown`.
@@ -3000,7 +3000,7 @@ Thus a later case ran on the heap and the type feedback of the earlier cases. An
 
 **Decision.**
 
-- The bench follows the default of the fleet strategy: each case of a gate runs alone in its own fresh processes.
+- The bench follows this default: each case of a gate runs alone in its own fresh processes.
 - A mode run is optional. It only saves processes, and it can keep a case in order only when it has enough processes for the budget.
 - The bench thus runs each of the 16 cases in its own processes. The list `TOGETHER` of `paths.ts` names the cases that run in one process. It is empty.
 - In each round, each group of cases runs for the three copies in the order of the round. Then the next group starts.
@@ -3016,7 +3016,7 @@ Thus a later case ran on the heap and the type feedback of the earlier cases. An
 - The halves change places in each second round. The case order and the places of IN ORDER and GROUP turn in each round.
 - The workflow `measure.yml` runs the script in 2 parts of 8 cases, each part on its own runner. The job `mode-verdict` pools the parts with Node only.
 
-**The verdict.** The mode run gives each case the equivalence verdict of the fleet strategy (O83 amendment, with the amendment of the A/A term).
+**The verdict.** The mode run gives each case the equivalence verdict (O83 amendment, with the amendment of the A/A term).
 
 - The ratios of a case are its 20 ratios IN ORDER / A1, one for each round.
 - The interval of the median is the 6th to the 15th of the 20 sorted ratios. It is free of a distribution.
@@ -5397,7 +5397,7 @@ The verdict job merges only the runs 1 and 2. Thus the jobs 3 and 4 of the contr
 
 **Alternatives.** A tier of `agree`. A tier runs in the process of the test, and the model is another process. One process for each batch keeps the run fast. Elan to install Lean. The workflow then runs a script from the network, and a pinned hash is simpler. Theorems in this slice. Determinism and the monotonicity of the clock need the model first, and K223 holds them.
 
-**Limits.** This slice proves one small theorem only: a clock of zero stops an evaluation. The model has no `ext`, no field `own` and no `maxDepth` for documents. A generated document stays far under that limit. The test skips a document with `ext` or `own`. A number that is not a safe integer becomes 7 before the comparison, because `V` holds integers. The model has one operation, `add`. A walk into a held error gives another result, because the model does not hold the fields of that error. The clock counts the nesting of an evaluation, not its steps.
+**Limits.** This slice proves one small theorem only: a clock of zero stops an evaluation. The model has no `ext`, no field `own` and no `maxDepth` for documents. A generated document stays far under that limit. The test skips a document with `ext` or `own`. A number that is not a safe integer becomes 7 before the comparison, because `V` holds integers. The model has one operation, `add`. A walk into a held error gives another result, because the model does not hold the fields of that error. A closure compares by the names of its parameters only, so a different body or scope of a closure is not found. The model prints the keys of a record in sorted order, and `docEquals` ignores that order. So a different order of the keys in a result is not found. The clock counts the nesting of an evaluation, not its steps.
 
 ## D158 (2026-11-04): the stepper is a third tier, and its stack is data
 
@@ -5844,6 +5844,116 @@ The old verdict asked for an interval that contains the point 1. A narrow interv
 
 **SemVer.** No export of the package changes.
 
+## D206 (2026-11-12): the short path follows each form of a reference, and it asks a host thing one time
+
+**Context.** K261, from a review. The short path of a resolution (DEREF.QUICK) found a reference only by the text type `ref`. `isRef` also accepts the type `["ref"]` and a reference to the kind `ref`. At the end of a path, the short path gave such a document, and the full algorithm followed it. Thus a plan and a traced evaluation gave two results for one document (PLAN.PATH-SAME, DEREF.COLLAPSE).
+
+A host thing can also answer the keys with a reference. The short path then stopped, and the full algorithm asked the thing again for the same keys.
+
+**Decision.**
+
+- The test `endsAtRef` of the short path accepts the text type `ref`, and the collapse tests the rest. For each type that is not a text, `isRef` decides.
+- A reference at the end of the short path goes to the full algorithm, with the thing that the short path reached. The full algorithm only follows it (collapse). It does not walk the path again.
+- Thus one resolution without hops asks a host thing one time for the keys of its path. A reference in the answer has its own path, and the resolution asks for those keys one time.
+- `resolveQuick` and each compiled path keep one step function, `walkQuick`. Thus the two get the rule together.
+
+**Alternatives.**
+
+- Give each value whose type is not a text to the full algorithm. The result is correct, but an envelope with a list type at the end of a path then loses the short path.
+- Follow the reference in the short path. Then the short path has a second copy of the collapse, with its test of a cycle and its bound of 64.
+- Keep the second read, and state it in DEREF.QUICK. A store then reads the keys two times for each reference that it gives.
+
+**Why.** The full algorithm gives the meaning of a path, thus the short path must give its result. At the end of the short path, the full algorithm has no hops, no collapse and no open reference. The handoff starts the collapse in that state. Thus the result does not change, and the host sees one read less.
+
+**Limits.**
+
+- The short path still stops at a reference in the middle of a path. The full algorithm then walks the path again from its root. A host thing ends the short path, thus the short path asked no host thing before that stop. The second walk asks no host thing again.
+- A plain navigation reads each form of a reference as data, as before (DEREF.PLAIN).
+
+**Results.** The first Speed run (43355708743) held one case on both CPU models: a reference with a step document, +3.5 % and +5.7 %. On the Intel job, three more cases of references read slower (+1.4 % to +9.8 %). The other job could not decide them.
+
+These cases do not take the new handoff. They see only a larger `walkQuick` with six parameters, and a `resolveFully` that gets five of its six arguments. Thus `walkQuick` gets its four parameters back. At a reference at its end, it gives a small `QuickEnd`, and the caller starts the collapse. Each call of `resolveFully` gives all six arguments. The Speed run of the next head tells if the cost goes.
+
+The second Speed run (43371656319) held three cases on both jobs:
+
+- a reference with a step document: +9.3 % and +4.4 %
+- resolve without hops, five steps: +2.1 % and +2.1 %
+- PLAN.FIXED a formula with a fixed name and a free name: +6.5 % and +1.5 %
+
+The two short cases call `walkQuick` and then test its answer with `instanceof QuickEnd`. Thus the third design has no class. At a reference at its end, `walkQuick` puts the thing in a variable of the module and gives the frozen answer `QUICK_END`. The caller tests the identity of the answer, and it takes and clears the thing. `resolveFully` gets the thing directly. The case with a step document does not call `walkQuick`. When it stays slower, an accepted record holds its cost with the reason of D206.
+
+## D207 (2026-11-12): a pass of types has a count of work, and the walks of values read a shared part one time
+
+**Context.** K259, from the limits of D200 and D134. D200 gave the walks of types a memo by identity. `callable`, `holdsEnvelope`, `stepType`, `withoutOf` and the flatten of `unionOf` stayed without a memo. The schema reader also reads a shared object of JavaScript at each place. `typeFromSamples`, `encodeValue`, `argsKey` and `documentKey` read each way to a shared value.
+
+A probe on the source of 0.35.0 measured some walks on chains of 12, 14 and 16 levels. Each level holds the level below it two times, as one object.
+
+| Walk | 12 levels | 14 levels | 16 levels |
+| --- | ---: | ---: | ---: |
+| `typeFromSchema` of a shared schema object | 22 ms | 58 ms | 267 ms |
+| `typeFromSamples` of a shared value | 11 ms | 27 ms | 80 ms |
+| `encodeValue` of a shared value with `NaN` at the leaf | 2 ms | 9 ms | 20 ms |
+| `argsKey` of a shared value | 3 ms | 22 ms | 74 ms |
+| `typeCheck` of a step into a shared union | 11 ms | 19 ms | 46 ms |
+| `join` of a shared union and `text` | 8 ms | 7 ms | 21 ms |
+
+The key of `argsKey` had 49141, 196597 and 786421 characters. A memo cannot make that key short, because the text of the key doubles at each level.
+
+`docEquals` and `sameValue` read each pair of containers one time, with the memo of D20. On the source of 0.35.0, two separate chains of 40 levels compared in less than 1 ms. Thus the limit of D200 about `docEquals` was wrong.
+
+**Decision.**
+
+- A pass of types has one count of work. `typeCheck`, `check` with `types: true` and `typeFromSchema` are each one pass. A call of `fits` or `join` outside a pass is a pass of its own. A pass inside a pass adds to the count of the outer pass.
+- One step of a walk of types costs one point. The steps are each step of the rules of `fits`, `join`, `member` and the values of a type that a memo does not answer. Each step of `callable`, `holdsEnvelope`, `stepType`, `withoutOf`, `isPrecise`, `typeIssues` and the flatten of `unionOf` also costs one point. So does each schema that the reader reads.
+- The limit of a check is `maxWork` of the machine, or `WORK_LIMIT`. The other passes take no machine, thus their limit is `WORK_LIMIT`, 200000 points.
+- The count is one variable of the module `types.ts`, as the count of `member` (D200). The error is the error of D134, `workFailure`, with the text "one pass of types". `WORK_LIMIT` and `workFailure` move to `errors.ts`, and `evaluate.ts` exports them again.
+- Past the limit, the step throws a `Failure` with `#WORK!`, and the start of the pass catches it. A catch in a rule gives the error again when the count is spent. A function of the host can catch the error, thus the count decides the result, not the error.
+- Past the limit, a check gives one issue `#WORK!` at the document on the top of its stack. The type of the root is `unknown`. `fits` gives `true`, and `join` gives `unknown`. `typeFromSchema` gives `unknown` and one issue that names the limit.
+- `encodeValue` keeps the document of each container that it writes. A container at two places gives one document at both places. Thus the document shares its parts, and the work grows with the count of distinct containers.
+- `typeFromSamples` keeps the count of repeated readings of D334, because a limit on all values refuses a large list of plain events. The first reading of one object alone keeps its type with the object. Thus the type of a shared sample shares its parts.
+- `argsKey` and `documentKey` keep their own stack (D315) and the text of each container, and they join the texts with `+`. Thus the engine does not copy a shared text. Each text takes its characters from a room of 16,000,000 characters, the size of the table of D126. A key past the room is `undefined`.
+- The reasons of `#VALUE!` for an argument of `tree.at` and for a value of a higher-order attribute name the room.
+
+**Alternatives.**
+
+- A memo for each walk of types without a memo. `stepType` and `withoutOf` make new unions, and the flatten of `unionOf` makes a list of 2^n members. A memo does not make that list short. The count stops it.
+- A second limit for the passes of types. D134 has one limit and one error. A second limit is a second setting for the host, and the pass reads `maxWork`.
+- `false` from `fits` past the limit. Then a check gives a `#TYPE!` that is not true. `true` reads the two types as `unknown`, as a gradual check does.
+- A limit of time. A time changes from run to run, thus the answer changes too.
+- A count of work for `docEquals`. Its memo of pairs reads each pair one time, thus a count adds nothing.
+- A room for the keys without a memo. On the new room, a probe of the two keys of a chain of 40 levels took 2.9 s before the room stopped them.
+
+**Why.** The count gives the same answer in each run, and it uses the one limit of D134. A user sees the stop as an issue of the check. `unknown` is the top of the types, thus `fits` and `join` give the answer of a gradual check. The memos keep each answer exact, and each walk of values reads each distinct part one time.
+
+**Limits.**
+
+- A pass of usual types takes few points. On a probe, a check of 20000 binders of the formula kit took 22003 points. A check of a `let` chain of 40 records took 126 points.
+- The join of a list compares its items in pairs. A list of 250 records with a different field name in each record takes approximately 80000 points, and a list of 500 takes approximately 295000. Thus the default limit gives `#WORK!` for the longer list, and a host with such documents sets `maxWork`.
+- The count is a count of steps, not of time. On a shared machine, the stop of a chain of 40 levels took 63 ms in a check, 38 ms in `join` and 236 ms in `typeFromSchema`.
+- `fits` past the limit gives `true` outside a pass. Thus a caller of `fits` alone can miss a problem of a type past the limit.
+- `member` and `typeText` outside a pass have no count. `member` has the memo of D200, and `typeText` has its room of 4096 characters.
+- `encodeValue` gives documents that share their parts. `prepare` and `decodeValue` read such a part a fixed number of times (D345).
+- A `JSON.stringify` of the host still reads each way to a shared value (D134).
+- A key of more than 16,000,000 characters was legal before this change. Such a key gives `#VALUE!` at this time.
+
+**Results.** On the source before this change, 6 of the 7 new tests fail. Each test ran in its own process, with a limit of 60 s and a heap of 512 MB. The numbers are from the source of 0.35.0. On the source of 0.40.0, the same 6 tests fail: 4 end out of memory, and 2 do not end in 40 s.
+
+| Test | Source of 0.35.0 | New source |
+| --- | --- | --- |
+| TYPE.WORK, a check of a step into a shared union | no end in 60 s | pass, 68 ms |
+| TYPE.WORK, `join` of a shared union | out of memory after 15.5 s | pass, 35 ms |
+| TYPE.WORK, `typeFromSchema` of a shared schema object | out of memory after 6.1 s | pass, 175 ms |
+| TYPE.SHARED, `typeFromSamples` of a shared value | out of memory after 4.7 s | pass, 3 ms |
+| EXT.ENCODE, `encodeValue` of a shared value | out of memory after 3.2 s | pass, 6 ms |
+| DOC.SHARED, `docEquals` and `sameValue` | pass, 3 ms | pass, 3 ms |
+| TREE.KEY-ROOM, `argsKey` and `documentKey` | out of memory after 3.3 s | pass, 4 ms |
+
+The test DOC.SHARED passes on both sources, because the memo of D20 holds. It keeps that memo.
+
+The ladder has two new walks: `docEquals shared` and `encodeValue shared`. Their rungs are chains of N to 8N levels. The verdict of D215 does not change.
+
+**SemVer.** MINOR, because the behaviour changes before 1.0.0. A check of types past the limit gives `#WORK!`. `fits` and `join` past the limit give the top. A key past the room is `undefined`. No export is new, and no export is removed.
+
 ## D209 (2026-11-12): the two walks of the type check in the ladder take a quarter of the levels
 
 **Context.** K300, from K257 (D201). K257 added two walks to the ladder: the type check of a sequence of named steps, and the type check of a nest of binders. Both used the levels of the chain, N to 8N with N = 250.
@@ -5890,8 +6000,8 @@ On the source of K257, the same probe gave slopes from 0.94 to 1.15 at a quarter
 - A read in a context of a kind that follows a reference is not free. The path of each reference is its own read after it.
 - The read of a reference path is free in two conditions. `isFree` says so in the context of the reader, and the path leads to no other reference.
 - When the read in the context of the kind has the binding of the root, its whole root stays as a kept read.
-- `verifyReads` resolves each free read that is not kept with `resolveFollowing`. A read without the mark `followed` is changed when its new resolution follows a reference.
-- The answer then has the mark `followed`. A kept read resolved in the context at the root, thus a reference on its path resolves as before.
+- `verifyReads` resolves each free read that is not kept with `resolveFollowing`. A kept read compares the count of the followed references. A read without the mark `followed` is changed when its new resolution follows a reference.
+- The answer then has the mark `followed`. A kept read with keys obeys the same rule, because the closure resolves the new reference in its own context.
 - A closure keeps no read of a bound name only when the static read is exact and `keptPath` finds no reference on the path. Each other such read keeps each whole root.
 - The probe of the fold refuses a part when a reference reaches a name that the part does not bind, or a fixed name. A reference to a bound name folds.
 - The two marks `Read.followed` and `ReadsCheck.followed` are optional fields. `resolveFollowing` and `Followed` are not exports of the package.
@@ -5916,8 +6026,16 @@ The test READS.SOUND gets two configurations that bind names to data with refere
 - The test of the context at the root compares `names` and `self`, as `isFree` does. A kind that sets another `event` or `world` is outside this model.
 - A bound read of a closure that is not exact keeps each whole root.
 - `keptPath` stops at a host thing, as SCHED.CLOSURE tells. A reference that a host thing gives is not on the kept path.
-- A free read of a closure that is not exact keeps only its root. A reference in that root to another root gets no kept read. This was so before this decision.
+- A free read of a closure that is not exact keeps its root. It keeps each whole root when the data can lead to another root (D344).
 - A chain of more than 64 references gives `#CYCLE!`. The record then has the reference paths up to that point.
+
+**Changed after the join with READS.BOUND-DATA (2026-12-23).**
+
+- The rule READS.BOUND-DATA repaired the same fault with a read of each whole root. It covered only a read that is not free.
+- That rule kept a stale result in three cases. The first two are a free path to a reference to a bound name, and a new reference on a free path. The third is a closure over a bound reference.
+- The paths of the references replace the whole roots of that rule, thus a change of another name keeps the result. The whole roots stay for a walk that an exception of the host ends.
+- The short path keeps the reference at its end (D206). The full algorithm then starts at that reference, and it gives the list `followed` too.
+- `readName` finds a followed reference by `followCount`, because each reference of its read resolves in the context at the root.
 
 **Speed.**
 
@@ -5931,6 +6049,57 @@ The test READS.SOUND gets two configurations that bind names to data with refere
 - A read that follows no reference adds one call and two tests: the class of the compiled path, and the length of the list. `bench/accepted/393.json` accepts this cost.
 
 **SemVer.** MINOR. Before 1.0.0, a breaking change increases MINOR. No export changes, and the two new fields are optional. But a list of reads can have more entries and the mark `followed`, and a closure or a fold can keep more roots. A caller can see these changes, thus this release counts as a breaking change.
+
+## D208 (2026-11-12): a cache keeps no result of a stack overflow, and each engine keeps the code of a thrown error
+
+**Context.** K260, from a review. A stack overflow of the host gives `#DEPTH!` (VALUE.DEPTH). That result depends on the depth of the demand, not on the document. Some caches dropped such results, and others kept them:
+
+- `visit` of the schedule forgot a node with `#DEPTH!`, and `durable` kept no plan of a compilation with an overflow (D139).
+- `durable.evaluate` kept the result of an evaluation with an overflow. A document that catches the error gives a value, thus the code of the result does not show the overflow. A verification with an overflow kept the old result too.
+- After a walk, the schedule demands each node again. It kept each result of these demands, also after an overflow. A walk with an overflow kept its results, and a cycle that a caught overflow made set the error of each node.
+- `planner` kept a plan of a compilation with an overflow. A fold kept the value of a part that caught an overflow.
+
+The engines had more faults of the same family:
+
+- Each engine had its own copy of the code of a failed effect. It gave `#CALC!` for an overflow of the host, and the kernel did not count it. The mock of `conforms` gave `#DEPTH!` for the same exception.
+- Each engine found a `Failure` only with `instanceof`. Thus a `Failure` of another copy of the kernel lost its code and gave `#CALC!`.
+- The count of the overflows was a variable of one copy of the module. `parse` and `print` did not count their overflows.
+- A host cell that overflowed, or that threw a `Failure`, gave `#CYCLE!` (D108).
+
+**Decision.**
+
+- Each cache compares the count of the overflows before and after its work. A changed count keeps no result. This applies to `durable.evaluate`, its verification, `planner`, the fold and the schedule.
+- After a demand that follows a walk overflows, the schedule drops each node of these demands from its epoch and from `durable`. A reader of an overflowed node gets a result of the depth too (SCHED.DEEP-CYCLE-OVERFLOW).
+- A walk with an overflow of its own keeps no result and finds no cycle. A document that catches the error can read another node, thus the overflow can make a false cycle. The demands after the walk give each result.
+- One function, `effectFailed`, gives the error value of a failed effect. The plan engine, the reference and the stepper use it. A `Failure` gives its error value, and a stack overflow gives `#DEPTH!` (RUN.OUTCOME-OVERFLOW).
+- A `Failure` has a brand: the global symbol `coeval.failure`. The function `isFailure` finds a `Failure` by `instanceof` or by the brand, and each catch of the kernel uses it (FAILURE.SYMBOL).
+- The count of the overflows is one object on the global object, under the global symbol `coeval.overflows`. Each copy of the kernel shares it.
+- `parse` and `print` count their overflows (SYNTAX.DEPTH-OVERFLOW).
+- A `Failure` and a stack overflow of a host cell go on, as an exception of `compute` does. Thus each keeps its own code (TREE.CELL-CYCLE).
+
+**Alternatives.**
+
+- The code `#DEPTH!` of the result as the trigger. A document that catches the overflow gives a value, thus the code does not show it. A reader of a node with `#DEPTH!` can give a value too.
+- A mark on each result that an overflow touched. Each operation and each host value must then carry the mark. The count changes no value, and D139 already uses it.
+- A flag of the evaluation in place of a global count. A cache does not see the flag of a nested evaluation of another plan, for example a host thing that evaluates a formula.
+- Keep the cycles of a walk with an overflow. The overflow can add a read, thus such a cycle can be false.
+- The method `Symbol.hasInstance` on the class `Failure`. It changes `instanceof` for the code of the host too. The function `isFailure` changes only the catches of the kernel.
+
+**Why.** A result that depends on the depth of the stack is not a function of the document and the data. A cache that keeps it gives a wrong value at a later demand. Each catch of the kernel that changes an overflow into a value adds one to the count. Thus two reads of the count find each overflow in the work of a cache. This is also true in a nested evaluation and in another copy of the kernel.
+
+**Limits.**
+
+- A catch outside the kernel does not count. An example is a host function that catches an overflow and gives a value. Such a value can stay in a cache.
+- A copy of the kernel of version 0.34.0 or older has no brand and its own count. Its `Failure` gives `#CALC!` in a newer copy, and its overflows do not change the shared count.
+- A frozen global object refuses the shared count. Then each copy of the kernel keeps its own count.
+- The count does not tell which part of a demand overflowed. Thus an overflow keeps each result of that demand out of the cache. This costs evaluations, not correct values.
+- A walk with an overflow of its own keeps no result. Thus the bound of SCHED.DEEP-CYCLE-BOUND is only for the other walks. A node that overflows at each demand starts a walk at each demand.
+- The memo of a tree and the values of a loop (D113) last for one evaluation. In that evaluation they keep a result of an overflow.
+- A host cell keeps a value that `compute` gave after a caught overflow. The kit does not see the cache of the host, and the package does not export `overflowCount`.
+- A long chain of a tree can overflow, and the second evaluation of the tree gives its value (TREE.LONG-CHAIN, D349). The count stays, thus a cache does not keep that value.
+- Some catches of the kernel give a cautious answer and do not count. An example is the test that a value is plain data.
+
+**SemVer.** An overflow of the host in an effect gives `#DEPTH!` in place of `#CALC!`. A `Failure` or an overflow of a host cell gives its own code in place of `#CYCLE!`. A host can see these changes of behavior. Before 1.0.0 such a change raises MINOR.
 
 ## D212 (2026-11-13): a dispatch of the Speed gate can read the records of an earlier run
 
@@ -6041,6 +6210,125 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 
 **SemVer.** `packages/site` is private, thus no version changes.
 
+## D211 (2026-11-13): `check` splits the value of each document one time in each walk
+
+**Context.** K297, after D205. The ladder arm `check shared` allocated approximately 35 KB for each node at 2000 levels. A larger heap gives more work to the collector of the heap, and its share grew with the size (D205).
+
+A sampling profile of the heap found the sources of the bytes. The profile used Node 24 without tsx, and one check of that document at 2000 levels allocated 24.3 MB.
+
+| Source of the bytes | Share |
+| --- | ---: |
+| `partsOf` and `splitParts`: the closures, the templates and the parts of each split | 54.6 % |
+| The second split of each node, in `enter` of `selvesOf` (a part of the row above) | 21.2 % |
+| The records of `walk`: its items, visits and trails | approximately 15 % |
+| `ask`: the record of the rungs for each document | 7.2 % |
+| The maps of `build` and of the graph, and their growth | 7.7 % |
+| `cycles` of the graph | 6.5 % |
+| `nodeGraph`, `jsonEdges` and `nodeIssues` | 6.4 % |
+
+`check` walks the document two times: one walk for the issues and one walk for the graph of attribute instances. Each walk split the value of each node two times, in `walk` and in `selvesOf`. Thus each node got four splits in one check.
+
+Each split made five closures. The ladder in CI uses tsx, and tsx gives each closure a name through a helper function. Thus a closure costs more there.
+
+**Decision.**
+
+- A visit of `walk` keeps the parts of its split. `selvesOf` reads them. It splits the value again only for a visit that another walk made.
+- `checkAll`, the visit of `build` and `termRefs` get the evaluator from the new internal function `visitAnswer`. It reads the rungs of `ask` in the same order with `answerOf`, without the record of the rungs.
+- The functions of `splitParts` are module functions. Thus a split makes no closure for each value.
+- A record shape with a list of field names keeps its table of the field shapes in a `WeakMap`. A split makes the table only at the first value of the shape.
+- A part gets its optional fields `of`, `address` and `expect` with an assignment, not with a spread copy.
+- In `build`, only a list document gets a map of its items. A place gets its map of the instances with parameters at the first instance.
+- `walk` uses one frozen list for the key `value`, and a module function for the test of a grant. `nodeIssues` makes no function for each node, and no set for a kind without needs.
+
+**Alternatives.**
+
+- A cache of the splits by value, in a `WeakMap`. A split depends on the shape and on the value, and a value can be a number or a text. Thus the cache needs two keys, and it keeps the bytes longer.
+- A lazy `data` of a split. `walk` does not read it. But `splitParts` is public, and its result is a plain record. A getter changes that record for each caller.
+- One walk for the issues and for the graph. The two visitors stop at different documents. Thus that change is larger, and this decision keeps the two walks.
+
+**Why.** Each change removes whole allocations on the path of each node, and no result changes. The parts that `selvesOf` reads come from the split of the same value with the same type. `visitAnswer` gives the evaluator and the rung that `ask` gives. A visit gets `#KIND?` when `ask` gives `unknown-kind`: the visit has no kind, and no own entry answers.
+
+**Limits.**
+
+- The counts are local counts of one machine. A bench run in the pull request measures the gain in CI.
+- This decision has no local time measure. The speed gate in CI shows if a case is slower.
+- The table of a record shape is correct while the list `fields` of the shape does not change. The types of a world declare that list as read-only.
+- After the change, one check of `check shared` at 2000 levels allocates 12.8 MB in the same profile. Each share includes the calls of the function. `build` takes 50 %, the templates of the splits take 22 %, and `cycles` takes 12 %.
+
+**Results.** The bytes that one call allocates, from the median of 7 measures after 3 warm calls, on the base commit and after the change. The arm `check shared` gets `quarter(levels)` boxes and the same count of readers. The table also shows the other arms at 2000 levels.
+
+| Arm | Levels | tsx, before | tsx, after | Change | Node 24, before | Node 24, after | Change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `check shared` | 250 | 4,669,240 | 2,252,240 | -51.8 % | 3,605,384 | 1,928,352 | -46.5 % |
+| `check shared` | 500 | 9,073,656 | 4,013,816 | -55.8 % | 7,038,104 | 3,807,640 | -45.9 % |
+| `check shared` | 1000 | 17,660,688 | 7,456,992 | -57.8 % | 13,479,992 | 6,744,632 | -50.0 % |
+| `check shared` | 2000 | 34,510,216 | 14,357,248 | -58.4 % | 26,565,520 | 12,981,512 | -51.1 % |
+| `attributeGraph` of the same document | 2000 | 22,435,936 | 11,893,440 | -47.0 % | 18,451,848 | 11,534,656 | -37.5 % |
+| `walk` of the same document | 2000 | 7,448,248 | 3,862,232 | -48.1 % | 5,282,848 | 3,178,664 | -39.8 % |
+| `check tree` | 2000 | 18,614,624 | 6,815,096 | -63.4 % | 13,094,280 | 6,250,464 | -52.3 % |
+
+At 2000 levels under tsx, `check shared` allocated approximately 34 KB for each node before the change, and approximately 14 KB after it. The issues and the graph of 5 documents with issues and without issues have the same digests before and after.
+
+**SemVer.** PATCH. No export of the package changes, and no result changes.
+
+## D215 (2026-11-14): the ladder reads the interval of the median slope, with a fixed young generation
+
+**Context.** K302. The job `ladder-flip` failed 3 of 41 times since 2026-11-10 on its linear row, and it held K297 and K261. The records of the ladder runs show two causes.
+
+- The verdict read the 5th to the 95th percentile of the round slopes. That is the spread of one round, not an interval of the slope. More rounds do not make it narrower, and a pool of runs moves its ends out. In the last 40 Measure runs, it blocked 26 of 136 single runs of the ladder.
+- Since K300, the walk `typeCheck of steps` read a slope of 1.06 to 1.13. At the full levels of K257 it read 1.00 to 1.03 in 10 runs. Its bytes stay linear, but its top rung takes 3.1 times the time of the rung under it.
+- On a Xeon 6975P, the same documents of 250 and 500 steps took 4.74 and 9.38 ms in a process with the arms of K257. In a process with the arms of K300, they took 3.53 and 11.03 ms. Thus the time of one arm changed with the other arms of the process.
+- V8 starts the semi-space of the young generation at 1 MB, and it grows it by the rate of survival of all arms. When a call allocates more than a semi-space, its objects live through two scavenges and go to the old generation. Thus the cost of the collector for one arm depends on the size that the other arms gave the semi-space.
+
+**Decision.**
+
+- Each time and memory verdict reads the distribution-free 90 % interval of the median of the round slopes: `medianInterval` of rigor-statistics. The rule of D205 reads that interval with no other change.
+- The mode `merge` reads the same interval of the median of the rounds of all counted runs. The interval of the runs stays in the table. It comes from `meanInterval` of rigor-statistics at the level 0.9, in place of a table of t values.
+- The tables also print the 5th to 95th percentile of the rounds as the spread of one round. The A/A check of a run does not change.
+- The ladder runs with `--min-semi-space-size=64` and `--max-semi-space-size=64`. The script starts itself again with these flags when its process does not have them. Each run prints the size of the new space of V8, and its record keeps it.
+- The largest arm allocates approximately 33 MB in one call. With a semi-space of 64 MB, no object of one call lives through two scavenges.
+- One full collection by `gc()` follows the documents and goes before the first round. It moves each document to the old generation in the order of its addresses.
+- One full collection by `gc()` also goes before each timed pass. Thus each pass starts with the same heap, and each collection in a pass comes from the arm of that pass.
+- With `LADDER_TRACE=1`, the ladder records each collection of V8 in each timed pass. The flip sets it, and its job keeps the run files as the artifact `ladder-flip`.
+- The package uses the range `^0.2.0` of rigor-statistics, the range of main on 2026-12-02. That range has `medianInterval` and `meanInterval` (mark1russell7/rigor#36), so the ladder keeps no copy of them.
+
+**Alternatives.**
+
+- Three runs in the linear row of the flip, pooled by the merge. The 5-run pools of K297 and K261 also read block, at 1.231 and 1.244, so the pool makes the false blocks more frequent.
+- The walk of steps at the full levels again. Its fault rows then take 8 times the time of its top rung, and the job of the flip has a limit of 10 minutes.
+- A semi-space of 1 MB. Then each arm moves most objects of a call to the old generation, and the ladder measures the old generation, not the walk.
+- The interval of the runs as the interval of the verdict. It has no value for one run, thus the flip row cannot read it.
+
+- The time of the collections taken out of each pass. Then the verdict depends on a record that Node gives in a later turn of the event loop. Also, a pass still starts with the garbage of the arm before it.
+- A minor collection before each pass. It empties the young generation, but the old generation still grows with the arms before the pass. In the traced run, the other collections changed the A/A ratio of `refsOf`.
+
+**Why.** STATIC.LINEAR is a claim about the slope. An interval of the median reads that slope, and it gets narrower with more rounds. A young generation of a fixed size keeps the cost of the collector of one call the same at each rung and in each process. The smallest slope that the rule of D205 blocks is the lower of `1.052 + half` and `1.2 - half`. With the interval of the median, the half width is 0.006 to 0.025 in most runs. Thus a walk of `n ln n` with the slope 1.154 gets a block.
+
+**Limits.**
+
+- The rounds of one run come from one runner, and they are not independent of it. Thus the pooled interval of the merge is narrower than an interval across runners. The interval of the runs shows that spread.
+- With the old records, the new interval blocks 6 of the 136 single runs. Three are the walk of steps, two are `refsOf` with a slope under 0.948, and one is a run of K259 on an EPYC 9V74. The fixed young generation can change these values. The Measure run of the pull request gives the first values.
+- A walk that allocates more than 64 MB in one call crosses the semi-space again. The table of the memory phase gives the bytes of each rung.
+
+**Measures (2026-11-14).** The first Measure run with the fixed young generation, 43628377137, had no collection before the first round.
+
+- The 3 runs of the linear flip row read the slope of `refsOf` as 1.016, 1.004 and 1.003. The verdict of each walk was linear in each run.
+- No run counted. The A/A bands of `refsOf` were 0.923 to 0.977, 0.952 to 0.977 and 0.970 to 1.644. The bands of `walk` were 1.001 to 1.040, 0.999 to 1.051 and 1.001 to 1.219.
+- In D97, the A/A bands were 0.843 to 1.203. With the fixed young generation, most bands are narrower, and an offset of 3 % to 5 % of one document shows.
+- After the documents of the ladder are made, a local process with the flags of this decision has approximately 4.9 MB in the new space. One `gc()` moves all of it to the old space.
+- Thus the collection before the first round gives the two documents of 4N levels the same conditions. The next Measure run tells if it removes the offset.
+
+**Measures of the trace (2026-11-14).** The Measure run 43641276978 traced each pass of the flip on an AMD EPYC 7763, before the collection before each pass.
+
+- Each row counted its first run. In the row of slope 2, the A/A ratio of `refsOf` was 0.909, with the band 0.813 to 1.010.
+- In that row, the first document of 4N levels had 38 scavenges and 2 other collections, 3.261 ms for each call. The second had 35 scavenges and no other collection, 1.808 ms for each call.
+- Without the time of the collections of each pass, the A/A ratio of `refsOf` was 1.003.
+- In each row, the A/A ratio of `check shared` in the reverse rounds was 1.29 to 1.34. Without the time of the collections, it was 1.004 to 1.037.
+- Thus the collections of a pass changed the A/A ratios. A pass got the collections of the garbage of the arms before it.
+- The linear row read the slope of `typeCheck of steps` as 0.981, with the interval 0.893 to 1.021.
+
+**SemVer.** No export of the package changes.
+
 ## D216 (2026-11-14): the walks of a fold keep their own stack
 
 **Context.** K303, from a host that renders deep records. The fold of a pure part makes one frozen copy of its result (PLAN.SHARED). The copy `copyPlain` called itself for each level of the value. The test `frozenPlain` of a fixed name did the same (PLAN.FIXED).
@@ -6072,3 +6360,3608 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - A host that prepares each level of the original value, not of the folded copy, still copies each level again. The host gets the shared copy from the result of the plan.
 
 **SemVer.** No export changes. A deep value folds, and before it did not fold. Thus a plan gives one frozen result for it at each evaluation, as PLAN.SHARED states for each other value. A host must not change a result in place. Thus this is a fix: PATCH.
+
+## D217 (2026-11-16): the contract of a layer is one entry that imports nothing
+
+**Context.** L6. Two libraries have one topic-free core and many add-ons: a model of rooms, and a model of the parts of a system. Each one keeps one JSON document. Each add-on has one layer in the field `layers`, under the name of its format.
+
+- The two cores had the same contract of an add-on.
+- Each core had its own copy of the read and the check of the layers.
+- A third library of this form makes a third copy.
+- The contract names no topic. It is a rule of documents and their formats, so its home is this package.
+
+**Decision.**
+
+- The new entry `@mark1russell7/coeval/layers` has the contract. Its module `src/layers.ts` imports nothing (LAYERS.ALONE).
+- `AddOn<Layer, Context>` has `schema`, `parse` and `check`. The context is what a core gives to each add-on, for example its own records.
+- `checkLayers` gives the codes `layer-name`, `layer-unknown` and `layer-form` itself. Each other code comes from an add-on.
+- An unknown layer is a warning, not an error. A document can have the layer of an add-on that one host does not load.
+- The findings are in the order of the layer names. The faults of one layer keep the order of its add-on (LAYERS.ORDER, LAYERS.CHECK).
+- A core extends `AddOn` for its own needs. For example, a core of space adds the function that gives the anchors of the records.
+
+**Alternatives.**
+
+- The contract in each core. That is the state before, with two copies.
+- A new package for the contract. The contract is 150 lines with no dependency, and a package for it adds a release and a version to each core.
+- An export of the root entry. A core of plain records then imports the kernel, and its users load a module graph that they do not use.
+- A layer as an envelope with a `type`. The kernel then needs a kind for each layer, and a core with no evaluation has no world.
+- A sort of the faults of one layer by `at`. The order of an add-on can have a meaning, for example the order of the records of the core. A core that wants a different order sorts in its own `check`.
+
+**Why.** One home holds the rule (the name of a layer, the three codes, the order of the findings), and each core keeps only its own topic. The entry imports nothing, so the boundary rules of a core can permit it with no exception.
+
+**Limits.**
+
+- The entry does not catch an exception of `parse` or `check`. An add-on gives a fault of the form as a result, and it does not throw.
+- The entry has no function that writes a layer. A core writes `layers` as it writes each other field.
+- The two cores do not use the entry yet. Each one changes to it in its own release, with no change of its findings.
+
+**SemVer.** A new entry `./layers` with new exports. The root entry does not change. Before 1.0.0, a feature increases PATCH: 0.37.1.
+
+## D218 (2026-11-16): an add-on joins its layer, and the entry joins no records
+
+**Context.** L7. A document of a core with add-ons can have many fragments: one file for each owner, or one file for each topic. Each fragment is a document with its own layers.
+
+- A check reads one document, so a host joins the fragments first.
+- The core joins its own records. It does not read the layers, so it cannot join them.
+- Two fragments can have a layer of the same name. Only the add-on of that layer knows if their records agree.
+- Without a shared rule, each core writes the same loop over the fragments and the layer names.
+
+**Decision.**
+
+- The entry `@mark1russell7/coeval/layers` gets `joinLayers(fragments, joiners)`. The module still imports nothing (LAYERS.ALONE).
+- A fragment is a name and a document. The name tells the source of a layer in a finding, for example the path of a file.
+- `LayerJoiner<Layer>` has `schema`, `parse` and `join`. It has the `schema` and the `parse` of `AddOn`, so one value can be an add-on and its join.
+- A layer of one fragment stays as it is, and no add-on reads it (LAYERS.JOIN-ONE). `checkLayers` examines it afterward.
+- A layer of two or more fragments goes to `join` of its add-on, in the order of the fragments. Each piece has the name of its fragment and the layer that `parse` gave.
+- A layer of two or more fragments with a name that `isLayerName` refuses is the error `layer-name`, and no add-on reads it. This is the rule and the message of `checkLayers`.
+- With no add-on of its name, such a layer is the error `layer-twice`. The entry joins no records itself.
+- The result is all the layers or the findings. A join with a finding gives no part of the layers (LAYERS.JOIN-ALL).
+- The codes of a join are a new list, `JOIN_CODES`. `LAYER_CODES` does not change.
+- The entry has two tools for `join` of an add-on. The add-on gives the list and the key of its records, so the tools know no topic.
+- `joinRecords` puts one list of records in sequence. Its rule is that each record has one fragment. A key that two or more fragments have is a fault, also when the records are equal.
+- `joinSetting` gives the one value of a setting of the whole layer, for example a currency. A fragment with a different value is a fault.
+
+**Alternatives.**
+
+- A join in each core. That is the copy that L6 removed for the check.
+- A deep merge of the JSON of the layers. A merge of two lists can hide two records with one `id`, or two different limits. Only the add-on knows the meaning.
+- The last fragment replaces the layer. A file then removes the records of a different owner with no finding.
+- A join of equal values with no add-on. Two equal lists of records can be one list in two files, or two lists. The entry cannot tell, so it gives `layer-twice`.
+- The function `join` as a field that each `AddOn` must have. That breaks each add-on that exists, and an add-on of a document with one fragment needs no join.
+- A join that also checks the layers. A check needs the context of the core, and the core makes the context from the joined records.
+- Equal records of one key in two fragments become one record. The two copies are equal only until one file changes. Thus `joinRecords` keeps one home for each record.
+- No tools, so each add-on writes the loop over the pieces. Each add-on then has its own text for the same fault, and its own order of the faults.
+
+**Why.** One home holds the rule of the fragments. The rule tells which layer needs a join, the order of the pieces, the codes and the order of the findings. Each add-on keeps only the meaning of its own records, and the add-ons still do not know each other.
+
+**Limits.**
+
+- The entry does not examine the names of the fragments. A core gives a different name to each fragment.
+- The entry does not read the joined layer again. `checkLayers` reads it afterward, and a joined layer that `parse` cannot read shows there as `layer-form`.
+- A fault of `join` is a text with no `at`. The text names the record and its fragments.
+- The entry does not catch an exception of `parse` or `join`.
+- The entry joins only the layers. A core joins its own records, and it gives its own faults. A core can use `joinRecords` for them.
+- `joinSetting` compares a text, a number or a boolean. An add-on compares a setting that is a record itself.
+- An add-on with a different rule for its records writes its own `join`. The tools are not a part of the contract.
+
+**SemVer.** New exports of the entry `./layers`: `joinLayers`, `joinRecords`, `joinSetting`, `JOIN_CODES`, and the types `LayerFragment`, `LayerPiece`, `LayerJoiner`, `JoinCode`, `JoinFinding`, `LayersJoin`, `RecordTwice`, `RecordsJoin` and `SettingJoin`. No export that exists changes. Before 1.0.0, a feature increases PATCH: 0.37.2.
+
+## D219 (2026-11-17): a standard table of operations for the formula kit
+
+**Context.** L8. `STD_SYNTAX` writes the kinds `ops.not`, `ops.eq`, `ops.add`, `ops.div` and the others, but no standard profile gives these operations. Each language writes its own table again, with its own rules for a wrong value.
+
+- A host that keeps the values of an API as terms needs only a few operations, for example `floor(div(ms, 1000))` for seconds.
+- A term that joins texts needs `concat`. A reason that holds an HTTP status needs the text of a number. A term that takes the first given field of two needs a coalesce.
+- A reference to an absent field of a record gives `#N/A`. A strict operation stops at that error, so a coalesce must be lazy.
+
+**Decision.**
+
+- `STD_OPS` is the standard table. It has `ops`, `lazy`, `sigs` and `pure`, each a frozen plain record. Its type is `StdOps`.
+- It has an operation for each operator of `STD_SYNTAX`, and `floor`, `concat`, `text` and `coalesce` (STDOPS.SYNTAX).
+- Only `text` converts a value: it gives the text of a number, a text or a truth value (STDOPS.TEXT). Each other operation converts no value. A wrong shape gives `#VALUE!`, and a wrong count gives `#ARGS` (STDOPS.VALUE, STDOPS.ARGS).
+- A result `NaN`, or an infinite result of finite numbers, gives `#NUM!` (STDOPS.NUM). Thus a division by zero is an error.
+- `eq` and `ne` use `docEquals`, the one equality of the kernel (D20).
+- `mod` keeps the remainder of the host, with the sign of the first argument.
+- `coalesce` counts `#N/A` as no value, and each other error stops it. An unbound name stays an error of the program.
+- The table is data only. `formulaMachine` does not change, and no profile gets the table without a spread.
+
+**Alternatives.**
+
+- The table as the default of `formulaMachine`. Each language then gets operations that it did not ask for, and an operation of the same name changes meaning.
+- The rules of JavaScript for `+` and `<`. Then `"1" + 2` is `"12"`, and a wrong input gives no error.
+- A division by zero that gives `Infinity`. A host that sends the value to an API then sends a text that the API refuses.
+- A coalesce that skips each error. It then hides a typing fault, for example `"a" + 1`.
+- A table in the package of each host. That is a copy for each host.
+
+## D220 (2026-11-24): an option of `joinRecords` joins equal records
+
+**Context.** D218 gave `joinRecords` the rule that each record has one fragment. Some records are declarations that each fragment can give, for example a resource and its unit. Each owner file declares the resources of its stores. An add-on with such records wrote its own join, with a comparison of canonical JSON. That is a copy of the loop of `joinRecords`.
+
+**Decision.**
+
+- `joinRecords` gets an optional fifth parameter, `RecordsJoinOptions`, with the function `equal` (LAYERS.RECORDS-EQUAL).
+- With `equal`, the first record of a key in a later fragment joins the first record of the key when the two are equal. It is not in the records.
+- Each later fragment with a different first record is in `from` of one item of `twice`. The message tells that the records are not equal.
+- A repeat of a key in one fragment stays in the records, as with no option (LAYERS.RECORDS-ONE).
+- With no option, the rule of D218 does not change.
+- The module still imports nothing (LAYERS.ALONE). Thus the add-on gives the equality, for example a comparison of canonical JSON.
+
+**Alternatives.**
+
+- A comparison of canonical JSON in the entry. The entry then imports a package, and LAYERS.ALONE breaks.
+- `docEquals` of the kernel as the default equality. The entry then imports the kernel, and a record of an add-on is not always a document.
+- Equal records as the default. D218 refused it: two copies are equal only until one file changes. The option keeps the rule of D218 for each other record.
+- A join in each add-on. That is the copy that this decision removes.
+
+**Why.** The loop over the pieces has one home. The add-on tells only which records can have two fragments, and how to compare them.
+
+**Limits.**
+
+- The record of the join is the first record of the key. A later equal record is not in the records, so its object is not in the result.
+- `equal` compares the first record and one other record. An equality that is not symmetric gives a result that changes with the order of the fragments.
+
+**SemVer.** A new optional parameter and the new type `RecordsJoinOptions` of the entry `./layers`. No export that exists changes. Before 1.0.0, a feature increases PATCH: 0.38.2.
+
+## D221 (2026-11-24): the message of a join with `equal` can give the records
+
+**Context.** With the option `equal` (D220), a fault names the fragments and the key, but not the records. The reader then opens each file to find the field that is different. The local join that D220 removed gave the two records in its message.
+
+**Decision.**
+
+- `RecordsJoinOptions` gets the optional function `text`. It gives the text of a record for a message (LAYERS.RECORDS-TEXT).
+- With `equal` and `text`, the message of each fault gives the first record of the key in each fragment of `from`. The records are in the order of `from`.
+- Each record is on a new line, after the name of its fragment. A text of a record, for example canonical JSON, can have commas. Thus a list on one line is hard to read.
+- The option changes no record and no field of `twice` other than its message. With no `equal`, it changes nothing.
+- The module still imports nothing (LAYERS.ALONE). Thus the add-on gives the text, for example canonical JSON.
+
+**Alternatives.**
+
+- The records as a new field of `RecordTwice`. `RecordTwice` then needs a type parameter, and the reader of a message still gets no text.
+- `JSON.stringify` as the default text. A record can have a value that is not plain JSON, and the order of the keys then changes the text.
+- The text with no option `equal`. Then each record of a key is a fault, also an equal record, so the records tell nothing new.
+
+**Limits.**
+
+- The message gives only the first record of the key in each fragment. A later record of the key in one fragment is for `check` of the add-on.
+- A long record gives a long message. The add-on chooses a short text if it needs one.
+
+**SemVer.** A new optional field of the type `RecordsJoinOptions`. No export that exists changes. Before 1.0.0, a feature increases PATCH: 0.38.3.
+
+## D222 (2026-12-05): a workflow is a document of a language of coeval
+
+**Context.** A person builds a workflow with clicks, and a runner starts it. GitHub Actions is one host of workflows, but a workflow of the owner also calls procedures and reads the records of workspaces. A builder needs one document under the form, the diagram and the YAML.
+
+**Decision.**
+
+- A workflow is the document `{ type: "workflow", value }` of the language `workflow`, in the package `packages/workflow` (`@mark1russell7/workflow`).
+- The kinds are `workflow`, `job`, `step`, `matrix`, `template`, `secret`, the namespace `trigger` and the namespace `procedure`.
+- A step calls one procedure. The call is a document of the namespace `procedure`, on the run side. Its effect has the kind of its path, thus a capability names procedures.
+- The namespace is `procedure`, not `call`. The formula kit has a kind `call` for a function call, and the merge refuses a kind and a namespace with one name.
+- An expression is a document of the formula kit. A bare JSON value in its position is a literal (`of: "lit"`).
+- A secret is a reference by name. Only an input of a call holds it, and no evaluation gives it as text.
+- Each workflow belongs to one workspace, and it runs with the grants of that workspace only. The grant check is a parameter of the check and of the runner. The package imports no model of workspaces.
+- GitHub Actions is an add-on. Its YAML is an import and an export, and the facts of GitHub stay in a layer.
+
+**Alternatives.**
+
+- The YAML of GitHub as the document. Then each host needs the rules of GitHub, and a procedure call has no form.
+- A new schema with no kernel. Then the check, the effects, record and replay and the syntax kit need a second copy.
+- A secret as a name in the context. Then a template or an operation can give its value as text.
+
+**Why.** The kernel already gives the check, the effects with capabilities, record and replay, the graph analysis and the syntax kit. The language adds only the kinds of a workflow.
+
+**Limits.**
+
+- The core runner runs only procedure calls. A `uses:` or `run:` step of GitHub runs only on GitHub.
+- The check reads the names of a reference by its position. A computed workspace input gets its grant check at the run.
+
+**The case against.** `WORKFLOW.md` gives each point of the critic and its answer.
+
+**SemVer.** A new private package at 0.1.0. No package that exists changes.
+
+## D223 (2026-12-05): the GitHub add-on keeps the source tree, and a secret has a presence test
+
+**Context.** The builder shows a GitHub workflow as blocks, and a person edits it. An edit must not lose the comments, the block texts and the keys that the core does not model. The workflows of the corpus test if a secret is set (`secrets.KEY != ''`).
+
+**Decision.**
+
+- The add-on is the package `packages/workflow-github`. `fromGitHub` reads with the `yaml` package, and the layer `github` of the workflow keeps the source text.
+- `toGitHub` gives the source text when the document did not change. After an edit, it changes only the edited values of the source tree.
+- Each expression keeps its source text in the layer. The export prints the source text again when the document of the expression did not change.
+- The add-on has its own parser of GitHub expressions. This is a shortcut with an end: row W8 extends the syntax kit, and then the grammar becomes a profile.
+- A secret can be a value of `env` or an input of a call of a namespace that a host names. A presence test can also hold it: `eq` or `ne` of a secret and the empty text. The presence test reads one bit, and the host answers it.
+- The check option `openSecrets` permits a secret with no declaration. GitHub gives the secrets of the repository.
+
+**The case against.** A second parser of one grammar drifts from the syntax kit. The answer: row W8 removes it, and the round-trip tests of the corpus hold its behavior until then.
+
+**SemVer.** A new private package at 0.1.0. The workflow package gets new optional options (`callNamespaces`, `openSecrets`) and the new exports `workflowMachineWith` and `isPresenceTest`. It is not released yet.
+
+## D224 (2026-12-05): the builder holds only its view, and the GitHub add-on refuses a script injection
+
+**Context.** Row W3 is a live builder page. A person builds a workflow with clicks, and each expression is a block. The page needs edits, a scope for each place, a diagram of the jobs and the YAML. A script of GitHub that reads `${{ github.event.* }}` is a script injection, and the case against D222 promised that the builder corrects it.
+
+**Decision.**
+
+- The edits are in `packages/workflow` (`edit.ts`): `addJob`, `removeJob`, `renameJob`, `setNeed`, `addStep`, `moveStep`, `getIn` and `setIn`. `setNeed` refuses a cycle. `renameJob` changes the needs and each reference.
+- `scopeAt(doc, at)` gives the scope of a place, and the check uses it. `refChoices` builds the tray from it, thus each offered value passes the check.
+- The result of a step has no declared shape. `refChoices` thus offers the reads that the document already makes.
+- The diagram uses `ireko` for the layers and the corner router of `@mark1russell7/highways` for the needs. The board export uses new ids (`job-N`, `need-N`), because a board id permits only 40 characters of `[A-Za-z0-9_-]`. D253 gives ids from the job ids.
+- `toGitHub` prints a new null as an empty value (`workflow_dispatch:`). A parsed null keeps its source text. D253 keeps `null` in a flow list.
+- `readText` of the add-on reads a typed text with the rules of the import. The page uses it when a script field loses the focus.
+- The add-on finds a script injection (`scriptInjections`, the problem `script-injection` of `checkGitHub`). A list of full paths gives the safe reads, and each other read is unsafe.
+- A read of `github.event` or `github.head_ref` is an error. Each other unsafe read is a warning. A script with a text `${{` that no reader read is the error `raw-expression`.
+- `moveToEnv` moves each unsafe part to `env`, and the read follows the shell and the open quote. Before a part that the scanner does not read, it refuses. `WORKFLOW.md` has the table.
+
+**Alternatives.**
+
+- The edits and the scope in the site. Then the check and the tray drift, and a second builder copies them.
+- A warning for a script injection. GitHub runs the script all the same, thus it is an error.
+- One form of the read for each shell, with no quote state. In single quotes, `bash` does not expand a variable, and in a JavaScript text `process.env.X` is a text.
+
+**Limits.**
+
+- The quote scanner does not read heredocs, `$'...'`, `$(`, backticks, nested templates or regular expressions. Before such a part, the move refuses. The person moves the value by hand.
+- The move refuses `cmd`, `python` and a `runs-on` with `${{ }}`. The person sets a shell first.
+- `highways` is large. Only this page imports it. Since D253, the page imports it only for a workflow with a job.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The rule of untrusted reads is a list of bad keys. Keys, for example `github.event.inputs.id` and `client_payload.sha`, pass. A function of the event, for example `toJSON(github.event)`, also passes. | Accepted. A list of full paths gives the safe reads. Each other read is unsafe: a read from outside is an error, and an input, a step output, `env` and `github.ref_name` are warnings. |
+| The quote scanner misreads a comment, a heredoc, `$(`, a backtick, `$'...'` or a JavaScript regular expression. The move then writes unsafe code. | Accepted. The scanner skips comments. Before each other such part, the move refuses and the error stays. A test runs each moved script in `bash` and `node` with hostile values. |
+| A new name can hide a name of the `env` of the job or of the workflow, or take a name of the runner. | Accepted. A new name takes no name of the three levels, and a reserved prefix gets `V_`. |
+| A typed script with an open `${{` stays a text, and the export writes it as an expression that the check did not see. | Accepted. Such a script is the error `raw-expression`. A `name:` with `${{` stays a text and is no problem, because a name runs no code. |
+| Other places also run text: other `with:` inputs, writes to `$GITHUB_ENV`, and `pull_request_target` with a checkout of the head. | Correct, and not in this row. Row W10 adds these places. |
+| The check does not know the outputs of a step, and the scope does not follow the table of contexts of GitHub for each key. | Correct. Row W11 checks the outputs of a step and each key against the table. |
+| The positions of a new null have no source, and the ids of the board change with the order of the jobs. The page loads `highways` at once. | Correct, and these are small. Row W12 has them, and D253 corrects them. |
+
+**SemVer.** The two packages are private and not on npm. They get new exports, and no export changes.
+
+## D225 (2026-12-05): the runner keeps one record for each run, and each effect asks the grant check
+
+**Context.** Row W4 is the runner of workflows. A step is one call of a procedure. A run must survive a crash, refuse an effect with no grant, and keep no secret value. The plan text of W4 also named a new row of the kernel.
+
+**Decision.**
+
+- The runner is a new package, `@mark1russell7/workflow-runner`. The package `workflow` stays free of the runner, thus the builder page does not load it.
+- The state machines of a run (`RUN_MACHINE`) and of a step (`STEP_MACHINE`) are data of `@mark1russell7/algebra`. The runner records each transition, and a test checks each trace with `replay`.
+- The record of a run is append-only, and it is also the log of a resume. The store port refuses an append at a wrong place (`RecordConflict`). Thus two runners cannot write one run.
+- The first entry holds the document, its hash, the owner workspace, the trigger and the inputs. A resume reads the document from the record, not from the store of the host.
+- The address of an effect is the job, the hash of the matrix row, the step id, the try and the address of the kernel. A step without an id makes the run `invalid`.
+- The idempotency key has no try number. Thus each try and each resume of one effect sends the same key, and the host can remove a second call.
+- The runner writes `effect-start` before a call and `effect-end` after it. A start with no end is in doubt.
+- In doubt, the runner calls again only for a procedure with `idempotent: true`. For another procedure, the step and the run end as `in-doubt`.
+- A time limit that ends with an open effect of such a procedure also gives `in-doubt`.
+- The resume needs no new row of the kernel. The `perform` port of the kernel already takes any function. The runner gives a function that answers from the record first.
+- The workspace of a run comes from the owner of the host. When the field `workspace` of the document names another workspace, the run ends as `refused`.
+- Each effect asks the grant check for each workspace input of its procedure. The facts come from the same `ProcedureInfo` as `checkWorkflow`, and the runner reads the evaluated payload.
+- An unknown procedure, a target that is not a text, a throw of the check and a deny each refuse the effect. The runner records each answer.
+- A refusal ends the run as `refused`. No retry and no `continue` changes it.
+- A feed trigger asks a read of its source at each delivery. A call trigger asks if the caller can write to the owner.
+- The parts `if`, `matrix`, `env` and `outputs` evaluate with no capability. Thus only the field `do` of a step can call a procedure.
+- A necessary `redact` port removes each secret value from each payload, outcome, error text, trigger event and input before the record.
+- The limits: 256 matrix rows, a retry needs `tries` up to 10, 1 MB for one outcome, and 8 jobs at the same time. A job `timeout` ends each step of the job.
+- The retry waits use the clock of algebra and `backoffDelay` of `@mark1russell7/service`. The record holds the due time of each wait.
+- The entry `/service` has `runQueue`: a queue with a bound on the `Channel` of `@mark1russell7/service`. It refuses a duplicate run and a full queue.
+- The run id is the hash of the document hash, the owner and the trigger event. Thus a schedule boundary or an event id gives one run, also after a second delivery.
+
+**Alternatives.**
+
+- The runner in the package `workflow` with an entry `/run`. Then the package depends on `algebra` and `service`, and the builder page loads both.
+- A resumer in the kernel next to `replayer`. The runner keys the record by its own address, thus a kernel helper adds code and no power.
+- A new key for each try. Then the host cannot remove a second call of a try that timed out.
+- The document names its grant targets. Then a document can hide a target. The catalog of the host is the one source.
+
+**Limits.**
+
+- The host gives the fire times of a schedule. No home has a cron parser yet. Row W21 asks the home of schedules for one, and the shortcut ends with it.
+- An in-doubt effect ends its run. Row W18 adds a `reconcile` port. It asks the host if the effect happened.
+- The record keeps each outcome. Row W19 moves a large outcome to a blob store and adds retention rules.
+- A run that crashed stays open until a host resumes it. Row W22 resumes open runs at the start, under a lease, and bounds the depth of call triggers.
+- The package is private. Row W20 is its first npm release.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The field `workspace` of the document is text that its author writes. A grant that trusts it trusts the author. | Accepted. The owner of the host gives the workspace. A difference ends the run as `refused`, and the record holds both. |
+| A procedure that is not in the catalog, a computed target and a call in a condition each pass the grant check. | Accepted. Each one refuses. Only the field `do` has a capability, and a feed asks its read again at each delivery. |
+| A crash between a call and its record calls the procedure two times. A time limit hides the same problem. | Accepted. `effect-start` and `effect-end` frame each call. A start with no end calls again only for an idempotent procedure, else the run is `in-doubt`. |
+| A resume of a changed document or of a new matrix order gives other addresses. The replay then calls again. | Accepted. The record holds the document, a matrix row has the hash of its values, and each step needs an id. |
+| A secret can leak through an outcome, an error text or a trigger event. | Accepted. The `redact` port is necessary, and a test searches the whole record for a canary value. |
+| Two deliveries of one event start two runs. | Accepted. The run id comes from the event, and the store fences each append. |
+| A matrix, a retry, an outcome or a queue with no bound can stop the host. | Accepted for the matrix, the retry, the outcome, the jobs and the queue. Rows W19 and W22 have the retention and the call depth. |
+| A retry loop in the runner beside the retry of `service` gives two paths. | Accepted. The delay comes from `backoffDelay`, and the wait uses the clock of the step machine. |
+
+**SemVer.** The new package is private and not on npm. The other packages do not change.
+
+## D226 (2026-12-05): a general step calls a procedure of a catalog, and a host keeps the saved workflows
+
+**The decision.**
+
+- The builder has a general mode, and it is the mode of a new workflow. A step calls a procedure of a catalog: `do: {type: ["procedure", ...path], value: inputs}`.
+- The GitHub mode stays for the samples and for pasted YAML. The YAML is the second view, and the document is the first view of a general workflow.
+- The catalog comes from the manifest of the client, `procedures.manifest/1`. The function `catalogOfManifest` reads it and does not throw. A bad entry becomes a problem.
+- The facts of the check come from the schema of each input: `required` gives the needed inputs, and the keyword `x-workspace` gives the workspace inputs.
+- The public site has a sample catalog with names of the client. A form loads the live manifest of a host.
+- A host mounts the builder with `mountBuilder` and gives a store port: `list`, `save` and `remove`. The builder keeps no workflow of its own.
+- The answer of `mountBuilder` has the method `update`. It gives the builder new props and keeps the open workflow. A host uses it when the reader picks another workspace (2026-12-05).
+- A save refuses a document with a value that looks like a secret. A workflow holds the names of its secrets only, and the runner gets each value from its host.
+
+**Limits.**
+
+- The client does not mark its workspace inputs yet. The builder shows the procedures that change data and name no workspace input, and it tells that the check cannot see their grants. Row W24 adds the keyword.
+- The tab of a host loads a built copy of the builder from its own folder. Row W25 releases the entry on npm. The host then serves it, and the copy goes.
+- The mode comes from the start choice, not from the document. A load of a new catalog does not show what changed for the open document. A nested workspace input is not read. A needed input starts with an empty value that the check accepts. Row W26 has these items.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The grant facts come from an optional keyword. With no keyword, the check sees no workspace input, and "No problem" hides that. | Accepted in part. The builder names each such procedure and tells that the check does not cover its grants. The runner keeps its own facts from its host. Row W24 adds the keyword. |
+| A path, for example `constructor`, finds a function of the object prototype in a plain record of procedures. | Accepted. The check and the runner read own keys only. The catalog refuses the parts `__proto__`, `constructor` and `prototype`. A test holds each case. |
+| A manifest can tell that a destructive procedure is idempotent. A retry then repeats a removal. | Accepted. A destructive procedure is not idempotent in the catalog, and the picker shows the tag "removes data". |
+| A hostile manifest can be very large. | Accepted. A load reads at most 5,000,000 characters, and a catalog keeps at most 5,000 entries. |
+| The load sends cookies to the same site, has no time limit, and a failure gives an unclear message. | Accepted. The load sends no cookie and no referrer, stops after 15 seconds, and tells the probable cause of a failure. |
+| A catalog can change under a saved document. | Accepted as row W26: the builder shows the difference, and the document keeps the hash of its catalog. |
+| The mode comes from a menu, not from the document. | Accepted as row W26: the mode comes from the steps of the document. |
+| A nested input or a `$ref` hides `x-workspace`. | Accepted as row W26. The client writes flat inputs today. |
+| A needed input with an empty value passes the check. | Accepted as row W26: the check of each value against its schema. |
+| A field `workspaceInputs` that each entry of a new manifest format must have is simpler than a keyword. | Rejected at this time. A keyword on the input schema keeps one source for each input, and the client can add it with no new format. Row W24 asks the home of typed calls. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH (before 1.0.0, a new export is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: a lookup of a procedure reads own keys only.
+
+## D227 (2026-12-05): a run record holds the lease of its run, and a bound limits the depth of call triggers
+
+**The decision.**
+
+- A run record holds the lease of its run as entries: `{type: "lease", holder, until, time}`. The lease needs no new port and no lock service.
+- The fenced append of the store keeps the record safe. A second writer gets `RecordConflict` at its next append. The lease only keeps two runners from work on the same run.
+- `resume` takes the lease. A live lease of another runner gives the error `RunHeld`. The runner renews its lease after each third of its time, through the one queue of the appends of the run.
+- A conflict of a renewal tells that another runner holds the run. The runner then aborts its calls in flight, and does not read the record again to try again. A failure of the store keeps the run until its last lease ends.
+- `recover` resumes each open run of a store that gives `open`, with a bound on the runs at the same time (default 4). It reports the runs that ended, the runs that another runner holds, and the runs that failed.
+- The id of a runner (`holder`) is a random id by default. A host that gives a stable id resumes its own runs at once after a restart.
+- A trigger has a call depth: 0 for a person, a schedule or a feed. The runner refuses a depth above the limit `callDepth` (default 8) with no call. Each procedure call gets the depth, and a host that starts a run from a call gives it this depth plus 1.
+- A host takes the depth from the call, not from the inputs of the call. The depth is a guard against loops of calls, not a security limit.
+
+**Limits.**
+
+- A runner renews its lease during the whole run, also when the run waits for a long time. The record then grows by one entry after each third of the lease. Row W31 releases the lease while a run waits.
+- Two live processes with the same stable id both pass the lease check. The fence still keeps the record safe. Row W31 adds a nonce for each process and a warning.
+- The depth does not see a loop through the outside world. A workflow writes a value, and a feed sees it. The feed then starts the workflow at depth 0. The depth also does not limit the runs that one run starts. Row W32 adds a run budget for each workspace.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The fence already makes a second writer safe. The lease only gives liveness. | Accepted. The decision says it, and the runner gives up a run at a conflict. It does not read the record again and try again. |
+| The renewal timer and a step can append at the same sequence number in one process. | Not a fault here. Each append of a run goes through one queue (`write`), the renewal too. |
+| A swallowed failure of a renewal hides a lost lease. | Accepted. A conflict of a renewal aborts the calls in flight. A failure of the store stops the run when its last lease ends. A test holds it. |
+| A call in flight finishes after another runner takes the run, and its result is lost. | Accepted. The lost lease aborts the signal of each call in flight. The new runner marks the effect as in doubt, so the outcome stays correct. |
+| A skew of the clocks of two runners can give a live run to a second runner. | Accepted as a low risk. The skew must be near the time of the lease (60 seconds). The fence keeps the record safe in that case. |
+| The renewals make the record grow on a run that waits for days. | Accepted as row W31. |
+| One stable id in two live processes turns off the lease. | Accepted as row W31. It is an error of the configuration, and the fence limits the damage. |
+| A caller can give depth 0. A loop through a feed and a wide tree of runs pass the bound. | Accepted. The host takes the depth from the call. Row W32 adds a run budget for each workspace. |
+| A separate store for leases is cleaner. | Rejected. The lease in the record shares one sequence with the steps, so the fence covers it with no second token. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH, because before 1.0.0 a new feature is a PATCH. The new parts are the function `recover`, the error `RunHeld` and the optional port `open`. The limits `lease` and `callDepth` and the field `depth` of a call are also new.
+
+## D228 (2026-12-05): a catalog of starts for each workspace, and one check of the retry rule
+
+**The decision.**
+
+- A host gives the starts of a workspace as a document of the new format `workflow.starts/1`. It lists the events with their types and the JSON Schema of their data, and the feeds (a workspace and a collection) with the JSON Schema of a record.
+- The format is separate from the manifest of procedures. A manifest is the same for each workspace of a host. The starts of a workspace depend on its read grants, thus the host filters them for each workspace.
+- `startsOf(doc)` reads a catalog and does not throw. Each bad part gives a problem, and the reader keeps the good parts. The catalog always holds the base starts: a click, a time and a call.
+- The key of a start is the JSON text of its kind and its parts, for example `["feed","product","ideas"]`. A separator in a name thus cannot make two starts share a key.
+- The reader computes no hash of the catalog. A claimed hash in the document is not a fact. Row W26 adds the hash of the catalogs to the workflow document.
+- The JSON Schema of the data of a start gives only its top-level fields, for the picker of the condition `when`.
+- With the option `starts`, `checkWorkflow` gives `event-unknown`, `event-type-unknown`, `feed-unknown` or `start-unknown` for a trigger that the catalog does not have. The level is a warning in a builder. The save check of a host gives the option `unknownStart: "error"`.
+- The trigger of a run has new optional fields: `event`, `type` and `collection`. An expression reads them as `event.event`, `event.type`, `event.from` and `event.collection`. `event.name` stays the kind of the trigger.
+- The run id also holds the name of the event, or the workspace and the collection of a feed. Two events with one delivery id thus start two runs. A trigger without these fields keeps the run id of before.
+- The check holds the retry rule, and the runner gives it its limit of tries (`maxTries`). The runner has no second copy, thus each problem shows one time. With no limit, more than 10 tries give a warning.
+- Each amount of a retry and each time limit is a finite number. A time limit of 0 is an error. A wait or a time limit is at most 2,147,483 seconds, approximately 24 days. A retry with no cap whose last wait is longer is an error.
+- An axis of a matrix with no value gives a warning, because the job then runs zero times.
+
+**Limits.**
+
+- The id of a delivery of a feed comes from the host. One change of a record must give one id, also after a second delivery. A set of records from two collections is not one feed. Row W33 gives the rule, with W5.
+- The builder shows no fire times of a schedule. Row W21 gives the fire times, from the home of schedules.
+- The real clock of algebra waits in steps past the bound of `setTimeout`. Thus the bound of a wait is not a guard of a timer. The runner holds the lease of a run during each wait, and a longer wait is a schedule.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A hash that the catalog claims is not a fact. A reader that trusts it hides a change. | Accepted. The reader computes no hash. Row W26 keeps the hash of the catalogs in the document. |
+| A key of joined texts lets two starts share a key, for example `a.b` with `c` and `a` with `b.c`. | Accepted. A key is the JSON text of a list. A test holds the case. |
+| A run cannot see the name of its event: `event.name` is the kind only. | Accepted. The trigger and the value `event` get `event`, `type` and `collection`. The run id holds the name too. |
+| The id rule of a feed delivery is not in the catalog. Two deliveries of one change can start two runs. | Accepted as a limit. The rule belongs to the host and to W5. Row W33 gives it. |
+| A full form of the schema of the data is too much for a picker. | Accepted. The catalog keeps the top-level fields only. |
+| An unknown start in a builder must not block an edit, but a host must not save it. | Accepted. The default level is a warning, and the option `unknownStart` gives an error. |
+| A live catalog after the sample keeps the sample starts, thus a person picks a start that the host does not have. | Accepted. A live load drops the sample, and only the base starts stay. |
+| The starts of GitHub and the starts of a host are different sets. | Accepted. Each mode of the builder has its own catalog of starts. |
+| The runner and the check can disagree on the retry rule. | Accepted. The check holds the rule, and the runner gives its limit. |
+| `NaN` and an infinity pass the check of a retry. | Accepted. Each amount is finite. A test holds each case. |
+| A wait and a time limit have no upper bound. | Accepted. The bound is 2,147,483 seconds. The real clock already waits in steps, thus the reason is the lease, not the timer. |
+| A time limit of 0 stops each step at once. | Accepted. It is an error. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-runner` get MINOR. Before 1.0.0, a breaking change raises MINOR. A document with a time limit of 0 or a wait past the bound passed the check before. With this change, it gets an error. The runner then gives `invalid` for a document that it ran before.
+
+## D229 (2026-12-05): the builder is the entry `/builder` of the GitHub add-on, and its sheet has no palette
+
+**The decision.**
+
+- The workflow builder moves from the site to `packages/workflow-github/src/builder`. The entry `@mark1russell7/workflow-github/builder` gives `mountBuilder` on npm (row W25).
+- The home is the GitHub add-on, because the builder needs it and the core package of the language. The add-on already depends on that core, so the move adds no cycle.
+- A new package needs a first release by the owner. An entry of a published package needs only a changeset.
+- The build of the entry is one ES module with React and each other package in it. Thus a host page loads it with no import map and no bundler.
+- `mountBuilder` adds the sheet to the head of the page, or to the shadow root of the element. A host that serves only modules needs no separate CSS file. The sheet goes first, so the sheets of the host win.
+- The sheet `builder.css` has no hex color, no `:root` block and no dark block. The host page gives 19 colors as custom properties. A host with a dark theme gives the dark values.
+- The builder uses its own class names (`wfb-*`), not the names of the diagrams of the site. Thus a class of a host does not change the builder.
+- The props of `mountBuilder` and `update` are the props of the component. Thus the catalog of starts of D228 (`starts`) goes through them.
+- The site of coeval imports the component from the package. The theme of the site gives the colors.
+- The test `builder-css.test.ts` holds the sheet free of a palette and holds the list of colors to the sheet and the README. It replaces a palette strip step after the build in a host.
+
+**Limits.**
+
+- The module is large (1.3 MB, not compressed), because it holds React. A host with React of its own gets a second copy. A React entry for such a host is not part of this row.
+- The builder keeps the names `--color-*` and `--ce-*` of the site. A host maps its own tokens to these names.
+- One shadow has a fixed `rgb()` value. It is not a color of the palette, and it is the same in the light and the dark theme.
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH, because before 1.0.0 a new feature is a PATCH. The entries `./builder` and `./builder.css` are new. The root entry does not change.
+
+## D230 (2026-12-05): the host gives the catalog of procedures, and each entry names its package and its host
+
+**The decision.**
+
+- The builder takes the catalog of procedures of the host in a prop: `manifest` (a document) or `manifestUrl` (its address). It loads the address at the start (row W34).
+- Thus the default catalog of a host is the catalog of the host. The sample stays only for a page with no host, for example the site of coeval.
+- An entry of a manifest of the format `procedures.manifest/1` can have two optional text fields: `package` and `host`. The reader of `@mark1russell7/workflow` keeps them.
+- `package` is the package that defines the procedure. The picker groups the entries by it, or by the first part of the path.
+- `host` is the host that runs the procedure. The option `hosts` of `checkWorkflow` lists the hosts of the workspace. A step of a procedure of another host gets the warning `procedure-host` with the name of that host.
+- Thus a catalog can list each procedure of a family of packages, also a procedure that no host of the workspace runs yet. The warning tells this before a run.
+- The picker shows the packages first. A search reads all the entries and shows the first 8 matches.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The format belongs to the home of typed calls, not to this reader. | Accepted. The two fields are optional, thus a manifest without them stays valid. The home can add the fields to its type later. |
+| A catalog of each procedure lists procedures that the workspace cannot run. | Accepted. Each such entry shows its host in the picker, and the check gives a warning, not an error. |
+| A large manifest is slow to load. | Accepted. The reader keeps at most 5,000 entries, and the picker renders only the open package or 8 matches. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH. The fields, the option and the props are new and optional. Before 1.0.0, a new feature is a PATCH.
+
+## D231 (2026-12-06): the run graph is a fold of the run record over the graph of the builder
+
+**The decision.**
+
+- `runGraph` gives the graph of a run from its record (row W29). The nodes and the edges come from `workflowGraph`, the graph of the builder.
+- The graph is a fold. `foldRunEntry` adds one entry, and `foldRunRecord` adds the entries after the last folded entry.
+- Thus a live view, a replay and a past run use one code path. A replay folds the first entries of the record.
+- Each node gets one of five states: `waiting`, `running`, `done`, `failed` and `skipped`. The node also keeps the exact status.
+- A `cancelled` step shows as `skipped`. A `refused`, `timed-out` or `in-doubt` step shows as `failed`.
+- A step with a matrix has one run for each row. It shows the worst status of its rows.
+- The entry `/graph` of the runner holds the fold. It has no import of the engine, so the entry `/builder` can bundle it.
+- `mountRunGraph` draws the jobs with `jobDiagram`, the layout of the builder. Each state has a word and a line style.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| Five states hide the exact status. | Accepted. Each node and each run keep the status of the record, and the view shows it next to the state. |
+| A copy of the fold for each entry is slow for a long record. | Accepted at this time. A record of a run is small. A blob store for large outcomes is row W19. |
+| A step of the diagram has no box of its own. | Accepted. The box of a job opens the list of its steps. A board of steps is row W35. |
+
+**SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH. The entry, the functions and the mount are new. Before 1.0.0, a new feature is a PATCH.
+
+## D232 (2026-12-06): each value in scope has a type from the output schema of its procedure
+
+**The decision.** The catalog reads the output schema of each procedure into a small type: text, number, integer, boolean, choice, list, record or any.
+
+- `refChoices` offers each field of the output of an earlier step, with its type. The reads go to a depth of two.
+- The check gives the error `ref-output` when a step reads a field that the output does not have.
+- The check gives the warning `ref-type` when the type of a value does not fit the kind of its input.
+- An open record, an `any` type and a schema that is not clear give `any`. The check accepts each read of `any`.
+- The builder edits the inputs, the env and the outputs of the workflow and of each job.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A type that does not fit is a warning, not an error. | Accepted. The runner converts some values, and a schema can be too narrow. A missing field is an error, because the read gives nothing. |
+| The type is not the full JSON Schema. | Accepted. The picker and the check need only the kind and the fields. A union of two kinds gives `any`, so the check makes no false error. |
+| Deep reads make a long list in the tray. | The tray shows two levels. A person writes a deeper path by hand, and the check types it. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH. The exports and the option are new. Before 1.0.0, a new feature is a PATCH.
+
+## D233 (2026-12-06): the guard of script injection reads three more places that run text
+
+**The decision.** The guard of script injection reads more places where text becomes code or changes a later step.
+
+- A table of data names the inputs of actions that run code, with the language of each. An action with no safe form refuses the move to env.
+- A line of a script that writes an unsafe value to `GITHUB_ENV`, `GITHUB_OUTPUT` or `GITHUB_PATH` is an error, with the code `runner-file-injection`. The value comes from `${{ }}` or from a variable of the env. Only a value from outside the repository counts.
+- A workflow that starts on `pull_request_target` or `workflow_run` and checks out the head of a pull request gets the error `untrusted-checkout`.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The table of actions is not complete. | Accepted. The table is data, and a new action is a new row. The `run` of a step stays the main place. |
+| The guard reads one line at a time, so a write in a block with a later redirect is not seen. | Accepted at this time. Most writes are one `echo` line. A shell parser is a larger change. |
+| A value that is not known, for example an input, can also come from outside. | Accepted. Such writes are common, for example the output of a step. A warning on each one hides the real problem. |
+| A write with a random delimiter is safe, but the guard still reports it. | Accepted. The guard does not read the delimiter. The message tells the safe form, and a person can keep the warning. |
+| A checkout of the head can be safe when no later step runs its code. | The guard cannot know what a later step runs. The error tells the two safe forms. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH. The guard finds more problems with no change to the API. Before 1.0.0, a fix is a PATCH.
+
+## D234 (2026-12-06): a run budget for each workspace stops a loop through a feed and a wide tree of runs
+
+**The decision.**
+
+- The runner limits the runs that start in one workspace in a time. The limits are `starts` (default 120) and `startWindow` (default 10 minutes).
+- The precheck refuses a run when `starts` earlier runs of its workspace started in the window. The run ends as `refused` with no call, and its record tells the reason.
+- The order of two starts is their wall time, then the order of their appends in the store. Thus a burst admits its earliest runs, and two runs of one burst do not refuse each other.
+- A refused run does not count. A loop that the budget stops causes no new change, so the feed stops it. A burst of good triggers does not close the budget for the window.
+- A store can give the optional port `starts(owner, since)`: the starts of a workspace, with no refused run. Then the budget covers each runner of the store and stays after a restart.
+- A store with no such port gives the count of each runner: its own runs since its start.
+- A queued run that resumes ranks itself by its recorded start time, so it does not count twice.
+
+**Limits.**
+
+- The budget is a rate guess, not a detection of a loop. A trace of the origin of each run finds a loop exactly. Row W37 adds it.
+- One budget fits each workspace. A host cannot yet give a budget for each workspace, and one hot workflow can use the budget of its workspace. Row W37 adds a budget from the host and a share for each document.
+- Two runners with a store that is not atomic can admit too many runs. The error is at most the number of the starts at the same time. The fence of each record does not cover the count.
+- The window uses the wall time of each runner, so a skew of the clocks moves it.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A refused run that counts keeps the budget closed while a loop runs. | Accepted. A refused run does not count. |
+| Starts at the same time read the same count, and all pass or all fail. | Accepted. The runner ranks the starts by time and by the order of their appends. A test holds that a burst of 5 with a budget of 3 admits 3. An order by run id admitted a later run after the budget was full, so the order of the appends replaced it. |
+| A queued run that resumes can count twice. | Accepted. The rank uses the recorded start time, and a run does not rank before itself. |
+| The order of the count and the append is not atomic across runners. | Accepted as a limit. Each start is in the store before its precheck, so the error is at most the starts at the same time. |
+| The wall clock of a runner can be wrong. | Accepted as a limit. The lease of D227 has the same risk. |
+| One hot workflow starves the other workflows of its workspace, also a manual run. | Accepted as row W37: a budget for each document and a budget from the host. |
+| A fixed window admits two budgets across its edge. | Not a fault here. The window moves with each start: it ends at the start time of the run. |
+| The scan of the memory store costs a pass over each run. | Accepted. The memory store is for tests. A real store gives an index on the workspace and the start time. |
+| The host owns the quota of a tenant, so the limit belongs to the host. | In part. The runner holds the check, so each host gets it. The host gives the numbers through `limits`. Row W37 adds a number for each workspace. |
+| A trace of the origin of each run finds a loop exactly. | Accepted as row W37. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH. Before 1.0.0, a new feature is a PATCH. The new parts are the limits `starts` and `startWindow`, the optional port `starts` of a store and the type `RunStart`. A host with more than 120 runs of one workspace in 10 minutes sets a higher `starts`.
+
+## D235 (2026-12-06): a `reconcile` port tells if a call in doubt happened, and the run continues
+
+**Context.** A call with a start and no end in the record is in doubt. The process stopped during the call, or the runner lost its lease. D225 ends such a run as `in-doubt` for a procedure that is not idempotent. Row W18 asks the host instead.
+
+**The decision.**
+
+- The runner has a new optional port: `reconcile(request)`. With no port, the behavior is the same as before.
+- The runner asks the port only at a resume, and only for an open effect of a procedure that is not idempotent. The question comes after the grant check of the effect. Thus a workspace with no grant gets no fact about the call.
+- The request gives the run id, the step instance, the address `at`, the key and the try. It also gives the procedure, the inputs, the workspace, the wall time of the start and a signal.
+- The host finds the call by the key and the try. Each try of an effect has the same key, thus the key alone does not name one call.
+- The answer has three kinds. `happened` gives the outcome of the call. `not-happened` tells that the call did not happen and cannot happen later. `unknown` tells that the host does not know.
+- `happened`: the runner records the outcome and does not call again. The outcome gets the redaction and the size limit of a call. A failed outcome fails the try, and the retry rule of the step applies.
+- `not-happened`: the runner records a failure with the code `#LOST!`. The try fails, and the retry rule of the step applies. The next try sends the same key with the next try number.
+- `unknown`, a throw, an abort, no answer in the limit `reconcile` (default 30 seconds), or an answer of a wrong shape: the runner records no outcome. The step and the run end as `in-doubt`. No retry changes it.
+- The record entry of an answer is the `effect-end` of the effect, with the new optional field `reconciled: true`. There is no new type of entry. A later resume answers from this entry and does not ask the port again.
+- The runner checks the inputs of the replay against the payload of the recorded start. A difference gives `in-doubt` with no question, so an answer cannot be about another call.
+- A grant refusal of an effect that started before writes no outcome for it. The run ends as `refused`, and the record keeps the call open, because the call can have happened.
+- The write of the answer goes through the fenced append. A runner that lost the run gets `RecordConflict` and writes nothing more. No second lease check is necessary.
+- A failure of the store at the record of an outcome gives `in-doubt`, not a failed try. Before, a retry after it could call the procedure a second time.
+- The run graph shows `reconciled` on the effect.
+
+**The contract of the host.**
+
+- `not-happened` only when the host can stop a late arrival of the call. Else the answer is `unknown`.
+- `happened` with `ok: true` only with the full value of the call, because later steps read it.
+- Each question on one call gets the same answer. A crash after the answer and before its record asks again.
+
+**Alternatives.**
+
+- `not-happened` calls again at once in the same try. Then a second call has the address of the first one, and a later question about the address has two calls. Row W38 adds a number for each call in the address first.
+- A new entry type `reconcile` beside `effect-end`. The flag on `effect-end` gives the same facts with one entry, and the code `#LOST!` tells a `not-happened` answer.
+- The question before the grant check. Then a workspace with no grant learns the outcome of a call.
+- The host makes each procedure idempotent. A message, a payment and many outside services cannot do this.
+- A question also for an idempotent procedure. A second call with the same key already gives its outcome.
+
+**Limits.**
+
+- An `in-doubt` run stays final. A later answer of the host or of a person cannot end the doubt yet. Row W38 adds it.
+- A time limit that ends during a call still gives `in-doubt` with no question. Row W38 asks the port at a time limit, with a short grace time.
+- A throw of the port is final. Row W38 asks again after a short wait.
+- `not-happened` uses a try. The next try calls each effect of the `do` of the step again, as each retry does. Row W38 adds a second call in the same try.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| `not-happened` is safe only when the host stops a late arrival of the call. The old call can still run, for example in a process that lost its lease. | Accepted. The contract tells that the host gives `not-happened` only when it can stop a late arrival. Else it gives `unknown`. An answer `running` that the runner waits for is in row W38. |
+| The key has no try number, thus it does not name one call. A ledger by key can answer for the wrong try. | Accepted in part. The key and the try together name one call, and the request has both. The contract tells that the key alone is not enough. The `call` port already gets both, so no new field is necessary. |
+| `not-happened` uses a try. The next try calls each effect of the step again, also an effect that succeeded. | Accepted as a limit. Each retry does this today, and a step is usually one call. Row W38 adds a second call in the same try, with a number for each call in the address. |
+| A crash between the answer and its record asks again. A different second answer breaks the record. | Accepted. The contract tells that a second question gets the same answer. A test holds that a crash after the answer asks again and does not call. |
+| A question can wait with no limit. A throw is often a short failure, and it ends the run. | Accepted in part. The limit `reconcile` (default 30 seconds) has its own timer, also for a port that does not read the signal. A second question after a throw is in row W38. |
+| `in-doubt` is final, thus a later answer cannot end the doubt. The time limit case gets no question. | Accepted as row W38. |
+| The inputs of a replay can differ from the inputs of the call. An answer can then be about another call. | Accepted. The runner compares the hash of the inputs after the redaction with the recorded payload. A difference gives `in-doubt` with no question. A test holds it. |
+| A grant refusal at a resume writes `#GRANT!` for a call that can have happened. The record then is false. | Accepted. A refusal of an effect that started before writes no outcome. The run still ends as `refused`. A test holds it. |
+| A `happened` answer must hold the full value. A host can give a code of the runner. | Accepted. The contract asks for the full value. The codes `#GRANT!`, `#LOST!`, `#SIZE!` and `#CAP!` give an answer of a wrong shape. Each why and each value gets the redaction, and a test searches the record for a canary. A check of the value against the output schema is not in this change. |
+| One try can have more than one open effect. | Accepted in part. The runner asks about each open effect when the replay gets to it. It records each answer that it gets, and the first doubt ends the step. |
+| One port for each procedure forces the host to answer `unknown` for each procedure that it cannot check. A flag `reconcilable` for each procedure is better. | Rejected at this time. The request names the procedure, and `unknown` is a short answer. A flag adds a second fact that can disagree with the port. |
+| A lost lease during a question must stop the runner, not end the step as `in-doubt`. | Not a fault here. The runner that lost the lease gets `RecordConflict` at its next append. The resume then fails, and it gives no result. |
+| The record needs the kind of the answer and the time of the question. | Accepted in part. The flag `reconciled` and the code `#LOST!` give the kind, and the entry has its time. An `unknown` answer gives its why in the end of the step. |
+| The test plan misses cases. | Accepted in part. The tests hold a confirm, a deny with and without a retry, a failed outcome, unknown, a throw, a wrong shape, a code of the runner, no port, a time limit, a port with no answer, other inputs, an outcome over the limit, a crash after the answer, an idempotent procedure, a refused grant and a replay of each prefix. A test of a late call needs a host with a fence, and it is in row W38. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH. Before 1.0.0, a new feature is a PATCH. The new parts are the optional port `reconcile`, the types `ReconcileRequest` and `ReconcileAnswer`, and the limit `reconcile`. An `effect-end` entry and a `RunEffect` get the optional field `reconciled`. A grant refusal of an effect that started before no longer writes an `effect-end`. The status of the run stays `refused`. A failure of the store at the record of an outcome gives `in-doubt`, not a retry. These two are fixes.
+
+## D236 (2026-12-06): a run releases its lease during a long wait, and a nonce for each runner instance finds a second process with one id
+
+**Context.** D227 gives two limits of the lease. A run that waits for a long time renews its lease after each 20 seconds, and each renewal is one entry of the record. Two live processes with one stable `holder` id both pass the lease check. Row W31 fixes the two.
+
+**The decision.**
+
+- The new limit `releaseWait` sets the shortest wait that releases the lease. Its default is the time of the lease, so it follows a host that changes the lease.
+- When each running job of a run waits, and each wait has `releaseWait` or more left, the runner releases the lease. It stops its renewals first.
+- The release is one lease entry with `until` equal to `time`. Its new field `due` is the wall time at the end of the first wait.
+- At the end of the first wait, the runner takes the lease again through the fenced append. Then it starts the renewals again. Each job that wakes waits for this one take.
+- Another runner that wrote the record during the wait makes the take fail with `RecordConflict`. The run of the first runner then rejects with this error.
+- A failure of the store at the take gets two more tries, after a third of the lease time each. Then the run stops.
+- A `resume` of another runner takes a released run at once. A `recover` does not take it before `due` and one lease time, and it writes nothing.
+- The new list `waiting` of the report of a recovery gives each such run and its time `after`. Thus a recovery on a loop does not move a run that waits. The runner of the wait takes the run again first.
+- The loss of the lease ends a wait at once. A runner that lost the lease writes nothing more.
+- A reader reads a lease entry with `until` at or before its `time` as a release. It does not compare the entry with its own wall clock.
+- Each runner instance makes a random nonce. Each lease entry gets the new field `nonce`.
+- A live lease with the `holder` id of the runner and another nonce gives `RunHeld`. The runner then gives the warning `holder-in-use` to the new optional port `warn`. The default port is `console.warn`, and a throw of the port changes nothing.
+- A live lease with the `holder` id of the runner and no nonce comes from an older runner. The runner takes it at once, as before.
+- A conflict at a renewal, a release or a take reads the record. When its last lease has the `holder` id of the runner and another nonce, the runner also warns.
+- A second `resume` of a run that the runner runs gives the promise of that run. A `recover` skips the runs that the runner runs.
+- A resume in the step state `waiting` starts the next try. Before, it replayed the failed try and waited a second time. The tests of this change found the fault.
+
+**The cost.** A restart of a process with a stable `holder` id waits for the end of its old lease, at most one lease time. The runner cannot tell a restart from a second live process. The list `held` of a recovery gives the time `until` of each run, and the host recovers again at that time.
+
+**Alternatives.**
+
+- One long lease until the end of the wait and one lease time. It is also one entry, and a recovery does not take the run. The release wins for two reasons. A host can still resume the run of a dead process at once. The record also shows the wait as a release, not as a live runner. The field `due` gives the guard of the long lease to a recovery.
+- An option `nonce` that a host keeps and gives again after a restart. It keeps the fast restart. But two processes with one kept nonce turn off the check again.
+- A separate store for the leases. D227 rejected it: the lease in the record shares one sequence with the steps.
+- A fixed number for the threshold. A threshold equal to the lease time follows a host that changes the lease.
+
+**Limits.**
+
+- A resume of another runner during a wait moves the run, for example at a second delivery of one trigger. The first runner learns it only at the end of the wait, and it keeps its timer until then. Row W39 adds a separate answer and an earlier notice.
+- The store can write an entry and then fail to answer. The next append of the runner then conflicts with its own entry. Each append has this risk, and the release makes it more frequent. Row W39 reads the record again after such a failure.
+- The waits use the clock, and the field `due` uses the wall time. After a suspend of the host the clock is late. A recovery then takes the run after `due` and one lease time, and the first runner loses at its take.
+- A second process with the same id can take a run during a release or after the end of a lease. It gives no warning at that resume. The first runner then warns at its take. An older runner with the same id takes a new lease at once.
+- No close of a runner releases the leases of a process before a planned restart. Row W39 adds it.
+
+**The case against.** One critic read the facts before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A released run is free, thus each recovery of each other runner takes it and releases it again. A recovery on a loop makes the record grow again. | Accepted. The release has the field `due`, and a recovery does not take the run before `due` and one lease time. It writes nothing and reports the run in `waiting`. A test holds a wait of a day with a recovery each 10 minutes: the record has 3 lease entries. |
+| A take by another runner during the wait gives a failure to the first caller, hours later. The first runner keeps its timer until then. | Accepted in part. The first runner rejects with `RecordConflict`, as at a lost lease of D227, and the record stays correct. After this change, only a resume can take a run that waits. A separate answer and an earlier notice are in row W39. |
+| A restart with a stable id waits for the end of its old lease. D227 promised a resume at once, so the change breaks callers. | Accepted. The SemVer line is MINOR. A close that releases the leases and a recovery that tries again at the end of a lease are in row W39. A host finds its own id in the field `holder` of `held`, so no new field `reason` is necessary. |
+| A failure of the store at the take after a wait stops the run, but no other runner took it. | Accepted. The take gets two more tries. A test holds a store that refuses the first take. |
+| An append that the store wrote, with a failed answer, makes the next append conflict with the own entry of the runner. | Accepted as a limit and row W39. Each append has this risk. |
+| A release as `until` equal to `time` depends on the wall clocks of two hosts. | Accepted. A reader reads `until` at or before `time` as a release, with no comparison to its own wall clock. An older reader compares `until` with its wall clock, and it sees the lease as ended. |
+| The nonce does not find a second process during a release or after the end of a lease. An older runner with the same id takes a new lease at once. | Accepted as a limit. The first runner warns at its take, when the record has its id with another nonce. |
+| Two jobs that wake at the same time can each write, and a write after the loss of the lease can land. | Accepted. Each job that wakes waits for one take, and a runner that lost the lease writes nothing more. A test holds two jobs that wait at the same time. |
+| The waits use the clock, and the times of the record use the wall time. A suspend makes the first runner late. | Accepted as a limit. The guard of one lease time after `due` covers a small difference. |
+| A threshold equal to the lease time is too low, because a release opens a window for another runner. | Rejected. A recovery no longer takes a run that waits, so only a resume opens the window. The worst case of one wait is 3 renewals or 2 entries. |
+| The map of the runs of a runner must lose each run on each path, else a resume gives an old promise. | Accepted. The run leaves the map in a `finally`, after an end, a throw and a conflict. |
+| A store with a strict schema refuses the new fields. A view of the record must show a release apart from a lease. | Accepted in part. The new fields `nonce` and `due` are optional, and an older reader reads a release as an ended lease. A store with a strict schema adds the two fields. The run graph shows no lease. |
+| The tests miss cases. | Accepted in part. The tests hold a long wait, a wait of a day with a recovery loop, a short wait, a take by another runner, a failure of the store at the take, two jobs that wait, one id in two processes, a warning at the take, a throw of the port, a restart, a lease with no nonce and a resume of each prefix with a release. A skew of the clock and a failed answer of a written append are not in this change. |
+| The long lease until the end of the wait removes the free window and most of the faults. The alternatives need a reason. | Accepted in part. The decision gives the long lease and its reasons. The field `due` gives its guard to a recovery, and a resume keeps the run of a dead process free. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR. Before 1.0.0, a breaking change raises MINOR. Two changes break callers. A restart with a stable `holder` id no longer resumes its runs at once: it waits for the end of the old lease. The report of a recovery has the new list `waiting`, so an implementation of `WorkflowRunner` must give it. The new parts are the limit `releaseWait`, the port `warn`, the type `RunnerWarning`, and the optional fields `nonce` and `due` of a lease entry. An older reader reads each new record. The next try after a resume in the state `waiting` is a fix.
+
+## D237 (2026-12-06): the conventions package keeps its reader of GitHub expressions until W8, and a parity test holds the two readers together
+
+**The decision.** The conventions package keeps its own small reader of GitHub expressions for a time. It does not depend on `@mark1russell7/workflow-github`.
+
+- The add-on brings approximately 8 MB of dependencies, and each repository installs the conventions package. The parser of the add-on is temporary until W8.
+- A test of the add-on runs the two readers on each expression of the corpus and on a list of forms. The two readers must take the same texts.
+- A difference that is known has its reason in the test. A fix of a reader removes its row, and a new difference fails the test.
+- The shortcut ends with W8. Then the grammar is a profile of the syntax kit, and the conventions package uses it, if the entry of the grammar is light.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| Two readers stay alive for a time that is not known. | Accepted. The end is W8, and the test catches drift until then. |
+| The test catches drift only on its corpus. | Accepted. The corpus has the workflows of two repositories and a list of each form of the grammar. A new form is a new row of the list. |
+| The test compares only which texts each reader takes, not their meaning. | Accepted. The conventions reader gives no tree. The texts that each reader takes are the first source of drift. |
+| A split of the grammar into a light package removes the copy at this time. | Rejected. W8 moves the grammar into the syntax kit, so a split makes a second temporary home. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets no change of version. The change adds only a test and a development dependency.
+
+## D238 (2026-12-06): each workflow is a procedure, and a trigger only starts it
+
+**The decision.** A workflow is a procedure with a body of jobs. To define a workflow is to define a procedure.
+
+- The pure function `procedureOfWorkflow` of `@mark1russell7/workflow` gives the procedure of a workflow document: its path, its workspace, and its input and output schemas.
+- The path is a prefix, the workspace and the id of the workflow in its store. A new name keeps the path, and two workspaces cannot have the same path.
+- The input schema comes from the field `inputs`. An output is a term, so each output takes each value.
+- The runner evaluates the field `outputs` after the last job, with the names `inputs` and `jobs`. A run that succeeded gives them in its result and in its end entry.
+- A host registers each workflow of its store as a procedure, from the store. The registration is a projection of the store, not a second document.
+- The registry, the schemas and the clearance checks are in the procedures repository. This repository has no registry of procedures.
+- A host refuses a call from another workspace.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A procedure for each workflow makes the list of procedures long. | Accepted. The list of a caller shows only the procedures of its workspace. |
+| A run can be long, and a call waits for its end. | Accepted as a limit. A start that gives the id of the run is a second procedure, later. |
+| An output schema that takes each value gives no type to a caller. | Accepted as a limit. A static type of each output is later. |
+| A failure of an output after each job succeeded hides the work of the jobs. | Rejected. The record keeps each job, and the run fails with the reason. |
+| The path with the id is not easy to read. | Accepted. The name is in the description of the procedure, and the path stays stable. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: before 1.0.0, a new feature raises PATCH. The new parts are `procedureOfWorkflow` and its types. `@mark1russell7/workflow-runner` gets PATCH for the same rule: the result and the end entry get the optional field `outputs`. An older reader reads each new record.
+
+## D239 (2026-12-06): the syntax kit reads the steps of the GitHub expressions
+
+**The decision.** The syntax kit gets five optional fields of a profile. They are the first part of W8. A profile without them reads and writes each text as before.
+
+- `refs.index` gives the index step `a[key]`. A literal key of a reference extends the path of the reference. Thus `matrix['node']` and `matrix.node` give the same document.
+- Each other key gives the kind of the field, with the value `[term, key]`. A name step after a term that is not a reference gives this kind too, for example `fromJSON(x).items`.
+- `refs.filter` gives the filter step `a.*`. Each later name step goes into the value of the filter. An index step ends the filter.
+- `refs.dash` puts `-` into a name after its first character. A profile with this field and an infix operator `-` throws.
+- `calls.caseless` reads a call name without case. The document has the name of the list `calls.ops`, thus `print` writes one name for each operation.
+- `literals.hex` gives the hexadecimal numbers, for example `0xff`.
+- `print` writes a name key after a filter step or after a literal between brackets, because a dot there reads as another document.
+- The parser of the add-on wrote `a.*.b.c` for the index `c` of the filter `a.*.b`. That text reads as a filter with two keys. A test of the kit holds the fix.
+- The second part of W8 makes the GitHub grammar a profile with these fields. Then the parser of the add-on goes.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| Five new fields make the profile type larger. | Accepted. Each field is optional, and its default keeps the old texts. |
+| A general kit does not need the grammar of one service. | Rejected. Index steps, filters and names with a dash are in many path languages. |
+| A name with `-` and the operator `-` read the same text. | Accepted. A profile with the two throws when it compiles. |
+| The numbers `.5` and `1.` of the add-on are not in the kit. | Accepted as a limit. The parity test of the second part shows if a workflow uses them. |
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: before 1.0.0, a new feature raises PATCH. Each new field is optional, and a profile without the new fields gives the same texts.
+
+## D240 (2026-12-06): the conventions package keeps its reader of GitHub expressions, and a light package of the syntax kit ends the copy
+
+**The decision.** D237 moves the reader onto the profile of W8 only if the entry of the grammar is light. The entry is not light, so the reader stays.
+
+- The install tree of the conventions package has 4 packages and 5.6 MB. The install tree of the kernel has 12 packages and 11.2 MB.
+- With the kernel, the conventions package grows to 15 packages and approximately 16 MB in each repository. The linter uses none of the collections, statistics and telemetry code of that tree.
+- npm installs each dependency of a package, also when an import uses only one entry. Thus an entry of the kernel does not make the grammar light.
+- The kit replaces only the parser part of the reader. The evaluation for one event stays in the conventions package.
+- The parity test of the add-on (D237) stays. It runs the two readers on the corpus and on the list of forms, and a new difference fails it.
+- The copy ends with W41: a package of the syntax kit with no dependencies. The kernel uses it, and the conventions package reads with `GITHUB_SYNTAX` from it.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| Two readers of one grammar break the rule of one home. | Accepted as a shortcut. Its reason is the install weight, and its end is W41. |
+| The parity test catches drift only on its corpus and its list. | Accepted. A new form of the grammar is a new row of the list. |
+| The parity test runs in this repository, so a change of the conventions reader runs it only after an update of the package here. | Accepted. The release train updates the package here, and the test runs on that update. |
+| W41 needs a new package and its first publish by the owner of npm, so the end is not sure. | Accepted. W41 is a row of this roadmap with its tracker item. |
+| 11 MB is small for a disk of today. | Rejected. Each repository installs the linter, also in CI. The weight is on each install, and the linter uses none of it. |
+
+**SemVer.** No package changes.
+
+## D241 (2026-12-06): a trigger stays in the workflow, with an id and a map of inputs, and a host starts the procedure
+
+**The decision.** The triggers stay in the workflow document. Each trigger gets an optional `id` and, for a source, an optional map `inputs`.
+
+- The `id` names the trigger, and the name stays when the order of the triggers changes. A host keeps the state of a trigger (a cursor, a pause) by it.
+- For a schedule, an event or a feed, the map `inputs` gives each input of the workflow from the event.
+- `triggerInputs` of the runner evaluates the map with the event of the run. A host starts the procedure of the workflow with these inputs, as a call does.
+- The check refuses an id of a wrong form, two triggers with one id and a map key that is not an input. It warns when a trigger of a source does not give a necessary input.
+- The check warns when a step reads the event, because a call gives no event.
+- A host derives its table of starts from the live documents as a query. It stores only the state of each trigger, not a copy of the triggers.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A trigger as its own record can start any procedure, not only a workflow. | Rejected. A workflow of one step that calls a procedure does the same, and its trigger stays with it. |
+| Triggers in their own records make a second editor and a second check of each start. | Accepted as the reason for this decision. |
+| A table in memory loses the state of a trigger at a restart. | Accepted. The host stores the state of each trigger by its id, and the table is a query over the documents. |
+| A workflow that reads the event gets a warning, but its runs do not change. | Accepted. The warning shows the path to the map. An error refuses documents that the check takes before, and that is a breaking change. |
+| The positional name of a trigger with no id changes when the order changes. | Accepted. A host that keeps the state of a trigger needs its id. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-runner` get PATCH: before 1.0.0, a new feature raises PATCH. Each new field is optional, and the new rules apply only to the new fields, or give warnings.
+
+## D242 (2026-12-06): a starter is a workflow with blanks, and each blank is a mark text in the document
+
+**The decision.** The builder has a gallery of starter workflows, in a group for each task. A starter is data in `starters.ts`.
+
+- A GitHub starter is a YAML file. A general starter is a workflow document that calls procedures of the sample catalog.
+- A blank is a mark text in angle brackets, for example `<image>`. The builder finds each text value that holds the mark.
+- A blank is filled when no text value holds its mark. The card of the blanks shows each blank, its hint and a link to its first place.
+- The check of the workflow gives its errors only at the places of the blanks. A test holds this for each starter, and also the YAML byte for byte.
+- The secret of a GitHub starter goes through the env of its step, because the check refuses a secret in a script.
+- A load of another workflow clears the starter. The saved workflow keeps no record of its starter.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A blank as a typed field of the document, with a path, is more exact than a mark text. | Rejected. A field needs a new part of the format and of each check. A mark text is a value of each format, also of YAML, and a person sees it in each view. |
+| A real value can hold a mark text. | Accepted. Each mark has angle brackets, so a real value seldom holds one. A false blank only adds a line to the card. |
+| A general starter calls procedures of the sample catalog. The catalog of a host can lack them. | Accepted. The check then marks the steps as problems, as for the samples. The starters of a workspace (W43) use the catalog of the host. |
+| The starters of a workspace are not in this change. | Accepted. W43 records them. They need the store of a host and a release of the builder entry. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The exports do not change.
+
+## D243 (2026-12-07): the sample of a cited answer is a starter of three procedures, and the search is BM25 with no embedding step
+
+**The decision.** The gallery has the starter "Answer from your documents", in the new task "Answer" (W16).
+
+- The step `text.load` reads the Markdown and text files of a folder. The folder is the one blank of the starter.
+- The step `text.search` divides each file into passages and ranks them with BM25 for the input `question`. It gives the best five passages as a numbered context.
+- The step `llm.complete` gets the context and the question. Its system text tells the model to cite each fact by the number of its passage.
+- The functions of the split and the rank are in the home of plain text. The procedures only read the files and write the context.
+- The sample manifest gets the entries of `text.load` and `text.search`, from the manifest of the client packages at one commit.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A search with embeddings finds a passage with other words of the same meaning. BM25 finds only the same words. | Accepted. BM25 needs no model and no index server, and its rank is the same on each host. An embedding step is a later option, with the vectors home. |
+| A host with no language model cannot do the last step. | Accepted. The check marks the step as a problem, as for each sample procedure that a host lacks. A local model is a base address of the same procedure. |
+| The model can cite a passage that does not hold the fact. | Accepted. Each hit gives its start and its end in the source text, so a page can show the cited passage next to the answer. A check of each citation is a later step. |
+| A large folder makes a large context. | Rejected. `text.load` stops at 1000 files or 20 MB by default, and `text.search` keeps five passages of at most 120 words. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The type `StarterTask` gets one more value.
+
+## D244 (2026-12-07): the table of contexts of GitHub is data in the add-on, and the core checks the outputs of a job
+
+**The decision.** The check of a GitHub workflow knows where GitHub gives each context, and what a step and a job give.
+
+- The table of contexts is data in the add-on: `GITHUB_CONTEXT_TABLE`, with the 34 keys of the section "Context availability" of the GitHub documentation.
+- `githubContextIssues` finds the key of each expression. This includes the text of a key that the layer keeps, for example `runs-on`.
+- A context that the key does not give is the error `context-unavailable`. A special function outside its keys is the error `function-unavailable`.
+- A GitHub step gives `outputs`, `outcome` and `conclusion`. Another field is the error `step-field`.
+- A `run` step writes its outputs to `GITHUB_OUTPUT`. `scriptOutputs` reads the fixed writes of the script.
+- An output that the script does not write is the warning `step-output-unknown`. A computed write, a command output or a script with no write gives no warning.
+- The value of a job is `{ result, outputs }` in the runner and on GitHub. Thus the core checks `needs.<job>` and `jobs.<job>`.
+- Another field is the error `ref-needs-field` or `ref-job-field`. With a map `outputs` in the job, an output that the map does not declare is the error `ref-needs-output` or `ref-job-output`.
+- The new option `caseless` of the core reads the keys of a reference without case. `checkGitHub` sets it, because GitHub reads keys without case.
+- The core check already tells about a name at some paths. `checkGitHub` then gives no second problem at that path.
+- The corpus of real workflows gives no new problem. A test holds this, because a workflow that runs on GitHub is the ground truth of the table.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The table belongs in the scope of the core, `scopeAt`, so the builder offers only the contexts that GitHub gives. | Rejected for the check, accepted for the builder. The core names no host, so the table of one host is add-on data. W44 makes the builder offer only the contexts of the table at each key. |
+| The core permits the presence test of a secret in a condition (D224). GitHub gives no `secrets` in an `if`. | Accepted. The GitHub check refuses it. The safe form puts the secret in the env of the step, and the condition reads `env`. |
+| A program that the script starts can also write to `GITHUB_OUTPUT`. The read of a script is not exact. | Accepted. Thus a missing output is only a warning. The check gives it only when each write of the script has a fixed name. |
+| The table has no row for `shell` and `uses`. GitHub gives no expression there. | Accepted. The check examines only the keys of the table. A key with no row gets no new problem. |
+| A job with no map `outputs` can still give outputs: a job that calls a reusable workflow gives the outputs of that workflow. | Accepted. The core checks the outputs of a job only when the job declares them. |
+| The text of a raw key is read again at each check. | Accepted. The texts are short, and a parse is fast. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: before 1.0.0, a new feature raises PATCH. The option `caseless` is optional, and its default keeps the old behavior. The new exports of the add-on are `GITHUB_CONTEXT_TABLE`, `githubContextIssues` and `scriptOutputs`. The new problems are real errors of a workflow.
+
+## D245 (2026-12-07): the tray of a GitHub workflow offers only the contexts of the key of the place
+
+**The decision.** The builder offers at each place only the values that the check of D244 accepts there.
+
+- `contextKeyAt` gives the key of the table of contexts for a JSON path. The path can name an empty place, for example a new condition.
+- `githubChoicesAt` gives the choices of `refChoices` with the contexts of GitHub. At a key of the table, only the contexts of its row stay.
+- The tray of the builder uses `githubChoicesAt` for a GitHub workflow. A general workflow keeps the choices of the core scope and of the catalog.
+- A test puts each offered value at its place and checks the workflow. No offered value gives an error there. This test holds the offer and the check together.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The core scope `scopeAt` can take a filter of the host, so each caller of `refChoices` gets the right offer. | Rejected for this change. The core names no host. The add-on filters the result of `refChoices`, and the result is the same. A second host with a table can change this. |
+| The key of an empty place comes from a probe document with a text at the place. A probe costs a copy of the document. | Accepted. A copy for each selection of a place is small, and the place map then stays one function. |
+| The table gives `secrets` and `vars` at many keys, but the tray offers no value of them. | Accepted. A secret or a variable of a repository is not in the document. The tray offers only the values that it knows. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. The new exports are `contextKeyAt` and `githubChoicesAt`.
+
+## D246 (2026-12-07): the steps of the document give the mode of the builder, and each check refuses a step of the other mode
+
+**The decision.**
+
+- The function `modeOfDoc` reads the mode from the steps of a workflow. A call of a procedure gives `general`. An action, a script, a called workflow or a job with a GitHub layer gives `github`.
+- A document with no such step, or with steps of the two modes, gives no mode. The builder then keeps the mode of the last load: the start choice, the starter, the pasted YAML or the saved record.
+- The mode of a saved record is a hint for the list. The builder reads the document. A record with the wrong mode opens in the mode of its steps.
+- The bar of the builder shows the mode: "A general workflow" or "A GitHub workflow".
+- The general check gives the error `step-call` for a step that is not a call of the host. The kind of its `do` is then not `procedure` and not a namespace of `callNamespaces`. The runner runs calls only, thus such a step cannot run.
+- The GitHub check gives the error `step-call` for a step that calls a procedure. GitHub Actions runs actions, scripts and called workflows only.
+
+**The probe.** A test of a mixed document found the gap. The general check accepted a GitHub step, and the GitHub check accepted a call of a procedure. The test holds each check against a step of the other mode.
+
+**The case against.** No critic agent read the facts, because the machine was over its start cap. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| A new workflow with no step still takes its mode from the menu. | Accepted. A document with no step has no fact of its mode. The first step decides, and the check of the two modes gives the same problems for an empty job. |
+| A mixed document keeps the mode of its load, and the person does not see two modes. | Accepted in part. The check of either mode gives `step-call` at each step of the other mode, thus the problem shows at its step. |
+| The saved record keeps a mode, thus two sources tell the mode. | Accepted as a limit. The field `mode` is part of the store port, and its removal is a breaking change. The builder reads the document, and the record mode only labels the list. |
+| The new error `step-call` refuses a document that passed before. | Accepted. A step of another kind did not run on the runner at any time, thus the error tells an old fault early. Before 1.0.0, the change is a PATCH of `workflow`. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: a new error code of the check (before 1.0.0, a fix is a PATCH). `@mark1russell7/workflow-github` gets PATCH: the mode from the document and the error `step-call` of the GitHub check.
+
+## D247 (2026-12-07): a nested workspace input has a JSON Pointer as its name
+
+**The decision.**
+
+- The function `workspaceInputsOfSchema` finds each property with the keyword `x-workspace` in an input schema. It reads nested records, the items of a list, `anyOf`, `oneOf`, `allOf` and a local `$ref`.
+- A top property keeps its plain name, thus the old names do not change. A nested property gets a JSON Pointer (RFC 6901) from the inputs, for example `/target/workspace`.
+- The part `*` stands for each item of a list, for example `/targets/*/workspace`. A top name that starts with `/` is a pointer too, thus the two forms do not clash.
+- The function `inputTargets` gives each value of such a name in the inputs of a call. The check and the runner ask the grant of each value.
+- A missing value stops the call, the same as a missing top input before. A list with no items gives no target, because the call names no workspace.
+- The check gives the warning `grant-at-run` for a target that an expression gives. The runner then asks the grant at the run.
+- The search stops at a cycle of references, at a reference to another document and at a depth of 8.
+
+**The probe.** Before this change, a schema with the keyword `x-workspace` in a nested record gave no workspace input. The check and the runner then asked no grant for that call. The tests hold a nested record, a list, a branch of `anyOf`, a `$ref` and a cycle.
+
+**The case against.** No critic agent read the facts, because the machine was over its start cap. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| A host that reads the field `workspaces` as plain names misreads a pointer. | Accepted. A plain name does not change. Such a host finds no input with the pointer name, thus it refuses the call. |
+| A nullable record, for example `anyOf` of `null` and a record with a workspace, refuses the value `null`. | Accepted as a limit. The refusal is safe: the procedure can choose a default workspace for `null`. Row W45 records the follow-up. |
+| A record inside a literal value with a key `type` reads as an expression. | Accepted as a limit. The check then gives a warning, and the runner asks the grant at the run. |
+| A property deeper than 8 levels gives no workspace input. | Accepted as a limit. The limit stops a large schema, and no schema of the client is so deep. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the nested names and two new exports (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the grant of each nested target.
+
+## D248 (2026-12-07): a workflow keeps the hashes of its catalogs, and the builder shows the changes of a new catalog
+
+**The decision.**
+
+- A workflow has the optional field `catalogs`: `{ procedures, starts }`. Each value is a hash of the facts of a catalog.
+- `catalogHash` gives the canonical hash (RFC 8785 and SHA-256) of the facts of `proceduresOfCatalog`. These facts are the needed inputs, the kinds of the inputs, the workspace inputs, the output, the host and the idempotence.
+- `startsHash` gives the hash of the key, the types and the fields of each start. The order of the starts and of the types does not change the hash.
+- The reader computes each hash. The claimed hash of a manifest has no effect, and a change of a description keeps the hash.
+- With the option `catalogs`, the check gives the warning `catalog-changed` for a hash of the document that is not the hash of the host. A field `catalogs` of a wrong form is the error `catalogs`.
+- `catalogDiff` gives the changes of each procedure from one catalog to another: added, removed, or changed with a sentence for each fact.
+- After a load of a catalog, the builder shows the changes of the procedures that the open workflow calls. A load of another workflow closes the list.
+- A save of a general workflow writes the hashes of the open catalogs in the document. The open document then has the new hashes, thus the warning goes.
+
+**The probe.** A test loads a second catalog under a saved workflow. The builder shows a removed and a changed procedure, the check warns of the old hash, and the save writes the new hash.
+
+**The case against.** No critic agent read the facts, because the machine was over its start cap. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| A hash does not tell what changed after a reload of the page, because the old catalog is not in the document. | Accepted as a limit. The warning tells that the catalog changed, and the check shows each problem at its step. The list of changes needs the two catalogs, thus it shows after a load in the same page. |
+| A save with problems writes the new hash, and the warning goes before the person corrects each step. | Accepted. The warning tells of a change, not of a problem. Each problem of a step stays an issue of the check. |
+| A host with a different catalog for each workspace warns at each move of a workflow. | Accepted. A move to another workspace is a change of the catalog for the check. |
+| A full SHA-256 is long for a document that a person reads. | Accepted. The hash is short beside a step, and a short prefix makes collisions more probable. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: a new optional field, new exports, a new warning and a new error code (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-github` gets PATCH: the list of changes and the stamp at a save.
+
+## D249 (2026-12-07): a large value of a run record goes to a content-addressed blob store, and retention rules as data trim the records
+
+**The decision.**
+
+- `blobRecords(store, blobs)` wraps a run store. The runner and its engine do not change.
+- An append moves each value of `BLOB_FIELDS` with more than `inlineBytes` bytes (64 KiB by default) to the blob store. These values are the outcome, the payload, the value of a step, the outputs, the rows and the document of the start.
+- The blob is the UTF-8 bytes of the canonical JSON (RFC 8785) of the value. Its id is the SHA-256 of the bytes, so one value is one blob.
+- The entry keeps `null` at the place of the value, and its field `blobs` names the place (a JSON Pointer), the id and the count of bytes.
+- The blob goes first and the entry last. Thus each blob that an entry names is in the store.
+- The adapter computes the SHA-256 itself. A blob store that gives another id stops the append, and the record gets no entry.
+- A read puts each value back after a check of its SHA-256. A missing blob or a blob with other bytes gives `BlobMissing`.
+- `stored` gives the entries as the inner store holds them, for a view that does not need the large values.
+- The blob port is `put` and `get`. The blob store of the home of backups fits it, and a test uses that store.
+- The limit `outcomeBytes` of the runner stays the bound of one value in memory. A host with a blob store can raise it.
+- `retentionPlan(runs, rules, now)` is a pure query over the facts of all runs. A run with no end stays, and with no rules each run stays.
+- A rule matches by status, workflow and workspace. A matched run stays when it ended in the last `days` days, or when it is one of the `last` newest runs of its group.
+- `retentionProblems` checks rules as data from a settings file. `blobsToRelease` gives each blob that a removed run names and no kept run names.
+
+**The probe.** A test starts a run with an outcome of three times the inline limit. The record holds one blob for the outcome and the value of the step. A second runner resumes the run from the blobs with no new call. A second test sends the values through the blob store of the home of backups.
+
+**The case against.** No critic agent read the facts, because of the hold of the organizer on new processes. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| An append that stops after the blob and before the entry leaves a blob that no record names. `blobsToRelease` does not see it. | Accepted as a limit with an end: W47 sweeps the keys of a blob store of the runs. Such a blob takes space and changes no record. |
+| Two runners in two processes: a sweep can remove a blob that a new run names again, because a second put of the same bytes writes nothing. | Accepted as a limit with an end (W47). A host with one writer starts the sweep in the process of its appends. |
+| The retention rules belong in the home of backups, which plans rules of snapshots. | The facts differ: the rules of a run read its status, its workflow and its workspace. The rules of snapshots keep calendar buckets. When that home gives buckets of times, `days` can use them. |
+| A view that reads the record gets each large value back. | `stored` gives the record with no large value. |
+| A larger `inlineBytes` keeps more in the record, and a smaller one makes more blobs. | The default of 64 KiB keeps an ordinary record whole. A host sets its own value. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new exports, and no change of the runner (before 1.0.0, a feature is a PATCH).
+
+## D250 (2026-12-07): a workspace input tells its default workspace for the value `null`
+
+**The decision.**
+
+- A property with the keyword `x-workspace` can have the keyword `x-workspace-default`. Its value is `caller` or a record `{ workspace }`.
+- The value `caller` is the workspace of the call. A record names one workspace.
+- `workspaceInputsOfSchema` gives the defaults in the field `defaults`, by the name of the input. The facts of a catalog entry keep them.
+- `workspaceDefaultOf` gives the default of an input as a name. The check gives the workspace of the workflow for `caller`, and the runner gives the owner of the run.
+- With a default, `inputTargets` gives one target with the default for a `null` or a missing value on the path. The target has `defaulted: true`.
+- A value of another type still gives no value, thus the call stops. Without a default, the old behavior does not change.
+- Two different defaults of one name give no default. An unknown value of the keyword gives no default.
+
+**The probe.** Before this change, the input `{ target: null }` of a procedure with the input `/target/workspace` stopped each call. The tests hold a `null` record, a missing record, a `null` item of a list and a `null` list. They also hold two different defaults and a value of another type.
+
+**The case against.** No critic agent read the facts. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| A manifest can name a default that the procedure does not use. The check then asks the grant of the wrong workspace. | Accepted. The keyword `x-workspace` has the same trust. The manifest comes from the host that runs the procedure. |
+| A missing value gets the default, the same as `null`. A procedure can do another thing for a missing record. | Accepted. The keyword tells the workspace for the two cases. A procedure with another rule for a missing record does not use the keyword. |
+| The default `caller` always passes the check, because a workspace can read and write itself. | Accepted. This is the purpose: the procedure acts in the workspace of the call. |
+| A `null` list with a default asks the grant of the default, but the call can name no workspace. | Accepted. The grant check asks one more grant. This is stricter, thus it is safe. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the keyword, the field `defaults` and the new export `workspaceDefaultOf` (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the grant of the default.
+
+## D251 (2026-12-07): the check and the runner examine each step value against the input schema of its procedure
+
+**The decision.**
+
+- The facts of a catalog entry keep the input schema of the manifest in the field `input` of `ProcedureInfo`.
+- `inputProblems` examines the inputs against that schema with the checker of `@mark1russell7/optional/schema`. Each problem has its path, its keyword and a message with no value.
+- `checkWorkflow` examines the literal values of each step. Each bad field is an error `input-schema` at the path of the field.
+- A value that only the run knows (an expression or a secret) is a computed place. The check drops each problem on the path of a computed place.
+- A missing input of the list `required` already gives the error `input-missing`. The check does not give a second error for it.
+- A schema that the checker cannot read gives the warning `input-schema-unread`. Then the check and the runner do not examine the values.
+- Before the start of a new effect, the runner examines the inputs. A bad field stops the step with the code `#INPUT!`, and the runner makes no call.
+- The runner does not examine the inputs of a start that the record holds. A replay thus gives the same answer as the first run.
+- The catalog hash reads the schema with no `description`, `title`, `$comment` or `examples`. A change of the words of a schema thus keeps the hash.
+- `catalogDiff` gives the line "The input schema changed" only when no other line names the change of the inputs.
+
+**The probe.** Before this change, a step with the value `"three"` for an integer input passed the check. The procedure then got the bad value. The tests hold a literal of a wrong type, a missing field and a computed place. They also hold a bad schema, a computed value that the runner refuses and a change of the words of a schema.
+
+**The case against.** No critic agent read the facts. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| The hash reads the schema. Each document that has a stamp from before this change gets one warning `catalog-changed`. | Accepted. The warning comes one time, and a new stamp ends it. A stamp that ignores the schema does not see a change of a type. |
+| A computed place drops each problem on its path. A computed record thus hides the problems of its fields. | Accepted. The runner examines the same fields with the real values before the call. |
+| Workflows that ran before can stop with `#INPUT!`, when a host sends a schema that the old values do not fit. | Accepted. The procedure refuses such a value, or does a wrong thing with it. The runner stops before the effect, with the path of each bad field. |
+| A schema that the checker cannot read turns the check off for that procedure. | Accepted. The check gives a warning with the problem of the schema. A refusal of each call stops the procedure for a fault of its manifest. |
+| A message can show the type of a secret value. | Accepted. A message tells only the type that the checker found, not the value. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the field `input` of the facts, the error `input-schema` and the new exports `inputProblems` and `knownInputs` (before 1.0.0, a feature is a PATCH). `@mark1russell7/workflow-runner` gets PATCH: the code `#INPUT!`.
+
+## D252 (2026-12-07): the run budget gets a budget for each workspace, a share for each document and a trace of the origin of each run
+
+**The decision.**
+
+- The budget port `budget(workspace)` of the runner gives the numbers of one workspace: `starts`, `startWindow` and `share`. A field that the port does not give keeps the limit of the runner.
+- A field that is not valid, no answer and a throw of the port also keep the limits.
+- The share of one document is the part of the budget that the runs of one document can use. The default limit `share` is 0.5.
+- The runner refuses a run when its document has its share of starts in the window. A manual run gets no check of the share, but the budget of the workspace still holds it.
+- The field `document` of a start request is the id of the document in the store of the host. With no id, the runner uses the hash of the document. The run id does not use it.
+- The field `origin` of a trigger is the trace of the runs above the run, the oldest first. Each item has the run id, the workspace and the document.
+- Each call gets the field `origin`: the trace of its run, and the run at its end. A host that starts a run from a call, or from a write of a call, gives this trace to the trigger.
+- The runner refuses a run when its document and workspace are in its trace more than `loops` times (default 8). The reason names the runs of the loop.
+- The runner refuses a trace of a wrong shape, and a trace with more than `origin` runs (default 64).
+- The check of the trace comes before the budget, so a loop gets its exact reason.
+
+**The probe.** Before this change, a loop through a feed used the budget of the whole workspace, and its reason did not name the loop. The tests hold a hot document that the share stops, a manual run past the share and the id of a document across an edit. They also hold the budget port with a throw and bad fields, a loop of three runs and a trace of a wrong shape.
+
+**The case against.** No critic agent read the facts. These are the points against, and the answer to each one.
+
+| Point against | Answer |
+| --- | --- |
+| The default share refuses automatic runs that started before this change: a document with more than 60 starts in 10 minutes. | Accepted. The runner gets MINOR for this change of behavior. A host keeps the old behavior with `share: 1`. |
+| A manual run gets no check of the share, and a script can start a run as manual. | Accepted. The host names the kind of the trigger, and the budget of the workspace still holds each manual run. |
+| The trace needs the host. A feed event has a trace only when the host keeps the origin of each write. | Accepted. With no trace, the budget and the share still hold. The site of the owner adds the trace to its writes as a next step. |
+| A host can drop or change the trace. | Accepted. The host is trusted, the same as for the depth of a call. |
+| With no id, an edit of a document gives it a new share and a new place in the trace. | Accepted. A loop does not edit its document. A host gives the field `document` for a stable id. |
+| The default `loops` of 8 lets a loop go 8 times through a feed. | Accepted. The value is the same as `callDepth`, so a chain of calls of one document keeps working. The share stops a hot loop sooner. A host can set a lower value. |
+| A store that gives no field `document` in its starts gets no check of the share. | Accepted as a limit. The memory store gives the field. A store adapter adds it from the start entry. |
+| A throw of the budget port keeps the limits, and nothing tells the host. | Accepted. The limits are the safe default. A refusal of each run for a fault of the port stops the workspace. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR, because the default share refuses runs that started before (before 1.0.0, a breaking change is a MINOR). The new parts are the budget port, the type `RunBudget` and the limits `share`, `loops` and `origin`. The field `document`, the type `RunOrigin` and the field `origin` of a trigger and of a call are also new.
+
+## D253 (2026-12-07): new nulls stay `null` in flow lists, board ids come from the job ids, and the diagram module loads late
+
+**Context.** The case against D224 found three small faults of the builder (row W12). A new null in a flow list printed as an empty item, and `[a, ]` reads back with no item. The board ids `job-N` and `need-N` changed with the order of the jobs. The page imported `ireko` and `highways` at once, also for a workflow with no job.
+
+**Decision.**
+
+- `toGitHub` prints a new null as an empty value only when it is the value of a key in a block map (`workflow_dispatch:`). Each other new null stays `null`. A parsed null keeps its source text.
+- The id of a box is `job-` and the job id. The id of an arrow is `need-` and its two jobs. An id longer than 40 characters, or with other characters, gets the start of the key. Then it gets 8 hex characters of the SHA-256 of the key. A taken id gets the hash of the key and a count.
+- The board sorts the jobs and the needs before it gives the ids. Thus each order of the jobs gives the same ids.
+- The diagram and the board are in the module `builder/diagram.ts`. The hook `useJobDiagram` imports it at the first workflow with a job, and the build makes a separate chunk of it. A failed import shows a message and a button that tries again.
+
+**Alternatives.**
+
+- The empty form in each position. A flow list then loses an item, and a test reads back each position.
+- A hash for each id. The ids are then hard to read in a board editor.
+- The index of the job in the sorted order. A new job then changes the ids of the jobs after it.
+
+**The case against.** No critic read this small change. These are the points that the author recorded before the decision.
+
+| Point | Answer |
+| --- | --- |
+| Two jobs with ids longer than 40 characters and the same start get different ids only by the hash. | Correct. 8 hex characters give one collision in approximately 4 billion pairs, and a collision gets a count. |
+| The ids `a-b` to `c` and `a` to `b-c` give the same plain arrow id `need-a-b-c`. | Correct. The second arrow in the sorted order gets the hash, and a test holds the case. |
+| A late import shows an empty diagram for a moment. | Correct. The page shows "The diagram loads." for that moment. A workflow with no job imports nothing. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH. The exports do not change. The board ids and the text of new nulls in flow lists change, and a test of the export holds each.
+
+## D254 (2026-12-07): a step repeats until a condition, with a limit of passes and of time, and the graph of jobs keeps no cycle
+
+**Context.** A workflow has jobs with no cycle, conditions and matrices. The owner asked for loops: a step that repeats until a condition, and a job that starts again. D226 asked for a decision with a critic first. Row W17 has the request.
+
+**The decision.**
+
+- A step gets the optional field `repeat: { until, passes, every, within, carry }`.
+  - `until` is an expression. After each pass that succeeds, the runner evaluates it. The value `true` ends the loop, and the step succeeds.
+  - `passes` is the most passes of the step: a whole number from 1. The check refuses a value above the runner limit `repeatPasses` with the error `repeat-passes`. A repeat with no `passes` has no limit of its own, thus only `repeatPasses` stops it.
+  - `every` is the time between two passes, in seconds. It has no backoff. The wait is the durable wait of a retry, thus a long wait releases the lease.
+  - `within` is the time limit of the loop, in seconds. It counts from the recorded start of the first pass, also across a resume.
+  - `carry` is an expression. It gives the value that the next pass reads, for example the cursor of a page. At the first pass, this value is `null`.
+- The name `pass` gives `{ number, value, carry }`. The inputs of the step read `pass.number` and `pass.carry`. The expressions `until` and `carry` also read `pass.value`, the value of the pass that ended.
+- The value of the step is the value of its last pass. A step with no `repeat` does not change, and its record does not change.
+- A failed pass ends the loop, and the step fails. The rule `retry` applies to each pass, and `continue` applies to the whole step.
+- The step fails with its own reason in three cases. The last pass ends and `until` is false. The time `within` ends. `until` or `carry` gives an error.
+- The condition `if` of the step is evaluated one time, before the first pass.
+- The record:
+  - Each pass is an instance with the key `job/step#n`. A job id and a step id have no `#`, thus a new key does not collide with an old key.
+  - After each pass, a new record entry `pass` keeps three things: the result of `until`, the value of `carry` and the next due time. A resume reads these results and does not evaluate `until` again. Thus a new version of the evaluator cannot change a loop in progress.
+  - One `step-end` with the old key `job/step` ends the whole step. Thus `steps.<id>`, the outputs and the replay read the step as before.
+  - The run view reads the key `job/step#n` as a pass of the step. A test reads a record from before this decision.
+- The limit `repeatPasses` (default 100) is the most passes of all the loops of one run, also across the rows of a matrix.
+- `carry` keeps only the chosen fields for the next pass. It is the redacted value, as each recorded value is. A `carry` above 10,000 bytes fails the step.
+- The `needs` of the jobs keep no cycle. A loop over a set of jobs is a later row. It is a repeat of a named group of jobs, with no edge from the group to an earlier job.
+- The GitHub mode refuses `repeat`, because GitHub Actions has no loop. The check gives the error `github-repeat`.
+- The check gives `ref-pass` for a read of a field of `pass` that the place does not give. It gives `repeat-value` for an `every` or a `within` above approximately 24 days.
+
+**Alternatives.**
+
+- A back edge between jobs (an open graph). Rejected. It breaks the order of the jobs, the skip of a job after a failed need and the replay of the record. A repeat of a group of jobs gives the same loops and keeps the graph with no cycle.
+- A loop through a call of a second workflow. It is possible today, and it stays. Each pass is then a run, thus the run budget counts it. The group repeat is the general form.
+- A repeat of a job with no group. Rejected for this version. A job is a group of one job, thus the group repeat gives it.
+- No new entry in the record, because `until` is pure. Rejected after the critic. The table gives the reason.
+
+**The case against.** One critic read the facts and the draft before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| With no recorded result, a new evaluator can change `until`, and a resume repeats an effect. A crash during a long wait starts the wait again. | Accepted. The entry `pass` records the result of `until`, the carry and the due time. |
+| The run view drops a key, for example `build#2/test`, or reads `build#2` as a job. | Accepted. The pass number goes after the step: `job/step#n`. The run view reads it, and a test holds an old record. |
+| A record has no limit of size: 100 passes of 2 MB are 200 MB, and more with a matrix. | Accepted in part. A pass reads only `carry`, with a limit of 10,000 bytes, not the whole value of the last pass. The limit `repeatPasses` counts all the loops of a run. A byte limit for each run is row W50. |
+| A repeat in a repeat is not defined. | Accepted. This version has a step repeat only, thus a loop is not in a loop. |
+| Nothing limits the time of a loop. The job time limit starts again at each resume. | Accepted. The field `within` counts from the recorded start of the first pass. The job time limit is a bug of its own: row W51. |
+| A loop through a second workflow meets the run budget at the 61st pass, and the refusal is not clear. | Correct. A step repeat calls procedures and starts no run, thus the run budget does not count its passes. The limits `tries` and `repeatPasses` limit its effects. |
+| The call of a second workflow is not clearly better than a back edge. | Accepted. The plan is the repeat of a named group of jobs: row W49. |
+| `pass.previous` holds the redacted value, and the first pass has no value. | Accepted. `carry` replaces it, from the redacted value, and the first pass reads `null`. |
+| The rules of a failure have gaps. | Accepted. An error of `until` or `carry` fails the step with its reason. `if` is evaluated one time. A job repeat waits for row W49. |
+| A matrix row needs a rule. | Accepted. Each row loops on its own, and `repeatPasses` counts the passes of all the rows. |
+| The names are not clear: `max`, and `delay` beside the backoff of a retry. | Accepted. The fields are `passes`, `every` and `within`. The limit is `repeatPasses`. The name `pass` is reserved. |
+| The GitHub mode refuses a loop late. | Accepted in part. The check gives `github-repeat`. The editor of the builder shows it during an edit: row W48. |
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: a new optional field of a step and new check errors. `@mark1russell7/workflow-github` gets PATCH: the new error `github-repeat`. `@mark1russell7/workflow-runner` gets MINOR: the type of a record entry gets the kind `pass`, and a reader of records that knows each kind must read it. Before 1.0.0, a change that can break a caller is a MINOR. The loop and the limit `repeatPasses` are also new.
+
+## D255 (2026-12-07): a value of another job comes with the edits that bring it into scope, and an output read of a job with no map is a warning
+
+**Context.** A job declares its outputs in the map `outputs`, and a later job reads `needs.<job>.outputs.<name>`. The workflow reads `jobs.<job>.outputs.<name>` in its own map `outputs`. Row W30 asks for value edges: a person picks the job or the workflow first, then the value. The builder offered only the values in scope, thus a value of a job that is not a need was not a choice.
+
+**The decision.**
+
+- The function `outputChoices(doc, at, catalog)` gives the values of the other jobs for the reverse pick.
+  - In a job, each declared output of another job is a choice. When that job is not a need, the choice has the edit `need`.
+  - Each read of a step of another job is a choice too, with the edit `output`. The edit declares a new output with a free name.
+  - In the map `outputs` of the workflow, the choices are the outputs of each job and the reads of their steps, with no need.
+  - A job that runs after the job of the path is not a choice, because its need makes a cycle.
+  - A choice of a job with a matrix has the flag `lastRow`. The runner gives the outputs of the last row, and GitHub gives the outputs of the last row to end.
+- The function `takeOutput(doc, at, choice)` makes each edit, then it writes the reference. A need that makes a cycle is refused, and the document does not change.
+- The edits are data (`OutputEdit`), thus the builder shows them before a person takes the choice.
+- A read of an output of a job with no map `outputs` gets the warning `ref-needs-output-none` or `ref-job-output-none`. Such a job gives no output, thus the read gives no value.
+- A catalog entry keeps the manifest field `workflow` (`{ id, workspace }`). The builder and the host use it to find the procedures that call a workflow.
+- `workflowGraph(doc, { outputs: true })` gives a node of the kind `output` for each output of a job and of the workflow. Each value that moves through an output has its own data edge. Without the option, the graph does not change.
+
+**Alternatives.**
+
+- A list of the outputs of other workflows in the reverse pick. Rejected. A value of another workflow comes from a step that calls it. A person adds the call first, and the choices of the step then give its outputs.
+- No reverse pick: a person adds the need, then the output, then the reference. Rejected. That is three edits in three places for one value.
+- A check error for an output read of a job with no map. Rejected. Old documents have such reads, and a warning tells the problem without a refusal.
+
+**The case against.** One critic read the facts and the plan before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| The check gives each name of a job with no map, thus an edge to a value that does not exist passes. | Accepted. Such a read gets a warning. |
+| A caller breaks when a called workflow changes the name of an output. | Accepted. The host finds the callers of each workflow and checks them when a person saves a workflow: row W53. |
+| A list of the outputs of other workflows in the pick hides the call. | Accepted. The pick gives only the jobs of the workflow. A call step gives the outputs of its workflow. |
+| A workflow can call itself through a picker. | Accepted. The builder leaves its own workflow out of the picker, and the host checks the cycles of calls: rows W52 and W53. |
+| The pick offers the steps of other jobs, but their values are not outputs. | Accepted. The choice declares the output and adds the need. |
+| The graph shows one edge for each pair of jobs, not for each value. | Accepted. The option `outputs` gives a node for each output. |
+| A new node kind can break a reader of the graph. | Accepted. The kind `output` occurs only with the option, and the SemVer is MINOR. |
+| A matrix job gives the outputs of one row only. | Accepted. The choice has the flag `lastRow`, and the builder labels it. |
+
+**SemVer.** `@mark1russell7/workflow` gets MINOR: the union of the node kinds of the graph gets `output`, and a reader that knows each kind must read it. Before 1.0.0, a change that can break a caller is a MINOR. The functions `outputChoices` and `takeOutput`, the field `workflow` and the new warnings are also new.
+
+## D256 (2026-12-07): a workflow document changes only through a table of operations, and the builder uses the same table
+
+**Context.** A program and an agent change a workflow with the edit functions of the core. The builder used them too, but most clicks wrote a path with `setIn`, and some edits lived only in the builder. Thus no list told which changes the builder can make, and a new click could add a change that no program has.
+
+**The decision.**
+
+- The core has the table `OPERATIONS`. Each operation has an id, a summary, a JSON Schema of its input and a pure function.
+  - The operations are `set`, `setName`, `setWorkspace`, `addTrigger`, `addJob`, `removeJob`, `renameJob`, `setNeed`, `addStep`, `addProcedureStep`, `moveStep`, `removeStep` and `takeOutput`.
+  - `set` writes any path. The other operations know the shape of the document, and they refuse a bad input with a reason.
+- The function `applyOperation(doc, { op, ...input }, context, table)` gives `{ ok, doc, created }` or `{ ok: false, why }`. Each operation has this one result shape.
+- The function `applyOperations` applies a list in its order. The first refusal stops the list and names its index.
+- A host adds its own operations to the table. `@mark1russell7/workflow-github` gives `GITHUB_OPERATIONS`: the core table and `moveToEnv`.
+- The builder changes the document only through `applyOperation` and a load. A test fails on an import of an edit function in the builder. It also fails on a new place that sets the document, and on an operation that is not in the table.
+- `newGeneralWorkflow` moves to the core. The builder exports it again.
+- The procedures and the MCP tools of the operations come next, in the client repository. They wrap `applyOperation`, the check and the choices, not one tool for each edit function.
+
+**Alternatives.**
+
+- A list of the operations of the builder, with a test that each one names an export of the core. Rejected. A click that writes the document directly passes such a test, thus the list proves no parity.
+- One generated procedure for each edit function of the core. Rejected. An agent then sends the whole document and a path grammar to each tool, and the tool list grows with each function.
+- A named operation for each field of the form. Rejected for this step. `set` covers the fields, and a named operation comes when a program needs its check.
+
+**The case against.** One critic read the facts and the plan before the decision. These are the points, and the answer to each one.
+
+| Point of the critic | Answer |
+| --- | --- |
+| A test that each listed operation names an export proves nothing, because a click can call `setIn` directly. | Accepted. The builder imports no edit function, and a test pins each place that sets the document. |
+| A generic `setIn` is not a good tool for an agent. | Accepted in part. The table has named operations for the jobs, the steps, the needs and the outputs. `set` stays for the fields of the form. |
+| Some key functions do not wrap cleanly: the check takes a machine, and `scopeAt` gives sets. | Accepted. The client wrap reads each schema before it ships, and the tools take the table, the check and the choices only. |
+| A whole document in and out of each call costs tokens and loses concurrent changes. | Accepted. The host procedures edit a saved workflow by id and version. That part is in the host. |
+| The goal depends on the host of the builder. | Accepted. The roadmap names the host part, and this step ships in the core first. |
+| A new package of procedures needs a release of the core first. | Accepted. The wrap pins a released version of the core. |
+| The results of the edit functions have different shapes. | Accepted. Each operation gives one result shape. |
+| The tool list grows by one tool for each function. | Accepted. The tools are the table, the check and the choices. |
+| The list belongs in the core, not in the package of the builder. | Accepted. `OPERATIONS` is in the core, and the host table adds to it. |
+
+**SemVer.** `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: the table, `applyOperation`, `applyOperations` and `GITHUB_OPERATIONS` are new, and no export changes. Before 1.0.0, a new feature is a PATCH.
+
+## D257 (2026-12-07): document versions and proposals are a new entry `/versions`, generic over a change algebra
+
+**Context.** Hosts keep the versions of documents and the proposals of a helper against a version. A person keeps or drops each change of a proposal. One host had this core in its own code, for one document type. A drawing board, a page document and a workflow need the same core.
+
+**The decision.**
+
+- The new entry `/versions` holds the core. It knows a document only through a change algebra: `empty`, `diff`, `apply`, `read`, `changeText` and `problemText`. The function `isChange` is optional.
+- The type `ChangeAlgebra` is structural. A package gives its algebra as a plain object, with no import of coeval.
+- `apply` and `read` give a `Result` of `@mark1russell7/optional`, the home of results.
+- A version document holds the changes from the version before. `replayAt` applies the versions in any order, and the reader of the algebra reads the result.
+- A proposal holds changes against one base version, a note and one decision for each change: `open`, `kept` or `dropped`.
+- `decide` applies the kept changes to the head document, not to the base version. A decide that keeps no change makes no version.
+- `conflictOf` gives `CONFLICT` when the head version is not the version that the write read.
+- The checks give a JSON Pointer and the words of each bad field. A host names the field of its subject, for example `board`, so its stored documents do not change.
+- The entry has no I/O and no store. The host keeps the documents in its own collections, with its own ids.
+
+**Alternatives.**
+
+- An entry of the board package. Rejected. A page document then depends on the drawing boards.
+- A new package. Rejected. coeval owns the stored envelope of a document, and `version` is one of its store keys.
+- A core that holds whole documents, not changes. Rejected. A proposal needs the words of each change, and a version of changes is small.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH. Before 1.0.0, a new entry is a feature, and a feature is a PATCH.
+
+## D258 (2026-12-11): the builder has a simple view of the same document, and the host gives the runner and the tracer
+
+**Context.** A person who is new to workflows wants a short form: a list of blocks, not jobs, starts and a diagram. A block is a prompt to a model, a tool or a step. The person also wants to run the workflow and see the output of each block.
+
+**The decision.**
+
+- The builder has two views of one document: Simple and Full. The prop `view` sets the first view. The default is `full`.
+- The simple view shows the steps of one job as a column of blocks. Each block has its kind, a title and one main field.
+- A `+` between two blocks adds a block there. A prompt block is a call of a procedure with the input `prompt`.
+- The simple view changes the document only through the operations of D256. Thus a switch of the view loses no field.
+- The parts that only the full view shows stay as they are. A card counts them and opens the full view.
+- The host gives the port `run`. The builder sends the document, shows each run entry under its block, and can stop the run. With no port, Run is off, and a note tells why.
+- The host gives the port `tracer`, a subset of the OpenTelemetry tracer. Each edit command gives the span `workflow.builder.edit`, and each run gives the span `workflow.builder.run`. A refused edit or a failed run gets an error status.
+- The function `lostFields` compares two documents leaf by leaf. A test opens each sample and each starter in the two views, saves it and checks that no field is lost.
+
+**Alternatives.**
+
+- A second document model for the simple view. Rejected. Two models drift, and a switch of the view then loses fields.
+- A runner inside the builder. Rejected. The host owns the runner, its catalog and its keys.
+- A tracer of the builder. Rejected. The host owns the one context of its traces.
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH. The props are optional and keep the old behavior. Before 1.0.0, a new feature is a PATCH.
+
+## D259 (2026-12-12): the builder starts calm, has one bar for the open workflow, folds its empty parts, and has undo
+
+**Context.** A review of the builder at 1280 and 390 pixels found seven problems in the first use. A new workflow showed `1 problem` before an edit. The tray of blocks covered the form. Three rows showed the state of one document.
+
+Six empty fields and the run rules showed on an empty workflow. The card of the catalogs had a long warning and named an internal row. There was no undo and no mark for unsaved changes.
+
+**The decision.**
+
+- A new workflow with no step and no edit is calm. The bar shows "Add the first step", and the check counts problems after the first edit. An undo of each edit makes it calm again.
+- The tray of blocks shows only while a place is selected. A button Close and the key Escape close it.
+- One bar holds the open workflow: its name, the menu Open (new, samples and saved workflows), the starters and the paste of YAML. The bar also has the workspace, the check, the saved state, Save, Undo, Redo and Run.
+- The props `workspaces` and `onWorkspace` put a menu of the workspaces in the bar. The host owns the workspace and gives the new one with `update`.
+- A job shows its steps first, with one large button "Add a step". The needs, the condition, the run rules, the env and the outputs are in the fold "Job settings".
+- The inputs, the env and the outputs of the workflow are in the fold "Inputs and outputs". A fold opens at the start when it has a value or a problem.
+- The address of a catalog is in the fold "Settings" of the card of the catalogs. A procedure that changes data and names no workspace gets the mark "grants not checked". The mark shows in the picker and on each step that calls the procedure.
+- Undo and Redo use a new edit history in the entry `/versions` of coeval: `historyOf`, `recordEdit`, `undo`, `redo`, `markSaved` and `isDirty`. The history keeps 100 documents. The edits of one field in one second join into one step.
+- Each undo and each redo gives the span `workflow.builder.edit` with the operation `undo` or `redo`. An undo with no edit gets an error status.
+- With a store, a change after the last save or load shows "Unsaved changes", and the page warns before it goes.
+
+**Alternatives.**
+
+- An undo stack inside the builder. Rejected. Boards and page documents need the same history, and the entry `/versions` is the home of document versions.
+- An undo that inverts each operation. Rejected. A document is an immutable value, thus a stack of documents is simpler and exact. A limit of 100 documents keeps the memory small.
+- A check that hides only the problem "no step". Rejected. Before the first edit, no problem is the fault of the person.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new feature in the entry `/versions`. `@mark1russell7/workflow-github` gets PATCH: the new props are optional. Before 1.0.0, a new feature is a PATCH.
+
+## D260 (2026-12-14): the workflow package finds the callers of a workflow and the cycles of calls
+
+**Context.** A workflow calls another workflow as a procedure. A caller breaks when the called workflow changes the name of an output. A cycle of calls starts runs with no end. Row W53 asks a host to check the two cases when a person saves a workflow.
+
+**The decision.**
+
+- `workflowDependents(workflows, id, options)` gives the workflows that call one workflow, with the names of the outputs that each caller reads.
+- `workflowCallCycles(workflows, options)` gives the groups of workflows that call each other. The search is `stronglyConnectedComponents` of `@mark1russell7/collections`. A workflow that calls itself is a group.
+- A group gives one shortest cycle, the one through its first workflow. The path is `shortestPath` of the same package.
+- The two functions find a called workflow by the path of `procedureOfWorkflow`. The option `prefix` is the same in the three functions.
+- Only the field `do` of a step can run a call, thus only a call in that field counts. A call in an input of another call counts too.
+- A reference with no output name reads all the outputs. The caller then has `whole: true`, because no list of names is complete.
+- The first document with an id counts. Thus a host puts the edited document before the saved ones, and the cycle of its group starts at it.
+- The functions are plain, with no store. The host owns the set, the moment of the check and the message.
+
+**Alternatives.**
+
+- The search in each host. Rejected. The rules of the references and of the calls are in this package, and a copy drifts.
+- Each simple cycle of a group. Rejected. The count of the simple cycles can grow exponentially with the count of the workflows.
+- The field `workflow` of a catalog entry as the map from a call to a workflow. Rejected. A catalog holds only the workflows that a caller can call, and the set of documents gives each path with no catalog.
+- An error of `checkWorkflow`. Rejected. That check reads one document, and a cycle needs the set.
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: two new functions. Before 1.0.0, a new feature is a PATCH.
+
+## D261 (2026-12-14): a query over tables is the new entry `/query`, and the filter language is an input
+
+**Context.** A host had a query over tables as a JSON document, `query/1`, with its checks, a reference evaluator and two text forms. Other hosts need the same document. coeval is the home of declarative languages.
+
+**The decision.**
+
+- The new entry `/query` holds the document, its JSON Schema, the checks, the evaluator, the SQL form and the pipeline form. It has no I/O and no store.
+- The fields of the tables are an input. A field has a name and a type. A type that the entry does not know gives a field that is not a column.
+- The filter language is an input, the type `FilterLanguage`. The type is structural, thus the module `@procedures/client/query` fits it with no adapter.
+- `checkQuery` and `evaluateQuery` take the filter language. The text forms do not need it.
+- The evaluator is the reference. Another evaluator must give the same result, and the tests compare the printed SQL with SQLite.
+- Each evaluation makes one span with the tracer of the global provider of `@opentelemetry/api`. A span has an outcome and counts, with no name of a table or a column and no value.
+- The entry makes no metrics. A host measures the rate and the duration of its own procedure around the evaluation.
+
+**Alternatives.**
+
+- A dependency on `@procedures/client`. Rejected. That package depends on coeval, thus the two packages make a cycle.
+- A copy of the filter language here. Rejected. Two copies of one language drift.
+- The filter language moves to coeval, and `@procedures/client/query` gives it again from here. Not in this decision. It changes another package, and it is possible later with no change for a host that gives the language.
+- A tracer port, as the builder has (D258). Rejected for this entry. An evaluation with no port then has no span, and a host does not see the loss.
+- A new package. Rejected. The document is a declarative language with a format, checks and an evaluator, as the other languages of coeval.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH. Before 1.0.0, a new entry is a feature, and a feature is a PATCH.
+
+## D262 (2026-12-15): `compileSqlite` gives SQL text for SQLite with parameters and stored names
+
+**Context.** A store keeps the tables of `query/1` in SQLite. The text of `printSql` is for a person: it has the values and the names of the document. A store needs a text with parameters, and the names of its catalog.
+
+**The decision.**
+
+- `compileSqlite` checks a document and gives SQL text, the list of its parameters and the columns of the result.
+- The text has no value of the document. Each value is a parameter `?`. Thus no value can change the text.
+- The text has no name of the document. The caller gives a name map: the stored name of each table, of its column of ids and of each field. Later the catalog of the store gives that map.
+- Short names, computed columns and totals get new names (`t0`, `c0`, `s0`). Thus a name of a person does not go into the text.
+- Each part of the document is one layer of a `WITH` clause, in the order of the evaluator.
+- Each condition of a filter is 0 or 1, and not `NULL`. Thus `$not` and `$nor` keep the rules of the filter language.
+- The arithmetic is on `REAL` values. A result that is not a finite number is `NULL`, as in the evaluator.
+- The parts that differ by design have a list, and each part has a test. They are the order of ties, the collation of text and a sum with a fraction. A stored cell of a wrong type and the limits also differ.
+- A property test gives the same rows in SQLite and in the evaluator for generated documents over generated tables. It accepts each order of a tie.
+- Each compile makes one span, `coeval.query.compile`, with counts only.
+
+**Alternatives.**
+
+- A change of `printSql`. Rejected. Its text is for a person and must give back the document, with its names and values.
+- The names of the document in the text, with quotes. Rejected. A rename of a column then changes each stored query, and a person sees the stored layout.
+- A collation of SQLite that sorts by UTF-16 code units. Not in this decision. `node:sqlite` has no function that adds a collation. The difference stays in the list until a host has one.
+- An order of ties by the ids of the rows. Not in this decision. The evaluator keeps the order of the caller, and no SQL text gives that order for groups.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new functions in the entry `/query`. Before 1.0.0, a new feature is a PATCH.
+
+## D263 (2026-12-15): a query follows a `ref` column with a join on `_id`, and the field of the `ref` column names its table
+
+**Context.** A cell of the type `ref` has the id of a row of another table. A query must read the columns of that linked row. Before, the checks refused each join of a `ref` column with `_id`, because the two columns have different types. A `QueryField` did not tell the table of a `ref` field.
+
+**The decision.**
+
+- `QueryField` gets the optional field `table`: the id of the table whose rows a `ref` field links to.
+- A join through a `ref` column is a usual join with one pair: the `ref` column and the `_id` of the linked table. For example, `{ "left": "o.part", "right": "p._id" }`. The pair can also go from `_id` to the `ref` column. Then a row finds each row that links to it.
+- The checks have the join rule. A `ref` column joins only a `ref` column or an `_id` column, and the two columns name the rows of one table. A `ref` field with no `table` cannot join an `_id` column, and the problem tells the fix.
+- The evaluator needs no new step. A ref cell is a text, and it agrees with the id of the linked row. A ref to a row that does not exist has no match.
+- `linksOfQuery` gives each link of the tables of a query, with the columns of the linked table. `joinOfLink` gives the join that follows a link. A form offers the columns of each linked table with them.
+- A property test compares the evaluator with a nested loop over the rows. It has one link, two links and a link in the other direction, with inner and left joins. It also compares the SQL text in SQLite and the round trip of the two text forms.
+- `compileSqlite` (D262) needs no new step. Its join compares the stored ref with the stored id of the linked row. A property test gives the rows of the nested loop in SQLite, with stored names that are not names of the query.
+
+**Alternatives.**
+
+- A new form of a join, `{ "via": "o.part", "as": "p" }`. Rejected. The SQL form and the pipeline form then need a new syntax or a lossy round trip, and `printSql` needs the fields of the tables. A join on `_id` is already the usual form of SQL and of a `$lookup`.
+- A `ref` column agrees with each `_id` column. Rejected. A join to the wrong table then gives no row and no problem.
+- The link rules (a join table of a link from many to many, the end names of a link) in this entry. Not in this decision. A catalog of the tables of a store has them, and it gives the joins of this entry.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH. The new field `table` is optional, and the two functions are new. A document that the checks took before has the same result. Before 1.0.0, a feature is a PATCH.
+
+## D264 (2026-12-17): a stored query has ids, and a step along a link becomes the joins of `query/1`
+
+**Context.** A store saves the queries of its users. A document of `query/1` has the names of tables and columns, so each rename breaks the saved queries. Also, a person knows a link by its name, and not by its `ref` columns or its join table. D263 left the link rules to a catalog.
+
+**The decision.**
+
+- A query has two forms. The named form has the current names. The stored form has `"bound": true`, and the id of each table, column and link is in the place of its name.
+- `bindQuery` gives the stored form, and `nameQuery` gives the named form. Each one is the inverse of the other. The caller gives the catalog of its store: its tables, its columns and its links. The type of the catalog is structural.
+- The short names, the computed columns, the totals and the values stay as they are. They belong to the document, and not to the catalog.
+- A table with no `as` has its name as its short name. In the stored form, its id is the short name. A new name can be equal to another name of the query. Then `nameQuery` gives the table an `as`, for example `orders-2`.
+- An item of `joins` can be a step: `{ "of", "via", "as" }`. `via` is the name that the table of `of` gives to the link. The stored form has the id of the link, and the side `to` that the step goes to. A link from a table to the same table needs that side.
+- `pairs` gives a short name to the join table of a link from many to many. Then the query reads the data of the link.
+- `expandQuery` changes each step to plain joins. A link with a join table gives two joins, and each other link gives one. The evaluator, the text forms and `compileSqlite` read the result, and they do not change. It takes the two forms, so a stored query also runs on ids.
+- With no `pairs`, the result does not have the columns of the join table. With no `select`, `expandQuery` writes one that names each other column.
+- A left step along a link with a join table keeps each pair. A pair to a row that does not exist gives a row with no values for that table.
+- Each problem has its JSON Pointer in the document of the caller. Problems are a record that the catalog does not have, and a name that a query cannot write. More than 8 joins or 100 columns after the change are also a problem.
+- `bindProgram` and `nameProgram` change the columns that a formula reads. The program is data, and a literal does not change.
+- Each operation makes one span and one point of the histogram `coeval.query.names.duration`. A thrown error also makes a log record. No signal has a name, an id or a value. D261 gave the entry no metrics. These operations are in each read and write of a saved query. The histogram gives their rate and errors with no code of the host.
+
+**Alternatives.**
+
+- The evaluator follows a link. Rejected. Then each evaluator, each text form and the SQL compiler need the link rules.
+- A rename changes each stored query. Rejected. One rename then writes many documents, and a lost write breaks a query.
+- The stored form keeps the names next to the ids. Rejected. The names become old after a rename, and two sources of one fact can differ.
+- A new format name for the stored form. Rejected. The parts and their meaning are those of `query/1`. The field `bound` tells the two forms apart, and the checks of each form refuse the other one.
+- A text form of a step. Not in this decision. The text forms show the plain joins.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D265 (2026-12-19): a job output has a type, and a step takes a value of another workflow from a list
+
+**Context.** Row W30 asks for value edges between jobs and between workflows, picked from lists. A check makes sure that the source value exists and that its type fits. D255 gave the reverse pick of a value of another job. A declared job output had no type, thus the check could not compare it with the input that takes it. A person could pick a value of another workflow only after a manual add of the step that calls it.
+
+**The decision.**
+
+- `jobOutputs(doc, outputOf)` gives each declared output of each job with its source text and its type. The expression of the output gives the type. It is a step output of the catalog, an input, a literal, or an output of a needed job. A cycle of reads has no type.
+- `refChoices` and `outputChoices` give each output of another job with its type. The function `outputTypesOfCatalog` gives the output types of a catalog.
+- The check reads the type of an output through `needs` and `jobs`. The warning `ref-type` then covers a value edge between jobs. A read into an output for a field that its type does not have is the error `ref-needs-output-field` or `ref-job-output-field`.
+- `workflowValueChoices(doc, at, catalog, { self })` gives each output of each other workflow of the workspace. The catalog field `workflow` names a workflow. A choice reads an earlier call step, or it has the new call step `adds`.
+- `takeWorkflowValue` adds the call before the step of the position, or as the last step for the map `outputs` of a job. Then it writes the reference. The operation `takeWorkflowValue` of the table does the same.
+- The edited workflow (`self`) and the workflows of another workspace are not choices. A call of the first one is a cycle, and the host refuses a call of the second one.
+
+**Alternatives.**
+
+- A declared type in the map `outputs`. Rejected at this time. The source of the output gives the type, and a second fact can differ from it.
+- A new edit kind in `OutputEdit` for the call of a workflow. Rejected. A builder that reads each kind of edit then breaks. A separate choice type keeps `outputChoices` as it is.
+- The call step at the start of the job. Rejected. The step before the position keeps the call near its reader, and it reads the same earlier steps.
+
+**SemVer.** `@mark1russell7/workflow` gets MINOR. The two new errors can refuse a document that the check took before. Before 1.0.0, such a change is a MINOR.
+
+## D266 (2026-12-18): a step waits for a called workflow or only starts it, and the wait is in the record
+
+**Context.** Each workflow is a procedure (D238), so a step can call a workflow. The host then started the called run in its port `call`, and the caller waited in a promise of one process. The caller held its lease for the full wait. After a restart, the runner called the host again. A changed document of the called workflow then gave a second run. No step could start a workflow and go on.
+
+**The decision.**
+
+- A step has the field `mode`. `call` is the default: the step waits, and its value is the outputs of the called run. `start` does not wait, and the value is `{ run }`.
+- Only a step with one direct call of a workflow in `do` can have a mode. The fact `workflow` of a procedure tells the check which procedure is a workflow.
+- The runner has the optional port `workflow`. The host gives the document and its owner, and the runner makes the trigger and starts the run in the same store.
+- The new entry `child` names the called run, and it comes before the first entry of that run. A stop between the two entries is safe, because the named run did not start.
+- The idempotency key of the call is the id of the trigger. Each try and each resume thus gives the same run.
+- The caller releases its lease when each of its running jobs waits, as in D236. The release names the called runs in `children`. It has `due` only when a time limit ends the wait.
+- The end of a called run wakes a caller with the same `holder` id. A recovery also takes the caller of each run that it ended.
+- A recovery with another `holder` id waits one lease time after the end of the called run. Thus a live runner takes its caller first.
+- The fence of the record (`RecordConflict`) gives one end. Two runners can take one caller, and only one of them can append.
+- A called run that does not succeed fails the step. The time limit of the step ends the wait and does not stop the called run.
+- Each call gives a span, a point of a histogram and, for a failure, a log record. The span starts at the time of the call in the record, so it covers a restart.
+- A stop between the last transition of a run and its entry `end` lost the outputs of the run. A caller then read no outputs. The resume calculates them again from the record.
+- The type of a step in the mode `start` is `{ run }`, also for a job output that reads the step (D265). The pick of a value of another workflow does not read such a step. It adds a call.
+- The runner opens the span of a called run when it writes the first entry of that run. The span is below the step of the caller, and a restart keeps the trace (D274).
+
+**The test.** A test stops the runner after each append of three documents, then starts it with the same or another `holder` id. The caller must have one end with the right outputs. The test fails with no wake and no recovery of a caller, and it fails with a store that has no fence.
+
+**Alternatives.**
+
+- The host does the two modes in its port `call`. Rejected. The runner then does not know the called run, so the caller cannot release its lease.
+- A second runner entry that polls each called run. Rejected. The end of the called run is an event of the same store, and a timer for each wait holds a process.
+- The outputs of the called run in the record of the caller at the end of that run. Rejected. Two runs then write one record, and the fence protects one writer.
+- The mode as an input of the call. Rejected. The inputs belong to the called workflow, and an input with the same name can exist.
+- The end of a caller stops its called runs. Not in this decision.
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: a reader that knows each kind of entry must read the kind `child`, as in D254. `@mark1russell7/workflow` and `@mark1russell7/workflow-github` get PATCH: a new optional field and its checks.
+
+## D267 (2026-12-18): the builder asks before it replaces unsaved edits, a move to a workspace is not an edit, and the tray is in the flow of the form
+
+**Context.** A review of the builder after D259 found three faults. The menu Open, a starter and pasted YAML replaced unsaved edits with no question. A choice in the workspace menu was an edit, thus an empty workflow showed a count of problems. The tray stayed at the bottom of the screen and covered rows of the form during a scroll.
+
+**The decision.**
+
+- Each load goes through one function. With unsaved edits, the bar shows a question: keep the edits, or replace them. The focus starts on "Keep the edits", and Escape keeps them too.
+- The question also shows on a page with no store. The edits go there too, and a load removes the undo.
+- A save, an undo of each edit, or a move to another workspace ends the question.
+- A move to a workspace changes each document of the edit history with `mapHistory`, a new function of the entry `/versions`. It adds no step of undo. A clean document stays clean, and an edited document stays edited.
+- The tray is in the place of the selected value, in the normal flow of the form. A box in the flow covers no other row. The place exists in the two views, thus the simple view also shows the tray.
+- Each request to open a workflow and each answer gives the span `workflow.builder.replace`, with the source and the result.
+
+**Alternatives.**
+
+- The dialog `confirm` of the browser. Rejected. It stops the page, a frame can block it, and its buttons do not tell the result.
+- A load as a step of undo. Rejected. The undo then also changes the saved id, the mode and the starter, and the documents of two workflows mix in one history.
+- A tray in a column at the side. Rejected. A phone has one column, so the tray is then far from its value or over the form.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new function in the entry `/versions`. `@mark1russell7/workflow-github` gets PATCH: fixes, and a new span name. Before 1.0.0, a new feature is a PATCH.
+
+## D268 (2026-12-20): `query/1` gets distinct, set operations, right and full joins, and two quantile totals
+
+**Context.** `query/1` had inner and left joins, and the totals count, sum, min, max and mean. A query could not give each row one time, join two results as sets, or give a median.
+
+**The decision.**
+
+- A query has `distinct`, and `join.kind` also takes `right` and `full`.
+- A query has a list `sets`. Each item has an `op` and a `query`. The operations are `union`, `union-all`, `intersect` and `except`.
+- The operations apply from left to right, as in SQLite. `intersect` does not bind first.
+- A query of the list has no `sets`, `order` or `limit`. It gives the count and the types of columns of the first query.
+- With `distinct` or `sets`, `order` reads only a column of the result.
+- A total has the functions `median` and `percentile`. `percentile` has a `percent` from 0 to 100. The evaluator uses `quantile` of `@mark1russell7/rigor-statistics`.
+- `compileSqlite` calculates a quantile with window functions. The text then needs no percentile function of SQLite.
+- `printSql` writes `MEDIAN` and `PERCENTILE`. That text needs a SQLite with these functions.
+- The pipeline form has `$median`, `$percentile` and `$unionWith`. `$unionWith` is `union-all` only.
+- The pipeline form does not have `distinct`, right and full joins, and the other set operations. `printPipeline` then throws a `RangeError`.
+
+**Alternatives.**
+
+- A flag `all` next to the operation. Rejected. SQLite has no `INTERSECT ALL` and no `EXCEPT ALL`, so the flag has a meaning for one operation only.
+- A tree of set operations. Rejected. A list has the order of SQL text, and a nested query is a subquery.
+- The percentile functions of SQLite in `compileSqlite`. Rejected. Not each SQLite has them.
+- Stages with `$group` for `distinct` and for the set operations. Rejected. The parser then must read a long pattern of stages back.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new fields, values and types in the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D269 (2026-12-20): a query with steps along links has a Cypher text form
+
+**Context.** D264 gave a query steps along links, and no text form of a step. A person who knows graph databases writes such a query as a pattern.
+
+**The decision.**
+
+- The Cypher form is a small part of openCypher. `parseCypher` gives a `NamedQuery`, and `printCypher` gives its text. The parser knows no table.
+- `MATCH (p:plants)` is the first table. A node with its table as its name has no `as`. Only the first node needs a label.
+- `(p)-[:beds]->(b)` is a step, and `-[g:grows]->` gives the step `pairs`. `OPTIONAL MATCH` with one step is a left step.
+- The conditions have the meaning of SQL. The reader makes the nodes of the SQL grammar, and the meaning of the SQL form makes the filter.
+- openCypher has no `IS DISTINCT FROM` and no `IS NOT TRUE`. The printer writes `coalesce(<condition>, true)` and `NOT coalesce(<condition>, false)`, and the parser reads them back.
+- A `WHERE` after an `OPTIONAL MATCH` is a part of the optional pattern in openCypher. The form refuses it, and `WITH * WHERE` filters the rows.
+- The form refuses each other part with its place. Examples are a link from right to left, a count of steps, a map of properties and `SKIP`.
+- The form also refuses `UNION`, a write, arithmetic and functions. A pattern has 8 steps at most.
+- `checkCypher` checks the names against a catalog through `expandQuery`, and it checks the label of each step. A link or a column that does not exist gets the near names: one edit, or two for a name of more than four characters.
+- `checkCypher` makes one span `coeval.query.check_cypher` and one point of the histogram of the names, with counts only.
+
+**Alternatives.**
+
+- A parser of the full openCypher grammar. Rejected. `query/1` does not have most of its parts, and a refusal with a place is better than a silent change.
+- A new reader of conditions with its own filter rules. Rejected. The rules of a condition with no value then have two copies.
+- Labels on each node, checked by the parser. Rejected. The link gives the table of a step, and the parser knows no table. `checkCypher` checks a label.
+- `-[:name]-` with no direction as a step. Rejected. A link has one name for each side, and the arrow tells which side names it.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new functions and types in the entry `/query`, and a new value of `QueryNameOperation`. The problems of a link or a column that does not exist get more words. Before 1.0.0, a feature is a PATCH.
+
+## D270 (2026-12-21): a decide on an old base marks its result, and a host gives the head version
+
+**Context.** `decide` applied the kept changes to the head document, and it did not read the base version of the proposal (D257). A change by position can fit a newer document and change the wrong item. A change by id can put an old value back. In both cases, the result had no sign of it, and the person read the words of the changes against the old document.
+
+**The decision.**
+
+- `decide` takes the head as `{ version, doc }`, and the proposal gives its `base`. A host cannot leave the versions out.
+- The head version can be later than the base. The result then has the mark `rebased`: the base, the head, and the words of each change against the head document.
+- `rebaseOf` gives the same mark before a decide. A host shows it with an open proposal, so the person decides on words that are true for the head.
+- The write of the decide names the head version that the person read. `conflictOf` refuses it when the head moved again.
+- A base that is not a version from 1 to the head version gives the new problem `base`.
+- The contract of `changeText` is clear: the words read the target of the change from `before`.
+- The law VER.STALE holds for three algebras: changes by key, changes by position, and the change algebra of `@mark1russell7/board`. The board algebra needs no change.
+
+**Alternatives.**
+
+- An expected value in each change, so that an old change gives a conflict. Rejected. Each document type then changes its format, and the stored versions and proposals need a migration.
+- A refusal of each proposal on an old base. Rejected. Most proposals do not touch the part that moved, and the helper then makes each one again.
+- An optional head version. Rejected. A host that leaves it out keeps the silent merge.
+
+**Limits.** The mark tells that the head moved. It does not tell which change meets a later edit of the same part. The words of a change can also be the same against the two documents, for example `changed a box`.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. The second parameter of `decide` changes, the proposal needs `base`, and `DecideProblem` has a new kind. Before 1.0.0, a breaking change is a MINOR.
+
+## D271 (2026-12-21): a replay starts at the nearest checkpoint, and a checkpoint is a document that the host can make again
+
+**Context.** `replayAt` applied the diff of each version from the empty document (D257). Its time grew with the count of the versions. A document with thousands of versions paid that time at each read.
+
+**The decision.**
+
+- A checkpoint document holds the whole document at one version. Its id is `<subject>-c<version>`, and it has a subject, a version, a time and the field `doc`.
+- `replayAt` takes a list of checkpoints as an optional parameter. It starts from the latest checkpoint at or before the asked version, and it applies only the later versions.
+- A host makes a checkpoint after each `CHECKPOINT_EVERY` versions, which is 100. `isCheckpointVersion` tells the versions. A replay then applies at most 99 diffs.
+- `nearestCheckpoint` gives the start of a replay, so a host loads only the version documents after it.
+- The reader of the algebra reads the checkpoint, because it comes from a store. A bad document gives the new problem `checkpoint`.
+- `readCheckpoint` and `checkpointProblems` check the stored document, with a JSON Pointer to each bad field.
+- `checkpointDrift` replays the versions and gives the changes from the replay to the checkpoint. An empty list is a good checkpoint. A bad document gives the problem `checkpoint`.
+- The versions stay the source of truth. A host can remove each checkpoint and make it again.
+
+**The speed gate.** `bench/checkpoints.ts` compares the replay with checkpoints and the full replay, at 10, 1,000 and 100,000 versions. The limits of the ratio are 1.5, 0.4 and 0.1. The two arms are in one run on one machine, so the claim does not depend on the machine. The gate is a part of the bench job of `bench.yml`, through `paths.ts`.
+
+**Alternatives.**
+
+- The whole document in each version document. Rejected. A large document with small changes then fills the store (D257).
+- A cache of the last replay in the entry. Rejected. The entry has no state, and a new process starts with an empty cache.
+- A full replay in place of a bad checkpoint. Rejected. The fault then stays in the store with no sign of it.
+
+**Limits.** A replay trusts a checkpoint that reads as a good document. Only `checkpointDrift` finds a good document of the wrong version, so a host starts it on a schedule. `replayAt` also looks at each version of its list one time.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR, in the same release as D270. `ReplayProblem` has a new kind, and a reader that knows each kind must read it. The other parts are new or optional.
+
+## D273 (2026-12-21): the builder and the run view are catalog components, and each edit is an event
+
+**Context.** A host that draws a page from a catalog of components needs, for each visual part, a record of plain data and a mount function. The builder and the run graph had only `mountBuilder` and `mountRunGraph`. These functions take a store and a tracer, and they give no event for an edit. A page could not list them, check their input, or follow the edits of a person.
+
+**The decision.**
+
+- The entry `/catalog` of `@mark1russell7/workflow-github` has two records: `workflow.builder` and `workflow.run`. A record has the fields of version 1 of the catalog of splay. The entry `/catalog/records` has the records alone, so a host that lists them loads no React.
+- Each record accepts the shape `table`. The rows of the builder are one workflow document. The rows of the run view are the entries of one run record of `workflow-runner`.
+- The mount is `mount(element, { props, rows, emit, theme, telemetry, logger })`. It gives `{ update(rows, props), destroy() }`. The functions are `mountWorkflowBuilder` and `mountWorkflowRun`.
+- A step names its procedure from the prop `procedures`: a list of keys with a description. The mount makes a manifest from it, so the catalog of the builder is the list of the host. Without the prop, the catalog is empty.
+- The builder has the new props `doc` and `onEdit`. Each edit calls `onEdit` with `{ change, doc }`. The change is an operation of the table of operations with its input, or `undo`, `redo` or `load`. The mount gives it to `emit` as the event `edit`.
+- A document in `update` that equals the last edit changes nothing. A document that differs loads in the builder, and it gives no event.
+- Each render has one span and one point of two metrics, through the tracer and the meter that the host gives. A wrong row or prop gives a log record, and the view shows a message. A view that throws shows a message, and the page goes on.
+- The mount follows `color-scheme`, and the property `theme` sets it. The mount gives a default value to each color that the host leaves empty. Each view has a text of its data in a `details` element.
+- One contract test goes over all records. It checks `validate` of splay, each fit, each misfit and the export of the module. It checks the span, the metrics and the log record. It checks that `destroy` removes each node and listener. It also fails when a mount function of the entry `/builder` has no record.
+
+**Alternatives.**
+
+- A new view in plain DOM for each part. Rejected. It copies a builder of 2,700 lines, and the two copies change at different times.
+- The event as a patch of the document. Rejected. The operation is already the typed change, and a host can replay it with `applyOperation`.
+- The records in the main entry. Rejected. A host that lists the records then loads React and the style sheet.
+
+**Limits.** The record names the module `/shared/workflow-github/catalog.js`. A host with another address changes `module.href`. The text of the data is a list of lines for the builder, so it is not a second editor. A new document in `update` replaces the open workflow, with its undo history.
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: a new entry, and the new optional props `doc` and `onEdit`. The version is before 1.0.0, and nothing is removed.
+
+## D274 (2026-12-18): each workflow run has a span tree, and a resume continues the trace of the run
+
+**Context.** A run of `@mark1russell7/workflow-runner` had no spans. A person saw the record of one run, but not its time next to the calls of the host. A workflow that a step starts had no visible relation to its parent.
+
+**The decision.**
+
+- A run has one span, each job has a span below it, and each step has a span below its job. A pass of a repeated step has a span below the span of the step.
+- The names are `workflow.run <name>`, `workflow.job <id>` and `workflow.step <id>`. The attributes use the `cicd.*` names of the OpenTelemetry conventions where one exists, and `workflow.*` for the rest.
+- The runner uses the global tracer of `@opentelemetry/api` and registers nothing, as the entry `/query` does.
+- The runner passes each parent span by hand. The tree is thus right for jobs that run at the same time, also in a host with no context manager.
+- The body of a step runs with its span as the active span. The spans of a host call and a child run are thus below the step.
+- Each try that fails gives an event `exception` on the span of the step. Its text is the text after the port `redact`, with 1000 characters at most. The span is an error only when the step ends with an error.
+- The `start` entry has the optional field `traceparent`. A resume is a child of the first span of the run, and it has a link to the span of its caller. A record with no such field, or with a bad one, gives a child of the active span.
+- A step, a job or a run with a recorded end gives no span. A resume thus shows only the work that it does.
+
+**Limits.**
+
+- A process that stops does not export its open spans. After a resume, the first span of that run is then absent, and a viewer shows the resumed span with an unknown parent.
+- The baggage of the caller is not in the record, so a resume does not have it.
+- `runQueue` starts a run from its queue with no trace of the caller that added it.
+
+**Alternatives.**
+
+- A wrapper around the runner makes the spans from the record. Rejected. The spans of the host calls then have no parent at the time of the call.
+- A resume starts a new trace with a link to the old trace. Rejected. A run is one unit of work, and its caller waits for it. One trace shows the whole run.
+- A span for each try. Rejected. A step has one try in most runs, and the events give the number of each try that failed.
+- A span for each recorded step at a resume. Rejected. The work did not run two times.
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new spans, two new exports and one optional field of the `start` entry. Before 1.0.0, a feature is a PATCH.
+
+## D275 (2026-12-22): a stop unwinds each runner that waits, and a run frees its abort listener
+
+**Context.** K263, from a review. A test on main showed three faults:
+
+- A traced run and `all` drove the steps of their parts by hand. A stop ended the outer steps only. Thus the `finally` code of an inner runner did not run, and the frame of a handler stayed open after an abort.
+- Each run added a listener to its signal and kept it. A signal that serves many runs held each of them.
+- Each wait raced against one promise of the signal, and `all` raced all its items at each turn. A promise that settles late collected one reaction for each step of the run.
+
+**The decision.**
+
+- `tracedRun` and `all` end the steps that wait in a `finally`. Thus a stop goes from the outer runner to each inner runner, and the `finally` code runs from the inside to the outside (RUN.UNWIND).
+- A wait in `finally` code gets no answer, because the run has ended. The stop goes on to the next runner. After 100 such waits the steps stop.
+- A run has one listener on its signal. The listener settles the current wait, and the run removes it at its end (RUN.LISTENER). `StopSignal` has the optional function `removeEventListener`.
+- `all` gives each wait one reaction, which puts the item in a queue (RUN.ALL-QUEUE). Each item that goes on takes one wait of the steps of `all`, also when its own wait settled before.
+- `reference` has the same rules in its own code, and `agreeRun` compares the two.
+
+**Why.** One wait for each item that goes on keeps the order of a replay. The first version took two settled items with one wait. An `all` around it then counted fewer waits in the run than in its replay, and the tests of RUN.REPLAY-ORDER and RUN.AGREES failed.
+
+**Alternatives.**
+
+- A run waits for the `finally` code after an abort. Rejected. A host that aborts wants an end, and an effect that does not settle then holds the run.
+- A `FinalizationRegistry` for the listeners. Rejected. The end of a run is known, and the registry gives no time.
+- `removeEventListener` as a needed function. Rejected. It breaks a host with its own small signal.
+
+**Limits.** An effect in `finally` code reaches the host, but its answer is lost. A signal without `removeEventListener` keeps one listener for each run, as before.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. The `finally` code of a runner runs after an abort, and it did not run in these cases before. Before 1.0.0, a change of behaviour raises MINOR.
+
+## D276 (2026-12-22): the work of a closure goes in the count of the evaluation that runs
+
+**Context.** D134 gives one count of work to each evaluation. A closure of `fn` kept the runtime of the evaluation that made it, and it added its work there. A context can carry a closure from evaluation 1 into evaluation 2. There, `map` applied it. Evaluation 1 had its end before, thus each application was an entry from the host, and it started a new count (WORK.AFTER). Evaluation 2 had no limit for that work.
+
+**The decision.** One record of the module, `RUNNING`, holds the machine of the evaluation that runs and its count (WORK.CALLER). A root evaluation that can add work, each step of a run and each step of the stepper put their count there. At the end, they put back the count around them. A counted point adds to that record, and its limit is `maxWork` of the machine that runs. A call when no evaluation runs is an entry from the host. It starts a new count after the end of the evaluation, as before (WORK.AFTER). Between two steps of a run, it adds to the count of the run.
+
+**Why.** The limit protects the caller: the host that starts evaluation 2 sets the limit of evaluation 2. JavaScript runs one evaluation at a time between two waits, thus one record is sufficient. The record replaces the count of the applications that run, because "no evaluation runs" is the same question.
+
+A plan of references, literals and choices has nothing to count, thus it does not write the record (WORK.QUIET). The first version wrote it for each plan. The speed gate then read a reference 1 to 5 percent slower, and a path from a fixed name 18 to 21 percent slower. A plan that can add work has its own class, thus each other plan keeps its code and its size. The mark is internal, thus an evaluator of a user always opens a count.
+
+The `evaluate` of that class has the lines of its parent, and it opens the count only around the code of the plan. The first form called `super.evaluate` inside the `try`. V8 then compiled the preparation of the context as its own function. In paired local runs, a formula with a fixed name and a free name was 4 to 8 percent slower than before the count. With this form it is 0 to 3 percent slower.
+
+**Alternatives.** An argument with the caller for each closure changes the signature that an operation of the host sees. A record that holds the runtime makes the runtime escape from the code of a plan, and D134 measured the cost of such an escape. Thus the record holds the machine and a number.
+
+**Limits.** The clock of FORMULA.CALL-DEPTH stays with the evaluation that made the closure. An operation of the host that applies a closure after a wait is an entry from the host. A host thing that applies a closure at a read of a quiet plan is also an entry from the host. The limit of the reader does not hold for it.
+
+**SemVer.** MINOR before 1.0.0: an evaluation that applies a closure of another evaluation can give `#WORK!`.
+
+## D277 (2026-12-22): a compilation that throws fails at the place of its part
+
+**Context.** PLAN.FAIL-LATE tells that a document that does not compile fails when it evaluates. The kernel did this only for a compiler of the machine that throws. A throw at another point, for example an overflow of the stack of the host, failed the whole plan at the root. An untaken `else` then failed its `if`. Such a plan had no node in the trace, thus `evaluate` and `run` threw an internal error.
+
+Two walks also used the stack of the host with no limit. One is the split of a deep shape. The other is the search of a document in the data of a step `tree.at`. A trace made the JSON of `self` at each node and kept 40 characters of it.
+
+**The decision.**
+
+- The compilation of each part catches a throw, and it makes a document that fails at the place of that part (PLAN.FAIL-PART). The root has the same rule, and such a document has a node in a trace.
+- The split of a deep shape keeps its own stack in the kernel and in the stepper (SHAPE.DEEP-STACK). A list or a record that holds itself gives `#VALUE!` with its place.
+- The search of a document in the data of a step keeps its own stack, and it visits each list and each record one time.
+- A trace keeps the text of each object `self` (TRACE.SELF).
+
+**Why.** The catch is around the compilation of a part and not in the function that compiles, thus the function uses no more stack.
+
+**Alternatives.** The limit `maxDepth` for the levels of the data. Rejected. That limit counts documents, and data of more levels is correct in a deep shape at this time.
+
+**Limits.** An overflow has no fixed place: it depends on the stack that the host has left. The document fails at the first part that has no space.
+
+**SemVer.** PATCH: a document that failed with the wrong place, or that threw, gives its correct result. A deep value that holds itself gives `#VALUE!` and not `#DEPTH!`.
+
+## D278 (2026-12-22): `prepare` takes linear time for a wide function
+
+**Context.** STATIC.LINEAR holds for the walks. `prepare` of a function broke it: the test of the distinct parameters compared each parameter with each earlier one. A function with 8000 parameters took 0.5 seconds. The test also went before the test of the item shape, thus it compared values that are not names. The operators, the `let` and the lists were already linear, but no test held it.
+
+**The decision.**
+
+- The shape of each item comes first, then the test of the equal items (SHAPE.DISTINCT). The plan, the reference and the stepper have the same order.
+- A set holds each item that `Object.is` compares, for example a text. A list or a record in such a list goes through the earlier lists and records with `docEquals`.
+- PLAN.WIDE states the rule for a function, an operator, a `let` and a list. A test counts the reads of the wide part at two widths. A second test prepares and checks 40,000 parts.
+- The ladder of the bench gets four walks (D204). Three walks prepare a wide document. One walk checks a panel with many children.
+
+**Why.** Each kind with `distinct` in this repository has names in the list. A set makes their test linear, and the equality does not change.
+
+**Alternatives.** A set of the canonical JSON of each item. Rejected. It makes a text for each item, and a host value has no JSON.
+
+**Limits.**
+
+- A list with `distinct` that holds many lists or records takes the square of their count.
+- The rungs of the ladder have at most 2000 terms, 500 bindings, 500 children and 16,000 parameters. A parameter costs little, thus the constant part of `prepare` lowers the slope of a short function below 1. D204 tells that a scan for the previous sibling shows only above approximately 30,000 children, thus the test with 40,000 parts holds that width.
+
+**SemVer.** PATCH: the time is shorter. A list with an equal item and an item of a wrong shape gives the reason of the shape.
+
+## D279 (2026-12-22): `print` and `parse` agree on a normal form
+
+**Context.** SYNTAX.ROUNDTRIP told that `parse(print(doc))` gives `doc` again. A review found documents that break it.
+
+- A record construct in a field of data printed as `f({a: 1})`. The parser reads those braces as a record of data (D177).
+- The kind with the one key `ext.number` printed as `NaN`, because the printer compared the keys with dots between them.
+- An index step with a literal key in `lit` printed as a step of the reference.
+- `{ type: "lit", value: 1 }` and `{ type: ["list"], value: [] }` have a text, but the parser gives the bare literal and the type as a text.
+
+The first three are faults of the printer. The last one is a fault of the law: two documents have one text, and the parser can give only one of them.
+
+**The decision.**
+
+- A document in a field of data gets parentheses when its text starts with a bracket or a brace (SYNTAX.DATA-FIELD).
+- The printer compares the path of a type, and it reads a `lit` in a step as its literal.
+- The kit exports `normalForm` (SYNTAX.NORMAL-FORM). It gives the document that the parser gives for the text. SYNTAX.ROUNDTRIP holds on that form.
+- `checkSyntax` writes a list, a record and a record construct in each field of data. A fault has the name `form`. The generated profiles found a case of it: a later form of the same name and kind that has no `data`.
+
+**Why.** A host that saves the text of an edit compares the document of the text with its own document. It needs the form for that. The profile tells which kind is the `let`, because the names of a `let` can be `type` and `value`.
+
+**Alternatives.**
+
+- No text for a document that is not in its normal form. Rejected. A document with `lit` around a number has a correct text, and hosts write such documents.
+- A parser that keeps the difference, for example with a text for `lit`. Rejected. The two documents have the same meaning.
+
+**Limits.** The function does not know the contracts of a machine. It reads data that looks like a `lit` as a `lit`, also in a kind whose value is data. Thus the form is for a comparison and not for an evaluation.
+
+**SemVer.** PATCH before 1.0: a new export, and texts that did not come back are correct.
+
+## D343 (2026-12-22): the ladder gate prints its margin, and a walk that passes by chance fails the plain ladder
+
+**Context.** The weekly job `ladder-plain` blocked on 2026-12-01 with no change of the code. The time interval of `typeCheck of steps` ended at 1.201, and the bound is 1.2. Two more runs of the same morning ended at 1.207 and 1.195. Thus one commit passed and blocked. D215 removed the cause one day later: the interval reads the median slope, and the young generation has a fixed size. But no line of the gate told that a walk was near its edge. The next walk near an edge then also shows only at a random block.
+
+**Decision.**
+
+- The mode `merge` prints the margin of each walk, in spreads of its runs. The margin is the distance of the pooled interval to the nearest edge of the verdict. The spread is the standard deviation of the medians of the counted runs.
+- The time verdict has three edges: the top and the bottom of the band of D205, and the bound 1.2. The memory verdict has only its bound.
+- With `LADDER_BLOCK=1`, a walk that passes with a margin under 1 spread gives the exit code 4. The linear row of `ladder-plain` expects the exit code 0, so that job fails before a block by chance.
+- A block keeps the exit code 3. One counted run has no spread, thus the rows of `ladder-flip` do not read the margin.
+
+**Why.** A pass near an edge is not a stable read. The spread of the runs tells how far the next pool can move, so the distance in spreads has the same meaning for each walk.
+
+**Alternatives.**
+
+- More rounds for one walk. The rounds of one runner share that runner, so more rounds do not make the difference between runners smaller. The margin shows if a walk needs a change.
+- A margin only to the bound 1.2. The time verdict also blocks when the low end leaves the band. A walk near that edge has the same fault.
+- A warning with no exit code. Nobody reads the summary of a green weekly job.
+
+**Limits.** Five runs give a rough spread. A pool of runs that are near each other by chance reads a margin that is too large. The pull request job `ladder-verdict` prints the margin, and it does not fail on it.
+
+## D344 (2026-12-22): a closure with a step document keeps each root when its data can lead to another root
+
+**Context.** A closure adds a kept read of each static read of its body (READS.CLOSURE). A step document can walk outside the keys of its path, so such a read kept its whole root. But a reference in the data of that root can read another root. The list had no read of the other root. Thus `verifyReads` kept an old closure after a change of the other root.
+
+**Decision.** The kernel walks the data of the root one time, when it adds the kept read. The closure keeps only the root when no value can lead to another root. In each other case it keeps each whole root, as an exact path through a reference does (READS.CLOSURE-WALK).
+
+- A reference to the same root with keys only stays in the root, thus it does not count.
+- The walk runs no code of a host. A host thing, a getter and a document whose kind has a `deref` count as a reference.
+- The walk reads at most 1000 values. A larger root counts as a root with a reference.
+
+**Why.** A cache must not give an old result. An extra kept root only costs a new evaluation.
+
+**Alternatives.**
+
+- Each closure with a step document keeps each root. It is simpler, but a change of the event then discards a closure that reads only names.
+- The closure keeps only the roots that the references name. A reference can lead to a second reference in another root, so the walk then follows each of them. The case is rare.
+
+**Limits.** The path of an exact kept read still ends at a host thing (READS.CLOSURE). A host thing that gives a reference to another root must be a new thing when that root changes.
+
+**SemVer.** PATCH: a cache discards a closure that it kept in error. No export changes.
+
+## D345 (2026-12-22): a closed part that a document holds at many places compiles two times at most
+
+**Context.** A host can build a document that holds one object at two places. A chain of n levels, where each level holds the level under it two times, has n objects and 2^n ways. `prepare` compiled each way. `decodeValue` compiled and evaluated each way, thus a small document stopped the host.
+
+**Decision.**
+
+- A compilation keeps each object with parts that it read. At the second place, the object compiles again, and the compiler then watches if its code depends on its place. If not, each later place gets the same code (PLAN.SHARED-PART).
+- Code does not depend on its place when the part is closed and pure, and its fold gave a value with no error. An evaluator that reads the field `place` of its input depends on it. The rules of PLAN.FOLD give the first two conditions.
+- The watch also reads each region of the plan. An error in the code of a region tells the watch that the part keeps one compilation for each place.
+- The compiler keeps the height of the part, thus the limit of the depth gives the same answer at each place.
+- Each other compilation of an object at one more place counts one point. Past the limit, the plan fails with `#WORK!` (PLAN.SHARED-WORK). An object without parts counts nothing.
+- The limit is the larger one of `maxWork` and `WORK_LIMIT`. A host sets a small `maxWork` for the closures of an evaluation, and a usual document must compile there.
+- `decodeValue` is a reader with no evaluation (D308). It keeps the value of each object that it read in the call. Thus a shared object decodes one time, also when its value is not plain data, for example a date (EXT.SHARED).
+
+**Why.** An error, a trace and the address of an effect hold a place. Shared code gives the place of its first way. The watch at the second place finds each such case, and a document without shared objects pays only for the map.
+
+**Alternatives.**
+
+- The code of the first place for each later place. The first compilation then needs the watch for each document, also without a shared object.
+- One code for each object, and a new place for its errors. An evaluator can put its place in a value, thus this does not find each case.
+- Only the count of work. A document that shares a large literal then fails, and its value is small.
+
+**Limits.** A part with a free name compiles one time for each place, and its evaluation also reads each way. The count stops the compilation. The reference interpreter and the stepper read each way to a shared part.
+
+**SemVer.** MINOR: a document with more than 200000 repeated open parts gives `#WORK!`. Before 1.0.0 a change of a result raises MINOR.
+
+## D346 (2026-12-22): a domain can have a content id, and two copies with one id merge
+
+**Context.** Two languages with a domain of one name merge only when the functions of the domain are the same objects (D80). A package manager can install two copies of one module. Each copy makes its own functions, thus the two languages did not merge.
+
+**Decision.**
+
+- A domain gets the optional field `id`, the content id of its definition. Two domains with one id are the same domain, when their parents, steps and covers are equal.
+- One name with two ids is a conflict, and its reason names both ids. This is true also for the same functions.
+- When one of the two domains has no id, the functions decide, as in D80.
+- `extendDomain` keeps the id. An extension changes only the parents, the steps and the covers, thus the merge still compares these fields.
+- The kernel compares the text of the id. It does not read a format and does not make a hash.
+
+**Why.** A function has no content that the kernel can compare. The module that defines the domain knows its source, thus it can name it.
+
+**Alternatives.**
+
+- The kernel hashes the text of each function. A build step can change the text, and a closure hides its state.
+- The kernel fixes the format of the id. A generator of types then depends on the kernel for its format, and the merge needs only the equality.
+
+**Limits.** The id is a claim of the module, as `values` and `covers` are. A wrong id merges two different domains. The merge keeps the functions of the first part. A test with `instanceof` then refuses the members that the class of the other copy makes.
+
+**SemVer.** PATCH: a new optional field. A domain without an id merges as before.
+
+## D347 (2026-12-22): the builder offers the values that are not in scope, by their source, and the diagram shows the outputs
+
+**Context.** The core gives the values of the other jobs (D255) and of the other workflows (D265), with the edits that bring each one into scope. The builder offered only the values in scope. A person added the need, the output and the call by hand. The diagram showed the needs and no value, and the picker offered the open workflow, which makes a cycle.
+
+**The decision.**
+
+- The tray has the group "From another job or workflow". It has one fold for each source: a job, or a workflow of the workspace. A person opens the source, then picks the value.
+- Each pick shows its edits before the click, for example "release waits for build". The click is one operation of the table, `takeOutput` or `takeWorkflowValue`. Thus one undo takes all of its edits back, and the span of the edit names the operation.
+- A value in scope with no edit stays in the groups of the tray. It is not a second time in the new group.
+- A new call step goes before the step of the value. The tray then follows the value to its new place.
+- A GitHub workflow offers the outputs of the other jobs only at the keys that give the context `needs` or `jobs`. It offers no workflow of the workspace, because GitHub cannot call one.
+- `callableEntries(doc, catalog, { self })` is the one rule for the procedures that a document can call. It leaves out the open workflow and the workflows of another workspace. The picker of a step and `workflowValueChoices` both use it.
+- The picker of a step shows the workflows of the workspace as its first group.
+- `jobDiagram` takes the catalog as an option. Then each output is a pill between its job and its readers, and each move of a value is a dashed route. The button "Values" hides them. The board export keeps only the jobs and the needs.
+
+**Alternatives.**
+
+- All values in one flat list. Rejected. A catalog with 50 workflows gives some hundreds of chips, and the source is the first question of a person.
+- A dialog that asks before the edits. Rejected. The edits are visible before the click, and one undo removes them.
+- The data edges between steps in the diagram. Rejected. The diagram has one box for each job, and the steps are in the form below it.
+
+**The limits.** The id of the open workflow comes from the store. A workflow that a host gives in the property `doc` has no id before its first save, thus the pickers then offer it too. The host refuses the cycle at the save (D255).
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the new function `callableEntries`. `@mark1russell7/workflow-github` gets PATCH: the new function `githubOutputChoicesAt` and the new parts of the builder.
+
+## D348 (2026-12-22): a fixed point belongs to one evaluation, and it has the largest limit of its members
+
+**Context.** K287, from a review. The open fixed point and the chain of demands were state of the module. A host operation can start an evaluation while a circular attribute evaluates. The circular attributes of that evaluation then joined the fixed point around it. Thus the host operation got the value of the first round, not the value of its own fixed point. Also, only the limit of the leader counted. Two circular attributes with the limits 2 and 50 gave a value or `#CYCLE!`, by the order of the fields.
+
+**The decision.**
+
+- Each evaluation has its own fixed point. The plan finds the evaluation by the runtime of its root, thus a tree and its equations share it. The reference keeps it next to the count of the work.
+- Each demand in the list of open demands has its evaluation. A chain, a `#CYCLE!` reason and a mark of an approximation use only the demands of one evaluation.
+- A node belongs to the evaluation of its tree. A nested evaluation can read an attribute of the open tree around it. That demand joins the fixed point of that tree, thus no memo keeps an approximation as a final value.
+- A new tree in the fixed point of another evaluation does not use the cells of a host. Its values can come from an approximation, and a cell keeps only final values (TREE.CIRCULAR-CELL).
+- The limit of a fixed point is the largest limit of the circular attributes that its rounds reached. An attribute that joins can raise it.
+
+**Why the largest limit.** Each limit says that so many rounds are normal for that attribute. The smallest limit gives `#CYCLE!` for a cycle that one of its attributes permits. The largest limit also has an end, because each limit is a number.
+
+**Alternatives.**
+
+- A count of rounds that does not depend on the leader. A round then reads only the values of the round before. Rejected. A cycle of 150 attributes then needs 150 rounds, not two or three.
+- One fixed point for each strongly connected part of the demands. Not in this change. It needs the algorithm of Tarjan at each demand of an open fixed point. TREE.CIRCULAR-ORDER states what stays open.
+- A table from each runtime to its state. Rejected. The open demands already hold the state, thus an evaluation without a nested one pays nothing for a table.
+
+**The limits.** The order of the fields can still decide when the limit is near the count of the rounds. An attribute that only reads a cycle also gives its limit to the fixed point.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: two corrections, and no change of the API.
+
+## D349 (2026-12-22): the order of the fields changes no depth, and a long chain of demands gives its value
+
+**Context.** K288, from a review. Two results depended on the order of the fields of a tree. First, the generation of a node came from the first demand that reached it. A forward through 70 nodes of the document gave a value in one order and `#DEPTH!` in the other order. Second, a chain of demands nests on the stack of the host. A field at the start of a list fills the memo one box at a time. A field that reads the last of 2000 boxes first needs the whole chain at one time, and the stack ends.
+
+**The decision.**
+
+- A node gets its generation when an equation makes it: the generation of the node of that equation, plus 1. A node of the document has the generation of its parent. No demand changes it. The plan and the reference use the same rule.
+- After an overflow of the stack, the plan evaluates the root of the tree a second time, with a walk of the demands ahead. At most 64 demands nest. The demand at the limit is a cut: the walk puts it in its own list and demands it with an empty chain. Then the walk demands the start again, and the memo has the value.
+- No memo keeps a result that read a cut.
+- A demand that waits for itself is a cycle, and the walk stops. It also stops after 100 cuts at one attribute, because an equation can make a new node in each evaluation. The tree then keeps the first `#DEPTH!`.
+- The count of the overflows stays after a good second time. A schedule can keep a `#DEPTH!` from the first time, and it corrects that value only when it sees the overflow (SCHED.DEEP-CYCLE).
+- A tree with the cells of a host does not evaluate again, because the host sees each computation. A tree that caused an effect does not evaluate again, because the effect then occurs two times.
+
+**Why a second time.** The first time has the speed of before for each tree that fits the stack. Only a tree that had an error pays for the walk.
+
+**Alternatives.**
+
+- The walk for each tree. Rejected. Each demand then pays for a counter and a function, and almost no tree needs them.
+- A larger stack. Rejected. A library does not control the stack of its host, and each size has a longer chain.
+- An evaluator without recursion for each kind. The stepper has that form for documents. A tree calls the evaluators of a host, and they call `resolve` as a function.
+
+**The limits.** An attribute of a long chain can evaluate two or more times, and the count of the work shows it. A chain through the open fixed point of a circular attribute does not use the walk. The reference has no walk, and `agree` permits that difference (VALUE.DEPTH).
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a correction of results that were errors, and no change of the API.
+
+## D350 (2026-12-22): a signature can have type variables, and the check solves them from the arguments
+
+**Context.** K30, from the research R5 P9. A signature had only fixed types. Thus the signature of `map` had `unknown` for the items, and the parameter of its function argument had no type. A wrong use of an item in that function gave no issue.
+
+**The decision.**
+
+- `Signature.vars` names the variables. A text of that list in `params`, `rest` or `to` is the variable. A signature without `vars` does not change.
+- The check types the function arguments last. A type rule tells it with the new field `waits`. The index of an argument does not change its place in the issues.
+- Each value that an argument gives adds its type to the variable, and the solution is the join. Without such a value, the solution is the type that the functions take, when there is one type. Each other variable is `unknown`.
+- A function argument gets the solution for its parameters only when no later type can change it. The function of `reduce` gives the variable that it also takes. Thus its first parameter is `unknown`, and its second parameter has the type of the items.
+- After the solution, each argument must fit the signature without variables. This test makes the check sound, not the search for the solution.
+- `conforms` tests an operation with `number`, `text` and `bool` for the variables. An operation that keeps its signature keeps it for each type.
+- `checkWorld` reports a variable with the name of a base type of the kernel, because it hides that type.
+
+**Why unknown for the first parameter of `reduce`.** The type of the start value is a guess. A start of `null` with a function that gives a number is a correct document. The guess `null` gives an issue there, and a document has no text to correct the guess. An `unknown` finds fewer problems, and it gives no false issue.
+
+**Alternatives.**
+
+- Unification with constraints for a full document. Rejected. The types have unions and subtypes, and the check then needs more than one pass (STATIC.LINEAR).
+- A new term for a variable, for example `{ var: "A" }`. Rejected. Each reader of a type then needs a rule for it. With `vars`, only the signature knows its variables.
+- A second pass over the function of `reduce` with the join. Rejected for the same reason as the first alternative.
+
+**The limits.** The type that the position of the call needs does not give a variable a type. A type rule with `first` does not use `waits`. A union with more than one member that holds a variable gives `unknown`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional fields before 1.0.0.
+
+## D333 (2026-12-22): the static kit builds a changed document one time, from the leaves
+
+**Context.** `mapRefs` and `mapDocs` applied each change from the root of the document. Thus many changes in one list made many copies of the list, and a deep change overflowed the stack. `mapRefs` also applied a change inside a reference that already had a new document, by a path of the old document.
+
+**The decision.**
+
+- The walk collects the changes. One function then builds the new document with two loops, and each list and record on the way gets one copy.
+- `mapRefs` does not go into the steps of a reference that got a change, as `mapDocs` does with `{ to }`.
+- `check` finds the JSON path inside a value with one function. A bare path has no field `value`, thus its path goes directly to the step.
+
+**Alternatives.**
+
+- The changes from the parts to the root. Rejected. The function `change` then runs for a reference that the new document of its parent removes.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: it corrects faults and adds no export.
+
+## D334 (2026-12-22): a host reads types with the readers of the kit, and samples and schemas read exactly
+
+**Context.** A type rule of a host had no function to read a type, and the rules of the kit used four internal functions. `typeFromSamples` looked at each record one time for each key, and a sample with a shared object doubled its work at each level. The type of a schema with `const: 0` refused `-0`, but the schema accepts it.
+
+**The decision.**
+
+- The package exports `isUnknown`, `itemOf`, `fieldTypeOf` and `fnOf`. The domains are an optional parameter.
+- `typeFromSamples` groups the values by their key in one pass. A list or a record that a group holds two times has one reading.
+- A memo keeps the type of each group that the reading reaches again. After 100000 repeated readings, a part reads as `unknown`. JSON samples repeat nothing, thus the limit does not stop them.
+- A 0 in `const` or `enum` gives 0 and `-0`, at each depth. A value with more than 6 zeros reads as the type of its parts, with an issue.
+
+**Alternatives.**
+
+- The readers on `TypeInput`. Rejected. A walker rule and a test of a language also read types, and they have no such input.
+- A limit on all values of the samples. Rejected. It refuses a large list of plain events, which takes linear time.
+- Only a sentence in TYPE.SCHEMA for the zeros. Rejected. The type then refuses a value that the schema accepts.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: four new exports, and before 1.0.0 a feature is a PATCH.
+
+## D335 (2026-12-22): the parser keeps the precedence, the depth and the spans of a text
+
+**Context.** A flat chain compared only the kind of two operators. Thus with `&&` over `+` over `and`, the text `a && b and c + d` read as one chain, and `+` lost its term. The limit `maxDepth` counted the calls of the parser. Thus `1 - 1 - ...` with 1001 terms had one level in the parser, and `check` gave `#DEPTH!`. Some spans went past the end of the text, or had the length of another token.
+
+**The decision.**
+
+- A flat chain goes on only with an operator of the same kind and the same precedence.
+- `maxDepth` of a profile counts the depth of the document, plus one level for each pair of parentheses. Each infix, postfix, index, filter or call step around a term counts one level.
+- One method makes each span. It measures the token at the offset of the issue, keeps the span inside the text, and keeps both halves of a surrogate pair.
+- `checkSyntax` reads a text for each second symbol of a kind, because `print` does not write that symbol.
+
+**Alternatives.**
+
+- A second field for the limit of a chain. Rejected. A host then sets two limits for one property of the document.
+- A higher default limit. Rejected. The parser and the later passes use the stack of the host, and a host that has long chains sets `maxDepth`.
+- The higher precedence for both symbols of a kind. Rejected. The profile states two precedences, and a host reads them.
+
+**Limits.** A text with more than 255 steps of one left chain gave a document before. The default limit gives an issue. A host with such texts sets `maxDepth` up to the limit of its machine. The offsets and the messages of the generated bad texts did not change, only some lengths.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: the default limit refuses a text that it read before.
+
+## D336 (2026-12-22): `agree` tells which tiers it compared
+
+**Context.** `agree` permits one difference: a tier that overflows the stack of the host. It stopped at that tier and left the calls of the host observer in place. Thus the next tier disagreed for no reason. A result with `ok: true` did not tell that a tier was waived or skipped. One pattern in the tests waived each `#DEPTH!`, because it had `d+` in the place of `\d+`. Approximately 70 tests of an error examined only `ok: false`.
+
+**The decision.**
+
+- The ok result of `agree` has the lists `compared`, `waived` and `skipped`. The option `complete` makes a waived or a skipped tier a disagreement.
+- `agree` reads the observer after each tier, also after a waived tier.
+- The generated comparisons count the documents that they compared, and a floor holds the number.
+- Each static finding is compared by its code and its place.
+- One test reads each test file of the repository, and it refuses an assertion that examines only `ok: false`.
+
+**Alternatives.**
+
+- `complete` as the default. Rejected. A deep document on a small stack is a permitted difference, and a caller with such documents then gets a failure.
+- A rule of the linter. Rejected for one test, because the rule needs the lines that follow an assertion, and the linter has no local rules here.
+- A helper function for the assertions. Rejected. `toMatchObject` with the error is as short, and it shows the code, the place and the reason in the test.
+
+## D337 (2026-12-22): One seed and one scale for all property suites
+
+**Context.** The night job drew new documents only for `agree.test.ts`. Each other property suite had fixed seeds, or a variable of its own that no workflow set. Thus these suites examined the same documents each night.
+
+**The decision.**
+
+- Two variables control all property suites: `COEVAL_SEED` and `COEVAL_SCALE`. The test support has `seedAt` for the seed of a document and `scaled` for the count.
+- The defaults keep the documents of each suite, thus the digests and the exact counts stay.
+- An exact count and a digest apply only to the default run. Other seeds have a floor of a quarter of the default floor.
+- A test that plants a fault keeps its seeds, because only few documents show the fault.
+- The workflow `agree.yml` runs all suites each night. The seed is the number of the run, and the scale is 10. The summary of each job gives the two values.
+- One test refuses a suite that draws documents without `COEVAL_SEED`.
+
+**What the new seeds found.**
+
+- The strict `fits` was not reflexive for a function type whose parameter is a union with `unknown`. Thus `join` of a type with itself gave a union of two equal types. With the correction, `unknown` in a parameter fits a union that has `unknown`.
+- Five tests had a fault: `facts`, `reads`, `compose`, the comparison with SQLite, and `syntax`. Examples are nested host objects, the text of a closure and the sum of very large numbers.
+
+**Limits.** `checkCycles` calls a cycle certain when the read is in a binding of `let` that no term reads. The evaluation gives a value for such a node, because a failed binding fails only when a term reads it (FORMULA.LET). The test does not examine a node with a `let` in this direction.
+
+**Alternatives.**
+
+- A random seed for each run of a pull request. Rejected. A pull request then fails for a fault that it did not make.
+- One variable for each suite. Rejected. A new suite then needs a change of the workflow, and nobody sees when it is absent.
+
+## D338 (2026-12-22): The generator draws the dimensions of the documents and the limits
+
+**Context.** The generated documents of the agreement had one depth, one size, five names and no limit of work. Thus a fault at a limit, or a fault of a strange name, had no test with generated documents. The tests of the depth used a limit far from the depth of the document.
+
+**The decision.**
+
+- `generate` has the options `maxWidth` and `alphabet`. The defaults give the same documents as before.
+- An input family of `@mark1russell7/rigor-generators` has six dimensions: the depth, the size, the width, the steps, the alphabet and the place of the limit. A Latin hypercube gives the points.
+- The test measures the depth and the work of each document. Then it sets each limit one point below, at and above the measure.
+- A reach assertion holds the ends of each dimension, and the number of documents that each limit stops.
+- Two tests examine the depth at its boundary: 10 and 11 levels, and 1000 and 1001 levels.
+- The harness of `durable` changes values in place, and it forgets keys.
+
+**Limits.** At 1000 levels, the reference and the trace fill the stack of the test process, thus only the plan and the stepper compare there.
+
+The harness of `durable` found one fault that stays open. A reference in the data resolves in the context of its reader (DEREF.READER). `verifyReads` resolves it at the root. When a new value is a reference to a name that a `let` binds around the read, `verifyReads` can keep an old result. The harness counts such a case, and a small limit holds the count.
+
+**Alternatives.**
+
+- Random limits without a measure. Rejected. Most limits are then far from the need of the document, and a fault by one point stays hidden.
+- More configurations with fixed sizes. Rejected, because each one examines only one point.
+
+## D339 (2026-12-22): The functions of a sequence work by index, and two steps with one ID give a finding
+
+**Context.** The functions of `order.ts` searched each name in the list of the steps. Thus a sequence of 2000 steps cost 1000 searches for each step. `layers` gave each edge to `Math.max` as an argument, and a step with 300000 reads filled the stack. Two steps with one ID gave no finding.
+
+**The decision.**
+
+- One map gives the place of each ID. `checkSteps`, `dataEdges`, `layers` and `isAllowedOrder` read it, and each takes linear time.
+- `layers` keeps the layer after the last step with an effect. It needs no list of edges.
+- `checkSteps` gives the problem `duplicate-id` for each step with the ID of an earlier step. A read of that ID reaches the first step, as before.
+- A test counts the reads of the IDs, thus the gate does not measure time.
+- The general functions of graphs go to `@mark1russell7/collections`: the heights and the cycles of components, the reach and the postorder.
+
+**The graph functions.** `collections` 0.12.8 has them, and `graph.ts` calls them: `componentHeights`, `cyclicComponents`, `reachableCompact` and `postorder`. The core has no copy of a walk of a graph. The test GRAPH.SCC-SAME pins the answers on 600 seeded graphs.
+
+**Limits.** The rules of the edges stay in the core: lazy edges, edges without a target and sinks.
+
+**Alternatives.**
+
+- An error for a repeated ID. Rejected, because `checkSteps` gives findings as data.
+- `criticalPath` of `collections` for the layers. Rejected. It has times and finds cycles, and a written sequence has no cycle.
+
+## D340 (2026-12-22): The run side has types: a procedure has an input and a result, and a sequence gives each step its type
+
+**Context.** A check of types gave `unknown` to each document with a runner (D25). Thus a step that read a wrong field of an earlier call failed only in the run, after the first effects.
+
+**The decision.**
+
+- A runner holds a type rule in its field `type`, as an evaluator does (TYPE.RUNNER). It hides the evaluator of its name, thus also the rule of that evaluator. A runner without a rule gives `unknown`, as before.
+- The rule of `seq` gives each step the types of the earlier steps by name, and `last` (TYPE.SEQ). `PartType.names` can be a function, thus a sequence keeps no record of names for each step.
+- `Kind.input` is the type of the value of a document, with the result of each part in its place (TYPE.INPUT). `Kind.result` was there, and it is the output. A host makes both from a JSON Schema with `typeFromSchema`.
+- A part gets its need from the input. Then the check compares the full value, thus a missing field and wrong data are issues too.
+- The host gives the result of an effect. Thus a kind with an effect and a `result` is a boundary, and a plan with guards tests the answer (PLAN.GUARD).
+- `checkProcedure` compares the body of a procedure with the `input`, the `result` and the `effects` of its entry (TYPE.PROCEDURE).
+- The standard evaluators have rules too. The rules of a reference, of `if` and of a list are one code for the formula kit and the standard world.
+
+**Limits.**
+
+- The payload of an effect in a clause of `handle` has the type `unknown`, because no contract tells it.
+- A clause `do` answers an effect in the place of the host. The check trusts the `result` of the kind there, and only a guard tests the answer.
+- A list type has one type for its items. Thus an input cannot tell the type of one position of a list.
+- The nodes of the decorated tree have no rule yet.
+
+**Alternatives.**
+
+- A separate table of types for runners. Rejected, because a rule must follow the code that the ladder gives.
+- A new kind of entry for procedures. Rejected. A procedure entry is a kind with effects (CAP.LATENT), and one contract serves the check, the run and the facts.
+
+## D285 (2026-12-22): the semantics page names each row without a rule, and the laws of the merge state three limits
+
+**Context.** `SEMANTICS.md` had no rule for five features of the tree: `circular`, `collect`, `tree.at`, `higher` and `forwards`. Handlers and fixed names had no rule too. Some of its sentences were false with these features. The test SEM.RULES read the page in one direction. It found a bad ID in a rule, but not a row without a rule. The row WORLD.LAWS gave associativity with no limit, but D156 knew one. The generators of its test made no part with `verbs` or `extends`.
+
+**The decision.**
+
+- The page has rules for each of these features: T-COLLECT, T-NAMED, T-AT, T-HIGHER, T-FORWARD, T-CIRCULAR, T-APPROXIMATION, T-ROUND, X-FRAME, X-NO-CLAUSE, X-ENDED, X-CLAUSE, ST-HANDLE and P-FIXED.
+- A new table of the page holds each row of `SPEC.md` that no rule names, with the reason. The row SEM.ROWS has a test. It fails for a row in neither place, and for an entry of the table that is not true.
+- A star in the table stands for a prefix with no rule at all. A rule for one row of that prefix makes the star false. The table then needs each other row by its ID.
+- WORLD.LAWS states three limits of a merge of merges. New generators make parts with `verbs` and `extends`. The test computes the limits from the parts and permits a difference only there.
+
+**The third limit.** The work found a limit that D156 did not have. After an inner merge, an entry of `extends` is a part of the kind. A later part that gives the same base kind again is then a conflict, although one flat merge accepts it.
+
+**What it means for a language.** Give each part to one merge. A host that merges the results of merges puts an extension in the group of its base. It also checks the owners of the verbs itself.
+
+**Alternatives.**
+
+- A merged world keeps the owners and the entries. Rejected. A world is plain data that a store writes and `docEquals` compares, and a record of its parts changes both. A flat merge has no limit and is always available.
+- The test names only the rows of a prefix that a rule covers. Rejected. A new prefix then enters `SPEC.md` with no rule and no reason.
+
+**SemVer.** None: the package code does not change.
+
+## D286 (2026-12-22): a function gives the types of the paths into a root on demand
+
+**Context.** D28 has one type for the whole root `world`, and it left a function of a path for later. A large store has a schema of many tables. A host then makes and examines the type of each table for a check that reads one of them.
+
+**The decision.**
+
+- The type of `self`, `world` or `event` in `rootTypes` is a value type, as before, or a function `PathTypes`. A value type is JSON data, thus a function is not a value type.
+- The check asks for the keys below the root from the shortest path to the full path. It stops at the first answer. The rules of D28 decide each step after the answer.
+- The answer `undefined` asks for one more key. The answer `{ missing }` tells that the path reaches nothing, and the reference gets the issue of TYPE.CLOSED.
+- A check keeps each answer, thus it asks one time for each path. A document without a reference into the root asks nothing.
+- A bad type and an error of the function give one issue at the first reference that asks. The path then reads as `unknown`.
+- A proof of a branch narrows each answer at its path or above it (STATIC.OCCURRENCE). A proof of a shorter path has no type to narrow.
+- A rule reads such a type with `TypeInput.rootPath`. For a root on demand, `rootType` gives `unknown`. Thus a rule from before this decision stays sound.
+- A rule can also give its parts a function as the type of a root in `PartType.roots`. The rule of a node of the tree does this (D287).
+
+**Limits.**
+
+- The function answers at once. A store that needs a request for its schema reads the schema before the check.
+- The function keeps its answers true. A path with an answer does not go through an envelope or a reference document. The check does not see the values above the answer.
+- A path that ends before an answer has the type `unknown`, although the function knows a type of a longer path.
+
+**Alternatives.**
+
+- One question with the full path. Rejected. Each path of a table then needs its own answer, and the function repeats the rules of lists, unions and domains.
+- A function for `world` only. Rejected. The type rule of the tree gives the types of `self` on demand too (D287).
+- A question that gives a promise. Rejected. `check` gives its result at once, and an editor calls it for each key press.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new type, a new method of `TypeInput` and a wider option. Before 1.0.0, a feature is a PATCH.
+
+## D287 (2026-12-22): a node of the tree gives its parts the types of `self`
+
+**Context.** The parts of a node had `unknown` roots, because the tree kit had no type rule. Thus a formula in an attribute knew no type of a different attribute, and the check found no error there.
+
+**The decision.**
+
+- The evaluator `tree.node` has a type rule. The rule gives each part a function `PathTypes` as the type of `self` (D286).
+- A path to a part of the same node has the type of that part. The path `type` has the type text.
+- A path through `parent` has the types of the `self` around the node. At the top, that is the type of `self` that the host gives.
+- A type rule can have `attributes: true`. The check then types each part after the parts that it reads from `self`. The pass stays linear in the size of the document.
+- The node has a type only when its `self` has a type that is not a node. The document then gives the JSON of the node, a closed record of its parts.
+- A kind of an application that uses `tree.node` or `treeNodeEvaluator` gets the rule with no change.
+
+**Limits.** These paths have the type `unknown`, and the check finds no issue there.
+
+- An attribute that an equation, a copy, a fold, a default, a collection or a forwarded node gives.
+- A circular attribute, because a demand in the cycle can read its start value. A cycle of other parts leaves one part of the cycle `unknown`.
+- A node as a value: `children`, a part of `children` that the check did not type before, and the result of a walker.
+- The steps `nearest`, `tree.named` and `tree.at`. They have no type rule.
+
+**Alternatives.**
+
+- A closed record of the parts as the type of `self`. Rejected. The contract of a kind, its equations and the ladder give more names, thus a correct document gets an issue.
+- The types of the equations of a contract. Later. An equation belongs to the machine, and the check of one document does not type it.
+- A second pass for a cycle of parts. Rejected. A cycle that is not circular is `#CYCLE!` in a run.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR. A check with `types: true` can give an issue in a node that it accepted before. Before 1.0.0, such a change is a MINOR.
+
+## D288 (2026-12-22): the reaction kit starts a run at an event, and one event starts each reaction at most one time
+
+**Context.** D31 keeps a node on the run side as a sink, and only the host starts its run. Each host then writes its own table from events to nodes, and its own rule for an event that comes two times. A signal library runs an effect again after each change of its reads, and that repeats the effects.
+
+**The decision.**
+
+- The kit is the new entry `/reactions`. A reaction is data: the kind of an event (`on`) and a node of the schedule (`run`).
+- `emit` is the only function that starts a run. The kit does not watch the schedule, thus a change of data cannot start or repeat a run.
+- The whole event is the root `event` of the run. A document reads `["event", "kind"]` and `["event", "data", "total"]`.
+- An event with an `id` is one event for each kind and `id`. The kit keeps the promise of each run before the run starts. Thus a second `emit` gets the same answer, also from an effect of the run.
+- A failed run also is an answer. Some of its effects can be done, thus only the host decides to run it again, with `forget`.
+- The runs of one event do not wait for each other. Each one reads the values of the nodes at the time of its reads.
+- The harness `agreeReactions` uses the session of `agreeSchedule` (D58). The model is a new plan with the values of a graph from scratch at the root `world`.
+- The entry has the telemetry. The root entry keeps no import of `@opentelemetry/api`.
+
+**Limits.**
+
+- The kit keeps the answers in memory. A host that needs the rule after a restart keeps the `id` of each event in its own store.
+- An effect that waits for the answer to its own event waits without an end.
+- Without the option `keep` and without `forget`, the answers stay for the life of the kit.
+- The harness does not compare the order of the effects of two runs of one event.
+
+**Alternatives.**
+
+- A run again after each change of its reads, as an effect of a signal library. Rejected. It repeats the effects.
+- A kind of the standard world for a reaction. Rejected. Each document has the same meaning without an event, and the table of the events belongs to the host.
+- A condition in the reaction. Rejected. An `if` in the document of the node gives it, with the data of the event.
+- A new run after a failure. Rejected. The effects before the failure then occur two times.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new entry. Before 1.0.0, a feature is a PATCH.
+
+## D289 (2026-12-22): a schedule can show the edges that references in data give, before a run
+
+**Context.** A read follows a reference in the data (DEREF.COLLAPSE). The static facts belong to a document (D24), thus the edges of D31 do not show the node behind such a reference. D135 named the cost of a walk of the data in each epoch as an open item. A host then finds a cycle through data only at a run, and no demand goes ahead of a long column.
+
+**The decision.**
+
+- `schedule` takes the option `dataEdges`. The default is `false`, thus a host without the option pays nothing, and its graph stays the same.
+- With the option, `graph()` follows each static read into the data of the host. It resolves the keys of the read with a root `world` that only notes the node and the field. It evaluates no node.
+- A reference on the path of a read gives an edge with the lazy mark of the read, because the evaluation does that read. Thus `checkCycles` can find a certain cycle through data.
+- A reference inside a value gives a lazy edge, because only a later step follows it. The literals of the document count as such values.
+- The value of a node can hold a reference to `self`. Each reader follows it with its own `self`, thus the search gives that reference to each reader.
+- Each edge through data has the mark `data: true`. A demand goes ahead along its eager edges, as along each other edge (D33).
+- The map of the graph stays for one data epoch.
+
+**The measure.** The gate SCHED.DATA-AGREES compares the graph with the nodes that an evaluation reads, for generated graphs. In a column of 2000 cells, the `self` of each cell refers to the cell above. A demand of the last cell demands 1999 cells ahead, with one evaluation for each cell.
+
+**Limits.**
+
+- A reference that code makes in an evaluation is not in the data, thus no edge shows it.
+- A run with an event of its own can read a reference in that event. The graph shows only the event of the context.
+- The search reads `toJson` of a host thing that a read reaches as a whole.
+- The code of a step document does not start. Each reference in the value before the step gives a lazy edge.
+- A reference in a value at a node gives an edge at that node, also when only a reader follows it. The node is then behind the edges of the reader.
+
+**Alternatives.**
+
+- The edges in `factsOf`. Rejected. The facts depend only on the document and the machine, and each change of data then computes them again.
+- The option as the default. Rejected. Each change of data then costs a walk of the data of each node.
+- The edges from the reads of the last evaluation. Rejected. They come after a run, and the first run is the one that needs them.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new option with a default that keeps the behavior. Before 1.0.0, a feature is a PATCH.
+
+## D290 (2026-12-22): a read that follows a reference in a bound value keeps the roots of the host
+
+**Context.** The gate SCHED.DATA-AGREES found a stale answer. A `let` binds a name to the value of a node, and that value holds a reference to `self` or to another node. A read of the name is not free (READS.FREE), thus `verifyReads` skips it. The reference leads that read to a root of the host, and no read in the list showed it. A change of the target then kept the old result.
+
+**The decision.** The record of the reads finds a followed reference with a count of the resolver. When a read is not free and it followed a reference, the evaluation adds a read of each whole root (READS.KEPT). A closure with an unknown document does the same. The list of the reads then holds each source of the value, and `verifyReads` stays the same.
+
+The count goes up one time for each resolution, when the resolution opens its list of references. The first form counted each reference in the loop that runs at each step of a path. That write made the loop larger for V8. In paired local runs, a path through an envelope without a reference was 4 to 6 percent slower.
+
+**Limits.** Such a node evaluates again after each change of the data, because the root `world` of a schedule is a new thing in each epoch. A document without a followed reference in a bound value keeps its reuse.
+
+**Alternatives.**
+
+- A read of only the target of the reference. Rejected for this step. The reference resolves in the context of the read, and a name in its path can have a binding of a kind.
+- The hops of each resolution in the list. Rejected. Each read of a bound name then makes a list of hops, and most reads follow no reference.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a fix.
+
+## D291 (2026-12-22): a syntax profile has literals of data, one name for each call, pairs, `$` in names and a sign before a word
+
+**Context.** M17. The formula language of render has its own parser of 280 lines and its own printer. D41 gave the syntax kit so that such a language is a profile. The review of that language found six texts that no profile could describe. The parser and the printer of the language thus stayed.
+
+**The decision.** Each text gets an option of the profile. No option changes a profile without it.
+
+- `literals.data` reads a list and a record of data as one literal, as JSON writes them (SYNTAX.DATA-LITERAL). A record with the shape of a document gets the envelope `lit`, because the kernel reads such a bare record as a document.
+- `calls.quoted` makes the name of a call one name (SYNTAX.QUOTED-CALL). A name in backticks is always an operation. Thus an operator with three terms, and an operation with the name of a form, have a text.
+- `args: "pairs"` is a form with a text and a document in turn (SYNTAX.PAIRS).
+- `refs.dollar` puts `$` into a name (SYNTAX.DOLLAR).
+- `literals.signed: "words"` puts the minus sign into `-Infinity` and `- 3` (SYNTAX.SIGNED-WORD).
+- A step of digits stays a text when a number does not write it again (SYNTAX.DIGITS-STEP). Before, `a.007` read as the key `7`, and a long key lost digits. This part is a fix, and it has no option.
+
+**The measure.** A profile in the tests has each option. 2000 generated documents come back from their text, and `checkSyntax` finds no fault. The formula language gives equal documents before and after the change for 20000 generated expressions.
+
+**Limits.**
+
+- An item of a literal of data is a literal that JSON writes. `[NaN]` and `[undefined]` give an issue.
+- The kit has no scope for the parameters of a function. The language gives such a reference its root after `parse`, and before `print`.
+- A nesting of approximately 700 calls uses the stack of the host. `parse` then gives an issue, and it does not throw.
+
+**Alternatives.**
+
+- The rules of the language in a pattern of `refs.patterns`. Rejected. A regular expression does not read nested brackets, and the pattern becomes a second tokenizer.
+- The sign before a word in each profile. Rejected. Some texts with an issue then become valid in the profiles that exist, and the pinned issues of D138 change.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new options with defaults that keep the behavior, and a fix. Before 1.0.0, a feature is a PATCH.
+
+## D292 (2026-12-22): a syntax profile can keep the exact text of a number, and a test compares the timer arithmetic with its profile
+
+**Context.** M18. The timer arithmetic of the package `@mark1russell7/algebra` is one of the four languages of D41. It has a parser of its own, and its values are exact rational numbers. The kit read each number as a float. Thus `0.12345678901234567890123` lost digits, and no profile described the language.
+
+**The decision.**
+
+- `literals.decimal` is the kind of a number as its exact text (SYNTAX.DECIMAL). With the kind `dec`, `0.10` gives `{ type: "dec", value: "0.10" }`. The code of the kind reads the text.
+- The file `syntax-algebra.test.ts` holds the profile of the timer arithmetic. It reads 3000 generated texts with the kit and with the parser of the package. Each pair of trees is equal.
+- The package keeps its parser. `coeval` depends on `@mark1russell7/collections`, and `collections` depends on `algebra`. A dependency of `algebra` on `coeval` makes a cycle of packages across three repositories.
+
+**Limits.**
+
+- The profile also reads a number with an exponent, for example `1e3`. The parser of the package refuses it.
+- The parser of the package reads `007` as `7` and keeps the last dot of `a.` in the name. The profile gives an issue for each.
+- The formula syntax of a spreadsheet package needs five additions to the kit. They are names in Unicode, a step `this.[column name]`, a number `.5`, word operators without case, and the span of each part of a document. Its compiler puts each error at the span of a part, and `parse` gives a span only to an issue. D382 adds them.
+
+**Alternatives.**
+
+- The syntax kit as a package without dependencies. The module imports only five modules of the kernel, thus this is possible. It needs a new package on npm, and one parser of 55 lines is a small gain. The decision stays open.
+- The float and its shortest text. Rejected. A number with more than 17 digits is then not exact.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new option, and the behavior without it stays. Before 1.0.0, a feature is a PATCH.
+
+## D325 (2026-12-22): the shared bench core decides the hold of Speed and reads its records
+
+**Context.** K240. D173 put the records of an accepted slower case in this repository: `bench/accepted.ts` read the folder and decided the hold. The bench core `@mark1russell7/rigor-bench` has the same gate since 0.3.8: `readHoldAcceptances`, `holdGate` and `holdPasses`. Two copies of one rule can change at different times.
+
+**Decision.**
+
+- `merge.ts` takes the hold from the bench core, and `bench/accepted.ts` goes away. The folder `bench/accepted` and the format of its files do not change.
+- The rule of D173 does not change. A record accepts one case on the head arm whose hash starts with the hash of the record, in each run.
+- The hold starts only for a slower case on different arms (D166). `heldCases` gives each slower case to `holdGate` as a block.
+- The lines of a hold have the words of the bench core: `Accepted: <case>, <cost>, by <owner>: <reason> (<file>)` and `Held: <case> is slower, and no record accepts its cost on the head <hash>`.
+- A test reads each committed record of `bench/accepted` with the bench core. Thus a record that is not correct fails before a hold needs it.
+
+**Alternatives.** Keep the local file and compare it with the bench core in a test. That keeps the second copy, and a test then holds two rules equal that one import makes one rule.
+
+**Limits.** An earlier log has the old words, `Accepted (K239)` and `Not accepted (K239)`. A search of old logs needs both forms.
+
+**SemVer.** No export of the package changes. The dependency is a development dependency.
+
+## D326 (2026-12-22): the Speed and Lean gates state their limits and their triggers
+
+**Context.** K290. The README said that no code line fails `Speed OK` on a slower case, against D173. The limits of the Speed verdict count 6 jobs against a minimum of 5, and a reader can expect 5 workflow runs. The workflow `lean.yml` started only for a change of the model, so the night run found a drift of the formula kit after the merge.
+
+**Decision.**
+
+- The README gives the three results of a slower case: held, accepted by a record, or report only on equal arms.
+- The unit of the limits is a job. An A/A pair compares two processes of one runner, and each job has its own runner, install and build. Two jobs of one run share only the commit and the hour (D179). `limits.ts` states this.
+- `lean.yml` starts for each file that the comparison imports: 18 files of `packages/core/src`. The test `lean-filter.test.ts` calculates these files from the names that `lean.test.ts` imports, and it compares them with the filter.
+- D159 lists two more limits of the comparison: the body of a closure and the order of the keys of a result.
+
+**Alternatives.** The filter `packages/core/src/**`. It starts the Lean job for each change of the query and lens modules, which the model does not read. A count of workflow runs for the limits. It throws away half of the records, and the two jobs of a run have different runners.
+
+**Limits.** The Lean job adds approximately 2 minutes to a pull request that changes the kernel. The noise caps of the plan and tree families stay near 30 %, because one noisy job gives each of them (D117). A lower cap and a rule for more runs are decisions of the owner of the gate.
+
+**SemVer.** No export of the package changes.
+
+## D327 (2026-12-22): the series of the Speed gate, a state for unread cases, and a mode that blocks
+
+**Context.** K225. The owner of the gate set three bars for a rule that turns `Speed OK` red. The first bar is 73 A/A units or more. The upper end of the Wilson interval of their false blocks is then 5 % or less. The second bar is a seeded slowdown that the rule finds in 90 % of the units. The third bar is the fewest rounds that meet the two. No count existed. `Speed OK` also said "same" when no case had a read, against D203.
+
+**Decision.**
+
+- The script `bench/series.ts` reads the records of the Speed runs with equal arms. A unit is one pair of jobs, as a pull request gets it. The file `series.json` keeps the counts, and a test reads the bars from them.
+- The series has 157 units from 121 runs. The control run at 48 rounds gives 37 units. The runs with an update of a dependency give 120 units.
+- `Speed OK` has two new states, and each of them is green. The state "no decision" has a case with no read. In the state "no case read", all cases have no read, and the check gives a warning.
+- The variable `GATE_MODE` of `bench.yml` tells if the gate "not slower" can turn `Speed OK` red. The mode is `report`. The mode `block` makes a slower case red. The mode `strict` makes a case with no read red too.
+- A test slows the head by 10 %, and `Speed OK` goes red in the mode `block`.
+
+The bars, for each rule and each count of rounds:
+
+| Rule | Rounds | Units | False blocks | Upper end | A slowdown of 1 margin in all cases | A slowdown of 2 margins in all cases |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hold (D117) | 12 | 157 | 2 | 4.5 % | 156 of 157 | 156 of 157 |
+| Gate (D163) | 12 | 157 | 0 | 2.4 % | 0 of 157 | 32 of 157 |
+| Hold (D117) | 24 | 37 | 0 | 9.4 % | 37 of 37 | 37 of 37 |
+| Gate (D163) | 24 | 37 | 0 | 9.4 % | 0 of 37 | 31 of 37 |
+| Hold (D117) | 48 | 37 | 0 | 9.4 % | 37 of 37 | 37 of 37 |
+| Gate (D163) | 48 | 37 | 0 | 9.4 % | 0 of 37 | 36 of 37 |
+
+Thus the hold, which is the rule that turns `Speed OK` red today, meets the bars at 12 rounds for a slowdown in all cases. The gate "not slower" does not find a slowdown at 12 rounds, thus its mode stays `report`.
+
+**Alternatives.** Turn on the mode `block` with this change. It has no false block, but at 12 rounds it finds 20 % of the slowdowns of 2 margins. The mode `strict` at 12 rounds. It turns almost each pull request red, because 117 of 157 units have no read at all.
+
+**Limits.**
+
+- A slowdown in one case only is more difficult. At 12 rounds the hold finds 48 % of the slowed cases at 1 margin and 84 % at 2 margins. At 48 rounds it finds 86 % and 96 %.
+- At 12 rounds the hold reads no case in 37 of 157 units. Such a run gives the warning "no case read".
+- The counts at 24 and 48 rounds need 73 units, and one control run gave 37. These 37 units share one commit and one hour.
+- The slowdown is a factor on the measured times. No program ran slower for this table.
+- The owner of the gate decides the mode and the number of rounds.
+
+**SemVer.** No export of the package changes.
+
+## D328 (2026-12-22): a reference knows the place of its binding
+
+**Context.** K295. The site found the binding of a reference with its own walk, which knew only `seq`. A reference to `payload` in a clause of `handle` had no arrow, or it had an arrow to an earlier step with the name `payload`. A kind of a host with its own scope rule had no arrow.
+
+**Decision.**
+
+- `RefUse` of `refsOf` has the field `binding`: the place of the document that binds the first name (STATIC.BINDING). A free reference has none.
+- In a sequence, the binding is the nearest earlier step that gives the name. The name `last` comes from the step before.
+- A name with a part of its own, for example a binding of `let`, has the place of that part. Each other name has the place of the document whose kind has the scope rule. An example is `payload`.
+- The layer of the scope rules finds the binding with a binary search, and only when a reader asks for it. Thus the walk stays linear (D201).
+- The explorer, the picture and the playground draw their arrows from `refsOf`. The site has no scope rule of its own.
+
+**Alternatives.** A second function `bindingOf(world, doc, place)`. It makes a walk for each reference. A path into the data of the value, for example to the text in `params` of `fn`. A place is always the place of a document, thus a path to data needs a second form.
+
+**Limits.** The binding of a parameter of `fn` is the document of the `fn`, not the item of its list. Host code that binds a name without a scope rule gives no binding, as `check` finds no such name.
+
+**SemVer.** PATCH before 1.0.0: a new field of a result.
+
+## D280 (2026-12-22): a link of the playground carries the context, and an island has a boundary
+
+**Context.** K275. A link had only the document. Thus a figure with names opened with `#NAME?`, and the playground had no input for names. The reader of the link parsed each JSON with no limit. An error in one component left an empty page.
+
+**Decision.**
+
+- The hash is `link=` and one record with `doc`, `names` and `caps`. The older form `doc=` opens too, with no names and the standard capabilities.
+- The reader `readLink` permits 50,000 characters, 100 levels and 5,000 values. It measures the value with a list, thus a deep value does not overflow the stack. The JSON pane uses the same reader.
+- A refused link shows a message with the reason, and the playground keeps its document.
+- The playground has an input for each name and a check box for each capability.
+- The function `island` puts a component inside an error boundary with a message and the button **Start again**. A test finds each component that a page starts in the browser, and it fails when one is not an island.
+- A new start of the playground removes the link from the address, because the link can be the cause of the error.
+
+**Alternatives.** Three fields in the hash. Each field then needs its own reader and its own limit. A compressed hash. It is shorter, but a person cannot read it.
+
+**Limits.** The server render has no boundary, thus an error there stops the build. That is correct for a static site.
+
+**SemVer.** The site is private. No export of a package changes.
+
+## D281 (2026-12-22): four tokens for the states of a picture, and the accent only on controls
+
+**Context.** The accent blue marked eight things. It marked the rung that answers, the reached node, the current step and the computed cell. It also marked the winner of a merge, the replaced row, the selected row and the active card. The blue of the names was near it, at 3.3 units of OKLab in the dark theme. Two pages had a wrong page number in the glyph key, thus the key showed old glyphs as new.
+
+**Decision.** Each state has its own token and its own shape:
+
+- `--ce-answer` is ink with a solid border.
+- `--ce-current` is lime with a double ring or a bar.
+- `--ce-selected` is gray with a dashed outline around the item.
+- `--ce-reached` is the slate of a move, with a dashed border.
+
+The accent stays on links, buttons, the focus ring and the marks of the key. Thus blue in a picture is always a name. The versions diagram shows the author of a version by a shape. `lib/tokens.ts` gives each token one meaning, and the glyph key shows that list as a table. `lib/guide.ts` holds the order of the guide, and the sidebar and the key read it. The gallery has a document for `nearest`, and its text names a kind that has no document.
+
+**Alternatives.** One accent with a label for each state. A reader who looks at the color alone then cannot tell the states apart. A new hue for each state. Twelve hues are in use, and no fifth free hue stays 10 units from each of them in the two themes.
+
+**Limits.** The test keeps the four states and the names 10 units from each other token. It lets one old pair stay: the names and the capabilities in the dark theme, at 8.0. Other old pairs are near too, for example the event and the error in the dark theme, at 4.1. Their labels tell them apart. A card with the focus ring shows that ring in place of the outline of the selection.
+
+**SemVer.** The site is private. No export of a package changes.
+
+## D282 (2026-12-22): the cards are a tree with one tab stop, and each scroll box takes the focus
+
+**Context.** K293. The tables and pictures of 12 components scroll sideways, and no key scrolled them. Each card was a button inside the button of its parent, thus a screen reader read one long name. Play moved step by step with reduced motion too. A card that the evaluation did not reach showed the panel of the current card.
+
+**Decision.**
+
+- The component `ScrollBox` makes each box that scrolls: a region with a name that takes the focus. A test reads the source of the site, and it fails on a box of another component that has no focus.
+- The component `CardTree` gives the cards the role `tree`. One card takes the tab key. The arrow keys, Home and End move the focus, and Enter and Space select.
+- The selected card has `aria-selected`, and the current card has `aria-current="step"`. A toggle button has `aria-pressed`.
+- With reduced motion, Play goes to the end at once.
+- The panel of a card with no evaluation tells that the evaluation did not reach the card.
+
+**Alternatives.** Each card in the tab order. The reader then selects the tab key 20 times to pass one picture. The keys of a tree that opens and closes. No card closes, thus the right arrow only goes to the first child.
+
+**Limits.** In a picture with no selection, the cards are a list and the box takes the focus. No screen reader read the pages for this decision.
+
+**SemVer.** The site is private. No export of a package changes.
+
+## D283 (2026-12-22): one probe selects each button of each guide page
+
+**Context.** K276. The site check opened 3 of the 16 pages of the guide, and it opened no figure on them. No unit test rendered a component. Thus a figure that stops after one button reached the readers.
+
+**Decision.**
+
+- `guide-probe.ts` runs on each page of the guide, at two widths. For each figure it waits for the start, and it selects each button one time.
+- The probe fails when a figure is not there, stops after an error, or shows `undefined`, `NaN` or `[object Object]`.
+- The probe also fails on a control with no name, a control inside a button, and a box that no key can scroll.
+- `guide-probe.test.tsx` runs the same probe on each component in a DOM with no browser. It also gives the probe four bad figures, and the probe finds each one.
+- `guide.test.ts` compares the pages of the guide with the site config, thus a new page cannot miss the check.
+
+**Alternatives.** A probe for each page, with the text of each figure. The tests of `GUIDE` read those texts with no browser. A browser test of our own. The site check has a browser, the widths and the themes.
+
+**Limits.** The probe is not a full accessibility check: the rules of `axe-core` are not in it, and it does not measure contrast. The probe runs in one theme at each width. The site check opens the pages in the two themes, and it fails on an error in the console.
+
+**SemVer.** The site is private. No export of a package changes.
+
+## D311 (2026-12-22): `conforms` changes each root and the capabilities, and each member of a parameter gets a test
+
+**Context.** From a review. The check C4 changed the names, `self` and `event`, and it kept the world and the capabilities. Thus code of a pure kind that read `context.world` or `context.caps` got no finding, and a schedule kept an old result. The check of a signature made no call when a parameter had no member. With more than 64 combinations it used the first 64, in which the first parameter changes fastest. Thus most members of the last parameter got no test. The seed of the orders was a local copy of FNV-1a.
+
+**Decision.**
+
+- The world changes as `self` and `event` do: when no resolution read it (CONFORM.PURE).
+- No path reads the capabilities, thus they change in each comparison. A context with capabilities gets none. A context without them gets the capabilities of the other probes, and `conform.other`, which no probe needs. The walkers get the same change (CONFORM.WALKER-PURE).
+- The new obligation `samples` tells that a parameter of a signature has no member (CONFORM.PROFILE-MEMBERS). `codecLaws` has the same law with the same name (D130).
+- Up to 64 combinations, a signature gets each of them, as before. Above that count, the lists come from `coveringArray` of `@mark1russell7/rigor-generators`, and random lists fill the rest up to 64 (CONFORM.PROFILE-ARGUMENTS). The strength is 2 when a full table of the two longest parameters fits in 64 lists, and 1 for longer parameters.
+- `deriveSeed` of `@mark1russell7/rigor-generators` gives the seed of the orders (D128) and the seed of the lists. The copy of FNV-1a goes away.
+
+**Alternatives.** Only a new capability in the list of the context. Code that asks for one capability of the probes then gets no finding. The obligation `typed` for a parameter with no member. A reader of the finding then looks for a wrong operation, and the fault is in the palette. All pairs of members at each size. Two parameters of 17 members then need 289 calls for each signature.
+
+**Limits.** Code that asks only for a capability of its host, for example `fs`, gets no finding without that capability in the option `caps`.
+
+**Changed expected values.** `deriveSeed` reads the seed as text before the document, thus the four seeded orders of D128 are other orders for the same seed. No test holds an order. The reason of C4 also names the capabilities.
+
+**SemVer.** MINOR: the type `Obligation` has the new member `samples`, and `conforms` gives findings for code that passed before.
+
+## D312 (2026-12-22): a rule counts only when its test ran, passed and asserted, and the kernel has a mutation lane
+
+**Context.** From a review. The gate of the specification read the titles of the tests as text. A test that returned early, or that did not run, thus counted as the test of its rule. AGREE.LEAN returned with no comparison when the variable of the model was absent. PLAN.LEAN examined its limit only in the job `measure`, and showed as passed in each other run. PLAN.TRACE examined only a plan with a trace. No run told which changes of the kernel the tests detect.
+
+**Decision.**
+
+- An assertion is necessary in each test, by the config of Vitest. Four tests had none: the parts of a corpus with a broken kind or a false cover only collected findings. Each of them asserts that its part did work.
+- The reporter `vitest.rules.ts` reads each test of a run. A run of all tests fails when a rule has no test that ran and passed, and when a test names an unknown rule. A run with a filter gives no verdict.
+- A half of a test that needs a variable is a test of its own with `it.skipIf`. The reporter prints each rule with a skipped test. The table `RUNS_IN` names a rule whose only test runs in another workflow, today only AGREE.LEAN. `spec.test.ts` makes sure that the workflow sets the variable. A rule of the table with no skipped test fails.
+- The tests of PLAN.TRACE, HANDLE.DEEP and STATIC.AGREES examine the full text of their rule.
+- `mutation.json` is the lane of `evaluate.ts`, `reference.ts` and `stdlib.ts`, with the shared workflow `reusable-mutation.yml`. It starts each week. A pull request starts the plan, or a dry run when it changes the lane.
+
+**Alternatives.** A floor for the coverage. A line that a test starts is not a line that a test examines, and a mutant tells the difference. The title gate alone, with a list of weak tests. The list gets old. A failure of each skipped test in CI. The limit of PLAN.LEAN then needs its measure on each runner, and D104 rejects that.
+
+**Limits.** An assertion can still examine too little. The mutation lane shows that, and a reader decides. The lane has no gate, because no full run gave a baseline. A plan on one computer estimates 57 minutes for `evaluate.ts`, with 2099 mutants. The runner starts the tests in a thread with a larger stack, thus SCHED.DEEP-CYCLE-BOUND shows as skipped in the lane.
+
+**SemVer.** No release: only tests and CI change.
+
+## D313 (2026-12-22): the generator gives a clause of a handler an effect kind of the world
+
+**Context.** From a review. The value at `op` of `handle` has no shape, thus `generate` gave it any JSON. Such a value names no effect kind, and only the empty list answers an effect. Most clauses also had both `do` and `abort`, or neither. The test GEN.REACH counted the kind `handle` as reached, but in the generated documents almost no clause answered an effect.
+
+**Decision.**
+
+- The rule `grant` of a kind names the path of the effect kinds of its clauses (CAP.GRANT). The generator reads that path, thus it needs no name of a kind.
+- An effect kind comes from the field `effects` of the types, or it is a kind above such a kind. It is a text or a list of keys (GEN.CLAUSES). The kind of an earlier clause can occur again, and then the first clause must answer.
+- The record around the effect kind is the clause. The clause gets one of its optional parts, because they are alternatives.
+- A part under the clauses prefers a kind that declares effects.
+- GEN.REACH counts the answers of the clauses in seven tiers: the plan, the plan without folds, the traced evaluation, the reference, and the three runs. Each tier of an evaluation gives one list of answers, and each tier of a run gives one list.
+
+**Alternatives.** An option of `generate` for the values at a path. Each caller then writes the same table for `handle`, and a new handler kind gets no clauses. A shape for effect kinds in the contract. A contract with the shape `none` permits each value on purpose, because the code gives `#VALUE!` for a bad one (HANDLE.VALUE).
+
+**Limits.** An effect that only the code of a runner causes, without a declaration in `effects`, gets no clause of its own kind.
+
+**SemVer.** PATCH: `generate` gives other documents for a world with a handler. The signature does not change.
+
+## D314 (2026-12-22): The property gates of trees use generated tree contracts
+
+**Context.** From a review. The gates TREE.ORDER-FREE, TREE.GRAPH-AGREES and PLAN.AGREES generated trees of the standard kinds `panel` and `box`. These kinds have no tree contract. Thus only written examples covered the circular attributes, the collections, the attributes with parameters, the generated subtrees and `forwards`. No test counted the evaluations in an open fixed point.
+
+**Decision.**
+
+- **One generator makes the kinds.** `generateTreeKinds` gives kinds with random contracts and the options of `generate` for their documents (GEN.TREES). The attributes have levels. An equation reads a lower level, an ancestor or an earlier sibling, thus the equations alone have no cycle of plain attributes.
+- **The circular equations are monotone.** They use `or`, `and`, a sum, the larger of two numbers and a comparison with a constant. Each of them has a finite number of values. One circular attribute counts to a small number with its own value, thus the plain attributes that read it change from round to round.
+- **A document prefers useful paths.** The new option `paths` of `generate` gives the full paths that the references of a part prefer. The parts `x` and `y` read each attribute. The other parts read only the ancestors, because an equation reads them.
+- **The three gates use four contracts.** Their seeds together use each table of a contract. A gate compares nodes by their places. A node of the reference has no place, thus its label compares it.
+- **Two metamorphic tests examine the rounds.** The first test puts a counter around each equation. An equation evaluates at most one time in a round, and the plan and the reference evaluate the same attributes in the same order. The second test gives the circular attributes the limits 1, 2, 3, 4, 100 and 1000. A larger limit changes no value.
+- **The rule TREE.ORDER-FREE is more exact.** An attribute can hold a tree of its own. An equation that reads the value of that tree gets the first error of its root, and the order of the fields decides that error. The generated contracts found this case.
+
+**Proof.** Three changes of the round memo of D213 each make the first test fail:
+
+- A memo that keeps nothing.
+- A memo that keeps the result of an earlier round.
+- A kept approximation that counts as final.
+
+The seeds 4, 5 and 13 are in the set because they find these changes.
+
+**Alternatives.**
+
+- *Contracts in the test files.* Each host that writes its own evaluators can use the generator, as it uses `generate` for its corpus.
+- *Random equations without levels.* Most documents then give `#CYCLE!`, and the gates compare few values.
+
+**Limits.**
+
+- An item of `children` can read a circular attribute that reads `children`. Then each round makes new nodes for the list, and a new node starts again. The fixed point does not become stable and gives `#CYCLE!`, also with equal values in each round. The generator makes no such document.
+- The error of an inner tree also ends the rounds of an open fixed point. Then the trace holds an approximation of a document that did not evaluate again. The gate compares no inner document of such a run.
+
+**SemVer.** PATCH: a new function and a new option of `generate`. The documents without the option stay the same.
+
+## D315 (2026-12-22): A walk of a host value keeps its own stack
+
+**Context.** From a review. D216 gave the walks of a fold their own stack. Other walks still called themselves for each level of a value. They were `encodeValue`, the JSON of a tree in each tier, the values of the stepper for host code, and the data of a language. A deep value of a host gave a `RangeError`, or a tier gave an error with the text of that exception.
+
+**Decision.**
+
+- **Each of these walks keeps a list of open containers.** The order of the visits, the result and the errors stay the same. A container of the result is new only where it was new before.
+- **Three more walks have the same change.** They are the codec of a configuration, the keys `argsKey` and `documentKey`, and the comparison of a merge. A search for functions that call themselves found them.
+- **A cycle has an answer.** The data half of a language gives the error of a value that is not JSON, with its path. Host code of the stepper gets a container that holds itself as it is. A merge compares two cycles as `docEquals` does. Each of them gave a `RangeError` before.
+- **The work count stays.** A second visit of a shared container still counts one point (WORK.SHARED).
+
+**Proof.** One test file gives each entry a value of 100,000 levels of lists and records. On the code before this change, 13 of its 16 tests fail. The other three compare small random values with a recursive walk, and they pass on both.
+
+**Alternatives.**
+
+- *A limit of the depth with a clear error.* The kernel already accepts a deep value in a `lit` (PLAN.DEEP). Then the same value fails only in some functions.
+- *One shared walk with functions for each case.* The walks differ in their errors, their work count and the time at which a copy starts. A general walk adds a call for each item of a hot path.
+
+**Limits.**
+
+- The walks of a document, for example the printer of a syntax and `check`, still use the stack. A document has the limit `maxDepth` (PLAN.DEPTH).
+- A deep value with a leaf that is not JSON becomes a term with one document for each level. Thus `decodeValue` gives `#DEPTH!` for it. A deep JSON value goes back.
+
+**SemVer.** PATCH: a call that gave a `RangeError` gives its result.
+
+## D316 (2026-12-22): Hot pure parts can run as generated JavaScript
+
+**Context.** The research of the staging tiers proposed a tier of generated JavaScript (R1, P5). A plan is a tree of closures. Each document costs one call, one result object and one test of the result. The proposal had a condition: a benchmark in CI shows a real gain first.
+
+**Decision.**
+
+- **`prepare` has the option `regions`, and the package exports `jsRegions`.** A region joins the documents of the formula kit that are next to each other into one function. The kinds are `lit`, `ref`, a strict operation, `if`, `and`, `or`, a list and a record.
+- **The host selects the plans.** A host gives the option for a plan that it evaluates many times. The kernel does not count evaluations, and a plan without the option stays the same.
+- **The closure stays the definition.** A region calls the closure of a document that it does not know. The quick read of a reference knows only plain data, and its closure takes each other case.
+- **The text of a region holds no data of a document.** Each text, key and function is an argument (PLAN.REGION-TEXT).
+- **One `try` and `catch` serves a region.** A local variable holds the site of the current host call, thus an exception gets the reason and the place of its closure.
+- **`agree` has the default tier `regions`.** Thus each corpus of generated documents compares the regions with the plan and the reference.
+- **A speed gate holds the gain.** `bench/regions.ts` compares the two plans for five hot parts, in each job of `bench.yml`. The limit of the ratio is 0.7 for a sum of two names, 0.55 for long paths and 0.4 for a price and a rule. It is 0.2 for a sum of 20 products. The two arms are in one run on one machine. The table of the gate also gives the number of evaluations that repay the compilation.
+
+**Proof.** Two CI jobs measured the ratio of the times of one evaluation, regions divided by closures, each with 8 rounds. Each cell gives the two jobs.
+
+| Hot part | Ratio | Evaluations that repay the compilation |
+| --- | --- | --- |
+| A sum of two names | 0.344, 0.358 | 53, 72 |
+| A price with a discount | 0.179, 0.174 | 175, 72 |
+| A rule with `and`, `or` and texts | 0.195, 0.200 | 95, 96 |
+| Paths of three and four steps | 0.275, 0.273 | 54, 46 |
+| A sum of 20 products | 0.088, 0.087 | 51, 54 |
+
+The compilation of a region took 2.0 to 4.4 times the time of the closures. Each limit of the gate is approximately two times the measured ratio.
+
+The tests compare each result, error, read and host call with the closures. Six wrong compilers, for example one that turns the branches of an `if`, each make a disagreement. The new tier found one fault: a table of operations that throws stopped the compilation. A test of the gate shows that it fails when the gain goes.
+
+**Alternatives.**
+
+- *A field `emit` for each kind of a host.* The interface of a region is then a public contract before a host needs it. A document of a host calls a region for each of its parts.
+- *A change of tier after a count of evaluations.* The count costs time at each evaluation, and the plan must keep its document. The rule PLAN.LEAN forbids that.
+- *Regions for each plan.* The compilation of a region is slower than the compilation of closures, and most plans of a reactive language evaluate only some times.
+
+**Limits.**
+
+- A list of reads makes each reference use its closure, thus a scheduler that records reads gets a smaller gain.
+- The kinds that bind names, a lazy operation, and a profile with `combine` or `omit` keep their closures.
+- A page with a content security policy without `unsafe-eval` gets no gain.
+
+**SemVer.** PATCH: a new option of `prepare`, new exports, and one more default tier of `agree`.
+
+## D305 (2026-12-22): each tier reads a promise, the limit of all and a held effect in one way
+
+**Context.** Each tier had its own reading of three things. The test for a promise was `instanceof Promise`, thus a thenable of a library became the value of its effect. A limit of `NaN` in `all` started no part. A run without `perform` gave the payload of an effect under a parent that cannot wait, and a run with `perform` gave `#CALC!`.
+
+**The decision.**
+
+- The module `waits.ts` has the three readings, and each tier uses it: the plan, the reference, the stepper, `conforms` and the recorder.
+- A value waits when it is an object or a function with a function `then`. The kernel calls `Promise.resolve` one time on it, and only when it waits.
+- The recorder only tests the answer. A lazy thenable thus starts its work one time.
+- An evaluation does not read a promise. It handles the rejection of a promise, and it does not call the `then` of another thenable, because that call can start work.
+- A `then` that throws on its read is a throw of the host.
+- The limit of `all` is a finite number of 1 or more, rounded down. Each other value gives the default: each part.
+- The test of a held effect comes before the test of `perform`. A run thus gives one result for a document with a held effect, with or without a host.
+
+**Alternatives.**
+
+- A limit of 0 or less runs one part at a time, as before. Rejected. The reading of a bad number is then two rules, one for `NaN` and one for the rest.
+- An error for a bad limit. Rejected. The runner is code of the language, and its author gets no more from an error than from the default.
+
+**Limits.** A host that gives an object with a function `then` as plain data makes the run wait for it. JSON has no functions, thus no JSON value changes.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.
+
+## D306 (2026-12-22): the tiers share one meet, one rule for the parts of a handler and one test of a key
+
+**Context.** Three functions calculated the meet of two lists of capabilities. They gave another order and other repeats, and a document can read the root `caps`. The plan and the reference had two rules for the function `handled` of a part. A clause of a runner permitted its kind also when the document did not name it, thus `check` refused a document that ran. A world with an alias to the key `-1` had a kind in two tiers and none in the stepper. `stepOf` read a misspelt step as the lowest step.
+
+**The decision.**
+
+- `intersectCaps` is the one meet. CAP.MEET states its canonical list, and a property test compares it with that definition.
+- When one list permits each capability of the other, the result is that other list itself. The common case thus makes no list.
+- `grantsOf` gives the kinds that a rule `grant` reads for a part, or nothing when no rule covers it. The plan, the reference and `conforms` give `handled` from it (HANDLE.PART).
+- `clauseKinds` gives the clause kinds of a part: the meet of the kinds of the document and the kinds of the clauses (CAP.GRANT).
+- `isKey` of the documents is the one test of a key. `lookupKind` and the stepper use it.
+- `stepOf` uses `stepRank`, which throws for an unknown step. The ladder is a declaration of the language, thus a wrong one is a defect and not a result.
+
+**Alternatives.**
+
+- The reference keeps its own meet, so that `agree` compares two functions (D15). Rejected. The two functions gave two correct lists with another order. A property test against the definition finds the same faults.
+- An unknown step counts as the highest step. Rejected. The refusal then names a step that is not in the ladder.
+- The clause kinds are the kinds of the document, also without a clause. Rejected. A kind without a clause then reaches a frame further out, past a rule `mask` between the two.
+
+**Limits.** The loop over the rules `mask` and `only` stays in each tier, because it is the reading of the contract that `agree` compares.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: a change of behaviour before 1.0.0. No export changes.
+
+## D307 (2026-12-22): a kind of effects keeps its keys in the static answers and in `conforms`
+
+**Context.** A kind of effects is a list of keys, and a key can hold a dot (CAP.KEYS). `permits` compares key by key. But `effectsOf`, the facts and the probe of `conforms` joined the keys with dots, and `permits` splits a text at each dot. Thus C2 passed code that causes `["fs", "read.json"]` under a declaration `fs.read`. A type with a dot in a key and the effects `"type"` gave a false finding. A host that granted the result of `effectsOf` refused the effect of the document.
+
+**The decision.**
+
+- `capOf(keys)` gives the text with dots when the text gives the keys back. Else it gives the list of the keys. It is the inverse of `capKeys`, and a property test examines this.
+- `effectsOf` and `factsOf` give a list of `Cap`. The result is still JSON, and a host can grant it as it is.
+- A contract can declare a kind as a list of keys. Without this, a contract has no form for a key with a dot, other than the type of the document.
+- The probe of `conforms` keeps the keys of each effect.
+
+**Alternatives.**
+
+- Always give the list of the keys. Rejected. Each kind in use has no such key, and a text is shorter to read and to compare.
+- Escape the dot in the text. Rejected. The result is then not a capability, and each reader needs the rule of the escape.
+
+**Limits.** The field `kind` of an effect stays the text with dots, and its field `path` has the keys. A replay log keeps only that text.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: the type of two results changes before 1.0.0.
+
+## D308 (2026-12-22): a log decodes by its own grammar, and it has one entry for each address
+
+**Context.** `decodeValue` evaluated each document as a term of the formula kit. A log can come from another program. Each of its values then had the full work limit of an evaluation, and a value could be a closure. A replay read the last of two effects at one address and gave no report. Such a log comes from a recorder of two runs, from two joined logs, or from effects without an address.
+
+**The decision.**
+
+- `decodeValue` is a reader of the forms of `encodeValue` (EXT.DECODE). The forms are JSON, `lit`, `list`, `record`, `ext.undefined`, `ext.number` and `ext.domain`. The walk is a loop over the document, with no evaluation.
+- Each other document gives `#VALUE!`. A domain without a codec stays `#NAME?`, because the document is correct and the machine has no reader for it.
+- A document of `encodeValue` is still a term of the formula kit. The property test of EXT.ROUNDTRIP compares the reader with an evaluation.
+- A log has one entry for each address (RUN.REPLAY-ONCE). `decodeLog` reports a second entry as data, and the functions for a log in memory throw.
+- A recorder throws before the host gets the second effect. A run turns the exception into an error at the place of the effect.
+
+**Alternatives.**
+
+- Evaluate the document with a small work limit. Rejected. The limit then refuses a large correct log, and a closure is still a value.
+- Clear a recorder at each new run. Rejected. The function `perform` does not know that a run starts, and a run at the same time breaks it.
+- Refuse a form that is not the shortest, for example a `list` of only JSON. Rejected. Such a document has one clear value, and a writer in another language can give it.
+
+**Limits.** A recorder of two runs whose addresses are all different gives one log with no report.
+
+**SemVer.** `@mark1russell7/coeval` gets MINOR: `decodeValue` and the recorder refuse more before 1.0.0.
+
+## D309 (2026-12-22): one plan evaluates at many positions
+
+**Context.** K17, from R1 (P7). A language over positions evaluates one formula at each row of a sheet column, or at each node of a tree. A plan is such a formula for one context. For each row, the host made a context, the kernel copied it for the root of the evaluation, and the kernel made a runtime. For a column of one read, this work was approximately 40 percent of the time in a local measure.
+
+**Decision.** A plan has the method `evaluateEach(positions, context, options)`. A position is the value of the root `self`, as in a language over positions, and each other root comes from one context.
+
+- The results are those of one `evaluate` for each position with `{ ...context, self }`. The lists and the mock of the options work as in that loop.
+- The kernel reads the fields of the root context one time. It then makes the context of each position in one step.
+- Positions share one runtime only while the runtime is as new. A plan that marks the end of its evaluation (WORK.KEEPS) gets a new runtime at each position. Thus each position has its own limit of work, and a closure keeps its own position.
+- `agree` has the tier `each`, and it is a default tier. Thus each generated document of each language compares the list with the plan.
+
+**The speed gate.** `bench/positions.ts` compares the two arms on 1,000 rows in `bench.yml`. The limit of the ratio is 0.85 for a column of one read, and 0.97 for a column of two operations. The gate shares its code with the gate of the checkpoints (`bench/limit-gate.ts`).
+
+**Alternatives.** R1 gave `evaluateEach(contexts)`. A list of contexts keeps the copy of each context, and a local measure then showed a gain of only 2 to 6 percent. A compiler that works on a vector of positions, in the style of X100, needs a second code for each construct. It waits for a language that measures a need for it. An iterator of positions adds a call for each position, and a column is a list.
+
+**SemVer.** MINOR: the interface `Plan` has a new method, and `agree` has a new default tier. Code that makes its own `Plan` adds the method.
+
+**What is left.** The spreadsheet language of the family uses the method after a release of the kernel.
+
+## D310 (2026-12-22): a plan counts its parts and changes to a faster plan
+
+**Context.** K16, from R1 (P6). A compiled part can keep the kinds of the values that it saw. R1 found a low value in that state alone, and a real value as profile data. The option `fixed` of `prepare` (D60) makes a formula much faster, but the host must know its fixed names before the first evaluation.
+
+**Decision.** The new entry `/tune` has `prepareTuned(machine, doc, options)`. It gives a `Plan` with a profile.
+
+- **Counts.** Each part counts its calls, its errors, and the kinds of its inputs and of its values. An empty list, one kind and more kinds are the three states of R1. The counters read only data fields, thus they start no code of the host.
+- **Hot parts.** `hotParts(profile)` gives the places where hot code starts. A part is there when it has more calls than the part around it. Thus the list has the root and the body of a hot closure, and not each part inside them.
+- **The change.** After `after` evaluations (100 when the options give none), the document compiles again without counters. Each hot name that kept one value is a fixed name of that plan (PLAN.FIXED).
+
+**Why the results stay the same.** The counts select only the names. The code of PLAN.FIXED compares the value of each name at each evaluation, and another value gets the general code. Generated documents with contexts whose types change compare the two plans with a plan without folds (TUNE.SAME).
+
+**The cost.** A plan of `prepare` has no counter, because the compiler adds the counters only for a watch. A tuned plan has one more call for each evaluation.
+
+**The speed gate.** `bench/tune.ts` compares a tuned plan with the plan of `prepare` on 1,000 rows. The limit of the ratio is 0.7 for a formula with two settings that do not change. It is 1.1 for the same formula with settings that change. A local measure gave 0.43 to 0.52 for the first formula. It gave 1.03 in two of three reads for the second one, and 1.48 in a read with noise.
+
+**The history of the process.** V8 keeps the call targets of a piece of code for all plans of a process. A process with only one formula has one target at some calls, and its plan is then faster. A local measure of the second formula compares each case with a process that has only the plan of `prepare`:
+
+| The process ran before | Ratio |
+| --- | --- |
+| A counting plan, and then a new plan of `prepare` | 1.18 |
+| Two other formulas, and then a new plan of `prepare` | 1.20 |
+| A counting plan, and then its tuned plan | 1.21 |
+
+Thus the counters cost a host with one formula approximately 18 % after the change, when no name is fixed. A host with two or more formulas has this cost without `/tune`. The gate gives the two arms the same history, and its limit stays 1.1.
+
+**Telemetry.** Each change has one span `coeval.tune`, one point of the histogram `coeval.tune.duration`, and a log record for a thrown error. They have counts and no name of the document. The code of `/query` for one observed operation moved to `telemetry.ts`, and the two entries share it.
+
+**Alternatives.** An option of `prepare` puts the code of the counters and of the telemetry in the main entry. A state in each compiled node adds memory and a test to each plan (PLAN.LEAN). A change of one part in place needs a second code pointer at each part, and each call then loads it.
+
+**Limits.** A plan changes one time. A name that gets another value after the change keeps the cost of its comparison. A counter on each part uses more of the stack of the host. Thus a very deep recursion of closures gives `#DEPTH!` earlier in a counting plan.
+
+**SemVer.** PATCH: a new entry, and no change of the main entry.
+
+**What is left.** The compiler of generated JavaScript for hot regions is K15. It reads `hotParts` and the kinds when it is in the kernel.
+
+## D295 (2026-12-22): the push-pull schedule runs on a small port to a library of signals
+
+**Context.** The kernel had one schedule: demand with verifying traces (D31). After each change, a demand of a node verifies each node below it, also when the change is far away. D155 showed in the tests that signals give the same meaning. Hosts also hold signals of other libraries in their values, and the kernel could not see a change of them.
+
+**The decision.**
+
+- The new entry `/reactive` has `pushPullSchedule`. It has the functions of `schedule` and the meaning of D31, and `agreeSchedule` examines it.
+- A change pushes a dirty mark to the readers, along the reads of the last evaluations. A demand of a clean node gives its result at once. A demand of a dirty node visits only dirty nodes.
+- The port `SignalLibrary` has three functions: `signal`, `computed` and `untracked`. Each evaluation is a computed, and each value of a node is a signal. The library decides if an evaluation is still valid.
+- An evaluation has no nested demand. A read of a dirty node stops the evaluation, the schedule finishes that node, and the reader evaluates again. This is the walk of D139 for each demand. Thus no computed reads a computed, and a library that refuses cycles sees none.
+- Before an evaluation, the schedule finishes the nodes that it probably reads: the reads of the last evaluation, or the eager edges. Thus a second evaluation occurs only for a new lazy read.
+- The algorithm of Tarjan over the demands gives each node of a cycle `#CYCLE!`. A library cannot check a cycle, thus a dirty node of a cycle always evaluates again.
+- `sameResult` is the cutoff. An equal result keeps the old object, thus each library that compares by identity stops there. The port needs no option `equals`.
+- The context of a node tells the schedule when an evaluation reads `names`, `self` or `event`. Thus a change of data marks only the nodes that read data.
+- Each operation with work has a span, a point of a histogram and a log record for a fault. A clean demand has none, because it does no work.
+
+**Alternatives.**
+
+- A computed that reads the computed of another node, as in D155. Rejected. A chain then uses the stack of the host for each node, and some libraries throw on a read of a computed that runs.
+- A strategy as an option of `schedule`. Rejected. Each host of the main entry then loads the library and the telemetry.
+- A dependency on one outside library. Rejected. Each host has its own library, and the kernel stays small.
+
+**Limits.**
+
+- A node that returns to an earlier value between two demands of its reader changes the reader. `schedule` compares the values, thus it keeps that result.
+- The option `inPlace` of `durable` is not in the options, because a reactive schedule keeps no list of reads.
+- A first read of the whole root `world` through a lazy part evaluates its reader one time for each dirty node.
+- A document or a host value cannot change the schedule during an evaluation. The change throws an error.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new entry, and nothing changes in the other entries. Before 1.0.0, a feature is a PATCH.
+
+## D296 (2026-12-22): the push schedule evaluates the dirty nodes by height, at a flush
+
+**Context.** A host that shows many nodes wants each new value after a change, and it asks for none of them. The graph analysis of D33 gives the heights and the necessary nodes, but no schedule of the kernel used them.
+
+**The decision.**
+
+- `pushSchedule` of the entry `/reactive` is the push-pull schedule of D295 with `observe` and `flush`. `agreeSchedule` examines the results of the listeners.
+- A change only marks. `flush` takes the dirty nodes that the observed nodes need, and evaluates them from the lowest height up. Thus many changes cost one evaluation of each node.
+- Each node goes through the demand of D295. A read that no edge shows demands its node first, thus the order is only a plan. A wrong order cannot give a wrong value.
+- The listeners start after all the nodes are up to date. A listener gets a result only when `sameResult` finds a change.
+- The order stays for one structure epoch and one set of observed nodes. A flush after a change of data computes no order.
+- A change or a flush in an evaluation throws an error. In a document, that error is `#CALC!`.
+
+**Alternatives.**
+
+- A flush after each change. Rejected. A host that sets ten nodes then evaluates the nodes above them ten times.
+- A heap of heights that change during the push, as some libraries have. Rejected. The static edges give the order before the push, and a demand serves the other reads.
+- An option of `pushPullSchedule`. Rejected. A schedule with no observer has no use for the two functions.
+
+**Limits.** After a new document, the next flush computes the heights of the whole graph again, in linear time. The schedule has no timer: the host decides when to flush.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a new export of the new entry `/reactive`. Before 1.0.0, a feature is a PATCH.
+
+## D297 (2026-12-22): the first outside engine is the signals library of Preact, in the tests
+
+**Context.** S3 asks for an adapter to the reactive engines of the hosts. D155 has a reference adapter that the tests wrote. No library of others had proved the port of D295.
+
+**The decision.**
+
+- `@preact/signals-core` is the first outside engine. It is small, it has no dependency, and it has the three parts of the port: a signal, a computed and `untracked`.
+- The adapter is a few lines in the tests and in the README file. The package gets the library only as a development dependency.
+- `agreeSchedule` examines `pushPullSchedule` and `pushSchedule` on the adapter, with the same count of runs as for the library of the kernel.
+
+**Alternatives.**
+
+- An entry or a package for each library. Rejected. The code of an adapter is shorter than its import, and each entry adds a peer dependency with its own versions.
+- The proposal of TC39 for signals, through its polyfill. Later. The polyfill is not a stable release.
+- The computed of the library reads the computed of another node directly. Rejected. A long chain then uses the stack of the host, and a cycle gives an error of the library in place of `#CYCLE!`.
+
+**Limits.** The host uses `changeSignals` after it changes a signal of the library. The schedule then compares the reads of each node one time. The bindings of a framework, for example for components, stay with the framework.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: tests and documentation, with no change to the API.
+
+## D298 (2026-12-22): a contract declares which effects commute, and an unknown pair keeps its order
+
+**Context.** S4, from R2 P6. Each effect kept its written order, thus two writes to different keys could not change places. A schedule had no way to know that such an order has no meaning.
+
+**The decision.**
+
+- The contract of an effect kind has the optional field `commutes`: a list of rules. A rule names the other effect in `with`. The path `apart` limits the rule to documents with different plain data at that path.
+- Two effects commute when both orders leave the host in the same state and give each effect the same answer. The relation has no direction, thus one contract is sufficient.
+- `stepsOf` reads a document as steps for `order.ts`: the data edges from its scope rules, and the declared effects of each part. `stepsCommute` makes the relation from a world.
+- `effectEdges`, `isAllowedOrder` and `layers` take the relation as an optional argument. Without it, they give the results of before.
+- With a relation, each pair that does not commute keeps its order, not only two steps side by side. The list has no edge that follows from the others.
+- The field `parallel` names the parts that a runner runs at the same time. `effectConflicts` reports the pairs of such parts with effects that do not commute.
+- In the standard world, two writes to different keys commute. A write and a line of the log keep their order, because the log is a history.
+
+**Alternatives.**
+
+- A function of the host in the contract, which gets two payloads. Rejected. A contract is data, and a payload is known only in the run.
+- A default that lets two unknown effects commute. Rejected. A missing declaration then gives a wrong order.
+- The conflicts as issues of `check`. Rejected. Each code of an issue is an error of a run, and a conflict does not fail a run.
+- A runner of `seq` that changes the order. Later. The addresses of the effects, the traces and the logs of a replay follow the written order.
+
+**Limits.**
+
+- The kernel does not test a declaration. A wrong one gives a wrong order.
+- A permitted order gives the same meaning only when no step fails. A failed step stops the later steps of a sequence.
+- The values of the host stay the same in a run. A step that reads the store through a reference has no edge to a write.
+- `stepsOf` examines the document alone. A handler around a sequence can give its effects another meaning.
+- With a relation, `effectEdges` compares each pair of effect steps, thus its time is quadratic. K289 is about the other functions of `order.ts`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, optional fields and optional arguments. Before 1.0.0, a feature is a PATCH.
+
+## D320 (2026-12-22): the starters are an entry of plain data, and the source text of an import holds no blank
+
+**Context.** The starters of D242 were a part of the builder. No entry of the package gave them. A host with a canvas of its own thus kept a copy of the data and of the mark search.
+
+**The decision.**
+
+- The entry `/starters` of `@mark1russell7/workflow-github` gives `STARTERS`, `marksIn`, `blankPlaces`, `openBlanks` and `startersByTask`. The builder reads the same module.
+- The module imports nothing. A test holds this. The YAML of the GitHub starters is text in the module, so no build needs a loader for it.
+- The functions that need the YAML parser or the sample catalog stay in the builder.
+- `marksIn` leaves out the keys `source` and `texts` of the GitHub layer of the workflow. They hold the source text of an import, and a person edits neither. A mark there left a blank open after its fill.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A YAML file is easier to edit than lines of text in a module. | Accepted as a cost. A test reads each starter and writes it again, byte for byte. |
+| A host can lack the event or the procedure of a starter. | Accepted. The host leaves out that starter by its id, and the check marks a step that calls no known procedure. |
+| The starters are data, so they can be a package of their own. | Rejected. They change with the format of the add-on, and the entry already loads nothing else. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: before 1.0.0, a new feature raises PATCH. Nothing is removed, because no entry gave the starters before.
+
+## D321 (2026-12-22): the light package of the syntax kit is a build of the kernel source
+
+**Context.** W41 asks for a package of the syntax kit with no dependencies, so that the conventions package can read GitHub expressions with `GITHUB_SYNTAX`. The row says that the kernel uses the package.
+
+**The decision.**
+
+- The new package is `@mark1russell7/coeval-syntax`. Its entry `.` has `parse`, `print`, `checkSyntax` and `STD_SYNTAX`. Its entry `/github` has `GITHUB_SYNTAX`, `parseExpression`, `printExpression` and `splitText`.
+- The source stays in the kernel and in the GitHub add-on. The build of the new package takes the code from them, and it drops each part that the kit does not use.
+- The kernel does not depend on the new package. This is a change of the text of W41.
+- The published files have no import of another package. A test bundles each entry and fails on an import, on code of `node_modules` and on a size of 130 kB. The build also fails on code of `node_modules`.
+- A second test reads the corpus with the bundle, with the add-on and with the reader of the conventions package.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The kernel can depend on the new package, and then npm has the code one time. | Rejected. The kernel then waits for the first publish of a package that is not on npm. The parser also uses the value codec of the kernel, and a move of the parser moves that part too. |
+| A program with the kernel and the light package has the parser two times. | Accepted. It costs 90 kB before a minifier. The documents are plain JSON, so the two copies agree on each document. |
+| A fix of the parser can miss the light package. | Accepted as a risk. The README tells the author to name the package in the changeset. No gate holds this rule. |
+| An entry of the kernel is enough. | Rejected by D240. npm installs each dependency of a package, also for one entry. |
+
+**Limits.** The conventions package keeps its reader until the first npm publish of this package. The evaluation of an expression for one event stays there (D240).
+
+**SemVer.** `@mark1russell7/coeval-syntax` starts at 0.1.0. No other package changes.
+
+## D322 (2026-12-22): a formula of another language is a kind of an expression, with named inputs
+
+**Context.** W15 asks for Vex formulas in the conditions and the inputs of a workflow. Two ways are possible: an add-on language for the expressions, or only a step that calls the procedure `vex.evaluate`.
+
+**The decision.**
+
+- The add-on language `workflow-formula` has one kind for each engine: `["formula", engine]`. Its value is `{ program, inputs }`.
+- The program is data. It reads only the values of `inputs`, and each input is an expression of the workflow. The kernel function `boundary` has the same rule: no name goes into the other language.
+- An engine is a port with a name and the function `read`. `vexFormulas(vex, domains)` makes the engine of Vex from the module that the host gives.
+- `checkWorkflow` and the runner take the engines in the option `formulas`. The runner refuses a document with a bad program before its first effect.
+- The result is a JSON value. A secret in an input is an error.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A step of `vex.evaluate` needs no new kind. | It is still possible. But a step cannot stand in the condition of a job, in the condition of a step or in the test of a repeat. It also adds entries to the record for a pure value. |
+| The world of Vex can go into the machine of the workflow, and then a formula needs no `inputs`. | Rejected. The two languages have different meanings for `names` and `ops`. The check of the references then does not know which names are from the workflow. |
+| The names of the inputs are a second list to write. | Accepted. The list makes each value edge visible in the graph, and a rename of a job changes only the inputs. |
+| A dependency on Vex is simpler for the host. | Rejected. Vex depends on coeval, and a host with another version of Vex then has two. The tests use the real Vex as a development dependency. |
+| A long program stops the event loop of the runner, and no time limit can end it. | Accepted as a limit. The author of a workflow writes the program, as with each expression. A host that runs documents of strangers gives no engine. |
+| A resumed run evaluates the formula again. A new version of the engine can then give another value. | Accepted. Each expression has this risk at a new version of the kernel. The record holds the inputs of each call that started, and a resume compares them. |
+| A formula in the record is not visible in the trace. | Accepted. A formula is pure, and its error is on the span of its step. A span for each evaluation is noise. |
+
+**Limits.** The builder shows a formula but does not edit it (row W62). The export to GitHub has no text for a formula.
+
+**SemVer.** PATCH for `@mark1russell7/workflow` and `@mark1russell7/workflow-runner`: new exports and an optional option before 1.0.0.
+
+## D323 (2026-12-22): an answer opens a run in doubt again, and the runner asks the host at more moments
+
+**Context.** D235 made `in-doubt` a final status. A late answer of the host or of a person then had no use, and the critic of D235 named four more gaps. Row W38 holds them.
+
+**The decision.**
+
+- The runner has the function `settle`. It takes the answers of a person, and it asks the port `reconcile` about the other open calls. `doubtsOf` gives the open calls to a view.
+- The answers are `effect-end` entries with `reconciled`. The new event `settle` of the two state machines opens each step and then the run. There is no new type of entry.
+- The transition of the run is the last write, and it is the one point at which the run is open again. A stop before it leaves the run in doubt, and a second `settle` goes on from the record.
+- The states `in-doubt` and `cancelled` of a step, and `in-doubt` of a run, are no longer final states of the machines.
+- All open calls need an answer. Else nothing is written, and the result gives the open calls with the reasons.
+- The step goes on in the same try. The steps that the doubt cancelled start, and the jobs that it cancelled are evaluated.
+- At the time limit of a step, a call without an outcome gets a question. The limit `reconcileGrace` (default 5 seconds) bounds it. The call itself can give its outcome in the same time, and the first of the two wins.
+- After a throw of the port, the runner waits 1 second, then 2, then 4, and asks again in the limit `reconcile`.
+- The answer `running` makes the runner wait and ask again. Only the time limit of the step or the loss of the lease ends these questions.
+- The answer `not-happened` with `again: true` gives a second call in the same try. Its address ends with `~2`, and the call and each question have the number `call`. The limit `tries` bounds the calls of one try.
+
+**A fault that the work found.** A resume from a record that stops after the end of a failed, refused or doubtful job ended the run as `succeeded`. The runner kept the failure in memory only. With this change, it reads the failure, the refusal and the doubt from the record. A test resumes each prefix of such a run.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| A record with an end is closed. Each reader looks for the last `end` entry, and that entry can be out of date. | Accepted as the cost, and the change is MINOR. `endOf` and `isOpenRun` are the one reading of a record, and each reader of this repository uses them. |
+| A new run with the old outcomes keeps each record closed. | Rejected. The new run has another run id and thus other idempotency keys. An idempotent call then runs a second time. |
+| A person can give a wrong answer, and the runner then calls a second time or not at all. | Accepted. Only the host knows who can answer. The record keeps the field `by` for each such outcome. |
+| The runner can write the answers that it has, also when a call is still open. | Rejected at this time. The port gives the same answer again, and a view can keep the answers of a person. A record that changes only with the full answer is easier to read. |
+| At the time limit, the late outcome of the call and the answer of the host can disagree. | Accepted. The first one goes into the record, and the runner drops the other one. A test holds the two orders. |
+| A question at the time limit makes the step longer than its limit. | Accepted. The grace time is short and has a limit of its own. The value 0 turns it off. |
+| An answer `running` can keep a run for ever. | Accepted for a step with no time limit. A live call also keeps such a run for ever. |
+| `not-happened` can always call again in the same try. | Rejected. A host of D235 then gets a second call that it does not expect. The field `again` is its choice. |
+
+**Limits.**
+
+- A run that called the run in doubt gets its failure and keeps it. `settle` does not open the caller again. A retry of the step in the caller finds the new end.
+- A step of another job that failed after the doubt got no retry. It stays failed.
+- A stop in the grace time after a `not-happened` gives a failed try at the resume, not a time limit. The retry rule is the same.
+- A store with its own list of open runs must change its function `open`. Else a run that stops just after the answer waits for the next `settle`.
+
+**SemVer.** MINOR for `@mark1russell7/workflow-runner`. The function `open` of a store has a new rule, and a run can leave the status `in-doubt`. A throw of the port is not final. `WorkflowRunner` has the new function `settle`.
+
+## D324 (2026-12-22): a runner closes before a planned restart, and a run that moved has its own error
+
+**Context.** D236 left four gaps in its list of limits. A planned restart waits for the end of each old lease. A recovery has one try. A runner that lost a run in a long wait gets `RecordConflict` hours later. An append that the store wrote, with a failed reply, stops the run. Row W39 holds them.
+
+**The decision.**
+
+- `close` ends the work of a runner. It starts no run and no call, and it waits for the live calls for the time `within` (default 20 seconds).
+- Then the runner writes a plain release for each run: a lease with `until` equal to `time`, with no `due` and no `children`. The next recovery thus takes the run at once.
+- The release can come between any two entries, because a resume from each prefix of a record is correct (D225). A test closes a run after each of its appends.
+- The release and the stop of the run are one step of the writer. No later entry of the old runner can follow the release.
+- At the end of the time, an idempotent call gets the abort signal and its run goes. A call that is not idempotent keeps the lease of its run, and the report gives its address.
+- A step whose call did not start before the close does not time out. Its try goes on at the next runner.
+- `recover` has the option `within`. It tries a held run again at the end of its lease, and a waiting run at its time `after`. Such a run uses no place of the limit `concurrency` during its wait.
+- `RunMoved` extends `RecordConflict`. It has the run, the holder and the end of the lease. Each write and each look can give it.
+- In a released wait with an end time, the runner looks at the record after 1 lease time, then after 2, 4 and 8. Each later look comes after 10. A wait of a day has approximately 150 reads at the most.
+- After each failed append, the runner reads the record. Its own entry at that place is a success. An entry that the store writes after its error is also taken, before the next entry.
+- The counter `coeval.workflow.lease.events` counts the events of the leases. `close` has the span `workflow.close`. A run that a close released ends its span with no error.
+
+**The case against.**
+
+| Objection | Answer |
+| --- | --- |
+| The host can stop its loop and wait for the end of each run. | Rejected. A run can wait for a day or for another run. |
+| A close can release at once and let the next runner ask the `reconcile` port. | Rejected as the rule. Many hosts have no such port, and a doubt needs a person. The wait for the live call is cheaper. |
+| A close can release the run of a call that is not idempotent too. | Rejected. The next runner then ends the run as `in-doubt` while the call still runs. The lease keeps it for one more lease time. |
+| The next runner calls an idempotent call again while the old process can still do it. | Accepted. The loss of a lease has the same effect since D227, and the key makes it safe. |
+| A plain release drops `due`, so each runner can take a run that only waits. | Accepted. The old runner stops, thus somebody must hold the timer. The next runner writes its own release with `due`. |
+| Two runners can write equal entries, and one then takes the entry of the other as its own. | A runner writes its lease first, and the lease has the random nonce. A `start` entry has no nonce. Two equal starts are one run, and the lease then selects the runner. |
+| The looks at the record cost reads of the store. | Accepted. The time between the looks grows. A wait for a called run has no end time and keeps no timer, as before. |
+| `RunMoved` breaks a host that looks for `RecordConflict`. | It extends that class, and `instanceof` still works. A check of the field `name` breaks, thus the change is MINOR. |
+| A recovery with `within` waits for ever for a live runner. | The time has a limit. At its end the run is in `held`, with its last lease. |
+
+**Limits.**
+
+- A run in a wait for a called run learns only at the end of that run that it moved.
+- A `settle` in work during a close is not in the report. Its record is correct after each entry, and a second `settle` goes on.
+- A store that does not answer keeps the run until the process stops. The close waits one third of the lease time more for the release. Then the run is in `kept`.
+- A failed read after a failed append gives the error of the append, as before.
+- The outcome of a call whose append failed, with no entry in the record, gives a doubt. A later look can find the entry. Then `settle` opens the run again with no question.
+
+**SemVer.** MINOR for `@mark1russell7/workflow-runner`. `WorkflowRunner` has the new function `close`, so an implementation of the type must give it. The `name` of the error of a moved run changes from `RecordConflict` to `RunMoved`.
+
+## D341 (2026-12-22): a query reads the rows of other queries, and a recursive part has a limit on its steps
+
+**Context.** A document of `query/1` read only the tables of the store. For example, the question "each task below this task" needs the rows of a query as a table, one time for each level. The caller made these steps by hand, with one evaluation for each level.
+
+**The decision.**
+
+- `with` is a list of named parts. Each part is a query, and each query after it reads the part as a table. A part can have a `recursive` step with the operation `union` or `union-all`.
+- `from` and a join take a `query` in the place of a table. `$in` and `$nin` take `{ "query": … }` in the place of a list.
+- The step of a recursive part reads the rows of the step before it, and not all rows. This is the rule of SQL, and SQLite gives the same rows.
+- With `union`, a row that the part has is not new. A cycle in the data thus ends.
+- The evaluator stops a part after 1,000 steps with the typed problem `stopped: "steps"`. The caller can set another limit in `limits.steps`.
+- The text of `compileSqlite` has a limit on the rows of each recursive part, because SQL cannot count the steps. A part over that limit gives an error, and not a shorter list. `sqliteStopOf` tells this error from the other ones.
+- A column of a part has a name with no dot. A column with the ids of a table is a `ref` column of that table there, so a join can follow it.
+- `$nin` compares only with the cells that have a value. SQL passes no row when the list has a `NULL`, so the printer writes `(x IN (SELECT …)) IS NOT TRUE`.
+- A query in a query has no `order`, no `limit` and no `sets`. It reads no column of the query around it.
+- The evaluator computes a part when a query reads it for the first time. A part that no query reads has no cost, as in SQLite.
+- The span of an evaluation has the count of the recursive steps. The pipeline form and the Cypher form refuse these parts.
+
+**Alternatives.**
+
+- A step that reads all rows of the part. Rejected. SQLite does not have this form, and each step then does the work of the steps before it again.
+- A `LIMIT` in the text with no error. Rejected. The result then has too few rows, and nothing tells it.
+- A hidden column with the level in the SQL text, as a count of the steps. Rejected. With `union`, the level makes equal rows different, so a cycle does not end.
+- A query that reads the columns of the query around it. Rejected. A join on a grouped query gives the same rows, and its cost is clear.
+
+**Limits.** SQLite does not read a part whose rows can change nothing. The evaluator can thus stop a query that SQLite completes. The printed SQL text has no limit on a recursive part.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document, new exports and one optional parameter of `compileSqlite`. Before 1.0.0, a feature is a PATCH.
+
+## D342 (2026-12-22): a query has windows with a rule for ties, and a row for each element of a list
+
+**Context.** A group gives one row for many rows. A document of `query/1` had no part that reads the other rows of a group and keeps each row. Examples are the place of a row in its group, a running total and the change from the row before. A field with a list was not a column of a query, so no query counted the tags of the rows.
+
+**The decision.**
+
+- `windows` is a list. Each window has a name, one of the functions `rank`, `sum` and `lag`, its partition in `by` and its sequence in `order`.
+- The windows operate after `where` and `group`, and before `order`, `limit` and `select`. A window reads the windows before it. To filter on a window, a query reads the query with the window as a table (D341).
+- Two rows are ties when no column of `order` tells them apart. `rank` and `sum` give ties one value. These are the rules of `RANK()` and of the usual frame of `SUM()` in SQL.
+- `lag` needs one sequence of the rows, so it puts ties in the sequence of all their other columns. Rows that are equal in each column give the same result in each sequence.
+- `rank` and `lag` need an `order`. `sum` with no `order` is the total of the partition. A `sum` with no value in its rows has no value.
+- `unwind` operates after the joins. It gives a row for each element of a list, and `keep` keeps a row with no element. The element is a new column, and the list is not a column.
+- A field with the type `list` tells the type of its elements in `items`. An element of another type is a cell with no value, and not an error, because the lists of a store are free data.
+- SQLite keeps a list as a JSON text, and `sqliteListOf` makes that text. `compileSqlite` reads it with `json_each`.
+- The pipeline form has `$unwind` and `$setWindowFields`. The SQL form and the Cypher form refuse the two parts.
+- The span of an evaluation has the count of the unwound rows and the count of the windows.
+
+**Alternatives.**
+
+- A `lag` that takes the sequence of the store for ties. Rejected. The evaluator and SQLite then give different rows, and a change of the store changes the result.
+- A `row number` function. Rejected. It gives ties different numbers, and nothing tells which row is first.
+- Frames with free bounds. Rejected. The three functions answer the known questions, and each frame is one more rule in each form.
+- A window in `compute`. Rejected. An expression of `compute` reads one row.
+
+**Limits.** A document has 4 lists in `unwind` and 20 windows at most. The recursive step of a part has no `unwind` and no `windows`. The pipeline form has no `rank` and no running total with more than one column in `order`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document and new exports. Before 1.0.0, a feature is a PATCH.
+
+## D370 (2026-12-22): a kept query changes with its rows, and the evaluator stays its oracle
+
+**Context.** A page keeps the result of a query and shows it again after each change of a row. A full evaluation reads all the rows for that, and its time grows with the table. A plan for one table with groups is known, but most kept queries join two tables or more.
+
+**The decision.**
+
+- `startIncremental` gives a plan with the state of one query. `apply` takes the changed rows of each table and gives the new result.
+- Each join keeps its two sides by the key of the join. A changed row finds its partners there, on each side of the join.
+- A left join also keeps the rows with no partner. The first partner replaces such a row, and the row comes back after the last partner goes.
+- Each group keeps its joined rows and the state of its totals. A total goes forward and back while it stays exact. Else the plan reads the rows of that group again.
+- The steps on one row and the steps after the totals are functions of the evaluator. The plan calls them, so `where`, `compute`, `having` and `windows` have one copy of their rules.
+- The result is equal to `evaluateQuery` over the rows in the order of their ids. A set of rows has no other order that a change keeps.
+- A limit stops the plan when it stops the evaluator. The next change then computes the result again from all the rows, so a caller has no repair to make.
+- The plan has no I/O. The filter language and the rows are inputs, as in the evaluator.
+- Each change makes the span `coeval.query.apply`, with counts only.
+- The bench `bench/incremental.ts` has a gate for one changed row against the full evaluation. The limits of the ratio are 0.25 at 1,000 rows and 0.01 at 100,000 rows.
+
+**Alternatives.**
+
+- A plan that evaluates the query again for the groups of a changed row. Rejected. It must find the rows of a group in each table, and that is the index of the join again.
+- A tree of general operators with counts for each row. Rejected. It also needs an order for the rows, and the state of the groups does the same work with less code.
+- A sum that always goes forward and back. Rejected. A sum of fractions depends on the order of the rows, so the result differs from the evaluator in its last digits.
+- A limit of time in place of a ratio. Rejected. It depends on the machine.
+
+**Limits.** The plan has no `with`, no `sets`, no query in a query, no right or full join and no `unwind`. It needs a `group`. The plan keeps all the rows of its tables and all the joined rows in memory. A sum with fractions reads all the rows of the changed group. The limits of the ratio come from one local run (0.02 and 0.0002), and the first runs in CI confirm or change them.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports of the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D360 (2026-12-22): the scheduler of the runner takes the cron functions as a port, and the run id makes each start exactly one run
+
+**Context.** A workflow can have a schedule trigger, but no part of the runner reads the clock. Each host found the due times and started the runs itself. The parser of a cron line has its home in `@mark1russell7/algebra/cron`. That entry is not on npm yet.
+
+**The decision.**
+
+- `@mark1russell7/workflow` has the type `CronHome` with `parseCron` and `nextFire`. The module `@mark1russell7/algebra/cron` fits it as it is. The package parses no cron line.
+- `schedulesOf` gives the schedules of a document and the reason of each bad one. `nextFires` gives the next times of one line.
+- The entry `/service` of the runner has `scheduler`. Its `tick` offers one run for each due time, and its `round` goes to `loop` of `@mark1russell7/service/loop`.
+- Each schedule has a mark: the last due time that the port took. The mark moves only after the port took the run, so a full queue loses no due time.
+- The id of the event is the id of the trigger with the due time. It makes the run id, so a second offer gives the same run.
+- The marks are in memory. The host gives the field `since` of a workflow, and the scheduler then takes the due times of the time when no process ran.
+- For missed due times, the rule `newest` starts one run with the count of the others in its event. The rule `all` starts each one. The lookback is 7 days.
+- Each due time has a span, and a point of a histogram of its lateness. A schedule that starts no run gives one log record.
+- The builder has the prop `nextFires`. A schedule then shows its next three starts in its own zone, or the reason that it has none.
+
+**Limits.**
+
+- The run id holds the hash of the document. A person can change a document between the offer of a due time and a stop of the host. The host then writes `since` before the next start, or the due time starts a second run.
+- The builder and the scheduler need the port. Until the entry `/cron` is on npm, a host gives its own functions.
+
+**Alternatives.**
+
+- A dependency on the entry `/cron` before its release. Rejected: the package manager cannot install it.
+- A copy of the parser. Rejected. The rules of a clock change then live in two places.
+- A timer for each schedule. Rejected. A period loop needs no plan after a change of a document, and a late tick loses nothing.
+
+**SemVer.** `@mark1russell7/workflow`, `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: new exports and one optional prop. Before 1.0.0, a feature is a PATCH.
+
+## D361 (2026-12-22): a named group of jobs repeats as one unit, each pass has its own job instances, and the needs keep no cycle
+
+**Context.** D254 gave the repeat of a step and rejected an edge back to an earlier job. Row W49 asks for the loop over several jobs, for example a writer and a critic that repeat until the critic accepts.
+
+**The decision.**
+
+- A workflow gets the optional field `groups`: a map from the id of a group to `{ jobs, repeat, name }`. The rule `repeat` has the fields of D254.
+- The group runs as one unit. It starts after each need of its jobs that is outside the group. Each pass runs each job one time, in the order of the needs.
+- The expressions `until` and `carry` read `inputs`, the results of the jobs of the group as `jobs`, and `pass`. A job of the group reads `pass.number` and `pass.carry`.
+- A job after the group reads the outputs of the last pass. When the group fails, each of its jobs fails with the reason, thus no job after it runs.
+- A job that fails in a pass ends the group. A job that its condition skips does not.
+- The repeat of one job is a group with one job.
+- The check gives `group-cycle` when the parts need each other in a cycle, with each group as one part. Thus a job between two jobs of a group is in the group too.
+- The check also gives `group-id`, `group-empty`, `group-job`, `group-job-twice` and `ref-group`.
+- The record: a job in a pass is the instance `job#n`, and its steps are `job#n/step`. The entry `pass` has the id of the group. At the end, each job gets its `job-end` with its plain id. Thus the outputs, the needs and a replay read a job as before.
+- A resume reads each recorded pass and does not evaluate its rule again. The limits `repeatPasses` and 10,000 bytes of carry are the limits of D254.
+- A doubt in a pass stops the group, and an answer of `settle` opens it again (D323). The group then goes on with the same pass. The time in doubt does not count for `within`.
+- Each pass of a job has its own span, with the id of the group and the number of the pass. The failure of a group is an event of the span of the run.
+- The run graph has `groups`, and `passes` for each repeated step and each job of a group.
+- The GitHub mode refuses a group with `github-repeat`.
+
+**Limits.** A group has no condition of its own: the conditions of its jobs do that work. A group is not in a group.
+
+**Alternatives.**
+
+- A field `group` in each job, and the rule at one of them. Rejected. The rule then has no clear place, and a rename of a job can lose it.
+- A new entry kind for the end of a group. Rejected. The end of each job and the last entry `pass` tell the same facts, and an old reader stays correct.
+- A run of its own for each pass. Rejected. The run budget then counts each pass, and one record no longer holds the whole run.
+
+**SemVer.** The three packages `workflow`, `workflow-runner` and `workflow-github` get PATCH: an optional field, new exports and optional fields of the graph. The kinds of the record entries do not change.
+
+## D362 (2026-12-22): a live query keeps its result by change, each total has a derivative, and the reference evaluator is its oracle
+
+**Context.** S3c, from R4 P8, waits for a language over positions. `query/1` is that language: a page shows a query, and its rows change all day. A full evaluation for each changed row reads each table again.
+
+**The decision.**
+
+- `liveQuery` of the entry `/query` starts a query over the rows of its tables. `apply` takes changed rows, and gives the rows of the result that leave a place and those that get one.
+- The result is always that of `evaluateQuery` over the same rows, in the same order, in each bit. A property test compares the two after each change of a seeded sequence.
+- Each total has a state with an operation for one more row and one for one row less. `count` keeps a count, and `min`, `max`, `median` and `percentile` keep the sorted cells of their column.
+- `sum` and `mean` keep an exact sum of whole numbers. A sum with a fraction depends on the order of the additions, thus such a group adds its cells again.
+- Each kind of a join keeps the rows of its two sides by the values of its columns. A changed row meets only the rows with its values.
+- The sorted lists are the summary tree of `@mark1russell7/collections`. An old list stays after an edit, so the patch has the places before and after the change.
+- `distinct`, `sets`, `with`, `unwind`, `windows` and a query in a query evaluate in full for each change (D341, D342). A limit on rows or time also gives a full evaluation, and the next change goes back to the plan.
+- A host gives the position of each batch of its log. A batch at the position of the query or before it does nothing, thus each change counts one time.
+- `crossingsOf` gives the keys that enter and leave the shown rows. A host sends an event for them, for example for a new row in a list with a limit.
+- Each start and each change has a span, a point of a histogram and, for a thrown error, a log record.
+
+**Limits.** The state is in memory, and a new process reads the tables again. The state of a join holds its rows two times.
+
+**Alternatives.**
+
+- A derivative for each operation of a profile of the kernel. Rejected for this row. No profile has a value over a collection, so no document can use it.
+- `sum` as a tree of part sums. Rejected. Its last bits differ from the evaluator, which adds from left to right.
+- The full new result for each change. Rejected. A page then draws each row again, and the host cannot tell which row is new.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports. Before 1.0.0, a feature is a PATCH.
+
+## D363 (2026-12-22): a query of SQLite finds its rows in an index, and its plan is a list of steps in plain words
+
+**Context.** A host keeps its tables in SQLite and runs the text of `compileSqlite`. A table with many rows needs indexes, and a person asks why a query is slow.
+
+A first look at the plans showed a fault. SQLite found the rows of an equality in an index, but it read each row for a range. The text put each comparison in a `COALESCE`, and SQLite has no index for the result of a function.
+
+**The decision.**
+
+- A comparison is in a `COALESCE` only below `$not` or `$nor`. Elsewhere it can be `NULL`, and `WHERE` drops the row then too. A list of values is one `IN`.
+- Each table of a text has its own short name, also in the queries of `sets`. The compile gives these names in `sources`.
+- `sqliteIndexText` gives the SQL of an index. The name of the index is a hash of the stored names, so a rename of a field keeps it.
+- `explainSqlite` reads the rows of `EXPLAIN QUERY PLAN`. Each step has its kind, its table, its index, its count of rows and one sentence.
+- The result names the tables that a step reads as a whole. It proposes one index for each of them, from the filter, the join or the order of the query.
+- The columns with an equality come first in a proposal, and one column with a range is the last. SQLite reads an index from left to right.
+- Each reading of a plan has a span and a point of a histogram. The attribute `mode` tells if a step reads a whole table.
+
+**Limits.** SQLite for Node.js does not give the time of a step. The count of the rows is the measure. A proposal has no column of an `$or`.
+
+**Alternatives.**
+
+- An index on each column. Rejected. Each write then changes each index.
+- A model of the cost in our code. Rejected. SQLite has one, and a host can make the index and read the plan again.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, one new field of `SqliteQuery`, and the same rows. Before 1.0.0, a feature is a PATCH.
+
+## D364 (2026-12-22): the record of a run has a byte limit, and a run at the limit ends with the two numbers
+
+**Context.** A run can write a large record with no single large value: a matrix, a loop and the calls of a step each add entries. The runner keeps the entries in memory, and a resume reads all of them.
+
+**The decision.**
+
+- The limit `recordBytes` of the runner is a count of bytes: the length of the JSON text of the entries. The default is 100,000,000.
+- A run at the limit starts no more work. A job, a row, a step, a pass, a try and a call with an effect are work.
+- The run ends as `failed`. Its reason gives the bytes of the record and the limit.
+- An effect that started still writes its outcome. A stop there makes an unknown state of the world, which is worse than some more bytes.
+- A call at the limit throws `#SIZE!` and writes no entry. A record only grows, so a resume of the run gets the same answer.
+- The span of the run has the bytes in `workflow.record.bytes`. A run at the limit also has the error event `record-bytes`.
+
+**The probe.** Tests run a loop, a matrix, a chain of jobs, tries and the calls of one step at a small limit. A second group stops the runner after each append. The resume gives the same status and the same reason, with no call two times.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| The record can pass the limit by the outcomes that are open. | The bound is the count of open effects times `outcomeBytes`. The limit is a guard, not a quota. |
+| A blob store makes the entries small, and the limit then counts values that are not in the record. | The runner holds the values in memory, so it counts them. A host with a blob store can raise the limit. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: a run with a record above the default limit ended as `succeeded` before, and it ends as `failed` with this version.
+
+## D365 (2026-12-22): a sweep removes the blobs that no run record names, also with a runner in another process
+
+**Context.** An append writes the blob first and the entry last (D249). A stop between the two leaves a blob that no record names. `blobsToRelease` reads the records only, so it does not see that blob.
+
+**The decision.**
+
+- `sweepBlobs` reads the keys of a blob store of the runs, then the records. A key that no record names is an orphan.
+- The first sweep that sees an orphan notes the time and removes nothing. A later sweep removes it after the grace time, one day by default.
+- The notes are JSON data. The host keeps them between two sweeps. With no notes, each grace time starts again.
+- After the removal, the sweep reads the records again. It puts a blob back when a record names it at that time.
+- An append looks for its blobs after its entry, and it puts a blob again when it is gone. The port `has` of the blob store does this.
+- An error during the removal puts each blob back, and the error goes to the host.
+- The report has each blob that a record names and the store does not have.
+- The sweep works on keys, so it also works on a store with sealed blobs. The blob store of the home of backups fits the ports.
+- Each sweep gives a span, a point of a histogram and the count of the removed blobs. An error or a missing blob gives a log record.
+
+**The probe.** A test runs an append and a sweep in each order of their port calls, on an old orphan with the bytes of the append. No order loses the blob. Without the look of the append, or without the second read, some orders lose it.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| The time of the blob in the store is simpler than notes. | A second put of the same bytes writes nothing, so it does not change the time. The byte store of the home gives no time. |
+| The process of the append or of the sweep can stop between its two steps. | It loses a blob only when the other one acts on the same old orphan at that moment. The report of the next sweep then names the missing blob. |
+| A lock between the runners and the sweep is easier to prove. | It stops each append during a sweep, and the blob store port has no lock. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new exports and an optional method of a port. Before 1.0.0, a feature is a PATCH.
+
+## D366 (2026-12-22): a workspace keeps its own starters in a store of the host, and a person makes one from the open workflow
+
+**Context.** The gallery has the starters of the builder (D242). A team has workflows of its own that it starts again and again with other values.
+
+**The decision.**
+
+- The builder gets a second store port, `starters`: `list`, `save` and `remove`. With no port, the builder has no save of a starter.
+- "Save as a starter" opens a form with a title, a summary and the blanks. The open workflow does not change.
+- Each mark that the workflow holds is a blank. A person also selects texts of the inputs of the steps, and each one becomes a mark at all its places.
+- The gallery shows the starters of the workspace first. Their blanks work as the blanks of the other starters.
+- A save with the title of a saved starter replaces it, and the form tells it first. A remove asks one time, because it is for each person.
+- A secret in the document or in the words of the form stops the save. The check is the check of a saved workflow.
+- A starter does not keep the hashes of the catalogs. They are facts of one workflow at its save.
+- Each save and each remove gives a span `workflow.builder.starter` with the operation, the mode and the count of the blanks. The span has no title and no value.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| A flag on a saved workflow needs no second port. | Rejected. The document of a starter holds marks and does not pass the check, so a host can start it by mistake. A host can keep the two in one table. |
+| The form does not offer a script or a prompt as a blank. | Accepted. A person writes a mark in the text, for example `<question>`, and the form then has it. |
+| A starter of a workspace has no task. | Accepted. Its group is the workspace. A task field can come with a real need. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: a new optional prop and new types. Before 1.0.0, a feature is a PATCH.
+
+## D380 (2026-12-22): generated code reads the counts of a plan
+
+**Context.** K16 and K15, from R1 (P5 and P6). `jsRegions` writes code for each document of a plan, also for a branch that no evaluation takes. `prepareTuned` has the counts of each part, and nothing read them.
+
+**Decision.** The entry `/tune` has `hotRegions(compiler, profile, least)`. It gives a compiler of regions that refuses the cold parts. `prepareTuned` uses it for its faster plan when the host gives the option `regions`.
+
+- **A part needs calls.** The least count is a tenth of the evaluations. A colder part is one call of its closure in the text of the region.
+- **A reference needs a value that the quick read knows.** A reference that gave only lists, records or functions always leaves the quick read, thus the read is lost work.
+- **A document with parts needs a part in the region.** A new function for one document alone gives no gain.
+- **The host can keep the counts.** A profile is JSON, and a second process gives it to `prepare` with the same document. The places connect the two. A place that the counts do not have goes to the given compiler.
+
+**Why the results stay the same.** A compiler of regions can refuse each document, and the closure is the definition (D316). The generated documents of TUNE.SAME compare a tuned plan with `jsRegions` to a plan without folds.
+
+**The speed gate.** `bench/tune.ts` has a third rung: a formula with a hot branch and a cold branch. The limit of the ratio to the plan of `prepare` is 0.4. Three local measures gave 0.21 to 0.23.
+
+**Telemetry.** The span `coeval.tune` has the count of the regions, and the profile has it too.
+
+**Alternatives.** Generated code by default stops at a content security policy, thus the host gives the compiler. Generated code only at the places of `hotParts` also compiles the cold branches inside a hot part.
+
+**SemVer.** PATCH: a new function of an entry.
+
+## D381 (2026-12-22): the site check runs each rule of axe-core, with the contrast, in the two themes
+
+**Context.** K276. The probe of D283 examines the names of the controls and the keyboard, and it has no other rule of accessibility. Nothing measured the contrast of a text.
+
+**Decision.**
+
+- `axe-probe.ts` runs each rule of `axe-core` on a page, one time in the light theme and one time in the dark theme. The site check starts it at each width, thus also at the width of a phone.
+- It runs on each page of the guide, on the playground, on the home page, on the model page and on the workflow builder. On a page with buttons, it runs after the first probe selected each button.
+- A fault fails the check, with the rule, the element and the cause. A rule that stops, and a page where the contrast did not run, fail the check too.
+- The build writes the probes with the text of `axe-core` into `packages/site/build/probes`. The folder is not a part of the site, thus no reader loads the rules.
+- `axe-probe.test.tsx` runs the same probe on each component in a DOM with no browser. The rules that need no layout run there.
+- `tokens.test.ts` holds each color of a text at a contrast of 4.5 or more on each ground, in the two themes. It also refuses an opacity on a text.
+
+**The faults that it found.** On six pages, a heading skipped a level. The two views of the builder had the role of a tab and the state of a button. Two panels of one page had one name, and a table had an empty head. A quiet card had an opacity of 0.45 to 0.55, thus its text had a contrast below 3. A quiet card is gray, with a dashed border and full colors. Five light colors are darker.
+
+**The names of the controls.** The first run in a browser failed on 43 of 138 views, and 41 of them had one cause. The name of a control did not hold the text on the control, thus a voice command did not find it. The repairs are in the shared parts, and the check has no list of exceptions.
+
+- A card that a reader can select has no fixed name. Its name is the text that it shows: the type, the value and the result. The parts of a card are a group, thus their text is not in the name.
+- A button in a drawing keeps a fixed name, because it says more than the drawing. The name holds the text of the button, in the same order.
+- The search button of Starlight has its own text as its name. `nameSearchButton` changes the HTML at the build, and it stops the build when Starlight changes the button.
+- A hidden copy of a text is a `div` and not a `pre`, because the site gives each `pre` a place in the tab order.
+- `labels.test.tsx` holds these rules on each figure in a DOM with no browser. The rule of `axe-core` needs a layout.
+
+**Alternatives.** A report with no failure: the faults that a local run can find are corrected, thus the gate can fail from the start. A copy of `axe-core` in the public folder of the site: each reader can then load a file that no page uses. The package `@axe-core/playwright`: the site check has its own browser.
+
+**Limits.** A program finds only a part of the faults of accessibility. The contrast of a text above a gradient has no result, and `axe-core` gives it to a person. The pages of the design are not in the site check.
+
+**SemVer.** PATCH for `workflow-github`: attributes and default colors of the builder. The site is private.
+
+## D382 (2026-12-22): the syntax kit reads a formula language of tables, and it gives the place of each part
+
+**Context.** M18. D292 named five additions that the formula language of a spreadsheet package needs. Its own reader had a tokenizer and a parser. Its compiler puts each error at the text of a part, but `parse` gave a span only to an issue.
+
+**The decision.**
+
+- `refs.unicode` puts the letters and digits of Unicode into a name (SYNTAX.UNICODE).
+- `refs.quotes: "brackets"` reads `[Unit price]` as one name, and `this.[Unit price]` as a step (SYNTAX.BRACKET-NAME).
+- `literals.numbers: "loose"` reads `.5` and `007` (SYNTAX.LOOSE-NUMBER).
+- `caseless` reads the words of the profile without case (SYNTAX.WORD-CASE). `calls.caseless` stays the option for the names of the calls.
+- `refs.call` reads `row(-1).cost` and `table("Parts").row("bolt")` as steps (SYNTAX.CALL-STEP). D292 did not name this addition.
+- `parseSpans` gives the place of each part, and `spanAt` finds the text of a part that failed (SYNTAX.SPANS).
+
+**Why the places are not in the document.** A document is data: two texts with one meaning give one document, and its hash is the key of a plan. A place in the document breaks this. The places are a second tree with the same keys, thus the place of an `EvalError` finds its text with no other table.
+
+**The cost.** `parse` calls two empty methods for the places, and only `parseSpans` keeps them.
+
+**The proof.** `syntax-spreadsheet.test.ts` holds a profile of such a language. 2000 generated documents come back from their text. For 400 of them, the text at the place of each expression reads alone as the same document. The formula package has a change that uses the kit. Its old parser and the kit gave the same tree with the same places for 18863 valid texts.
+
+**Limits.**
+
+- A word operator is a word at each place. A column with the name `where` needs its brackets.
+- The kit has one parser for each option, thus a page loads all of them. For the component of a sheet, the kit adds 41 kB of code that is not minified, or 11 kB with gzip.
+- The timer arithmetic keeps its own parser. The package `@mark1russell7/coeval-syntax` has no dependencies, thus it makes no cycle. It is not on npm, and the decision of D292 stays open until then.
+
+**Alternatives.** A place on each envelope, for example a field `span`: rejected, because literals have no envelope and the document then changes with its white space. A tokenizer that the host gives: rejected, because the printer cannot then write the text back.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new options and new functions, and the behavior without them stays. Before 1.0.0, a feature is a PATCH.
+
+## D383 (2026-12-22): a seed draws the order of the arms of the ladder
+
+**Context.** Two gates stopped a run on a busy runner. The flip row of slope 2 had no read, because none of its three runs counted. A generated test of TREE.GRAPH-AGREES used 0.606 of its timeout, and the gate of D96 stops at 0.6.
+
+**The cause of the row with no read.** A run counts only when the A/A band of each walk contains 1. The order of the arms turned by one place in each pass, and it went back to front in each second round (D97). Thus each arm had the same two neighbors in each pass, and the time of an arm depends on the arms around it. This gives a fixed offset, not noise, thus a new run on the same order has it again.
+
+- The logs of 11 flip jobs have 41 runs on 5 models of CPU. In slope 2, the A/A ratio of `prepare wide let` was above 1 in 7 of 7 runs, and that of `walk` in 13 of 15.
+- 5 of the 15 runs of slope 2 did not count.
+- The passes of `prepare wide let` had no collection of V8, thus the collector is not the cause.
+- A short local measure of `prepare wide operator` read 0.80 to 0.86 in the forward rounds and 1.16 to 1.29 in the reverse rounds.
+- With the two documents of the A/A arm exchanged, the offset stayed with the place in the order.
+
+**Decision.** `orderOf` of `bench/ladder.ts` draws a new order for each pass, with `shuffle` of `@mark1russell7/rigor-generators`. The seed is the name of the run, the round and the pass. Thus the order of a run is known, and a run that replaces another run has other orders. The memory phase uses the same orders.
+
+The band, the bounds, the count of the rounds and the limit of three runs for each row stay. A row with no read still fails the job.
+
+**The proof.**
+
+- `ladder.test.ts` runs the script of the flip step with ladders of a test. A ladder that does not see a slope of 2 fails the step. A row with no read fails it too.
+- In the old order, one arm came directly after one other arm in 30 of 60 passes. The test permits less than 10.
+- Five short local runs had slope 2. The mean distance of the A/A ratio from 1 was 0.036 with the old order, and 0.020 with the new order. The slopes stayed at 1.86 to 2.05.
+
+**The test of the graph.** The parts of the contracts already have 500 documents, and they use up to 0.24 of the limit in CI. The parts of the first group had 1000 documents and used up to 0.39. The new parts have 500, with the same seeds in the same order. No limit changes.
+
+**Limits.** The part of the machine that carries the offset from one arm to the next is not known. A run with no offset does not count in approximately 4 % of cases, because the band of 10 rounds can miss 1 by chance.
+
+**Alternatives.** A wider band: rejected, because it hides a real offset. An exchange of the two documents in each second round: rejected, because the band then contains 1 with each offset. `armOrder` of `rigor-bench` also turns and goes back to front, thus it has the same fault.
+
+**SemVer.** No release: only the bench, the tests and the documents change.
+
+## D384 (2026-12-23): the linear row of the flip pools two counted runs
+
+**Context.** The job `ladder-flip` measured one run for its linear row, and it failed on a clean walk at times. The gate of the ladder pools five runs, thus the row read less than the gate reads.
+
+The run files of 36 linear runs of the last 40 Measure runs, read again by the mode `merge`:
+
+| Counted runs in a read | Reads | False blocks |
+| --- | --- | --- |
+| 1 | 29 | 3 |
+| 2 | 15 | 0 |
+| 3 | 9 | 0 |
+| 5 | 5 | 0 |
+
+Two of the 15 reads with two runs passed with a thin margin (exit code 4). One run has no spread, thus it cannot give that code (D343). Each read of a fault row, with one run or more, gave a block.
+
+**Decision.**
+
+- The linear row measures runs until two of them count, with a limit of three runs. It accepts the exit codes 0 and 4.
+- The fault rows stay at one counted run and the exit code 3.
+
+**Alternatives.**
+
+- A new start of the job after a failure. Then a person decides which red is noise.
+- D215 refused a pool for this row, because the pools of that time gave more false blocks. They read the spread of one round. D215 changed the verdict to the interval of the median, and D383 changed the order of the arms.
+
+**Limits.** The pools of the table hold files of different Measure runs, and a pool of the job comes from one runner. The number of reads is small.
+
+## D385 (2026-12-23): a query groups rows by a bucket of a number
+
+**Context.** A chart of a count by hour or by day needs one row for each hour. `query/1` groups by equal values, and two times in one hour are not equal. Before this change, only the source was able to add such a column, one for each width.
+
+**The decision.** `COMPUTE_OPERATIONS` has the new operation `bucket`. It has two values: a number, and a fixed width above 0.
+
+- **The result.** It is the largest multiple of the width that is not above the number. No value gives no value. The buckets start at 0, thus a day of a time in milliseconds is a day in UTC.
+- **One formula.** Each evaluator calculates `floor(x / width) * width` on floats. The steps are the same, thus the evaluator and SQLite give the same bits.
+- **The SQL form** is `FLOOR(x * 1.0 / 10) * 10`, and SQLite reads it as it is. The parser reads it back as a bucket, also with no `1.0`.
+- **The pipeline form** is `{ $multiply: [{ $floor: { $divide: ["$x", 10] } }, 10] }`.
+- **Another use of a floor** is a problem with its place in the two text forms, because `query/1` has no floor.
+
+**The proof.** The property QUERY.BUCKET compares the count by hour and by day in the evaluator, in SQLite and in a division of whole numbers. Most of its times are near the start of a day. With a `ceil` in the place of `floor`, the test fails, also when the evaluator and SQLite have the same fault.
+
+**Limits.**
+
+- The start is exact for a whole width and a number from -2^53 to 2^53. With a width of 0.1, the start has the rounding of a product.
+- A number below 0 that is too small for a division, for example -5e-324, goes to the bucket 0.
+- `bucket` of a sum with a fraction can differ between the evaluator and SQLite. The two sums can differ in their last bits (QUERY.SQLITE-SUM), and at the start of a bucket this is a full step.
+- A day of another time zone can have 23 or 25 hours. Thus it stays a column of the source.
+- SQLite needs its mathematical functions for `FLOOR`. The SQLite of Node.js has them.
+
+**Alternatives.** `x - x % width`: rejected, because the remainder of a number below 0 is below 0, and the bucket is then too high. `CAST(x / width AS INTEGER)`: rejected for the same reason. A function `BUCKET` in the SQL form: rejected, because SQLite cannot read that text. A column as the width: rejected, because no chart needs it, and a width of 0 then has no check.
+
+**SemVer.** PATCH: a new operation, and each document from before keeps its result. Before 1.0.0, a feature is a PATCH.
+
+## D386 (2026-12-23): the wide function of the ladder keeps its hash tables small
+
+**Context.** The job `ladder-plain` failed with the exit code 4 (D343). The walk `prepare wide fn` read the slopes 1.027, 1.076, 1.009, 1.081 and 1.026 on five runners. Its margin to the top of the band was 0.024, and the spread of its runs was 0.033. The bytes of the same walk had the slope 0.996 in each run.
+
+**The cause.** The reading is not noisy. It has a fixed offset for each CPU model.
+
+- In each run, the standard deviation of the rounds was 0.009 to 0.014. That is the smallest group of all walks. Thus more rounds do not help.
+- The two runs with 1.076 and 1.081 had the same CPU model, the AMD EPYC 9V45. An older run on that model read 1.082. In the same Measure run, the three runs on the AMD EPYC 7763 read 1.022 to 1.027.
+- `prepare` puts the names of the parameters in two sets. With 2000 to 16,000 names, a set grows from 40 KB to 320 KB. Two sets alone cost 20 ns for each name at the first rung and 36 ns at the last rung. The larger tables do not fit the fast caches, and the cost of a miss depends on the CPU.
+- A parameter costs approximately 120 ns, and a term of the operator costs more. Thus only this walk shows the cost of the misses.
+- Two causes are excluded. The passes had no page fault on one computer, and each pass allocates the same bytes at each rung.
+
+**Decision.** The function has 2 n parameters and not 8 n, thus 500 to 4000 names and a set of 10 KB to 91 KB. Each pass makes four times the calls. Thus a pass reads 16,000 parameters at each rung, as before, and its time stays the same.
+
+The band, the bounds, the count of the runs and the exit code 4 stay.
+
+**The proof.** One shared computer measured the widths in the same processes. Each of the eight processes is one run of 40 rounds.
+
+| Parameters | Mean slope | Spread of the runs | Mean to the nearest edge of the band |
+| --- | --- | --- | --- |
+| 8 n | 1.055 | 0.019 | -0.003 |
+| 4 n | 1.040 | 0.020 | 0.012 |
+| 3 n | 1.028 | 0.011 | 0.024 |
+| 2 n | 0.988 | 0.015 | 0.040 |
+
+- The offset goes down with the size of the table. The spread on one computer stays approximately the same. The spread between CPU models shows only in CI.
+- With a slope of 1.25 in the calls, six runs of 2 n read 1.12 to 1.20. The band ends at 1.052, thus each one blocks. With 8 n they read 1.22 to 1.27. The constant part of a call lowers the reading of a short function.
+- The full ladder gave the same answer on that computer, with 10 rounds in each run. Three linear runs passed this walk with a margin of 3.0 spreads. Two runs with the slope 1.25 read 1.22, and the walk blocked.
+- With the old test of the distinct names, the walk reads 1.82 and blocks. That is the fault that the walk is there for (D278).
+- `ladder-plain` fails when the slope of 1.25 does not block this walk. `ladder.test.ts` holds the size of the table and the parameters of a pass.
+
+**Alternatives.**
+
+- More rounds or more runs. They do not change an offset of the CPU.
+- A wider band, or no exit code 4 for this walk. Rejected, because it hides a real slope.
+- A document of its own for each call of a pass. In a first set of runs it made the spread smaller, but a second set did not show it. The offset stayed at 1.04.
+- 3 n parameters. The mean is nearer to 1 on this computer, but the tables are larger, thus the offset of the CPU comes back.
+
+**Limits.** The ladder does not read a function with more than 4000 parameters. The test of PLAN.WIDE with 40,000 parts holds that width (D278).
+
+**SemVer.** No release: only the bench, the tests, the workflow and the documents change.
+
+## D387 (2026-12-23): a run that a step calls is a junction, with a trace of its own
+
+**Context.** A run that the runner starts for a step was in the trace of that step (D274). The wait for such a run is in the record, and it can take hours or days (D266). Its trace then grows with each called run. The called run can also be of another workspace. The entry `/spans` of `@mark1russell7/otel-ts` has a third shape between a parent and a link: the junction.
+
+**Decision.**
+
+- The runner starts each called run as a junction, in the modes `call` and `start`. The trace of the step gets the short span `workflow.launch`. The called run is the root of a new trace.
+- The two spans link to each other at their start. The runner plans the ids of the new root before the span `workflow.launch` starts.
+- The span `workflow.launch` ends when the called run has its first entry. It is an error when the store does not take that entry.
+- The span `workflow.launch` has the id of the called run and the mode of the step. It has no name of the called workflow, because another workspace can own it.
+- The context keys and the baggage of the caller go into the called run, as before.
+- The `start` entry keeps the `traceparent` of the new root. Thus a resume of the called run continues its own trace, and it makes no second `workflow.launch`.
+- The option `callTraces` gives the shape of each mode. The value `parent` keeps the trace of D274.
+- The span `coeval.workflow.call` does not change. It gives the time from the call to its outcome.
+
+A run that the host starts in its port `call` does not change. The transport of that call picks the shape there.
+
+**Limits.** The called run gets the planned ids only from a tracer provider of `@mark1russell7/otel-ts`, or from one with `plannedIdGenerator()`. With another provider, the root has new ids. Then the link of `workflow.launch` finds no span, and the link back joins the two traces.
+
+**Alternatives.**
+
+- A link with no planned ids. Rejected, because the trace of the caller then does not name the trace of the called run.
+- A junction for the mode `start` only. Rejected. The mode `call` holds no process during its wait, and the wait has no limit.
+- The junction in the entry `child` of the record. Not necessary: one process writes `workflow.launch` and the first entry of the called run. After a stop between the two, the next runner makes a new junction.
+
+**The proof.** `telemetry.test.ts` reads the two traces and the links of each mode. It also has a stop during the wait, a store that fails, a host with no context manager and a host with no provider. The propagation gate finds only the two faults of the new trace.
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: the place of a called run in the traces changes by default. Before 1.0.0, a break is a MINOR.

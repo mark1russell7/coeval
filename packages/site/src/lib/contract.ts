@@ -1,10 +1,32 @@
-import { fail, fromJson, isAlias, isKind, isNamespace, kindNamed, typed, typeName, walk, type EvalFn, type Json, type Kind, type PartShape, type SyntaxProfile, type World, type WorldEntry } from "@mark1russell7/coeval";
+import { fail, fromJson, isAlias, isKind, isNamespace, kindNamed, typed, typeName, walk, type Envelope, type EvalFn, type Json, type Kind, type PartShape, type SyntaxProfile, type World, type WorldEntry } from "@mark1russell7/coeval";
 import { getAt } from "./edit.ts";
+import { pathKey } from "./path-key.ts";
 
 /*
  * The structured editor of the playground (C11, D151). Each function here reads a contract of a kind. No function
  * names a kind, except the kinds `hole` and `ref`: a hole is the empty position, and the value of a ref is a path.
  */
+
+/**
+ * The type of a document that names a kind: one key, or the keys of a path through namespaces. A key with a dot stays
+ * one key, thus the site finds a kind by its type, not by its display text (`typeName`).
+ */
+export type KindType = string | readonly string[];
+
+/** This function gives the keys of a type. */
+function keysOf(type: KindType): readonly string[] {
+  return typeof type === "string" ? [type] : type;
+}
+
+/**
+ * This function gives the one key of a type, for a menu. The types `"a.b"` and `["a", "b"]` have different keys.
+ *
+ * @param type - The type.
+ * @returns The key.
+ */
+export function kindKey(type: KindType): string {
+  return pathKey(keysOf(type));
+}
 
 /** The name of the kind of an empty position. */
 export const HOLE_KIND = "hole";
@@ -75,12 +97,12 @@ function fieldsOf(shape: Extract<PartShape, { readonly shape: "record" }>): read
  * This function gives the editor of the value of a kind from its contract.
  *
  * @param world - The world.
- * @param type - The name of the kind.
+ * @param type - The type that names the kind.
  * @returns The editor. A kind without a contract gives the form `none`, and the JSON stays its editor.
  */
-export function editorOf(world: World, type: string): Editor {
-  const parts = kindNamed(world, type.includes(".") ? type.split(".") : type)?.parts;
-  if (parts === undefined) return type === "ref" ? { form: "path" } : { form: "none" };
+export function editorOf(world: World, type: Envelope["type"]): Editor {
+  const parts = kindNamed(world, type)?.parts;
+  if (parts === undefined) return typeName(type) === "ref" ? { form: "path" } : { form: "none" };
   const data = dataEditor(parts);
   if (data !== undefined) return data;
   if (parts.shape === "record") return { form: "record", fields: fieldsOf(parts) };
@@ -124,8 +146,8 @@ function emptyValue(editor: Editor, least: number): Json {
 }
 
 /** The least count of arguments of the call form of a kind in a profile, or 0. */
-function leastArguments(profile: SyntaxProfile | undefined, kind: string): number {
-  const form = profile?.calls?.forms?.find((each) => [each.kind].flat().join(".") === kind);
+function leastArguments(profile: SyntaxProfile | undefined, type: KindType): number {
+  const form = profile?.calls?.forms?.find((each) => pathKey([each.kind].flat()) === kindKey(type));
   return form?.min ?? 0;
 }
 
@@ -134,17 +156,17 @@ function leastArguments(profile: SyntaxProfile | undefined, kind: string): numbe
  * a list gets a hole for each argument of the call form. Thus the document has a text (D178).
  *
  * @param world - The world.
- * @param kind - The name of the kind, with dots between the keys.
+ * @param type - The type that names the kind.
  * @param profile - The text syntax of the editor, if it has one.
  * @returns The new document.
  */
-export function emptyDoc(world: World, kind: string, profile?: SyntaxProfile): Json {
-  return typed(kind.includes(".") ? kind.split(".") : kind, emptyValue(editorOf(world, kind), leastArguments(profile, kind)));
+export function emptyDoc(world: World, type: KindType, profile?: SyntaxProfile): Json {
+  return typed(type, emptyValue(editorOf(world, type), leastArguments(profile, type)));
 }
 
 /** A kind with the verb `step` and no verb `eval` is a step of a path. It is not a document of a position (D178). */
-function isStep(world: World, name: string): boolean {
-  const verbs = (kindNamed(world, name.split(".")) as Kind | undefined)?.verbs;
+function isStep(world: World, type: KindType): boolean {
+  const verbs = (kindNamed(world, type) as Kind | undefined)?.verbs;
   return verbs !== undefined && Object.hasOwn(verbs, "step") && !Object.hasOwn(verbs, "eval");
 }
 
@@ -158,17 +180,12 @@ function shapeAt(parts: PartShape | undefined, key: string): PartShape | undefin
   return { shape: "term", ...(parts.of === undefined ? {} : { of: parts.of }) };
 }
 
-function entriesOf(kinds: Readonly<Record<string, WorldEntry>>, prefix: string): readonly string[] {
-  return Object.entries(kinds).flatMap(([key, entry]) => {
-    const name = `${prefix}${key}`;
-    if (isKind(entry) || isAlias(entry)) return [name];
-    return isNamespace(entry) ? entriesOf(entry.kinds, `${name}.`) : [];
+/** The type of each kind and alias of a table of a world. A kind at the root of the world has a type of one key. */
+function typesOf(kinds: Readonly<Record<string, WorldEntry>>, prefix: readonly string[] = []): readonly KindType[] {
+  return Object.entries(kinds).flatMap(([key, entry]): readonly KindType[] => {
+    if (isKind(entry) || isAlias(entry)) return [prefix.length === 0 ? key : [...prefix, key]];
+    return isNamespace(entry) ? typesOf(entry.kinds, [...prefix, key]) : [];
   });
-}
-
-/** The names of each kind and alias of a world, with dots between the keys. */
-function kindNames(world: World): readonly string[] {
-  return entriesOf(world.kinds, "");
 }
 
 /**
@@ -179,16 +196,17 @@ function kindNames(world: World): readonly string[] {
  * @param world - The world.
  * @param root - The root document.
  * @param path - The path of the position.
- * @returns The names of the kinds.
+ * @returns The types that name the kinds.
  */
-export function kindsAt(world: World, root: Json, path: readonly string[]): readonly string[] {
+export function kindsAt(world: World, root: Json, path: readonly string[]): readonly KindType[] {
   const parent = path.length === 0 ? undefined : fromJson(getAt(root, path.slice(0, -1)));
   const parts = parent === undefined ? undefined : (kindNamed(world, parent.type) as Kind | undefined)?.parts;
   const shape = shapeAt(parts, path.at(-1) ?? "");
   const permitted = shape?.shape === "term" ? shape.kinds : undefined;
-  const names = kindNames(world).filter((name) => name !== HOLE_KIND && name !== "kind" && !isStep(world, name));
-  if (permitted === undefined) return names;
-  return names.filter((name) => permitted.some((keys) => name === keys.join(".") || name.startsWith(`${keys.join(".")}.`)));
+  const types = typesOf(world.kinds).filter((type) => type !== HOLE_KIND && type !== "kind" && !isStep(world, type));
+  if (permitted === undefined) return types;
+  // A permitted path names one kind, or a namespace with each kind below it.
+  return types.filter((type) => permitted.some((keys) => kindKey(keysOf(type).slice(0, keys.length)) === pathKey(keys)));
 }
 
 /**
@@ -200,12 +218,36 @@ export function kindsAt(world: World, root: Json, path: readonly string[]): read
  * @returns The names.
  */
 export function namesAt(world: World, root: Json, path: readonly string[]): readonly string[] {
-  const wanted = path.join("/");
+  const wanted = pathKey(path);
   let found: readonly string[] = [];
   walk(world, root, (visit) => {
-    if (visit.place.join("/") !== wanted) return undefined;
+    if (pathKey(visit.place) !== wanted) return undefined;
     found = [...visit.names];
     return "skip";
   });
   return found;
+}
+
+/** The names of a sequence at one step: the names that the step can read, and the names that a later step binds. */
+export interface StepNames {
+  readonly before: readonly string[];
+  readonly after: readonly string[];
+}
+
+/**
+ * This function gives the names of a sequence at one of its steps. The scope rules of the kernel give each name. An empty
+ * step at the end sees each name, thus the names after a step are the names that the next step does not see.
+ *
+ * @param world - The world.
+ * @param steps - The document of each step of a `seq`.
+ * @param step - The index of the step.
+ * @returns The names that the step can read, and the names that it cannot read.
+ */
+export function stepNames(world: World, steps: readonly Json[], step: number): StepNames {
+  const root: Json = { type: "seq", value: [...steps, { type: HOLE_KIND, value: null }] };
+  const next = new Set(namesAt(world, root, [String(step + 1)]));
+  return {
+    before: namesAt(world, root, [String(step)]),
+    after: namesAt(world, root, [String(steps.length)]).filter((name) => !next.has(name)),
+  };
 }

@@ -1,16 +1,19 @@
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { EXAMPLES, PROFILES, fixityText, kitRead, profileOf, textPieces, treeRows, usedKinds, type ProfileId, type TreeRow } from "../lib/syntax-kit.ts";
+import { island } from "../glyphs/Island.tsx";
+import ScrollBox from "./ScrollBox.tsx";
 
 /** This function writes a text with code spans in backticks as code elements. */
 function withCode(text: string): ReactNode[] {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
-/** The text with a mark at the span of each issue, and the number of the issue after the mark. */
+/** The text with a mark at the span of each issue, and the number of the issue after the mark. The text is in the input too, thus a screen reader does not read it again.
+ * It is a `div`, because the site gives each `pre` the tab key, and hidden text cannot have the focus. */
 function MarkedText({ text, issues }: { readonly text: string; readonly issues: Parameters<typeof textPieces>[1] }) {
   const pieces = textPieces(text, issues);
   return (
-    <pre className="ce-mono" aria-hidden="true" style={{ margin: 0, padding: "var(--space-2) var(--space-3)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--color-surface-sunken)", borderRadius: "var(--radius)" }}>
+    <div className="ce-mono" aria-hidden="true" style={{ margin: 0, padding: "var(--space-2) var(--space-3)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--color-surface-sunken)", borderRadius: "var(--radius)" }}>
       {pieces.map((piece, index) =>
         piece.issues.length === 0 ? (
           <span key={index}>{piece.text}</span>
@@ -23,7 +26,7 @@ function MarkedText({ text, issues }: { readonly text: string; readonly issues: 
           </span>
         ),
       )}
-    </pre>
+    </div>
   );
 }
 
@@ -48,7 +51,7 @@ function Row({ row }: { readonly row: TreeRow }) {
 function Operators({ id, used }: { readonly id: ProfileId; readonly used: ReadonlySet<string> }) {
   const operators = profileOf(id).profile.operators ?? [];
   return (
-    <div className="ce-scroll scroll-cue" tabIndex={0} aria-label="The operators of the profile">
+    <ScrollBox label="The operators of the profile">
       <table className="ce-matrix">
         <caption style={{ textAlign: "left", paddingBottom: "var(--space-1)" }}>The operators of the profile, from the loosest to the tightest</caption>
         <thead>
@@ -63,9 +66,9 @@ function Operators({ id, used }: { readonly id: ProfileId; readonly used: Readon
           {operators.map((op) => {
             const on = used.has(op.kind);
             return (
-              <tr key={`${op.symbol} ${op.fixity}`} data-used={on ? "true" : undefined} style={on ? { background: "var(--ce-answer-wash)", fontWeight: 700 } : undefined}>
+              <tr key={`${op.symbol} ${op.fixity}`} data-used={on ? "true" : undefined} style={on ? { background: "var(--color-surface-sunken)", fontWeight: 700 } : undefined}>
                 <td className="ce-mono">
-                  {on && <span aria-label="used by the text">▸ </span>}
+                  {on && <span role="img" aria-label="used by the text">▸ </span>}
                   {op.symbol}
                 </td>
                 <td>{op.prec}</td>
@@ -76,7 +79,7 @@ function Operators({ id, used }: { readonly id: ProfileId; readonly used: Readon
           })}
         </tbody>
       </table>
-    </div>
+    </ScrollBox>
   );
 }
 
@@ -84,7 +87,7 @@ function Operators({ id, used }: { readonly id: ProfileId; readonly used: Readon
  * This component reads a text with a profile of the syntax kit. It shows each issue at its span, the document, the
  * printed text with its round trip, and the operators of the profile.
  */
-export default function SyntaxKitDiagram() {
+function SyntaxKitDiagram() {
   const [id, setId] = useState<ProfileId>("standard");
   const [text, setText] = useState<string>(EXAMPLES[0]?.text ?? "");
   const inputId = useId();
@@ -158,9 +161,9 @@ export default function SyntaxKitDiagram() {
 
         <div className="ce-two">
           <section aria-label="The document">
-            <h4 className="ce-bar-label" style={{ margin: "0 0 var(--space-2)" }}>
+            <h3 className="ce-bar-label" style={{ margin: "0 0 var(--space-2)" }}>
               The document
-            </h4>
+            </h3>
             {read.ok ? (
               <ul className="ce-mono" style={{ listStyle: "none", margin: 0, padding: "var(--space-2) var(--space-3)", lineHeight: 1.7, fontSize: "0.85rem", background: "var(--color-surface-sunken)", borderRadius: "var(--radius)", overflowWrap: "anywhere" }}>
                 {rows.map((row, index) => (
@@ -190,3 +193,5 @@ export default function SyntaxKitDiagram() {
     </figure>
   );
 }
+
+export default island(SyntaxKitDiagram);

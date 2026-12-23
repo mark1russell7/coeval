@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LANGUAGES, PROBES, entryAt, evaluateWith, mergeLanguages, mergeRows, pathKey, restrictLanguages } from "./languages.ts";
+import { LANGUAGES, PROBES, entryAt, evaluateWith, mergeLanguages, mergeRows, restrictLanguages } from "./languages.ts";
+import { pathKey } from "./path-key.ts";
 
 const byId = (...ids: string[]) => ids.map((id) => LANGUAGES.find((language) => language.id === id)!);
 const probe = (id: string) => PROBES.find((item) => item.id === id)!.doc;
@@ -39,5 +40,11 @@ describe("the languages of the composition page", () => {
     const labels = mergeRows(byId("stats", "text")).map((row) => row.label.join("/"));
     expect(labels.indexOf("ops/kinds/join")).toBe(labels.indexOf("ops/kinds/twice") + 1);
     expect(labels.indexOf("ops")).toBe(labels.indexOf("ops/kinds/twice") - 1);
+  });
+
+  it("gives the median of an even count as the midpoint of the two middle values", () => {
+    const outcome = mergeLanguages(byId("rival"), {});
+    if (!outcome.ok) throw new Error("The rival alone merges with the base.");
+    expect(evaluateWith(outcome.machine, { type: "mean", value: [5, 1] })).toMatchObject({ ok: true, value: 3 });
   });
 });

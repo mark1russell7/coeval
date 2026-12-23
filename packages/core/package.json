@@ -1,12 +1,18 @@
 {
   "$schema": "https://json.schemastore.org/package",
   "name": "@mark1russell7/coeval",
-  "version": "0.37.0",
+  "version": "0.42.1",
   "description": "coeval: the kernel of declarative languages. Documents in envelopes, a ladder that finds the evaluator, kind contracts, compiled plans, a static kit, a formula kit and a run side with capabilities.",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./layers": "./src/layers.ts",
+    "./query": "./src/query.ts",
+    "./reactions": "./src/reactions.ts",
+    "./reactive": "./src/reactive.ts",
+    "./versions": "./src/versions.ts",
+    "./tune": "./src/tune.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -38,12 +44,23 @@
     "json"
   ],
   "devDependencies": {
+    "@mark1russell7/algebra": "^0.9.18",
+    "@mark1russell7/board": "^0.2.0",
     "@mark1russell7/cue": "^2.1.1",
-    "@mark1russell7/rigor-bench": "^0.2.34",
-    "@mark1russell7/rigor-statistics": "^0.1.16",
+    "@mark1russell7/quantity": "^0.5.4",
+    "@mark1russell7/rigor-bench": "^0.3.34",
+    "@mark1russell7/rigor-testkit": "^0.2.14",
+    "@mark1russell7/sqlite": "^0.3.12",
+    "@opentelemetry/sdk-logs": "^3.1.2",
+    "@opentelemetry/sdk-metrics": "^3.1.2",
+    "@opentelemetry/sdk-trace": "^3.1.2",
+    "@preact/signals-core": "^1.14.5",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^26.6.4",
     "@vitest/coverage-v8": "^5.0.3",
     "esbuild": "^0.28.2",
+    "fast-check": "^4.11.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3"
   },
@@ -56,11 +73,38 @@
         "types": "./build/index.d.ts",
         "default": "./build/index.js"
       },
+      "./layers": {
+        "types": "./build/layers.d.ts",
+        "default": "./build/layers.js"
+      },
+      "./query": {
+        "types": "./build/query.d.ts",
+        "default": "./build/query.js"
+      },
+      "./reactions": {
+        "types": "./build/reactions.d.ts",
+        "default": "./build/reactions.js"
+      },
+      "./reactive": {
+        "types": "./build/reactive.d.ts",
+        "default": "./build/reactive.js"
+      },
+      "./versions": {
+        "types": "./build/versions.d.ts",
+        "default": "./build/versions.js"
+      },
+      "./tune": {
+        "types": "./build/tune.d.ts",
+        "default": "./build/tune.js"
+      },
       "./package.json": "./package.json"
     }
   },
   "dependencies": {
-    "@mark1russell7/collections": "^0.10.0",
-    "@mark1russell7/rigor-generators": "^0.1.8"
+    "@mark1russell7/collections": "^0.12.8",
+    "@mark1russell7/optional": "^1.7.0",
+    "@mark1russell7/rigor-generators": "^0.2.0",
+    "@mark1russell7/rigor-statistics": "^0.2.0",
+    "@opentelemetry/api": "^1.10.0"
   }
 }

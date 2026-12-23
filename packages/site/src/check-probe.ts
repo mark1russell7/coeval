@@ -5,8 +5,8 @@
  * The probe drives the core of the site. A starting document and a text each change the result. A bad text keeps the
  * last good document. A card takes a new part, and the steps of the evaluation move.
  *
- * The site check reads this TypeScript file directly. It removes the types and the `export` line, and it starts the
- * result as the body of an async function.
+ * `write-probes.ts` removes the types and the `export` line, and the site check starts the result as the body of an async
+ * function. `axe-probe.ts` runs after it.
  */
 
 // The site check gives these helpers to the probe.
@@ -30,7 +30,7 @@ const typeText = (): string =>
     .find((each) => each.querySelector(".cv-panel-head")?.textContent?.trim() === "Its type")
     ?.querySelector(".ce-mono")?.textContent?.trim() ?? "";
 /** This function tells if the card at this path is the selected card. */
-const selectedAt = (path: string): boolean => $(`${PLAYGROUND} .cv-card[data-path="${path}"]`)?.getAttribute("data-selected") === "true";
+const selectedAt = (path: string): boolean => $(`${PLAYGROUND} .cv-card[data-path='${path}']`)?.getAttribute("data-selected") === "true";
 /** This function gives the text of the document. */
 const text = (): string => ($(TEXT) as HTMLTextAreaElement | null)?.value ?? "";
 /** This function gives the button of the playground with this text. */
@@ -46,10 +46,14 @@ const field = (label: string): HTMLInputElement | HTMLSelectElement | undefined 
   $$(`${PLAYGROUND} .cv-panel label.cv-field-edit`)
     .find((each) => each.querySelector("span")?.textContent?.trim() === label)
     ?.querySelector<HTMLInputElement | HTMLSelectElement>("input, select") ?? undefined;
-/** This function sets the value of an input or a menu. React reads the value through the setter of the prototype. */
+/**
+ * This function sets the value of an input, or selects the option of a menu by its text. The value of an option is a key
+ * of the program, thus the probe does not read it. React reads the value through the setter of the prototype.
+ */
 const set = (target: HTMLInputElement | HTMLSelectElement, value: string): void => {
   const prototype = target instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(target, value);
+  const next = target instanceof HTMLSelectElement ? [...target.options].find((option) => option.text.trim() === value)?.value : value;
+  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(target, next ?? value);
   target.dispatchEvent(new Event(target instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
 };
 
@@ -80,14 +84,14 @@ check("a good text removes the problem", await until(() => $(PROBLEM) === null &
 // A card takes a new part. The new part is an empty place (D151). It gets the kind `number` and the value 1.
 click(button("Arithmetic") as Element);
 await until(() => result() === "14");
-click(`${PLAYGROUND} .cv-card[data-path="1"]`);
-check("a card shows in the panel", await until(() => $(`${PLAYGROUND} .cv-card[data-path="1"]`)?.getAttribute("data-selected") === "true"), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
+click(`${PLAYGROUND} .cv-card[data-path='["1"]']`);
+check("a card shows in the panel", await until(() => $(`${PLAYGROUND} .cv-card[data-path='["1"]']`)?.getAttribute("data-selected") === "true"), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
 click(button("Select the parent") as Element);
-check("the root card shows in the panel", await until(() => $(`${PLAYGROUND} .cv-card[data-path=""]`)?.getAttribute("data-selected") === "true"));
+check("the root card shows in the panel", await until(() => $(`${PLAYGROUND} .cv-card[data-path='[]']`)?.getAttribute("data-selected") === "true"));
 click(button("Add a part") as Element);
 check("a new part is an empty place with an error", await until(() => $(PORT)?.getAttribute("data-ok") === "false"), result());
 check("the text shows the empty place of an edit (C17b)", await until(() => text().includes("hole()")), text());
-click(`${PLAYGROUND} .cv-card[data-path="2"]`);
+click(`${PLAYGROUND} .cv-card[data-path='["2"]']`);
 check("the empty place shows in the panel", await until(() => field("Kind")?.value === ""), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
 set(field("Kind") as HTMLSelectElement, "number");
 check("the empty place takes a kind", await until(() => field("Value") !== undefined), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
@@ -103,15 +107,15 @@ check("a missing name gives an error", await until(() => $(PORT)?.getAttribute("
 click(button("Arithmetic") as Element);
 check("the root card shows its type", await until(() => result() === "14" && typeText() === "number"), typeText());
 check("a good document has no type issue", $(ISSUES) === null && $(`${PLAYGROUND} .cv-type-mark`) === null);
-click(`${PLAYGROUND} .cv-card[data-path="0"]`);
-await until(() => selectedAt("0"));
+click(`${PLAYGROUND} .cv-card[data-path='["0"]']`);
+await until(() => selectedAt('["0"]'));
 set(field("Kind") as HTMLSelectElement, "text");
 check("a text in place of a number gives one #TYPE! issue", await until(() => $$(`${ISSUES} button.cv-link`).length === 1), $(ISSUES)?.textContent);
-check("the card of the issue has the mark #TYPE!", await until(() => $(`${PLAYGROUND} .cv-card[data-path="0"] .cv-type-mark`) !== null));
+check("the card of the issue has the mark #TYPE!", await until(() => $(`${PLAYGROUND} .cv-card[data-path='["0"]'] .cv-type-mark`) !== null));
 click(button("Select the parent") as Element);
-await until(() => selectedAt(""));
+await until(() => selectedAt("[]"));
 click($(`${ISSUES} button.cv-link`) as Element);
-check("the button of an issue selects its card", await until(() => selectedAt("0")), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
+check("the button of an issue selects its card", await until(() => selectedAt('["0"]')), $(`${PLAYGROUND} .cv-panel-title`)?.textContent);
 
 // The steps of the evaluation move.
 click(button("Arithmetic") as Element);
@@ -121,5 +125,13 @@ const events = (): string => $(`${PLAYGROUND} .cv-stepping .ce-bar-label`)?.text
 check("the steps start at the first event", await until(() => /^Event 0 of [1-9]/.test(events())), events());
 click(`${PLAYGROUND} .cv-stepping .ce-btn[data-variant="primary"]`);
 check("the button Next moves one event", await until(() => /^Event 1 of /.test(events())), events());
+
+// A second link in the same tab opens its document with its names (D280). A bad link gives a message.
+const link = { doc: { type: "ref", value: ["names", "size"] }, names: { size: 12 }, caps: [] };
+location.hash = `link=${encodeURIComponent(JSON.stringify(link))}`;
+check("a link opens its document with its names", await until(() => result() === "12"), result());
+location.hash = `link=${"[".repeat(200)}`;
+check("a bad link gives a message", await until(() => $(`${PLAYGROUND} .cv-refused`) !== null), $(`${PLAYGROUND} .cv-refused`)?.textContent);
+check("a bad link keeps the document", result() === "12", result());
 
 export {};

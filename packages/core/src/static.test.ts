@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
+  type DocVisit,
   type HostThing,
   type Json,
+  type Kind,
   type Machine,
   type Result,
   type Runner,
+  type World,
   STD_CAPS,
   STD_MACHINE,
   STD_WORLD,
   THING,
+  ask,
   check,
   checkWorld,
+  compilePath,
   context,
   docEquals,
   formulaDefinitions,
@@ -31,8 +36,11 @@ import {
   sameValue,
   splitParts,
   stored,
+  typeName,
+  typed,
   walk,
 } from "./index.ts";
+import { visitAnswer } from "./static.ts";
 
 const world = { kinds: formulaKinds(), defaults: {} };
 const machine = formulaMachine({ ops: { add: (a: number, b: number) => a + b } });
@@ -51,6 +59,28 @@ describe("shapes", () => {
     expect(split.fill(["A", "B", "BODY"])).toEqual({ bind: { a: "A", b: "B" }, body: "BODY", note: "data" });
   });
 
+  it("[SHAPE.RECORD] a record with a list of field names gives the same parts at each split of the shape (K297)", () => {
+    const shape = { shape: "record", fields: ["a", "b"], of: "lit", expect: "number", closed: true } as const;
+    const one = splitParts(shape, { a: 1, note: "data" });
+    expect(one).toMatchObject({ ok: false, reason: "The field note is not a field of this kind.", at: ["note"] });
+    for (let round = 0; round < 2; round += 1) {
+      const both = splitParts(shape, { b: 2, a: { type: "ref", value: ["names", "x"] } });
+      expect(both.ok).toBe(true);
+      if (!both.ok) return;
+      expect(both.parts).toEqual([
+        { path: ["b"], key: "b", item: 2, of: "lit", expect: "number" },
+        { path: ["a"], key: "a", item: { type: "ref", value: ["names", "x"] }, of: "lit", expect: "number" },
+      ]);
+      expect(both.data).toEqual({});
+      expect(both.fill(["B", "A"])).toEqual({ b: "B", a: "A" });
+      const single = splitParts(shape, { a: 3 });
+      expect(single.ok && single.parts.map((part) => part.key)).toEqual(["a"]);
+    }
+    const open = splitParts({ ...shape, closed: false }, { a: 1, note: "data" });
+    expect(open.ok && open.parts.map((part) => part.key)).toEqual(["a"]);
+    expect(open.ok && open.data).toEqual({ note: "data" });
+  });
+
   it("[SHAPE.REQUIRED] a missing required field is a reason, with its place", () => {
     const split = splitParts({ shape: "record", fields: { body: { shape: "term" } }, required: ["body"] }, { other: 1 });
     expect(split).toMatchObject({ ok: false, reason: "The field body is missing.", at: [] });
@@ -64,6 +94,32 @@ describe("shapes", () => {
     if (!split.ok) return;
     expect(split.parts.map((part) => part.path)).toEqual([["a", 1], ["b", "c"]]);
     expect(split.fill(["two", "x"])).toEqual({ a: [1, "two"], b: { c: "x" }, d: "text" });
+  });
+
+  it("[SHAPE.DEEP-STACK] a deep shape splits a value of 100,000 levels, and its fill keeps the containers without a part", () => {
+    const levels = 100000;
+    let value: Json = { type: "lit", value: 1 };
+    for (let index = 0; index < levels; index += 1) value = index % 2 === 0 ? [value] : { a: value };
+    const beside = { plain: [1] };
+    const split = splitParts({ shape: "deep" }, { x: value, y: beside });
+    expect(split.ok).toBe(true);
+    if (!split.ok) return;
+    expect(split.parts).toHaveLength(1);
+    expect(split.parts[0]?.path).toHaveLength(levels + 1);
+    const filled = split.fill(["one"]) as { readonly x: unknown; readonly y: unknown };
+    expect(filled.y).toBe(beside);
+    let here = filled.x;
+    let depth = 0;
+    for (; typeof here === "object" && here !== null; depth += 1) here = Object.values(here)[0];
+    expect([here, depth]).toEqual(["one", levels]);
+  });
+
+  it("[SHAPE.DEEP-STACK] a list in itself gives a reason and its place, and a list in two places is correct", () => {
+    const ring: Json[] = [1];
+    ring.push({ a: ring });
+    expect(splitParts({ shape: "deep" }, { r: ring })).toMatchObject({ ok: false, reason: "The value holds itself.", at: ["r", 1, "a"] });
+    const twice = [1];
+    expect(splitParts({ shape: "deep" }, [twice, twice])).toMatchObject({ ok: true, data: [[1], [1]] });
   });
 
   it("[SHAPE.PROTO] a field named __proto__ stays a field", () => {
@@ -115,7 +171,7 @@ describe("documents", () => {
   });
 
   it("[DOC.RECORD] only a plain object is a record", () => {
-    expect(splitParts({ shape: "map" }, new Date(0) as never)).toMatchObject({ ok: false });
+    expect(splitParts({ shape: "map" }, new Date(0) as never)).toMatchObject({ ok: false, reason: "The value must be a record." });
   });
 
   it("[DOC.HOST-EQUALS] a value that is not plain JSON is equal only to itself, and a cycle does not stop the comparison", () => {
@@ -244,8 +300,41 @@ describe("references", () => {
     expect(resolve({ world }, ctx, ["world", "n2"], { hops: false })).toEqual({ ok: false, code: "#N/A", reason: "The path n2 reaches nothing.", hops: [] });
     expect(calls).toEqual(["n1.value", "n1", "n2"]);
     expect(resolve({ world }, ctx, ["world", "r"], { hops: false })).toMatchObject({ ok: true, thing: 7 });
+    // The answer holds a reference. The resolution follows it from that answer, thus it does not ask the store again.
+    expect(calls).toEqual(["n1.value", "n1", "n2", "r"]);
+    expect(compilePath({ world }, ["world", "r"]).resolve(ctx)).toEqual({ ok: true, thing: 7, hops: [] });
+    expect(calls).toEqual(["n1.value", "n1", "n2", "r", "r"]);
     expect(resolve({ world, plain: true }, ctx, ["world", "r"], { hops: false })).toMatchObject({ ok: true, thing: { type: "ref", value: ["names", "x"] } });
     expect(resolve({ world }, context({ world: store }), ["world"], { hops: false })).toMatchObject({ ok: true, thing: store });
+  });
+
+  it("[DEREF.QUICK] [DEREF.COLLAPSE] the short path follows each form of a reference at the end of a path, as the full algorithm does", () => {
+    // The type of a reference can be a text, a list of keys, or a reference to the kind. Each form gives the path ref.
+    const listed = { type: ["ref"], value: ["names", "b"] };
+    const typed = { type: { type: "ref", value: ["world", "ref"] }, value: ["names", "b"] };
+    const calls: string[] = [];
+    const store: HostThing = {
+      [THING]: true,
+      label: "store",
+      deref: () => undefined,
+      toJson: () => null,
+      resolve: (keys) => {
+        calls.push(keys.join("."));
+        return keys[0] === "l" ? { thing: listed } : keys[0] === "t" ? { thing: typed } : undefined;
+      },
+    };
+    const ctx = context({ names: { a: listed, c: typed, b: 7, s: store }, world: store });
+    const paths = [["names", "a"], ["names", "c"], ["names", "s", "l"], ["names", "s", "t"], ["world", "l"], ["world", "t"]];
+    for (const path of paths) {
+      expect(resolve({ world }, ctx, path)).toMatchObject({ ok: true, thing: 7 });
+      expect(resolve({ world }, ctx, path, { hops: false })).toEqual({ ok: true, thing: 7, hops: [] });
+      expect(compilePath({ world }, path).resolve(ctx)).toEqual({ ok: true, thing: 7, hops: [] });
+    }
+    // Each of the 4 paths into the store asks it one time in each of the 3 resolutions.
+    expect(calls).toEqual(["l", "l", "l", "t", "t", "t", "l", "l", "l", "t", "t", "t"]);
+    // A plain navigation reads each form as data (DEREF.PLAIN).
+    expect(resolve({ world, plain: true }, ctx, ["names", "a"], { hops: false })).toEqual({ ok: true, thing: listed, hops: [] });
+    expect(resolve({ world, plain: true }, ctx, ["world", "t"], { hops: false })).toEqual({ ok: true, thing: typed, hops: [] });
   });
 
   it("[TREE.NEAREST-MATCH] a host gives the walker nearest its own test of a type", () => {
@@ -301,11 +390,115 @@ describe("the static kit", () => {
     expect(refs[2]?.at).toEqual(["value", "body", "value", 1]);
   });
 
+  describe("the binding of a reference", () => {
+    const named = (value: number, name: string): Json => ({ type: "number", value, name });
+    const read = (name: string): Json => ({ type: "ref", value: ["names", name] });
+    const bindings = (at: World, value: unknown): readonly (string | undefined)[] => refsOf(at, value).map((use) => use.binding?.join("."));
+
+    it("[STATIC.BINDING] a binding of let is the part with its value, and a free reference has no binding", () => {
+      expect(bindings(world, doc)).toEqual([undefined, "bind.a", undefined]);
+    });
+
+    it("[STATIC.BINDING] in a sequence, the nearest earlier step gives the name, and last is the step before", () => {
+      const source = { type: "seq", value: [named(1, "a"), named(2, "a"), read("a"), read("last"), read("b"), named(3, "b")] };
+      expect(bindings(STD_WORLD, source)).toEqual(["1", "2", undefined]);
+    });
+
+    it("[STATIC.BINDING] a step with the name last binds it only for the step after it, as in a run", () => {
+      const source = { type: "seq", value: [named(1, "last"), read("last"), read("last")] };
+      expect(bindings(STD_WORLD, source)).toEqual(["0", "1"]);
+    });
+
+    it("[STATIC.BINDING] a clause of handle binds payload and result, not an earlier step with the name payload", () => {
+      const handle = { type: "handle", value: { with: [{ op: "log", do: read("payload") }], return: read("result"), body: read("payload") } };
+      const source = { type: "seq", value: [named(1, "payload"), handle] };
+      expect(refsOf(STD_WORLD, source).map((use) => [use.place.join("."), use.binding?.join(".")])).toEqual([
+        ["1.with.0.do", "1"],
+        ["1.return", "1"],
+        ["1.body", "0"],
+      ]);
+    });
+
+    it("[STATIC.BINDING] a kind of a host with its own scope rule binds its names", () => {
+      const each: Kind = { verbs: {}, parts: { shape: "record", fields: { list: { shape: "term" }, body: { shape: "term" } } }, scope: [{ names: { textAt: ["as"], otherwise: "item" }, in: [["body"]] }] };
+      const host: World = { ...STD_WORLD, kinds: { ...STD_WORLD.kinds, each } };
+      const source = { type: "list", value: [{ type: "each", value: { list: read("item"), body: read("item") } }] };
+      expect(bindings(host, source)).toEqual([undefined, "0"]);
+    });
+  });
+
   it("[STATIC.MAP] mapRefs changes the free references and shares the rest", () => {
     const next = mapRefs(world, doc, (use) => (use.root === "world" ? { type: "ref", value: ["names", "n1"] } : undefined)) as typeof doc;
     expect(next.value.body.value[1]).toEqual({ type: "ref", value: ["names", "n1"] });
     expect(next.value.bind).toBe(doc.value.bind);
     expect(doc.value.body.value[1]).toEqual({ type: "ref", value: ["world", "n1"] });
+  });
+
+  describe("the changes of a document", () => {
+    const stepped = {
+      ...world,
+      kinds: { ...world.kinds, ref: { verbs: { eval: "formula.ref" }, parts: { shape: "deep" as const } }, at: { verbs: { step: "walk.at" }, parts: { shape: "deep" as const } } },
+    };
+    const nested = (inner: Json): Json => ({ type: "ref", value: ["world", "list", { type: "at", value: inner }] });
+    const number = (value: number): Json => ({ type: "number", value });
+
+    it("[STATIC.MAP-NESTED] mapRefs does not go into the steps of a reference that got a change", () => {
+      const doc: Json = { type: "list", value: [nested({ type: "ref", value: ["world", "index"] }), nested({ type: "ref", value: ["names", "i"] })] };
+      const seen: string[] = [];
+      const next = mapRefs(stepped, doc, (use) => {
+        seen.push(use.path.filter((step) => typeof step === "string").join("."));
+        if (use.path[1] === "list" && seen.length === 1) return { type: "ref", value: ["names", "moved"] };
+        return use.path[1] === "i" ? number(2) : undefined;
+      });
+      expect(next).toEqual({ type: "list", value: [{ type: "ref", value: ["names", "moved"] }, nested(number(2))] });
+      expect(seen).toEqual(["world.list", "world.list", "names.i"]);
+    });
+
+    it("[STATIC.EDIT-LINEAR] a list with a change at each item gets one copy", () => {
+      const count = 200_000;
+      const doc = { type: "list", value: Array.from({ length: count }, (_, index) => ({ type: "ref", value: ["world", `n${index}`] })) };
+      const next = mapRefs(world, doc, (use) => number(Number(String(use.path[1]).slice(1)))) as { readonly value: readonly unknown[] };
+      expect(next.value).toHaveLength(count);
+      expect(next.value.every((item, index) => docEquals(item, number(index)))).toBe(true);
+    }, 20_000);
+
+    it("[STATIC.EDIT-LINEAR] a change at the depth 100000 does not overflow, also with a change at each level", () => {
+      let deep: Json = { type: "ref", value: ["world", "x"] };
+      for (let index = 0; index < 100_000; index += 1) deep = { type: "list", value: [deep] };
+      const bottomOf = (value: unknown, type: string): unknown => {
+        let here = value as { readonly type: string; readonly value: readonly unknown[] };
+        while (here.type === type) here = here.value[0] as typeof here;
+        return here;
+      };
+      expect(bottomOf(mapRefs(world, deep, () => number(1)), "list")).toEqual(number(1));
+      const renamed = mapDocs({ ...world, kinds: { ...world.kinds, seq: { verbs: {}, parts: { shape: "list" } } } }, deep, (visit) =>
+        visit.doc.type === "list" ? { to: { ...visit.doc, type: "seq" }, into: true } : { to: number(1) },
+      );
+      expect(bottomOf(renamed, "seq")).toEqual(number(1));
+    }, 20_000);
+
+    it("[STATIC.EDIT-LINEAR] a change keeps the order of the fields and a field with the name __proto__", () => {
+      const source = JSON.parse('{"type":"let","value":{"bind":{"a":{"type":"ref","value":["world","x"]},"__proto__":{"type":"ref","value":["world","y"]},"b":{"type":"number","value":3}},"body":{"type":"number","value":4}}}') as Json;
+      const next = mapRefs(world, source, () => number(0));
+      expect(JSON.stringify(next)).toBe('{"type":"let","value":{"bind":{"a":{"type":"number","value":0},"__proto__":{"type":"number","value":0},"b":{"type":"number","value":3}},"body":{"type":"number","value":4}}}');
+    });
+
+    it("[STATIC.AT-BARE] the JSON path of a step of a bare path goes to the step", () => {
+      const holder = { ...world, kinds: { ...world.kinds, hold: { verbs: { eval: "formula.list" }, parts: { shape: "list" as const, of: "ref" } } } };
+      const read = (value: unknown, at: readonly (string | number)[] | undefined): unknown => {
+        let here = value;
+        for (const key of at ?? []) here = (here as Readonly<Record<string | number, unknown>>)[key];
+        return here;
+      };
+      const doc = { type: "hold", value: [["names", "lost"], ["here", "x"], { type: "ref", value: ["names", "gone"] }, ["names", "a", { type: "nothing" }]] };
+      const issues = check({ ...machine, world: { ...machine.world, ...holder } }, doc, { names: ["a"] });
+      expect(issues.map((issue) => [issue.code, issue.at, read(doc, issue.at)])).toEqual([
+        ["#NAME?", ["value", 0, 1], "lost"],
+        ["#REF!", ["value", 1, 0], "here"],
+        ["#NAME?", ["value", 2, "value", 1], "gone"],
+        ["#STEP?", ["value", 3, 2], { type: "nothing" }],
+      ]);
+    });
   });
 
   describe("mapDocs", () => {
@@ -427,8 +620,21 @@ describe("the static kit", () => {
   });
 
   it("[STATIC.AGREES] a document that checks evaluates without the errors that check finds", () => {
-    const ok = prepare(machine, doc).evaluate(context({ names: { x: 2 }, world: { n1: 3 } }));
-    expect(ok).toEqual({ ok: true, value: 5 });
+    const at = context({ names: { x: 2 }, world: { n1: 3 } });
+    expect(check(machine, doc, { names: ["x"] })).toEqual([]);
+    expect(prepare(machine, doc).evaluate(at)).toEqual({ ok: true, value: 5 });
+    // Each error that check finds is the error of the evaluation, at the same place.
+    const add = (value: Json): Json => ({ type: ["ops", "add"], value: [1, value] });
+    for (const [bad, code] of [
+      [{ type: "nothing", value: 1 }, "#KIND?"],
+      [{ type: "ref", value: ["names", "y"] }, "#NAME?"],
+      [{ type: "ref", value: ["nowhere", "y"] }, "#REF!"],
+      [{ type: "let", value: { body: 1 } }, "#VALUE!"],
+    ] as const) {
+      const issues = check(machine, add(bad), { names: ["x"] });
+      expect(issues, code).toMatchObject([{ code, place: [1] }]);
+      expect(prepare(machine, add(bad)).evaluate(at), code).toMatchObject({ ok: false, error: { code, place: [1] } });
+    }
   });
 
   it("[STATIC.AGREES] check finds the #CAP! of a run at the same place, also when a kind narrows the capabilities", async () => {
@@ -544,6 +750,70 @@ describe("the static kit", () => {
     for (const [name, entry] of Object.entries(STD_WORLD.kinds)) {
       if (isKind(entry) && entry.side === "run") expect(entry.effects, name).toBeDefined();
     }
+  });
+
+  it("[LADDER.OWN] [LADDER.UNKNOWN] [LADDER.NO-ANSWER] the answer of each visit of a walk is the answer of ask (K297)", () => {
+    const small: World = {
+      kinds: {
+        group: { verbs: { eval: "group.eval" }, parts: { shape: "record", fields: ["a", "b", "c", "d", "e"], of: "leaf" } },
+        leaf: { verbs: { view: "leaf.view" } },
+      },
+      defaults: { view: "json.view" },
+    };
+    const doc = typed("group", {
+      a: typed("leaf", 1, { own: { eval: "my.eval" } }),
+      b: typed("leaf", 2),
+      c: typed("nope", 3),
+      d: typed("nope", 4, { own: { eval: "nope.eval" } }),
+      e: 5,
+    });
+    const seen: string[] = [];
+    walk(small, doc, (v: DocVisit) => {
+      for (const verb of ["eval", "view"]) {
+        const asked = ask(small, v.declared ? {} : v.doc, verb, v.declared ? { declaredType: typeName(v.doc.type) } : {});
+        const quick = visitAnswer(small, v, verb);
+        expect(quick === undefined ? undefined : { name: quick.name, rung: quick.rung }).toEqual(
+          asked.evaluator === undefined ? undefined : { name: asked.evaluator, rung: asked.rung },
+        );
+        expect(quick === undefined && v.kind === undefined).toBe(asked.error === "unknown-kind");
+        seen.push(`${v.slot.join(".")}:${verb}:${quick?.name ?? asked.error ?? ""}`);
+      }
+    });
+    expect(seen).toEqual([
+      ":eval:group.eval",
+      ":view:json.view",
+      "a:eval:my.eval",
+      "a:view:leaf.view",
+      "b:eval:no-answer",
+      "b:view:leaf.view",
+      "c:eval:unknown-kind",
+      "c:view:unknown-kind",
+      "d:eval:nope.eval",
+      "d:view:unknown-kind",
+      "e:eval:no-answer",
+      "e:view:leaf.view",
+    ]);
+  });
+
+  it("[STATIC.LINEAR] check splits the value of each node one time in each of its two walks (K297)", () => {
+    // A split of a record shape reads the field `required` one time, thus the getter counts the splits.
+    let splits = 0;
+    const panel = STD_WORLD.kinds["panel"] as Kind;
+    const parts = { ...(panel.parts as object) };
+    Object.defineProperty(parts, "required", {
+      enumerable: true,
+      get: () => {
+        splits += 1;
+        return undefined;
+      },
+    });
+    const counting: Machine = { ...STD_MACHINE, world: { ...STD_WORLD, kinds: { ...STD_WORLD.kinds, panel: { ...panel, parts: parts as NonNullable<Kind["parts"]> } } } };
+    const nodes = 20;
+    let doc: Json = { type: "panel", value: { width: 1 } };
+    for (let index = 1; index < nodes; index += 1) doc = { type: "panel", value: { width: 1, children: { type: "list", value: [doc] } } };
+    expect(check(counting, doc)).toEqual([]);
+    // One walk gives the issues, and one walk gives the graph. Before D211, each walk split each value two times.
+    expect(splits).toBe(2 * nodes);
   });
 
   it("[STATIC.COVERAGE] checkWorld lists each kind with no entry and no default for a verb of the language", () => {

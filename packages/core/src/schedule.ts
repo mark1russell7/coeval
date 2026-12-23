@@ -2,7 +2,8 @@ import type { Key } from "./doc.ts";
 import { type Context, type HostThing, type Thing, THING, context as contextOf } from "./deref.ts";
 import { type Failed, type Result, Failure, fail, overflowCount } from "./errors.ts";
 import { type Machine, type Perform, type StopSignal, rootContext } from "./evaluate.ts";
-import { type DurableCounts, type DurableOptions, type Epochs, durable } from "./durable.ts";
+import { type DataNode, dataEdges } from "./data-edges.ts";
+import { type Durable, type DurableCounts, type DurableOptions, type Epochs, durable } from "./durable.ts";
 import type { DocFacts, StaticRead } from "./facts.ts";
 import { type NodeGraph, cycles, deepestFirst } from "./graph.ts";
 import type { Issue } from "./static.ts";
@@ -27,8 +28,14 @@ export interface NodeEdge {
   readonly field: readonly Key[];
   /** `true` when only a lazy part reaches the read. An evaluation can then give a value without it (FACTS.LAZY). */
   readonly lazy: boolean;
-  /** The static read of `factsOf`, with its path, its place and its mark `exact`. */
+  /**
+   * The static read of `factsOf`, with its path, its place and its mark `exact`. On an edge through data, it is the
+   * read of the document that reaches the data. For a reference inside a value, it is the read of that reference, with
+   * the place of the document that reaches the value.
+   */
   readonly read: StaticRead;
+  /** `true` when a reference in data gives the edge (SCHED.DATA-EDGES). Only a schedule with the option `dataEdges` has such an edge. */
+  readonly data?: true;
 }
 
 /** One node of a schedule, with what the static facts tell about it (SCHED.GRAPH). */
@@ -60,6 +67,14 @@ export interface ScheduleOptions extends DurableOptions {
    * @returns The `self` of the node, or `undefined` for the `self` of the host.
    */
   readonly selfOf?: (id: string, host: Context) => Thing;
+  /**
+   * `true`: the graph also has the edges that references in data give (SCHED.DATA-EDGES, D289). The default is
+   * `false`: the edges belong to the documents, and `graph()` reads no data of the host.
+   *
+   * With the option, `graph()` reads the context of each node one time in a data epoch, and it evaluates no node. A
+   * demand then goes ahead along these edges too. Each value stays the same.
+   */
+  readonly dataEdges?: boolean;
 }
 
 /** The work of a schedule since its start: the work of its `durable` cache, and the demands ahead of a node. */
@@ -94,7 +109,8 @@ export interface Schedule {
   readonly context: Context;
   /**
    * This function gives each node with its facts, its side and its edges (SCHED.GRAPH). The map stays the same object
-   * in one structure epoch, thus a schedule can keep what it computes from it, for example an order.
+   * in one structure epoch, thus a schedule can keep what it computes from it, for example an order. With the option
+   * `dataEdges`, the map stays for one data epoch.
    *
    * @returns The nodes, by name.
    */
@@ -158,8 +174,8 @@ export interface Schedule {
  * `world` is an edge to the node of its first key. The keys after that key are the field of the edge (SCHED.GRAIN).
  * A read of another root reads the data of the host, thus it is not an edge.
  *
- * A reference in the value of a node can lead a read to a third node (DEREF.COLLAPSE). The edges do not show such a
- * read, but the reads of an evaluation do (S1d).
+ * A reference in data can lead a read to a third node (DEREF.COLLAPSE). These edges do not show such a read. The option
+ * `dataEdges` of `schedule` adds an edge for it (SCHED.DATA-EDGES).
  *
  * @param facts - The static facts of the document of the node.
  * @returns The edges, in the order of the reads.
@@ -190,8 +206,55 @@ export function runSide(id: string): Failed {
 }
 
 /** This function gives the error of a node that the schedule does not have. */
-function missing(id: string): Failed {
+export function missing(id: string): Failed {
   return fail("#N/A", `The schedule has no node ${id}.`);
+}
+
+/** The graph of the nodes of a schedule, from the facts of their documents. */
+interface FactsGraph {
+  /** This function gives the edges of the facts of a document. They stay for each facts object, as the facts stay for each document. */
+  readonly edges: (facts: DocFacts) => readonly NodeEdge[];
+  /** This function gives each node with its facts, its side and its edges (SCHED.GRAPH). The map stays the same object in one structure epoch, or in one data epoch with edges through data. */
+  readonly graph: () => ReadonlyMap<string, NodeInfo>;
+}
+
+/**
+ * This function makes the graph of the documents of a schedule. Each schedule of the kernel uses it, thus each one has the
+ * same edges. The function `through` gives the edges of each node through data (SCHED.DATA-EDGES). The map with these
+ * edges stays for one data epoch.
+ */
+export function factsGraph(
+  cache: Durable,
+  docs: ReadonlyMap<string, unknown>,
+  through?: (nodes: ReadonlyMap<string, DataNode>) => ReadonlyMap<string, readonly NodeEdge[]>,
+): FactsGraph {
+  const kept = new WeakMap<DocFacts, readonly NodeEdge[]>();
+  let nodes: { readonly structure: number; readonly data: number; readonly map: ReadonlyMap<string, NodeInfo> } | undefined;
+  const edges = (facts: DocFacts): readonly NodeEdge[] => {
+    let found = kept.get(facts);
+    if (found === undefined) {
+      found = edgesOf(facts);
+      kept.set(facts, found);
+    }
+    return found;
+  };
+  return {
+    edges,
+    graph() {
+      const { structure, data } = cache.epochs;
+      if (nodes?.structure === structure && (through === undefined || nodes.data === data)) return nodes.map;
+      const map = new Map<string, NodeInfo>();
+      for (const [id, doc] of docs) {
+        const facts = cache.facts(doc);
+        map.set(id, { id, doc, facts, side: facts.side, edges: edges(facts) });
+      }
+      if (through !== undefined) {
+        for (const [id, found] of through(map)) map.set(id, { ...(map.get(id) as NodeInfo), edges: found });
+      }
+      nodes = { structure, data, map };
+      return map;
+    },
+  };
 }
 
 /** The walk of a data epoch (D139): the result of each node that the walk finished, and the root `world` of the walk. */
@@ -262,6 +325,8 @@ export function checkCycles(target: { graph(): NodeGraph<string> }): readonly Cy
  * - A node on the run side is a sink. Only `run` evaluates it, and only the host uses `run`.
  * - The option `selfOf` gives a node its own `self` (D135). The plan, the facts and the edges stay for each document
  *   object, thus nodes with one document share them. The value, the reads and the place on a cycle stay for each node.
+ * - The option `dataEdges` follows the static reads into the data of the host and the literals (D289). The graph then
+ *   shows each node that a reference in data can lead to, before a run.
  *
  * The host keeps the promises of `durable`. The documents and the values of a context do not change in place.
  *
@@ -270,13 +335,23 @@ export function checkCycles(target: { graph(): NodeGraph<string> }): readonly Cy
  * @returns The schedule.
  */
 export function schedule(machine: Machine, options: ScheduleOptions = {}): Schedule {
-  const { context: given, selfOf, ...cacheOptions } = options;
+  const { context: given, selfOf, dataEdges: throughData = false, ...cacheOptions } = options;
   const cache = durable(machine, cacheOptions);
   const docs = new Map<string, unknown>();
-  const edges = new WeakMap<DocFacts, readonly NodeEdge[]>();
   let base: Context = given ?? contextOf();
   let now: Epoch | undefined;
-  let nodes: { readonly structure: number; readonly map: ReadonlyMap<string, NodeInfo> } | undefined;
+  // The search of the edges through data keeps what it knows of the documents for one machine.
+  let search = throughData ? dataEdges(machine, options.declaredType) : undefined;
+  const { edges: edgesFrom, graph } = factsGraph(
+    cache,
+    docs,
+    search === undefined
+      ? undefined
+      : (nodes) => {
+          const shared = current().context;
+          return (search as NonNullable<typeof search>)(nodes, (id) => contextFor(id, shared));
+        },
+  );
 
   // The nodes in evaluation, in the order of their demands. The top of the stack is the node whose read demands.
   const stack: string[] = [];
@@ -318,19 +393,13 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     return size;
   };
 
-  /** This function gives the edges of the facts of a document. They stay for each facts object, as the facts stay for each document. */
-  const edgesFrom = (facts: DocFacts): readonly NodeEdge[] => {
-    let found = edges.get(facts);
-    if (found === undefined) {
-      found = edgesOf(facts);
-      edges.set(facts, found);
-    }
-    return found;
-  };
-
   /** This function gives the edges of a node, for the walk of a demand. A known node, a missing node and a node on the run side need no walk. */
   const edgesFor = (id: string): readonly NodeEdge[] | undefined => {
     if (current().values.has(id) || !docs.has(id)) return undefined;
+    if (search !== undefined) {
+      const info = graph().get(id) as NodeInfo;
+      return info.side === "run" ? undefined : info.edges;
+    }
     const facts = cache.facts(docs.get(id));
     return facts.side === "run" ? undefined : edgesFrom(facts);
   };
@@ -365,11 +434,19 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     const size = current().values.size;
     const result = visit(id);
     if (overflowCount() === before) return current().walk === undefined ? result : settle(id, result, []);
-    // A map keeps the order of its new keys. Thus the entries after the first `size` are the nodes of this demand (S2b).
-    const touched: string[] = [];
+    return settle(id, result, newer(size));
+  };
+
+  /**
+   * This function gives the nodes that got a result after the first `size` entries of the map of the epoch. A map
+   * keeps the order of its new keys. Thus these are the nodes of a demand that started at that size (S2b). A demand
+   * deletes only the entries that it made, thus the old entries keep their places.
+   */
+  const newer = (size: number): string[] => {
+    const nodes: string[] = [];
     let index = 0;
-    for (const node of current().values.keys()) if (index++ >= size) touched.push(node);
-    return settle(id, result, touched);
+    for (const node of current().values.keys()) if (index++ >= size) nodes.push(node);
+    return nodes;
   };
 
   /** This function demands one node, with the algorithm of Tarjan over the demands for the cycles of D31. */
@@ -533,6 +610,7 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     close(0);
     looped.clear();
     enter(id);
+    const was = overflowCount();
     try {
       while (stack.length > 0) {
         const node = stack[stack.length - 1] as string;
@@ -562,6 +640,12 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
       looped.clear();
       close(0);
     }
+    // A walk with a stack overflow gives results of the depth of the stack. A document that catches the error can
+    // also read another node, thus the overflow can make a cycle too. Each entered node keeps no result of such a walk (D208).
+    if (overflowCount() !== was) {
+      for (const node of entered) results.delete(node);
+      found = false;
+    }
     if (!found && touched.length === 0) return given;
     for (const node of touched) {
       cache.forget(node);
@@ -576,8 +660,18 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
       }
     }
     // Each demand starts with no node in evaluation, and the nodes that it reads already have their results.
+    // These demands keep no result after a stack overflow, as the demand of the host (D208).
+    const size = epoch.values.size;
+    const before = overflowCount();
     for (const node of finished) if (!epoch.values.has(node)) visit(node);
-    return epoch.values.get(id) ?? visit(id);
+    const final = epoch.values.get(id) ?? visit(id);
+    if (overflowCount() !== before) {
+      for (const node of newer(size)) {
+        cache.forget(node);
+        epoch.values.delete(node);
+      }
+    }
+    return final;
   };
 
   /** This function gives the record of the derive nodes, for a path that ends at the root `world`. */
@@ -675,17 +769,7 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     get context() {
       return current().context;
     },
-    graph() {
-      const structure = cache.epochs.structure;
-      if (nodes?.structure === structure) return nodes.map;
-      const map = new Map<string, NodeInfo>();
-      for (const [id, doc] of docs) {
-        const facts = cache.facts(doc);
-        map.set(id, { id, doc, facts, side: facts.side, edges: edgesFrom(facts) });
-      }
-      nodes = { structure, map };
-      return map;
-    },
+    graph,
     read: (id) => (docs.has(id) ? demand(id) : missing(id)),
     set(id, doc) {
       docs.set(id, doc);
@@ -703,6 +787,7 @@ export function schedule(machine: Machine, options: ScheduleOptions = {}): Sched
     },
     changeMachine(next) {
       cache.changeStructure(next);
+      if (throughData) search = dataEdges(next, options.declaredType);
       now = undefined;
     },
     run(id, runOptions = {}) {

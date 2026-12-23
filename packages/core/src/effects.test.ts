@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type Context,
   type Effect,
+  type EvalFn,
   type FormulaProfile,
   type GenerateOptions,
   type Json,
@@ -29,9 +30,10 @@ import {
   run,
   typesOf,
 } from "./index.ts";
+import { RUN_SCALE, scaled, seedAt } from "./corpus.test-support.ts";
 
-/** The number of documents for each configuration of the property tests. CI can raise it with COEVAL_EFFECTS_COUNT. */
-const COUNT = Number(process.env["COEVAL_EFFECTS_COUNT"] ?? 300);
+/** The number of documents for each configuration of the property tests. */
+const COUNT = scaled(300);
 
 const ref = (...path: Json[]): Json => ({ type: "ref", value: path });
 const log = (text: Json = "x"): Json => ({ type: "log", value: [text] });
@@ -171,6 +173,38 @@ describe("the effects that reach the host", () => {
     expect(narrow.result).toEqual(wide.result);
     expect(narrow.effects.map((effect) => effect.kind)).toEqual(["log", "log", "git.push"]);
     expect(narrow.effects.map((effect) => effect.kind)).toEqual(wide.effects.map((effect) => effect.kind));
+  });
+
+  it("[CAP.EFFECTS-OF] a key with a dot stays one key in effectsOf, in the facts and in checkLatent", async () => {
+    const act: EvalFn = ({ typePath, effect }) => effect(typePath, 1);
+    const dotted: Machine = {
+      ...STD_MACHINE,
+      world: {
+        ...STD_MACHINE.world,
+        kinds: {
+          ...STD_MACHINE.world.kinds,
+          file: { kinds: {}, fallback: { verbs: { eval: "test.act" }, side: "run", effects: "type" } },
+          both: { verbs: { eval: "test.act" }, side: "run", effects: [["file", "read.json"], "file.read.json"] },
+        },
+      },
+      evaluators: { ...STD_MACHINE.evaluators, "test.act": act },
+    };
+    const one: Json = { type: ["file", "read.json"], value: 1 };
+    // Two kinds with the same text are two effects, and each capability permits only its own.
+    expect(effectsOf(dotted, { type: "both", value: 1 })).toEqual([["file", "read.json"], "file.read.json"]);
+    expect(factsOf(dotted, { type: "both", value: 1 }).effects).toEqual([["file", "read.json"], "file.read.json"]);
+    const doc: Json = { type: "seq", value: [one, one] };
+    expect(factsOf(dotted, doc).effects).toEqual([["file", "read.json"]]);
+    const least = effectsOf(dotted, doc);
+    expect(least).toEqual([["file", "read.json"]]);
+    // The least authority is a list of capabilities: a run with it causes each effect of the document.
+    expect(check(dotted, doc, { caps: least })).toEqual([]);
+    expect(evaluate(dotted, doc, makeContext({}, least)).effects).toHaveLength(2);
+    // A declaration of the kind file.read does not cover it.
+    expect(checkLatent(dotted, ["file.read"], one)).toEqual([
+      { code: "#CAP!", place: [], reason: 'The procedure declares the latent effects file.read, and its body can cause the effect ["file","read.json"] here.', at: [] },
+    ]);
+    expect(checkLatent(dotted, least, one)).toEqual([]);
   });
 
   it("[CAP.PERMITS] check and effectsOf ask the hook permits of the machine with the capabilities of each document, as a run does", async () => {
@@ -346,7 +380,7 @@ async function harness(config: Config): Promise<Outcome> {
   };
   const declared = config.options.declaredType === undefined ? {} : { declaredType: config.options.declaredType };
   for (let index = 0; index < COUNT; index += 1) {
-    const seed = 9_000_011 + index;
+    const seed = seedAt(9_000_011, index);
     const doc = generate(config.machine.world, { ...config.options, seed });
     const ctx = CONTEXTS[index % CONTEXTS.length] as Context;
     const least = effectsOf(config.machine, doc, declared);
@@ -418,12 +452,12 @@ describe("the soundness of the effects", () => {
       // The documents give the host effects in evaluations and in runs.
       expect(outcome.counts["evaluated"] ?? 0, show(outcome.counts)).toBeGreaterThan(COUNT / 20);
       if (config.machine !== formulaEffects) expect(outcome.counts["ran"] ?? 0, show(outcome.counts)).toBeGreaterThan(COUNT / 20);
-    }, 300_000);
+    }, 300_000 * RUN_SCALE);
 
     it("[RUN.CAN-WAIT] a generated document that check passes with the option run refuses no wait in a run: " + config.name, async () => {
       const outcome = await outcomeOf(config);
       expect(outcome.unwaited.slice(0, 3), show(outcome.counts)).toEqual([]);
       expect(outcome.counts["refused"] ?? 0, show(outcome.counts)).toBeGreaterThan(0);
-    }, 300_000);
+    }, 300_000 * RUN_SCALE);
   }
 });
