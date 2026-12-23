@@ -2,6 +2,13 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.42.1
+
+### Patch Changes
+
+- 50d9d8a: The declarations of the build mark each exported name with `export`, because the new version of the build tool prints them so. The API is the same.
+- 50d9d8a: A computed column of `query/1` can have the operation `bucket`: a number and a fixed width above 0. It gives the largest multiple of the width that is not above the number, for example the hour or the day of a time. The evaluator, `compileSqlite`, the SQL form and the pipeline form have it. PATCH: before 1.0.0, a feature is a PATCH.
+
 ## 0.42.0
 
 ### Minor Changes
