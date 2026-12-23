@@ -1,5 +1,11 @@
 # @mark1russell7/coeval-syntax
 
+## 0.1.2
+
+### Patch Changes
+
+- 50d9d8a: The declarations of the build mark each exported name with `export`, because the new version of the build tool prints them so. The API is the same.
+
 ## 0.1.1
 
 ### Patch Changes
