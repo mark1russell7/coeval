@@ -1,0 +1,8 @@
+---
+/** The HTML of the search component in the slot, after `nameSearchButton`. */
+import { nameSearchButton } from "../lib/search-button.ts";
+
+const html = nameSearchButton(await Astro.slots.render("default"));
+---
+
+<Fragment set:html={html} />

@@ -15,7 +15,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { RUN_SCALE, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
-import { documentArb, FIELDS, filtersOf, keysIn, TABLES, tablesArb, VALUES } from "./query-documents.test-support.ts";
+import { documentArb, FIELDS, filtersOf, hasBucket, keysIn, TABLES, tablesArb, VALUES } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
 
 /** The seeds of the properties: `COEVAL_SEED=<n>` gives other seeds, and a failure prints its seed. */
@@ -176,7 +176,7 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     /** This function tells if a table has a number above 2^53. A sum of such numbers loses the small ones, and the order of the terms decides which. */
     const huge = (tables: ReturnType<typeof tablesArb> extends fc.Arbitrary<infer T> ? T : never): boolean => [...tables.values()].some(({ rows }) => JSON.stringify(rows, (_, value: unknown) => (typeof value === "number" && Math.abs(value) > Number.MAX_SAFE_INTEGER ? "huge number" : value)).includes("huge number"));
     /** The comparisons that have a row, for each kind of computed column and each part of more than one row set. */
-    const covered = { rows: 0, groups: 0, divisions: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0 };
+    const covered = { rows: 0, groups: 0, divisions: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0, buckets: 0 };
     holds(
       fc.property(anyIn("SQL"), tablesArb(), (query, tables) => {
         const { limit: _, ...full } = query;
@@ -206,6 +206,7 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
           if (full.compute !== undefined) covered.rows++;
           if (full.group?.compute !== undefined) covered.groups++;
           if (text.includes(" / ")) covered.divisions++;
+          if (hasBucket(full)) covered.buckets++;
           if (full.distinct === true) covered.distinct++;
           for (const { op } of full.sets ?? []) covered[op]++;
           for (const { kind } of joins) if (kind === "right" || kind === "full") covered[kind]++;

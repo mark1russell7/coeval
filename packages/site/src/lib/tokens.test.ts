@@ -64,6 +64,25 @@ function contrast(a: string, b: string): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
+/** The color of a ground: a hex color, or `color-mix` of a token with another token. */
+function ground(theme: Readonly<Record<string, string>>, token: string): string {
+  const mix = /^color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)$/.exec(theme[token] ?? "");
+  return mix === null ? hex(theme, token) : mixed(hex(theme, mix[1] ?? ""), hex(theme, mix[3] ?? ""), Number(mix[2]) / 100);
+}
+
+/** The mix of two hex colors in sRGB, with a part of the first color. */
+function mixed(a: string, b: string, part: number): string {
+  const channel = (at: number): string =>
+    Math.round(Number.parseInt(a.slice(at, at + 2), 16) * part + Number.parseInt(b.slice(at, at + 2), 16) * (1 - part)).toString(16).padStart(2, "0");
+  return `#${channel(1)}${channel(3)}${channel(5)}`;
+}
+
+/** The colors of a small text, and the grounds that a text can have. */
+const INKS = ["--color-ink", "--color-ink-secondary", "--color-ink-muted", "--color-accent", "--color-accent-strong", "--color-mark", "--status-good-ink", "--status-warning-ink", "--status-critical-ink"];
+const GROUNDS = ["--color-page", "--color-surface", "--color-surface-sunken", "--color-accent-wash", "--color-mark-wash", "--ce-derive-wash", "--ce-run-wash", "--ce-current-wash"];
+/** These two tokens are the edge and the ground of a card. No text has them. */
+const EDGES = new Set(["--ce-current", "--ce-selected"]);
+
 /** The tokens that this rule keeps apart from each other token: the four states, and the names, which are blue. */
 const APART = ["--ce-answer", "--ce-current", "--ce-selected", "--ce-reached", "--ce-names"];
 
@@ -101,6 +120,42 @@ describe("the color tokens of the diagrams", () => {
     const theme = THEMES[name] ?? {};
     const low = TOKENS.filter(({ token }) => contrast(hex(theme, token), hex(theme, "--color-surface")) < 3);
     expect(low.map((entry) => entry.token)).toEqual([]);
+  });
+});
+
+describe("the contrast of a text", () => {
+  it.each(Object.keys(THEMES))("is 4.5 or more for each color of a text on each ground in the %s theme", (name) => {
+    const theme = THEMES[name] ?? {};
+    const parts = TOKENS.map((entry) => entry.token).filter((token) => !EDGES.has(token));
+    const low: string[] = [];
+    for (const token of new Set([...INKS, ...parts])) {
+      const color = hex(theme, token);
+      for (const under of GROUNDS) if (contrast(color, ground(theme, under)) < 4.5) low.push(`${token} on ${under}`);
+    }
+    // The name of a part is also on a ground with 14 % of its own color.
+    for (const token of ["--ce-names", "--ce-focus", "--ce-world", "--ce-event", "--ce-caps"]) {
+      const color = hex(theme, token);
+      if (contrast(color, mixed(color, hex(theme, "--color-surface"), 0.14)) < 4.5) low.push(`${token} on its own color`);
+    }
+    expect(low).toEqual([]);
+  });
+
+  it("does not go down by an opacity or by the color of a line", () => {
+    // A disabled control has no rule of contrast. The other names are lines, arrows and marks with no text.
+    const free = /:disabled|^(?:from|to)$|\.cv-arrow-(?:ref|move)$|\.ce-context-glyph\[data-off/;
+    const wrong: string[] = [];
+    for (const file of ["styles/diagrams.css", "styles/glyphs.css", "styles/theme.css"]) {
+      for (const [, selector = "", body = ""] of read(file).replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (/(?:^|[\s;])(?:opacity:\s*0?\.\d|color:\s*var\(--color-rule)/.test(body) && !free.test(selector.trim())) wrong.push(selector.trim());
+      }
+    }
+    for (const folder of ["components/", "glyphs/"]) {
+      for (const file of readdirSync(new URL(folder, SRC), "utf8")) {
+        // The path of a picture can have an opacity. A group and a box can hold a text.
+        if (/\.(tsx|astro)$/.test(file) && /<(?!path)\w+[^<]*\sopacity[=:]/.test(read(folder + file))) wrong.push(file);
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 });
 

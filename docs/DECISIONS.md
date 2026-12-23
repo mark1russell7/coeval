@@ -9685,6 +9685,35 @@ A first look at the plans showed a fault. SQLite found the rows of an equality i
 
 **SemVer.** PATCH: a new function of an entry.
 
+## D381 (2026-12-22): the site check runs each rule of axe-core, with the contrast, in the two themes
+
+**Context.** K276. The probe of D283 examines the names of the controls and the keyboard, and it has no other rule of accessibility. Nothing measured the contrast of a text.
+
+**Decision.**
+
+- `axe-probe.ts` runs each rule of `axe-core` on a page, one time in the light theme and one time in the dark theme. The site check starts it at each width, thus also at the width of a phone.
+- It runs on each page of the guide, on the playground, on the home page, on the model page and on the workflow builder. On a page with buttons, it runs after the first probe selected each button.
+- A fault fails the check, with the rule, the element and the cause. A rule that stops, and a page where the contrast did not run, fail the check too.
+- The build writes the probes with the text of `axe-core` into `packages/site/build/probes`. The folder is not a part of the site, thus no reader loads the rules.
+- `axe-probe.test.tsx` runs the same probe on each component in a DOM with no browser. The rules that need no layout run there.
+- `tokens.test.ts` holds each color of a text at a contrast of 4.5 or more on each ground, in the two themes. It also refuses an opacity on a text.
+
+**The faults that it found.** On six pages, a heading skipped a level. The two views of the builder had the role of a tab and the state of a button. Two panels of one page had one name, and a table had an empty head. A quiet card had an opacity of 0.45 to 0.55, thus its text had a contrast below 3. A quiet card is gray, with a dashed border and full colors. Five light colors are darker.
+
+**The names of the controls.** The first run in a browser failed on 43 of 138 views, and 41 of them had one cause. The name of a control did not hold the text on the control, thus a voice command did not find it. The repairs are in the shared parts, and the check has no list of exceptions.
+
+- A card that a reader can select has no fixed name. Its name is the text that it shows: the type, the value and the result. The parts of a card are a group, thus their text is not in the name.
+- A button in a drawing keeps a fixed name, because it says more than the drawing. The name holds the text of the button, in the same order.
+- The search button of Starlight has its own text as its name. `nameSearchButton` changes the HTML at the build, and it stops the build when Starlight changes the button.
+- A hidden copy of a text is a `div` and not a `pre`, because the site gives each `pre` a place in the tab order.
+- `labels.test.tsx` holds these rules on each figure in a DOM with no browser. The rule of `axe-core` needs a layout.
+
+**Alternatives.** A report with no failure: the faults that a local run can find are corrected, thus the gate can fail from the start. A copy of `axe-core` in the public folder of the site: each reader can then load a file that no page uses. The package `@axe-core/playwright`: the site check has its own browser.
+
+**Limits.** A program finds only a part of the faults of accessibility. The contrast of a text above a gradient has no result, and `axe-core` gives it to a person. The pages of the design are not in the site check.
+
+**SemVer.** PATCH for `workflow-github`: attributes and default colors of the builder. The site is private.
+
 ## D382 (2026-12-22): the syntax kit reads a formula language of tables, and it gives the place of each part
 
 **Context.** M18. D292 named five additions that the formula language of a spreadsheet package needs. Its own reader had a tokenizer and a parser. Its compiler puts each error at the text of a part, but `parse` gave a span only to an issue.
@@ -9743,3 +9772,98 @@ The band, the bounds, the count of the rounds and the limit of three runs for ea
 **Alternatives.** A wider band: rejected, because it hides a real offset. An exchange of the two documents in each second round: rejected, because the band then contains 1 with each offset. `armOrder` of `rigor-bench` also turns and goes back to front, thus it has the same fault.
 
 **SemVer.** No release: only the bench, the tests and the documents change.
+
+## D384 (2026-12-23): the linear row of the flip pools two counted runs
+
+**Context.** The job `ladder-flip` measured one run for its linear row, and it failed on a clean walk at times. The gate of the ladder pools five runs, thus the row read less than the gate reads.
+
+The run files of 36 linear runs of the last 40 Measure runs, read again by the mode `merge`:
+
+| Counted runs in a read | Reads | False blocks |
+| --- | --- | --- |
+| 1 | 29 | 3 |
+| 2 | 15 | 0 |
+| 3 | 9 | 0 |
+| 5 | 5 | 0 |
+
+Two of the 15 reads with two runs passed with a thin margin (exit code 4). One run has no spread, thus it cannot give that code (D343). Each read of a fault row, with one run or more, gave a block.
+
+**Decision.**
+
+- The linear row measures runs until two of them count, with a limit of three runs. It accepts the exit codes 0 and 4.
+- The fault rows stay at one counted run and the exit code 3.
+
+**Alternatives.**
+
+- A new start of the job after a failure. Then a person decides which red is noise.
+- D215 refused a pool for this row, because the pools of that time gave more false blocks. They read the spread of one round. D215 changed the verdict to the interval of the median, and D383 changed the order of the arms.
+
+**Limits.** The pools of the table hold files of different Measure runs, and a pool of the job comes from one runner. The number of reads is small.
+
+## D385 (2026-12-23): a query groups rows by a bucket of a number
+
+**Context.** A chart of a count by hour or by day needs one row for each hour. `query/1` groups by equal values, and two times in one hour are not equal. Before this change, only the source was able to add such a column, one for each width.
+
+**The decision.** `COMPUTE_OPERATIONS` has the new operation `bucket`. It has two values: a number, and a fixed width above 0.
+
+- **The result.** It is the largest multiple of the width that is not above the number. No value gives no value. The buckets start at 0, thus a day of a time in milliseconds is a day in UTC.
+- **One formula.** Each evaluator calculates `floor(x / width) * width` on floats. The steps are the same, thus the evaluator and SQLite give the same bits.
+- **The SQL form** is `FLOOR(x * 1.0 / 10) * 10`, and SQLite reads it as it is. The parser reads it back as a bucket, also with no `1.0`.
+- **The pipeline form** is `{ $multiply: [{ $floor: { $divide: ["$x", 10] } }, 10] }`.
+- **Another use of a floor** is a problem with its place in the two text forms, because `query/1` has no floor.
+
+**The proof.** The property QUERY.BUCKET compares the count by hour and by day in the evaluator, in SQLite and in a division of whole numbers. Most of its times are near the start of a day. With a `ceil` in the place of `floor`, the test fails, also when the evaluator and SQLite have the same fault.
+
+**Limits.**
+
+- The start is exact for a whole width and a number from -2^53 to 2^53. With a width of 0.1, the start has the rounding of a product.
+- A number below 0 that is too small for a division, for example -5e-324, goes to the bucket 0.
+- `bucket` of a sum with a fraction can differ between the evaluator and SQLite. The two sums can differ in their last bits (QUERY.SQLITE-SUM), and at the start of a bucket this is a full step.
+- A day of another time zone can have 23 or 25 hours. Thus it stays a column of the source.
+- SQLite needs its mathematical functions for `FLOOR`. The SQLite of Node.js has them.
+
+**Alternatives.** `x - x % width`: rejected, because the remainder of a number below 0 is below 0, and the bucket is then too high. `CAST(x / width AS INTEGER)`: rejected for the same reason. A function `BUCKET` in the SQL form: rejected, because SQLite cannot read that text. A column as the width: rejected, because no chart needs it, and a width of 0 then has no check.
+
+**SemVer.** PATCH: a new operation, and each document from before keeps its result. Before 1.0.0, a feature is a PATCH.
+
+## D386 (2026-12-23): the wide function of the ladder keeps its hash tables small
+
+**Context.** The job `ladder-plain` failed with the exit code 4 (D343). The walk `prepare wide fn` read the slopes 1.027, 1.076, 1.009, 1.081 and 1.026 on five runners. Its margin to the top of the band was 0.024, and the spread of its runs was 0.033. The bytes of the same walk had the slope 0.996 in each run.
+
+**The cause.** The reading is not noisy. It has a fixed offset for each CPU model.
+
+- In each run, the standard deviation of the rounds was 0.009 to 0.014. That is the smallest group of all walks. Thus more rounds do not help.
+- The two runs with 1.076 and 1.081 had the same CPU model, the AMD EPYC 9V45. An older run on that model read 1.082. In the same Measure run, the three runs on the AMD EPYC 7763 read 1.022 to 1.027.
+- `prepare` puts the names of the parameters in two sets. With 2000 to 16,000 names, a set grows from 40 KB to 320 KB. Two sets alone cost 20 ns for each name at the first rung and 36 ns at the last rung. The larger tables do not fit the fast caches, and the cost of a miss depends on the CPU.
+- A parameter costs approximately 120 ns, and a term of the operator costs more. Thus only this walk shows the cost of the misses.
+- Two causes are excluded. The passes had no page fault on one computer, and each pass allocates the same bytes at each rung.
+
+**Decision.** The function has 2 n parameters and not 8 n, thus 500 to 4000 names and a set of 10 KB to 91 KB. Each pass makes four times the calls. Thus a pass reads 16,000 parameters at each rung, as before, and its time stays the same.
+
+The band, the bounds, the count of the runs and the exit code 4 stay.
+
+**The proof.** One shared computer measured the widths in the same processes. Each of the eight processes is one run of 40 rounds.
+
+| Parameters | Mean slope | Spread of the runs | Mean to the nearest edge of the band |
+| --- | --- | --- | --- |
+| 8 n | 1.055 | 0.019 | -0.003 |
+| 4 n | 1.040 | 0.020 | 0.012 |
+| 3 n | 1.028 | 0.011 | 0.024 |
+| 2 n | 0.988 | 0.015 | 0.040 |
+
+- The offset goes down with the size of the table. The spread on one computer stays approximately the same. The spread between CPU models shows only in CI.
+- With a slope of 1.25 in the calls, six runs of 2 n read 1.12 to 1.20. The band ends at 1.052, thus each one blocks. With 8 n they read 1.22 to 1.27. The constant part of a call lowers the reading of a short function.
+- The full ladder gave the same answer on that computer, with 10 rounds in each run. Three linear runs passed this walk with a margin of 3.0 spreads. Two runs with the slope 1.25 read 1.22, and the walk blocked.
+- With the old test of the distinct names, the walk reads 1.82 and blocks. That is the fault that the walk is there for (D278).
+- `ladder-plain` fails when the slope of 1.25 does not block this walk. `ladder.test.ts` holds the size of the table and the parameters of a pass.
+
+**Alternatives.**
+
+- More rounds or more runs. They do not change an offset of the CPU.
+- A wider band, or no exit code 4 for this walk. Rejected, because it hides a real slope.
+- A document of its own for each call of a pass. In a first set of runs it made the spread smaller, but a second set did not show it. The offset stayed at 1.04.
+- 3 n parameters. The mean is nearer to 1 on this computer, but the tables are larger, thus the offset of the CPU comes back.
+
+**Limits.** The ladder does not read a function with more than 4000 parameters. The test of PLAN.WIDE with 40,000 parts holds that width (D278).
+
+**SemVer.** No release: only the bench, the tests, the workflow and the documents change.

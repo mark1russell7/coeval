@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build && node src/write-kpi.ts",
+    "build": "astro build && node src/write-kpi.ts && node src/write-probes.ts",
     "preview": "astro preview",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -18,6 +18,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitest/coverage-v8": "^5.0.3",
+    "axe-core": "^4.14.1",
     "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
     "vite": "^8.3.4",

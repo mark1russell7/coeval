@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { orderOf } from "./ladder.ts";
+import { BASE, FN_CALLS, FN_WIDTH, STEPS, orderOf } from "./ladder.ts";
 import { workflowText } from "./workflow-text.ts";
 
 const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -43,6 +43,25 @@ describe("the order of the arms of the ladder (D383)", () => {
       // A random order puts one arm after one other arm in about 1 of 60 passes. The order that turned did it in 30.
       expect(Math.max(...after.values()), `run ${run}`).toBeLessThan(10);
     }
+  });
+});
+
+describe("the wide function of the ladder (D386)", () => {
+  const widths = STEPS.map((step) => step * BASE * FN_WIDTH);
+
+  it("keeps the names of each rung in a hash table that fits the caches of each runner", () => {
+    // V8 doubles a table at each power of two. A table of 4096 names has 91 KB, and one of 16384 names has 320 KB.
+    expect(Math.max(...widths)).toBeLessThanOrEqual(4096);
+  });
+
+  it("fills the same part of the table at each rung", () => {
+    const parts = widths.map((width) => width / 2 ** Math.ceil(Math.log2(width)));
+    expect(new Set(parts).size).toBe(1);
+  });
+
+  it("reads the same count of parameters in each pass, and the count did not go down", () => {
+    const read = STEPS.map((step, rung) => (8 / step) * FN_CALLS * (widths[rung] as number));
+    expect(read).toEqual(STEPS.map(() => 16_000));
   });
 });
 
@@ -94,7 +113,10 @@ describe("the flip step of the ladder (D383)", () => {
   it("passes for a ladder that sees each slope", () => {
     const { code, out } = flip("sees", { slope: "inject", aa: "1" });
     expect(out).toContain("Flip row slope-2: exit code 3, expected 3.");
-    expect(out).toContain("Flip row linear: exit code 0, expected 0.");
+    expect(out).toContain("Flip row slope-2: 1 runs measured.");
+    expect(out).toContain("Flip row linear: 1 of 2 counted runs, thus the row measures a new run.");
+    expect(out).toContain("Flip row linear: 2 runs measured.");
+    expect(out).toContain("Flip row linear: exit code 0, expected 0|4.");
     expect(code, out).toBe(0);
   }, 60_000);
 
@@ -105,10 +127,17 @@ describe("the flip step of the ladder (D383)", () => {
     expect(code, out).toBe(1);
   }, 60_000);
 
+  it("fails for a ladder that reads a slope in a linear walk", () => {
+    const { code, out } = flip("alarm", { slope: "inject === 1 ? 1.5 : inject", aa: "1" });
+    expect(out).toContain("Flip row linear: 2 runs measured.");
+    expect(out).toContain("Flip row linear: exit code 3, expected 0|4.");
+    expect(code, out).toBe(1);
+  }, 60_000);
+
   it("fails with no read when no run of a row counts", () => {
     const { code, out } = flip("noisy", { slope: "inject", aa: "inject === 2 ? 1.05 : 1" });
     expect(out).toContain("Flip row slope-2: no read. No run of 3 counts.");
-    expect(out).toContain("Flip row linear: exit code 0, expected 0.");
+    expect(out).toContain("Flip row linear: exit code 0, expected 0|4.");
     expect(code, out).toBe(1);
   }, 60_000);
 
@@ -118,4 +147,14 @@ describe("the flip step of the ladder (D383)", () => {
     expect(out).toContain("Flip row slope-2: 2 runs measured.");
     expect(code, out).toBe(0);
   }, 60_000);
+});
+
+describe("the pull request job of the ladder (D164, D343)", () => {
+  it("stays green on a block and on a thin margin, and turns red on each other failure", () => {
+    const step = /run: node packages\/core\/bench\/ladder\.ts merge [^|\n]*(\|\|[^\n]*)/.exec(workflowText("measure.yml"))?.[1];
+    if (step === undefined) throw new Error("measure.yml has no merge step of the ladder");
+    // The shell runs the end of the step after a command that gives the exit code of the gate.
+    const green = (code: number): boolean => spawnSync("bash", ["-e", "-o", "pipefail", "-c", `(exit ${code}) ${step}`]).status === 0;
+    expect([0, 1, 2, 3, 4, 5].filter(green)).toEqual([0, 3, 4]);
+  });
 });

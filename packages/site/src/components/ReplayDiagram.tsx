@@ -27,7 +27,7 @@ function RowArrows({ row, index }: { readonly row: JournalRow; readonly index: n
   const asked = <text x={(RUN_X + LOG_X) / 2} y={y - 8} textAnchor="middle" fontSize="13" style={{ fontFamily: "var(--font-mono)" }}>{shortText(row)}</text>;
   if (row.state === "not reached") {
     return (
-      <g opacity="0.75">
+      <g>
         <circle cx={LOG_X} cy={y + 11} r="4" style={{ fill: "none", stroke: "var(--color-ink-muted)" }} strokeWidth="1.5" />
         <text x={LOG_X + 12} y={y + 15} fontSize="13" style={{ fill: "var(--color-ink-muted)" }}>not reached</text>
       </g>
@@ -76,8 +76,8 @@ function Picture({ out, step, mode }: { readonly out: JournalRun; readonly step:
       {lanes.map((lane) => {
         const silent = lane.x === HOST_X && mode === "replay";
         return (
-          <g key={lane.label} opacity={silent ? 0.55 : 1}>
-            <text x={lane.x} y="20" textAnchor="middle" fontSize="14" fontWeight="700">{lane.label}</text>
+          <g key={lane.label}>
+            <text x={lane.x} y="20" textAnchor="middle" fontSize="14" fontWeight="700" style={silent ? { fill: "var(--color-ink-muted)" } : undefined}>{lane.label}</text>
             <line x1={lane.x} y1="32" x2={lane.x} y2={height - 6} className="ce-edge" strokeDasharray={silent ? "3 6" : undefined} />
           </g>
         );

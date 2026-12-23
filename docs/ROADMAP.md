@@ -252,7 +252,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K273 | Each document of a guide page has the result that the page states, and a test holds each one. The page Names shows `#NAME?` for a later name, as its text says. From a review. | done (2026-12-22) | D8 |
 | K274 | The playground keeps the text that the reader types. The path field reads its text on blur or Enter, an empty number stays empty, and the JSON field changes no text value. From a review. | done (2026-11-13, D214) | D151 |
 | K275 | The link "Open in the playground" carries the names and the capabilities of the figure. The playground reads a link with a limit of size and depth, and each island has an error boundary. From a review. | done (2026-12-22, D280) | D61 |
-| K276 | A render test covers each component of the site, and the site check opens each guide page. An accessibility check runs at the two themes and at the width of a phone. From a review. | done (2026-12-22, D283): the full rules of axe-core are still open, because the package is not a dependency | D8 |
+| K276 | A render test covers each component of the site, and the site check opens each guide page. An accessibility check runs at the two themes and at the width of a phone. From a review. | done (2026-12-22, D283, and D381 for the rules of axe-core and the contrast) | D8 |
 | K277 | The three tiers read a thenable, the concurrency of `all` and a held effect in one way. The docs of the stepper state its effects. From a review. | done (2026-12-22, D305) | D91 |
 | K278 | The three tiers share one function for the handled kinds, one for the meet of capabilities and one for the test of a key. `stepOf` does not read an unknown step as the lowest step. From a review. | done (2026-12-22, D306) | D53 |
 | K279 | An effect kind keeps its keys through `conforms`, `effectsOf` and the facts. A key with a dot stays one key, as CAP.KEYS states. From a review. | done (2026-12-22, D307) | D27 |
@@ -358,6 +358,7 @@ On the site, C10 is done (2026-10-24, R4). Each other proposal of the six studie
 | K363 | The indexes and the plan of a query in SQLite (D363): `sqliteIndexText`, `explainSqlite` with its steps in plain words, and a proposal of an index. SQLite finds the rows of a range in an index. Tests: QUERY.INDEX-READ, QUERY.INDEX-NAME, QUERY.EXPLAIN, QUERY.EXPLAIN-SPAN. | done | K308 |
 | K365 | One kept query in place of two. `startIncremental` (D370) keeps the joins and the groups, and gives the full result. `liveQuery` (D362) keeps an order and gives a patch with a position. The two have different limits, so a person decides which form stays. | waiting (on the decision of a person) | K323, K360 |
 | K364 | An index proposal for the conditions of an `$or`: one index for each part. SQLite reads two indexes for such a filter. | later | K363 |
+| K366 | `query/1` groups rows by a time bucket: the operation `bucket` of a computed column gives the start of the hour or the day of a time (D385). The evaluator, SQLite, the SQL form and the pipeline form have it. Test: QUERY.BUCKET. | in progress | K306 |
 
 ## The kits
 

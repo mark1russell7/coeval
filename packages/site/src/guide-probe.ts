@@ -4,10 +4,10 @@
  *
  * The probe starts each figure of the page, and it selects each button of the figure one time. After each step the
  * figure is there, and its text has no value that a program forgot to write. The probe also examines the keyboard and
- * the names of the controls. It does not measure the contrast of the colors.
+ * the names of the controls. `axe-probe.ts` runs after it, with the rules of accessibility and the contrast of the colors.
  *
- * The site check reads this TypeScript file directly. It removes the types and the `export` line, and it starts the
- * result as the body of an async function. `guide-probe.test.tsx` does the same on a test page.
+ * `write-probes.ts` removes the types and the `export` line, and the site check starts the result as the body of an async
+ * function. `guide-probe.test.tsx` does the same on a test page.
  */
 
 // The site check gives these helpers to the probe.
@@ -22,6 +22,13 @@ const CONTROLS = 'button, input, select, textarea, [role="button"], [role="tree"
 /** This function gives the start of the HTML of an element, for the detail of a check. */
 const short = (element: Element | undefined): string => element?.outerHTML.slice(0, 160) ?? "";
 
+/** This function gives the text of a card of a tree, without the text of its parts. */
+const cardText = (card: Element): string => {
+  const own = card.cloneNode(true) as Element;
+  for (const parts of own.querySelectorAll('[role="group"]')) parts.remove();
+  return own.textContent;
+};
+
 /** This function gives the name of a control, as a screen reader finds it. */
 const nameOf = (control: Element): string =>
   [
@@ -29,7 +36,7 @@ const nameOf = (control: Element): string =>
     ...(control.getAttribute("aria-labelledby") ?? "").split(" ").map((id) => (id === "" ? "" : document.getElementById(id)?.textContent)),
     control.closest("label")?.textContent,
     control.id === "" ? "" : document.querySelector(`label[for="${CSS.escape(control.id)}"]`)?.textContent,
-    control.matches('button, [role="button"]') ? control.textContent : "",
+    control.matches('button, [role="button"]') ? control.textContent : control.matches('[role="treeitem"]') ? cardText(control) : "",
   ]
     .join(" ")
     .trim();

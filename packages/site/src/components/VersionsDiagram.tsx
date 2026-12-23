@@ -65,9 +65,9 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
         const lit = version <= chosen;
         const count = state.versions[version - 1]?.changes.length ?? 0;
         return (
-          <g key={`step-${String(version)}`} opacity={lit ? 1 : 0.25}>
-            <path d={`M ${String(from + 8)} ${String(LINE_Y - 10)} Q ${String((from + to) / 2)} ${String(LINE_Y - 40)} ${String(to - 8)} ${String(LINE_Y - 10)}`} fill="none" style={{ stroke: "var(--color-ink-secondary)" }} strokeWidth="2" markerEnd="url(#ce-versions-step)" />
-            <text x={(from + to) / 2} y={LINE_Y - 30} textAnchor="middle" fontSize="12" style={{ fill: "var(--color-ink-secondary)", fontFamily: "var(--font-mono)" }}>
+          <g key={`step-${String(version)}`} data-quiet={!lit}>
+            <path d={`M ${String(from + 8)} ${String(LINE_Y - 10)} Q ${String((from + to) / 2)} ${String(LINE_Y - 40)} ${String(to - 8)} ${String(LINE_Y - 10)}`} fill="none" style={{ stroke: lit ? "var(--color-ink-secondary)" : "var(--color-rule-strong)" }} strokeWidth="2" strokeDasharray={lit ? undefined : "2 5"} markerEnd={lit ? "url(#ce-versions-step)" : undefined} />
+            <text x={(from + to) / 2} y={LINE_Y - 30} textAnchor="middle" fontSize="12" style={{ fill: lit ? "var(--color-ink-secondary)" : "var(--color-ink-muted)", fontFamily: "var(--font-mono)" }}>
               +{count}
             </text>
           </g>
@@ -79,7 +79,7 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
         const size = version === chosen ? 9 : 7;
         const look = { fill: version === 0 ? "var(--color-surface)" : "var(--color-ink-secondary)", stroke: "var(--color-ink-secondary)" };
         return (
-          <g key={`dot-${String(version)}`} className="ce-node" role="button" tabIndex={0} aria-pressed={version === chosen} aria-label={`Replay to version ${String(version)}`} onClick={() => onChoose(version)} onKeyDown={key(version)} style={{ cursor: "pointer" }}>
+          <g key={`dot-${String(version)}`} className="ce-node" role="button" tabIndex={0} aria-pressed={version === chosen} aria-label={`v${String(version)}, replay to version ${String(version)}`} onClick={() => onChoose(version)} onKeyDown={key(version)} style={{ cursor: "pointer" }}>
             <circle cx={x} cy={LINE_Y} r="14" fill="transparent" />
             {other ? <rect x={x - size} y={LINE_Y - size} width={2 * size} height={2 * size} style={look} strokeWidth="2" /> : <circle cx={x} cy={LINE_Y} r={size} style={look} strokeWidth="2" />}
             {version === chosen && <circle cx={x} cy={LINE_Y} r="13" style={{ fill: "none", stroke: "var(--ce-selected)" }} strokeWidth="2" strokeDasharray="5 3" />}

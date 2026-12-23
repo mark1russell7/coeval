@@ -791,19 +791,19 @@ prepareTuned: build/tune.d.ts#prepareTuned
 ## Declarations
 
 ### build/evaluate.chunk.d.ts#Alias
-type Alias = {
+export type Alias = {
   readonly type: "ref";
   readonly value: readonly Json[];
 };
 
 ### build/evaluate.chunk.d.ts#AllOptions
-interface AllOptions {
+export interface AllOptions {
   readonly concurrency?: number;
   readonly failFast?: boolean;
 }
 
 ### build/evaluate.chunk.d.ts#Answer
-interface Answer {
+export interface Answer {
   readonly verb: string;
   readonly evaluator?: string;
   readonly rung?: Rung;
@@ -812,12 +812,12 @@ interface Answer {
 }
 
 ### build/evaluate.chunk.d.ts#AskOptions
-interface AskOptions {
+export interface AskOptions {
   readonly declaredType?: string;
 }
 
 ### build/evaluate.chunk.d.ts#AtArgs
-type AtArgs = {
+export type AtArgs = {
   readonly ok: true;
   readonly names: Readonly<Record<string, Json>>;
   readonly key: string;
@@ -827,13 +827,13 @@ type AtArgs = {
 };
 
 ### build/evaluate.chunk.d.ts#AtEquation
-interface AtEquation {
+export interface AtEquation {
   readonly params: readonly string[];
   readonly equation: Json;
 }
 
 ### build/evaluate.chunk.d.ts#AtRule
-type AtRule = {
+export type AtRule = {
   readonly ok: true;
   readonly params: readonly string[];
   readonly equation: Json;
@@ -843,7 +843,7 @@ type AtRule = {
 };
 
 ### build/evaluate.chunk.d.ts#AttributeDeclaration
-interface AttributeDeclaration {
+export interface AttributeDeclaration {
   readonly copy?: boolean;
   readonly fold?: {
     readonly unit: Json;
@@ -856,22 +856,22 @@ interface AttributeDeclaration {
 }
 
 ### build/evaluate.chunk.d.ts#Boundary
-interface Boundary {
+export interface Boundary {
   readonly place: readonly Key[];
   readonly type: ValueType;
 }
 
 ### build/evaluate.chunk.d.ts#CAPS_TYPE
-declare const CAPS_TYPE: ValueType;
+export declare const CAPS_TYPE: ValueType;
 
 ### build/evaluate.chunk.d.ts#CIRCULAR_LIMIT
-declare const CIRCULAR_LIMIT = 100;
+export declare const CIRCULAR_LIMIT = 100;
 
 ### build/evaluate.chunk.d.ts#Cap
-type Cap = string | readonly Key[];
+export type Cap = string | readonly Key[];
 
 ### build/evaluate.chunk.d.ts#CapsRule
-type CapsRule = {
+export type CapsRule = {
   readonly rule: "same";
   readonly in?: readonly (readonly Key[])[];
 } | {
@@ -888,13 +888,13 @@ type CapsRule = {
 };
 
 ### build/evaluate.chunk.d.ts#CircularDeclaration
-interface CircularDeclaration {
+export interface CircularDeclaration {
   readonly start: Json;
   readonly limit?: number;
 }
 
 ### build/evaluate.chunk.d.ts#CircularRule
-type CircularRule = {
+export type CircularRule = {
   readonly ok: true;
   readonly start: Json;
   readonly limit: number;
@@ -904,22 +904,22 @@ type CircularRule = {
 };
 
 ### build/evaluate.chunk.d.ts#Clause
-interface Clause {
+export interface Clause {
   readonly op: Cap;
   answer(payload: unknown): Steps;
 }
 
 ### build/evaluate.chunk.d.ts#Code
-type Code = (ctx: Context, rt: Runtime) => Result;
+export type Code = (ctx: Context, rt: Runtime) => Result;
 
 ### build/evaluate.chunk.d.ts#CollectDeclaration
-type CollectDeclaration = {
+export type CollectDeclaration = {
   readonly unit: Json;
   readonly combine: Json;
 } | "names";
 
 ### build/evaluate.chunk.d.ts#CollectRule
-type CollectRule = {
+export type CollectRule = {
   readonly ok: true;
   readonly names: true;
 } | {
@@ -933,13 +933,13 @@ type CollectRule = {
 };
 
 ### build/evaluate.chunk.d.ts#CommuteRule
-interface CommuteRule {
+export interface CommuteRule {
   readonly with: Cap;
   readonly apart?: readonly Key[];
 }
 
 ### build/evaluate.chunk.d.ts#CompileInput
-interface CompileInput {
+export interface CompileInput {
   readonly kind: string;
   readonly typePath: readonly Key[];
   readonly doc: Envelope;
@@ -953,14 +953,14 @@ interface CompileInput {
 }
 
 ### build/evaluate.chunk.d.ts#CompiledEvaluator
-interface CompiledEvaluator {
+export interface CompiledEvaluator {
   readonly compile: (input: CompileInput) => Code;
   readonly type?: TypeRule;
   readonly keeps?: boolean;
 }
 
 ### build/evaluate.chunk.d.ts#CompiledPart
-interface CompiledPart {
+export interface CompiledPart {
   readonly key: string;
   readonly path: readonly Key[];
   readonly name?: string;
@@ -969,20 +969,20 @@ interface CompiledPart {
 }
 
 ### build/evaluate.chunk.d.ts#CompiledPath
-interface CompiledPath {
+export interface CompiledPath {
   readonly path: readonly unknown[];
   readonly nav: Navigator;
   resolve(ctx: Context): Resolution;
 }
 
 ### build/evaluate.chunk.d.ts#CompiledRunner
-interface CompiledRunner {
+export interface CompiledRunner {
   readonly compileRun: (input: CompileInput) => RunCode;
   readonly type?: TypeRule;
 }
 
 ### build/evaluate.chunk.d.ts#Context
-interface Context {
+export interface Context {
   readonly self: Thing;
   readonly names: Readonly<Record<string, unknown>>;
   readonly world: Thing;
@@ -991,7 +991,7 @@ interface Context {
 }
 
 ### build/evaluate.chunk.d.ts#Declared
-type Declared = {
+export type Declared = {
   readonly at: readonly Key[];
   readonly type: unknown;
   readonly what: string;
@@ -1001,13 +1001,13 @@ type Declared = {
 };
 
 ### build/evaluate.chunk.d.ts#DerefCode
-interface DerefCode {
+export interface DerefCode {
   (doc: Envelope, key: Key): Thing | undefined;
   readonly has?: (doc: Envelope, key: Key) => boolean;
 }
 
 ### build/evaluate.chunk.d.ts#DocFacts
-interface DocFacts {
+export interface DocFacts {
   readonly reads: readonly StaticRead[];
   readonly side: Side;
   readonly effects: readonly Cap[];
@@ -1017,7 +1017,7 @@ interface DocFacts {
 }
 
 ### build/evaluate.chunk.d.ts#Domain
-interface Domain {
+export interface Domain {
   readonly is: (value: unknown) => boolean;
   readonly under?: readonly string[];
   readonly summary?: string;
@@ -1030,16 +1030,16 @@ interface Domain {
 }
 
 ### build/evaluate.chunk.d.ts#DomainCodec
-interface DomainCodec {
+export interface DomainCodec {
   readonly encode: (value: unknown) => Json;
   readonly decode: (data: Json) => unknown;
 }
 
 ### build/evaluate.chunk.d.ts#ENVELOPE_KEYS
-declare const ENVELOPE_KEYS: readonly ["type", "value", "name", "own"];
+export declare const ENVELOPE_KEYS: readonly ["type", "value", "name", "own"];
 
 ### build/evaluate.chunk.d.ts#Effect
-interface Effect {
+export interface Effect {
   readonly index: number;
   readonly kind: string;
   readonly path: readonly Key[];
@@ -1053,7 +1053,7 @@ interface Effect {
 }
 
 ### build/evaluate.chunk.d.ts#Envelope
-type Envelope = {
+export type Envelope = {
   readonly type: TypeRef;
   readonly value: Json;
   readonly name?: string;
@@ -1061,10 +1061,10 @@ type Envelope = {
 };
 
 ### build/evaluate.chunk.d.ts#ErrorCode
-type ErrorCode = KernelCode | `#${string}`;
+export type ErrorCode = KernelCode | `#${string}`;
 
 ### build/evaluate.chunk.d.ts#EvalError
-interface EvalError {
+export interface EvalError {
   readonly code: ErrorCode;
   readonly reason: string;
   readonly place?: readonly Key[];
@@ -1072,13 +1072,13 @@ interface EvalError {
 }
 
 ### build/evaluate.chunk.d.ts#EvalFn
-interface EvalFn {
+export interface EvalFn {
   (input: EvalInput): Result;
   readonly type?: TypeRule;
 }
 
 ### build/evaluate.chunk.d.ts#EvalInput
-interface EvalInput {
+export interface EvalInput {
   readonly kind: string;
   readonly typePath: readonly Key[];
   readonly doc: Envelope;
@@ -1095,14 +1095,14 @@ interface EvalInput {
 }
 
 ### build/evaluate.chunk.d.ts#EvalOptions
-interface EvalOptions {
+export interface EvalOptions {
   readonly effects?: Effect[];
   readonly perform?: Perform;
   readonly reads?: Read[];
 }
 
 ### build/evaluate.chunk.d.ts#EvaluateOptions
-interface EvaluateOptions {
+export interface EvaluateOptions {
   readonly declaredType?: string;
   readonly verb?: string;
   readonly perform?: Perform;
@@ -1111,48 +1111,48 @@ interface EvaluateOptions {
 }
 
 ### build/evaluate.chunk.d.ts#Evaluator
-type Evaluator = EvalFn | CompiledEvaluator;
+export type Evaluator = EvalFn | CompiledEvaluator;
 
 ### build/evaluate.chunk.d.ts#FactsOptions
-interface FactsOptions {
+export interface FactsOptions {
   readonly declaredType?: string;
   readonly verb?: string;
   readonly volatile?: (read: StaticRead) => boolean;
 }
 
 ### build/evaluate.chunk.d.ts#Failed
-type Failed = {
+export type Failed = {
   readonly ok: false;
   readonly error: EvalError;
 };
 
 ### build/evaluate.chunk.d.ts#Failure
-declare class Failure extends Error {
+export declare class Failure extends Error {
   readonly error: EvalError;
   constructor(error: EvalError);
 }
 
 ### build/evaluate.chunk.d.ts#GENERATION_LIMIT
-declare const GENERATION_LIMIT = 64;
+export declare const GENERATION_LIMIT = 64;
 
 ### build/evaluate.chunk.d.ts#Header
-interface Header {
+export interface Header {
   readonly type?: TypeRef;
   readonly own?: Readonly<Record<string, string>>;
 }
 
 ### build/evaluate.chunk.d.ts#Hop
-interface Hop {
+export interface Hop {
   readonly step: Json;
   readonly thing: Thing;
   readonly by: HopBy;
 }
 
 ### build/evaluate.chunk.d.ts#HopBy
-type HopBy = "root" | "own" | "kind" | "default" | "step" | "collapse";
+export type HopBy = "root" | "own" | "kind" | "default" | "step" | "collapse";
 
 ### build/evaluate.chunk.d.ts#HostThing
-interface HostThing {
+export interface HostThing {
   readonly [THING]: true;
   readonly label: string;
   deref(key: Key): Thing | undefined;
@@ -1168,32 +1168,32 @@ interface HostThing {
 }
 
 ### build/evaluate.chunk.d.ts#JOURNAL
-declare const JOURNAL: unique symbol;
+export declare const JOURNAL: unique symbol;
 
 ### build/evaluate.chunk.d.ts#Journal
-interface Journal {
+export interface Journal {
   readonly settled?: (all: string, item: number) => void;
   readonly next?: (all: string, waiting: readonly number[], before?: number) => number | undefined;
 }
 
 ### build/evaluate.chunk.d.ts#Json
-type Json = null | boolean | number | string | readonly Json[] | {
+export type Json = null | boolean | number | string | readonly Json[] | {
   readonly [key: string]: Json;
 };
 
 ### build/evaluate.chunk.d.ts#JsonRecord
-type JsonRecord = {
+export type JsonRecord = {
   readonly [key: string]: Json;
 };
 
 ### build/evaluate.chunk.d.ts#KernelCode
-type KernelCode = "#KIND?" | "#NOEVAL" | "#PART?" | "#NAME?" | "#REF!" | "#N/A" | "#CYCLE!" | "#STEP?" | "#VALUE!" | "#NUM!" | "#ARGS" | "#CAP!" | "#CALC!" | "#DEPTH!" | "#WORK!" | "#ABORT" | "#REPLAY!" | "#TYPE!";
+export type KernelCode = "#KIND?" | "#NOEVAL" | "#PART?" | "#NAME?" | "#REF!" | "#N/A" | "#CYCLE!" | "#STEP?" | "#VALUE!" | "#NUM!" | "#ARGS" | "#CAP!" | "#CALC!" | "#DEPTH!" | "#WORK!" | "#ABORT" | "#REPLAY!" | "#TYPE!";
 
 ### build/evaluate.chunk.d.ts#Key
-type Key = string | number;
+export type Key = string | number;
 
 ### build/evaluate.chunk.d.ts#Kind
-interface Kind extends KindFacts {
+export interface Kind extends KindFacts {
   readonly verbs: Readonly<Record<string, string>>;
   readonly parts?: Shape;
   readonly scope?: readonly ScopeRule[];
@@ -1210,7 +1210,7 @@ interface Kind extends KindFacts {
 }
 
 ### build/evaluate.chunk.d.ts#KindFacts
-interface KindFacts {
+export interface KindFacts {
   readonly pure?: boolean;
   readonly volatile?: boolean;
   readonly lazy?: readonly LazyRule[];
@@ -1220,16 +1220,16 @@ interface KindFacts {
 }
 
 ### build/evaluate.chunk.d.ts#KindSource
-type KindSource = "document" | "container";
+export type KindSource = "document" | "container";
 
 ### build/evaluate.chunk.d.ts#LazyRule
-interface LazyRule {
+export interface LazyRule {
   readonly in?: readonly (readonly Key[])[];
   readonly after?: number;
 }
 
 ### build/evaluate.chunk.d.ts#Lookup
-type Lookup = {
+export type Lookup = {
   readonly ok: true;
   readonly kind: Kind;
   readonly path: readonly Key[];
@@ -1241,7 +1241,7 @@ type Lookup = {
 };
 
 ### build/evaluate.chunk.d.ts#Machine
-interface Machine extends Navigator {
+export interface Machine extends Navigator {
   readonly evaluators: Readonly<Record<string, Evaluator>>;
   readonly runners?: Readonly<Record<string, Runner>>;
   readonly maxDepth?: number;
@@ -1253,7 +1253,7 @@ interface Machine extends Navigator {
 }
 
 ### build/evaluate.chunk.d.ts#NamesSource
-type NamesSource = {
+export type NamesSource = {
   readonly fixed: readonly string[];
 } | {
   readonly keysAt: readonly Key[];
@@ -1267,13 +1267,13 @@ type NamesSource = {
 };
 
 ### build/evaluate.chunk.d.ts#Namespace
-interface Namespace {
+export interface Namespace {
   readonly kinds: Readonly<Record<string, WorldEntry>>;
   readonly fallback?: Kind;
 }
 
 ### build/evaluate.chunk.d.ts#Navigator
-interface Navigator {
+export interface Navigator {
   readonly world: World;
   readonly derefs?: Readonly<Record<string, DerefCode>>;
   readonly walkers?: Readonly<Record<string, Walker>>;
@@ -1283,10 +1283,10 @@ interface Navigator {
 }
 
 ### build/evaluate.chunk.d.ts#Outcome
-type Outcome = "answers" | "no-entry" | "skipped" | "unknown-kind";
+export type Outcome = "answers" | "no-entry" | "skipped" | "unknown-kind";
 
 ### build/evaluate.chunk.d.ts#Part
-interface Part {
+export interface Part {
   readonly key: string;
   readonly path: readonly Key[];
   readonly name?: string;
@@ -1294,7 +1294,7 @@ interface Part {
 }
 
 ### build/evaluate.chunk.d.ts#PartType
-interface PartType {
+export interface PartType {
   readonly expect?: ValueType;
   readonly what?: string;
   readonly names?: Readonly<Record<string, ValueType>> | ((name: string) => ValueType | undefined);
@@ -1304,18 +1304,18 @@ interface PartType {
 }
 
 ### build/evaluate.chunk.d.ts#PartsSpec
-type PartsSpec = Shape;
+export type PartsSpec = Shape;
 
 ### build/evaluate.chunk.d.ts#PathTypes
-type PathTypes = (path: readonly string[]) => ValueType | {
+export type PathTypes = (path: readonly string[]) => ValueType | {
   readonly missing: readonly string[];
 } | undefined;
 
 ### build/evaluate.chunk.d.ts#Perform
-type Perform = (effect: Effect) => unknown;
+export type Perform = (effect: Effect) => unknown;
 
 ### build/evaluate.chunk.d.ts#Plan
-interface Plan {
+export interface Plan {
   readonly machine: Machine;
   readonly traced: boolean;
   readonly root: CompiledPart;
@@ -1325,14 +1325,14 @@ interface Plan {
 }
 
 ### build/evaluate.chunk.d.ts#PlanRunOptions
-interface PlanRunOptions {
+export interface PlanRunOptions {
   readonly perform?: Perform;
   readonly signal?: StopSignal;
   readonly reads?: Read[];
 }
 
 ### build/evaluate.chunk.d.ts#PrepareOptions
-interface PrepareOptions {
+export interface PrepareOptions {
   readonly declaredType?: string;
   readonly trace?: boolean;
   readonly verb?: string;
@@ -1345,7 +1345,7 @@ interface PrepareOptions {
 }
 
 ### build/evaluate.chunk.d.ts#Proof
-type Proof = {
+export type Proof = {
   readonly path: readonly string[];
   readonly fact: "is" | "not";
   readonly type: ValueType;
@@ -1355,19 +1355,19 @@ type Proof = {
 };
 
 ### build/evaluate.chunk.d.ts#Proven
-interface Proven {
+export interface Proven {
   readonly yes: readonly Proof[];
   readonly no: readonly Proof[];
 }
 
 ### build/evaluate.chunk.d.ts#ROOTS
-declare const ROOTS: readonly ["self", "names", "world", "event", "caps"];
+export declare const ROOTS: readonly ["self", "names", "world", "event", "caps"];
 
 ### build/evaluate.chunk.d.ts#RUNGS
-declare const RUNGS: readonly ["own", "kind", "default"];
+export declare const RUNGS: readonly ["own", "kind", "default"];
 
 ### build/evaluate.chunk.d.ts#Read
-interface Read {
+export interface Read {
   readonly path: readonly unknown[];
   readonly reached: Result;
   readonly free: boolean;
@@ -1376,20 +1376,20 @@ interface Read {
 }
 
 ### build/evaluate.chunk.d.ts#RegionCompiler
-interface RegionCompiler {
+export interface RegionCompiler {
   readonly join: (evaluator: Evaluator, input: CompileInput, parts: readonly (RegionNode | undefined)[]) => ((code: Code) => RegionNode) | undefined;
   readonly constant: (value: unknown, code: Code) => RegionNode;
   readonly code: (node: RegionNode, machine: Machine) => Code;
 }
 
 ### build/evaluate.chunk.d.ts#RegionNode
-interface RegionNode {
+export interface RegionNode {
   readonly size: number;
   readonly code: Code;
 }
 
 ### build/evaluate.chunk.d.ts#Resolution
-type Resolution = {
+export type Resolution = {
   readonly ok: true;
   readonly thing: Thing;
   readonly hops: readonly Hop[];
@@ -1401,15 +1401,15 @@ type Resolution = {
 };
 
 ### build/evaluate.chunk.d.ts#ResolveCode
-type ResolveCode = "#REF!" | "#NAME?" | "#N/A" | "#CYCLE!" | "#STEP?";
+export type ResolveCode = "#REF!" | "#NAME?" | "#N/A" | "#CYCLE!" | "#STEP?";
 
 ### build/evaluate.chunk.d.ts#ResolveOptions
-interface ResolveOptions {
+export interface ResolveOptions {
   readonly hops?: boolean;
 }
 
 ### build/evaluate.chunk.d.ts#Result
-type Result<V = unknown> = {
+export type Result<V = unknown> = {
   readonly ok: true;
   readonly value: V;
 } | {
@@ -1418,10 +1418,10 @@ type Result<V = unknown> = {
 };
 
 ### build/evaluate.chunk.d.ts#Root
-type Root = (typeof ROOTS)[number];
+export type Root = (typeof ROOTS)[number];
 
 ### build/evaluate.chunk.d.ts#RootTypes
-interface RootTypes {
+export interface RootTypes {
   readonly names?: Readonly<Record<string, ValueType>>;
   readonly self?: ValueType | PathTypes;
   readonly world?: ValueType | PathTypes;
@@ -1429,7 +1429,7 @@ interface RootTypes {
 }
 
 ### build/evaluate.chunk.d.ts#Run
-interface Run {
+export interface Run {
   readonly result: Result;
   readonly trace: TraceNode;
   readonly effects: readonly Effect[];
@@ -1437,16 +1437,16 @@ interface Run {
 }
 
 ### build/evaluate.chunk.d.ts#RunCode
-type RunCode = (ctx: Context, rt: Runtime) => Steps;
+export type RunCode = (ctx: Context, rt: Runtime) => Steps;
 
 ### build/evaluate.chunk.d.ts#RunFn
-interface RunFn {
+export interface RunFn {
   (input: RunInput): Steps;
   readonly type?: TypeRule;
 }
 
 ### build/evaluate.chunk.d.ts#RunInput
-interface RunInput {
+export interface RunInput {
   readonly kind: string;
   readonly typePath: readonly Key[];
   readonly doc: Envelope;
@@ -1463,14 +1463,14 @@ interface RunInput {
 }
 
 ### build/evaluate.chunk.d.ts#RunOptions
-interface RunOptions extends PlanRunOptions {
+export interface RunOptions extends PlanRunOptions {
   readonly declaredType?: string;
   readonly guards?: readonly Boundary[];
   readonly verb?: string;
 }
 
 ### build/evaluate.chunk.d.ts#RunPart
-interface RunPart {
+export interface RunPart {
   readonly key: string;
   readonly path: readonly Key[];
   readonly name?: string;
@@ -1479,13 +1479,13 @@ interface RunPart {
 }
 
 ### build/evaluate.chunk.d.ts#Rung
-type Rung = (typeof RUNGS)[number];
+export type Rung = (typeof RUNGS)[number];
 
 ### build/evaluate.chunk.d.ts#Runner
-type Runner = RunFn | CompiledRunner;
+export type Runner = RunFn | CompiledRunner;
 
 ### build/evaluate.chunk.d.ts#Runtime
-interface Runtime {
+export interface Runtime {
   readonly machine: Machine;
   readonly running: boolean;
   readonly nested?: boolean;
@@ -1499,17 +1499,17 @@ interface Runtime {
 }
 
 ### build/evaluate.chunk.d.ts#STD_DOMAINS
-declare const STD_DOMAINS: Readonly<Record<string, Domain>>;
+export declare const STD_DOMAINS: Readonly<Record<string, Domain>>;
 
 ### build/evaluate.chunk.d.ts#ScopeRule
-interface ScopeRule {
+export interface ScopeRule {
   readonly names: NamesSource;
   readonly in: readonly (readonly Key[])[];
   readonly sequential?: boolean;
 }
 
 ### build/evaluate.chunk.d.ts#Shape
-type Shape = {
+export type Shape = {
   readonly shape: "none";
 } | {
   readonly shape: "term";
@@ -1553,10 +1553,10 @@ type Shape = {
 };
 
 ### build/evaluate.chunk.d.ts#Side
-type Side = "derive" | "run";
+export type Side = "derive" | "run";
 
 ### build/evaluate.chunk.d.ts#StaticRead
-interface StaticRead {
+export interface StaticRead {
   readonly root: Root;
   readonly keys: readonly Key[];
   readonly exact: boolean;
@@ -1568,7 +1568,7 @@ interface StaticRead {
 }
 
 ### build/evaluate.chunk.d.ts#Step
-interface Step {
+export interface Step {
   readonly rung: Rung;
   readonly outcome: Outcome;
   readonly evaluator?: string;
@@ -1577,10 +1577,10 @@ interface Step {
 }
 
 ### build/evaluate.chunk.d.ts#Steps
-type Steps = Generator<Promise<unknown>, Result, unknown>;
+export type Steps = Generator<Promise<unknown>, Result, unknown>;
 
 ### build/evaluate.chunk.d.ts#StopSignal
-interface StopSignal {
+export interface StopSignal {
   readonly aborted: boolean;
   readonly reason?: unknown;
   addEventListener(type: "abort", listener: () => void, options?: {
@@ -1590,19 +1590,19 @@ interface StopSignal {
 }
 
 ### build/evaluate.chunk.d.ts#Stored
-interface Stored {
+export interface Stored {
   readonly envelope: Envelope;
   readonly header: Readonly<Record<string, Json>>;
 }
 
 ### build/evaluate.chunk.d.ts#THING
-declare const THING: unique symbol;
+export declare const THING: unique symbol;
 
 ### build/evaluate.chunk.d.ts#Thing
-type Thing = unknown;
+export type Thing = unknown;
 
 ### build/evaluate.chunk.d.ts#TraceNode
-interface TraceNode {
+export interface TraceNode {
   readonly id: number;
   readonly path: readonly string[];
   readonly doc: Envelope;
@@ -1621,7 +1621,7 @@ interface TraceNode {
 }
 
 ### build/evaluate.chunk.d.ts#TreeContract
-interface TreeContract {
+export interface TreeContract {
   readonly equations?: Readonly<Record<string, Json>>;
   readonly down?: Readonly<Record<string, Json>>;
   readonly attributes?: Readonly<Record<string, AttributeDeclaration>>;
@@ -1631,7 +1631,7 @@ interface TreeContract {
 }
 
 ### build/evaluate.chunk.d.ts#TypeInput
-interface TypeInput {
+export interface TypeInput {
   readonly typePath: readonly Key[];
   readonly doc: Envelope;
   readonly expected: ValueType;
@@ -1650,13 +1650,13 @@ interface TypeInput {
 }
 
 ### build/evaluate.chunk.d.ts#TypeIssue
-interface TypeIssue {
+export interface TypeIssue {
   readonly at: readonly Key[];
   readonly reason: string;
 }
 
 ### build/evaluate.chunk.d.ts#TypeProblem
-interface TypeProblem {
+export interface TypeProblem {
   readonly path?: readonly Key[];
   readonly reason: string;
   readonly expected?: ValueType;
@@ -1664,13 +1664,13 @@ interface TypeProblem {
 }
 
 ### build/evaluate.chunk.d.ts#TypeRef
-type TypeRef = string | readonly Key[] | {
+export type TypeRef = string | readonly Key[] | {
   readonly type: "ref";
   readonly value: readonly Json[];
 };
 
 ### build/evaluate.chunk.d.ts#TypeRule
-interface TypeRule {
+export interface TypeRule {
   readonly read?: true;
   readonly part?: (input: TypeInput, path: readonly Key[]) => PartType;
   readonly synth: (input: TypeInput, report: (problem: TypeProblem) => void) => ValueType;
@@ -1684,7 +1684,7 @@ interface TypeRule {
 }
 
 ### build/evaluate.chunk.d.ts#Typed
-interface Typed {
+export interface Typed {
   readonly place: readonly Key[];
   readonly at: readonly Key[];
   readonly type: ValueType;
@@ -1693,7 +1693,7 @@ interface Typed {
 }
 
 ### build/evaluate.chunk.d.ts#ValueType
-type ValueType = string | {
+export type ValueType = string | {
   readonly list: ValueType;
 } | {
   readonly record: Readonly<Record<string, ValueType>>;
@@ -1709,15 +1709,15 @@ type ValueType = string | {
 };
 
 ### build/evaluate.chunk.d.ts#VerbEffects
-type VerbEffects = Readonly<Record<string, "type" | readonly Cap[]>> & {
+export type VerbEffects = Readonly<Record<string, "type" | readonly Cap[]>> & {
   readonly eval?: never;
 };
 
 ### build/evaluate.chunk.d.ts#WORK_LIMIT
-declare const WORK_LIMIT = 2e5;
+export declare const WORK_LIMIT = 2e5;
 
 ### build/evaluate.chunk.d.ts#WalkInput
-interface WalkInput {
+export interface WalkInput {
   readonly data: Json;
   readonly here: Thing;
   readonly context: Context;
@@ -1727,7 +1727,7 @@ interface WalkInput {
 }
 
 ### build/evaluate.chunk.d.ts#WalkResult
-type WalkResult = {
+export type WalkResult = {
   readonly ok: true;
   readonly thing: Thing;
 } | {
@@ -1737,258 +1737,258 @@ type WalkResult = {
 };
 
 ### build/evaluate.chunk.d.ts#WalkTypeInput
-interface WalkTypeInput {
+export interface WalkTypeInput {
   readonly data: Json;
   readonly here: ValueType;
 }
 
 ### build/evaluate.chunk.d.ts#Walker
-interface Walker {
+export interface Walker {
   (input: WalkInput): WalkResult;
   readonly type?: (input: WalkTypeInput) => ValueType;
 }
 
 ### build/evaluate.chunk.d.ts#World
-interface World {
+export interface World {
   readonly kinds: Readonly<Record<string, WorldEntry>>;
   readonly defaults: Readonly<Record<string, string>>;
   readonly fallback?: Kind;
 }
 
 ### build/evaluate.chunk.d.ts#WorldEntry
-type WorldEntry = Kind | Namespace | Alias;
+export type WorldEntry = Kind | Namespace | Alias;
 
 ### build/evaluate.chunk.d.ts#argsKey
-declare function argsKey(value: unknown): string | undefined;
+export declare function argsKey(value: unknown): string | undefined;
 
 ### build/evaluate.chunk.d.ts#ask
-declare function ask(world: World, doc: Header, verb: string, options?: AskOptions): Answer;
+export declare function ask(world: World, doc: Header, verb: string, options?: AskOptions): Answer;
 
 ### build/evaluate.chunk.d.ts#atArgsOf
-declare function atArgsOf(params: readonly string[], args: unknown): AtArgs;
+export declare function atArgsOf(params: readonly string[], args: unknown): AtArgs;
 
 ### build/evaluate.chunk.d.ts#atRuleOf
-declare function atRuleOf(declared: unknown): AtRule;
+export declare function atRuleOf(declared: unknown): AtRule;
 
 ### build/evaluate.chunk.d.ts#boundariesOf
-declare function boundariesOf(typing: {
+export declare function boundariesOf(typing: {
   readonly places: readonly Typed[];
 }, domains?: Readonly<Record<string, Domain>>): readonly Boundary[];
 
 ### build/evaluate.chunk.d.ts#capKeys
-declare function capKeys(kind: Cap): readonly string[];
+export declare function capKeys(kind: Cap): readonly string[];
 
 ### build/evaluate.chunk.d.ts#capOf
-declare function capOf(keys: readonly Key[]): Cap;
+export declare function capOf(keys: readonly Key[]): Cap;
 
 ### build/evaluate.chunk.d.ts#circularOf
-declare function circularOf(declared: unknown): CircularRule;
+export declare function circularOf(declared: unknown): CircularRule;
 
 ### build/evaluate.chunk.d.ts#collectOf
-declare function collectOf(declared: unknown): CollectRule;
+export declare function collectOf(declared: unknown): CollectRule;
 
 ### build/evaluate.chunk.d.ts#compilePath
-declare function compilePath(nav: Navigator, path: readonly unknown[]): CompiledPath;
+export declare function compilePath(nav: Navigator, path: readonly unknown[]): CompiledPath;
 
 ### build/evaluate.chunk.d.ts#context
-declare function context(parts?: Partial<Context>): Context;
+export declare function context(parts?: Partial<Context>): Context;
 
 ### build/evaluate.chunk.d.ts#derefStep
-declare function derefStep(nav: Navigator, thing: Thing, key: Key): {
+export declare function derefStep(nav: Navigator, thing: Thing, key: Key): {
   readonly thing: Thing;
   readonly by: HopBy;
 } | undefined;
 
 ### build/evaluate.chunk.d.ts#describe
-declare function describe(value: unknown): string;
+export declare function describe(value: unknown): string;
 
 ### build/evaluate.chunk.d.ts#docEquals
-declare function docEquals(a: unknown, b: unknown): boolean;
+export declare function docEquals(a: unknown, b: unknown): boolean;
 
 ### build/evaluate.chunk.d.ts#documentKey
-declare function documentKey(doc: unknown): string | undefined;
+export declare function documentKey(doc: unknown): string | undefined;
 
 ### build/evaluate.chunk.d.ts#effectsOfVerb
-declare function effectsOfVerb(kind: Kind, verb: string): "type" | readonly Cap[] | undefined;
+export declare function effectsOfVerb(kind: Kind, verb: string): "type" | readonly Cap[] | undefined;
 
 ### build/evaluate.chunk.d.ts#entriesAsJson
-declare function entriesAsJson(entries: Readonly<Record<string, WorldEntry>>): Json;
+export declare function entriesAsJson(entries: Readonly<Record<string, WorldEntry>>): Json;
 
 ### build/evaluate.chunk.d.ts#equationType
-declare function equationType(kind: Kind): string | undefined;
+export declare function equationType(kind: Kind): string | undefined;
 
 ### build/evaluate.chunk.d.ts#evaluate
-declare function evaluate(machine: Machine, doc: unknown, context?: Context, options?: string | EvaluateOptions): Run;
+export declare function evaluate(machine: Machine, doc: unknown, context?: Context, options?: string | EvaluateOptions): Run;
 
 ### build/evaluate.chunk.d.ts#factsOf
-declare function factsOf(machine: Machine, doc: unknown, options?: FactsOptions): DocFacts;
+export declare function factsOf(machine: Machine, doc: unknown, options?: FactsOptions): DocFacts;
 
 ### build/evaluate.chunk.d.ts#fail
-declare function fail(code: ErrorCode, reason: string, more?: {
+export declare function fail(code: ErrorCode, reason: string, more?: {
   readonly place?: readonly Key[];
   readonly cause?: unknown;
 }): Failed;
 
 ### build/evaluate.chunk.d.ts#failures
-declare function failures(trace: TraceNode): readonly EvalError[];
+export declare function failures(trace: TraceNode): readonly EvalError[];
 
 ### build/evaluate.chunk.d.ts#field
-declare function field(record: JsonRecord, key: string): Json | undefined;
+export declare function field(record: JsonRecord, key: string): Json | undefined;
 
 ### build/evaluate.chunk.d.ts#fieldTypeOf
-declare function fieldTypeOf(type: unknown, key: string, domains?: Readonly<Record<string, Domain>>): ValueType | undefined;
+export declare function fieldTypeOf(type: unknown, key: string, domains?: Readonly<Record<string, Domain>>): ValueType | undefined;
 
 ### build/evaluate.chunk.d.ts#fits
-declare function fits(found: ValueType, expected: ValueType, domains?: Readonly<Record<string, Domain>>): boolean;
+export declare function fits(found: ValueType, expected: ValueType, domains?: Readonly<Record<string, Domain>>): boolean;
 
 ### build/evaluate.chunk.d.ts#flatten
-declare function flatten(trace: TraceNode): readonly TraceNode[];
+export declare function flatten(trace: TraceNode): readonly TraceNode[];
 
 ### build/evaluate.chunk.d.ts#fnOf
-declare function fnOf(type: unknown, domains?: Readonly<Record<string, Domain>>): {
+export declare function fnOf(type: unknown, domains?: Readonly<Record<string, Domain>>): {
   readonly params: readonly ValueType[];
   readonly to: ValueType;
 } | undefined;
 
 ### build/evaluate.chunk.d.ts#fromJson
-declare function fromJson(value: unknown): Envelope | undefined;
+export declare function fromJson(value: unknown): Envelope | undefined;
 
 ### build/evaluate.chunk.d.ts#intersectCaps
-declare function intersectCaps(a: readonly Cap[], b: readonly Cap[]): readonly Cap[];
+export declare function intersectCaps(a: readonly Cap[], b: readonly Cap[]): readonly Cap[];
 
 ### build/evaluate.chunk.d.ts#isAlias
-declare function isAlias(entry: WorldEntry | undefined): entry is Alias;
+export declare function isAlias(entry: WorldEntry | undefined): entry is Alias;
 
 ### build/evaluate.chunk.d.ts#isEnvelope
-declare function isEnvelope(value: unknown): value is JsonRecord & Envelope;
+export declare function isEnvelope(value: unknown): value is JsonRecord & Envelope;
 
 ### build/evaluate.chunk.d.ts#isHostThing
-declare function isHostThing(thing: unknown): thing is HostThing;
+export declare function isHostThing(thing: unknown): thing is HostThing;
 
 ### build/evaluate.chunk.d.ts#isKey
-declare function isKey(value: unknown): value is Key;
+export declare function isKey(value: unknown): value is Key;
 
 ### build/evaluate.chunk.d.ts#isKind
-declare function isKind(entry: WorldEntry | undefined): entry is Kind;
+export declare function isKind(entry: WorldEntry | undefined): entry is Kind;
 
 ### build/evaluate.chunk.d.ts#isNamespace
-declare function isNamespace(entry: WorldEntry | undefined): entry is Namespace;
+export declare function isNamespace(entry: WorldEntry | undefined): entry is Namespace;
 
 ### build/evaluate.chunk.d.ts#isRecord
-declare function isRecord(value: unknown): value is JsonRecord;
+export declare function isRecord(value: unknown): value is JsonRecord;
 
 ### build/evaluate.chunk.d.ts#isRef
-declare function isRef(thing: unknown): thing is Envelope & {
+export declare function isRef(thing: unknown): thing is Envelope & {
   readonly value: readonly Json[];
 };
 
 ### build/evaluate.chunk.d.ts#isStackOverflow
-declare function isStackOverflow(error: unknown): boolean;
+export declare function isStackOverflow(error: unknown): boolean;
 
 ### build/evaluate.chunk.d.ts#isTypeRef
-declare function isTypeRef(value: unknown): value is TypeRef;
+export declare function isTypeRef(value: unknown): value is TypeRef;
 
 ### build/evaluate.chunk.d.ts#isUnknown
-declare function isUnknown(type: unknown, domains?: Readonly<Record<string, Domain>>): boolean;
+export declare function isUnknown(type: unknown, domains?: Readonly<Record<string, Domain>>): boolean;
 
 ### build/evaluate.chunk.d.ts#itemOf
-declare function itemOf(type: unknown, domains?: Readonly<Record<string, Domain>>): ValueType | undefined;
+export declare function itemOf(type: unknown, domains?: Readonly<Record<string, Domain>>): ValueType | undefined;
 
 ### build/evaluate.chunk.d.ts#join
-declare function join(a: ValueType, b: ValueType, domains?: Readonly<Record<string, Domain>>): ValueType;
+export declare function join(a: ValueType, b: ValueType, domains?: Readonly<Record<string, Domain>>): ValueType;
 
 ### build/evaluate.chunk.d.ts#kindDocument
-declare function kindDocument(name: string, kind: Kind): Envelope;
+export declare function kindDocument(name: string, kind: Kind): Envelope;
 
 ### build/evaluate.chunk.d.ts#kindNamed
-declare function kindNamed(world: World, name: TypeRef): Kind | undefined;
+export declare function kindNamed(world: World, name: TypeRef): Kind | undefined;
 
 ### build/evaluate.chunk.d.ts#kindOf
-declare function kindOf(world: World, type: TypeRef): Kind | undefined;
+export declare function kindOf(world: World, type: TypeRef): Kind | undefined;
 
 ### build/evaluate.chunk.d.ts#looksLikeKind
-declare function looksLikeKind(value: unknown): boolean;
+export declare function looksLikeKind(value: unknown): boolean;
 
 ### build/evaluate.chunk.d.ts#lookupKind
-declare function lookupKind(world: World, type: TypeRef): Lookup;
+export declare function lookupKind(world: World, type: TypeRef): Lookup;
 
 ### build/evaluate.chunk.d.ts#makeContext
-declare function makeContext(names?: Readonly<Record<string, unknown>>, caps?: readonly Cap[], self?: Thing): Context;
+export declare function makeContext(names?: Readonly<Record<string, unknown>>, caps?: readonly Cap[], self?: Thing): Context;
 
 ### build/evaluate.chunk.d.ts#member
-declare function member(value: unknown, type: ValueType, domains?: Readonly<Record<string, Domain>>): boolean;
+export declare function member(value: unknown, type: ValueType, domains?: Readonly<Record<string, Domain>>): boolean;
 
 ### build/evaluate.chunk.d.ts#narrow
-declare function narrow(parent: Context, next: Context): Context;
+export declare function narrow(parent: Context, next: Context): Context;
 
 ### build/evaluate.chunk.d.ts#nodeAt
-declare function nodeAt(trace: TraceNode, path: readonly Key[]): TraceNode | undefined;
+export declare function nodeAt(trace: TraceNode, path: readonly Key[]): TraceNode | undefined;
 
 ### build/evaluate.chunk.d.ts#ok
-declare function ok<V>(value: V): Result<V>;
+export declare function ok<V>(value: V): Result<V>;
 
 ### build/evaluate.chunk.d.ts#partCaps
-declare function partCaps(rules: readonly CapsRule[] | undefined, path: readonly Key[], caps: readonly Cap[]): readonly Cap[];
+export declare function partCaps(rules: readonly CapsRule[] | undefined, path: readonly Key[], caps: readonly Cap[]): readonly Cap[];
 
 ### build/evaluate.chunk.d.ts#partGrants
-declare function partGrants(rules: readonly CapsRule[] | undefined, path: readonly Key[], value: unknown): readonly Cap[];
+export declare function partGrants(rules: readonly CapsRule[] | undefined, path: readonly Key[], value: unknown): readonly Cap[];
 
 ### build/evaluate.chunk.d.ts#permits
-declare function permits(caps: readonly Cap[], kind: Cap): boolean;
+export declare function permits(caps: readonly Cap[], kind: Cap): boolean;
 
 ### build/evaluate.chunk.d.ts#placed
-declare function placed<V>(result: Result<V>, place: readonly Key[]): Result<V>;
+export declare function placed<V>(result: Result<V>, place: readonly Key[]): Result<V>;
 
 ### build/evaluate.chunk.d.ts#planner
-declare function planner(machine: Machine, options?: PrepareOptions): (doc: unknown) => Plan;
+export declare function planner(machine: Machine, options?: PrepareOptions): (doc: unknown) => Plan;
 
 ### build/evaluate.chunk.d.ts#prepare
-declare function prepare(machine: Machine, doc: unknown, options?: PrepareOptions): Plan;
+export declare function prepare(machine: Machine, doc: unknown, options?: PrepareOptions): Plan;
 
 ### build/evaluate.chunk.d.ts#ref
-declare function ref(...path: readonly Json[]): Envelope;
+export declare function ref(...path: readonly Json[]): Envelope;
 
 ### build/evaluate.chunk.d.ts#resolve
-declare function resolve(nav: Navigator, ctx: Context, path: readonly unknown[], options?: ResolveOptions): Resolution;
+export declare function resolve(nav: Navigator, ctx: Context, path: readonly unknown[], options?: ResolveOptions): Resolution;
 
 ### build/evaluate.chunk.d.ts#resolveCompiled
-declare function resolveCompiled(rt: Runtime, ctx: Context, compiled: CompiledPath): Resolution;
+export declare function resolveCompiled(rt: Runtime, ctx: Context, compiled: CompiledPath): Resolution;
 
 ### build/evaluate.chunk.d.ts#run
-declare function run(machine: Machine, doc: unknown, context?: Context, options?: RunOptions): Promise<Run>;
+export declare function run(machine: Machine, doc: unknown, context?: Context, options?: RunOptions): Promise<Run>;
 
 ### build/evaluate.chunk.d.ts#stored
-declare function stored(value: unknown, header: readonly string[]): Stored | undefined;
+export declare function stored(value: unknown, header: readonly string[]): Stored | undefined;
 
 ### build/evaluate.chunk.d.ts#thrown
-declare function thrown(error: unknown, who: string): Failed;
+export declare function thrown(error: unknown, who: string): Failed;
 
 ### build/evaluate.chunk.d.ts#toJson
-declare function toJson(doc: Envelope): JsonRecord;
+export declare function toJson(doc: Envelope): JsonRecord;
 
 ### build/evaluate.chunk.d.ts#typeIssues
-declare function typeIssues(type: unknown, domains?: Readonly<Record<string, Domain>>): readonly TypeIssue[];
+export declare function typeIssues(type: unknown, domains?: Readonly<Record<string, Domain>>): readonly TypeIssue[];
 
 ### build/evaluate.chunk.d.ts#typeName
-declare function typeName(type: TypeRef): string;
+export declare function typeName(type: TypeRef): string;
 
 ### build/evaluate.chunk.d.ts#typePath
-declare function typePath(type: TypeRef): readonly Key[] | undefined;
+export declare function typePath(type: TypeRef): readonly Key[] | undefined;
 
 ### build/evaluate.chunk.d.ts#typeText
-declare function typeText(type: ValueType): string;
+export declare function typeText(type: ValueType): string;
 
 ### build/evaluate.chunk.d.ts#typed
-declare function typed(type: TypeRef, value: Json, header?: {
+export declare function typed(type: TypeRef, value: Json, header?: {
   readonly name?: string;
   readonly own?: Record<string, string>;
 }): Envelope;
 
 ### build/evaluate.chunk.d.ts#valueOfThing
-declare function valueOfThing(thing: Thing): unknown;
+export declare function valueOfThing(thing: Thing): unknown;
 
 ### build/evaluate.chunk.d.ts#worldThing
-declare function worldThing(world: World): Json;
+export declare function worldThing(world: World): Json;
 
 ### build/index.d.ts#ATTRIBUTE_RUNGS
 export declare const ATTRIBUTE_RUNGS: readonly AttributeRung[];
@@ -3227,7 +3227,7 @@ export declare function joinSetting<Layer, Value extends string | number | boole
 export declare function readLayer<Layer>(doc: Layered, addOn: Pick<AddOn<Layer, never>, "schema" | "parse">): LayerParse<Layer> | undefined;
 
 ### build/meaning.chunk.d.ts#AgreeScheduleOptions
-interface AgreeScheduleOptions {
+export interface AgreeScheduleOptions {
   readonly machines?: readonly Machine[];
   readonly declaredType?: string;
   readonly generate?: Omit<GenerateOptions, "seed" | "names">;
@@ -3247,7 +3247,7 @@ interface AgreeScheduleOptions {
 }
 
 ### build/meaning.chunk.d.ts#GenerateAlphabet
-interface GenerateAlphabet {
+export interface GenerateAlphabet {
   readonly names?: readonly string[];
   readonly fields?: readonly string[];
   readonly texts?: readonly string[];
@@ -3255,7 +3255,7 @@ interface GenerateAlphabet {
 }
 
 ### build/meaning.chunk.d.ts#GenerateOptions
-interface GenerateOptions {
+export interface GenerateOptions {
   readonly seed: number;
   readonly types?: readonly (readonly Key[])[];
   readonly declaredType?: string;
@@ -3275,23 +3275,23 @@ interface GenerateOptions {
 }
 
 ### build/meaning.chunk.d.ts#GeneratedEquation
-interface GeneratedEquation {
+export interface GeneratedEquation {
   readonly attribute: string;
   readonly rung: GeneratedRung;
   readonly circular: boolean;
 }
 
 ### build/meaning.chunk.d.ts#GeneratedRung
-type GeneratedRung = "equations" | "down" | "at" | "default" | "higher";
+export type GeneratedRung = "equations" | "down" | "at" | "default" | "higher";
 
 ### build/meaning.chunk.d.ts#GeneratedTreeKinds
-interface GeneratedTreeKinds {
+export interface GeneratedTreeKinds {
   readonly kinds: Readonly<Record<string, Kind>>;
   readonly options: Omit<GenerateOptions, "seed">;
 }
 
 ### build/meaning.chunk.d.ts#Random
-interface Random {
+export interface Random {
   next(): number;
   int(below: number): number;
   chance(p: number): boolean;
@@ -3299,7 +3299,7 @@ interface Random {
 }
 
 ### build/meaning.chunk.d.ts#ScheduleAgreement
-type ScheduleAgreement = {
+export type ScheduleAgreement = {
   readonly ok: true;
   readonly counts: ScheduleAgreementCounts;
 } | {
@@ -3317,7 +3317,7 @@ type ScheduleAgreement = {
 };
 
 ### build/meaning.chunk.d.ts#ScheduleAgreementCounts
-interface ScheduleAgreementCounts {
+export interface ScheduleAgreementCounts {
   readonly reads: number;
   readonly compared: number;
   readonly unrepeatable: number;
@@ -3336,7 +3336,7 @@ interface ScheduleAgreementCounts {
 }
 
 ### build/meaning.chunk.d.ts#ScheduleEngine
-interface ScheduleEngine {
+export interface ScheduleEngine {
   set(id: string, doc: unknown): void;
   remove(id: string): unknown;
   changeData(context: Context): void;
@@ -3345,17 +3345,17 @@ interface ScheduleEngine {
 }
 
 ### build/meaning.chunk.d.ts#ScheduleEngineFactory
-type ScheduleEngineFactory = (machine: Machine, start: ScheduleEngineStart) => ScheduleEngine;
+export type ScheduleEngineFactory = (machine: Machine, start: ScheduleEngineStart) => ScheduleEngine;
 
 ### build/meaning.chunk.d.ts#ScheduleEngineStart
-interface ScheduleEngineStart {
+export interface ScheduleEngineStart {
   readonly context: Context;
   readonly declaredType?: string;
   readonly selfOf?: (id: string, host: Context) => unknown;
 }
 
 ### build/meaning.chunk.d.ts#TreeKindOptions
-interface TreeKindOptions {
+export interface TreeKindOptions {
   readonly seed: number;
   readonly count?: number;
   readonly limit?: number;
@@ -3363,22 +3363,22 @@ interface TreeKindOptions {
 }
 
 ### build/meaning.chunk.d.ts#agreeSchedule
-declare function agreeSchedule(engine: ScheduleEngineFactory, options?: AgreeScheduleOptions): ScheduleAgreement;
+export declare function agreeSchedule(engine: ScheduleEngineFactory, options?: AgreeScheduleOptions): ScheduleAgreement;
 
 ### build/meaning.chunk.d.ts#generate
-declare function generate(world: World, options: GenerateOptions): unknown;
+export declare function generate(world: World, options: GenerateOptions): unknown;
 
 ### build/meaning.chunk.d.ts#generateTreeKinds
-declare function generateTreeKinds(options: TreeKindOptions): GeneratedTreeKinds;
+export declare function generateTreeKinds(options: TreeKindOptions): GeneratedTreeKinds;
 
 ### build/meaning.chunk.d.ts#random
-declare function random(seed: number): Random;
+export declare function random(seed: number): Random;
 
 ### build/meaning.chunk.d.ts#typesOf
-declare function typesOf(world: World): readonly (readonly Key[])[];
+export declare function typesOf(world: World): readonly (readonly Key[])[];
 
 ### build/query.d.ts#COMPUTE_OPERATIONS
-export declare const COMPUTE_OPERATIONS: readonly ["add", "subtract", "multiply", "divide", "concat"];
+export declare const COMPUTE_OPERATIONS: readonly ["add", "subtract", "multiply", "divide", "concat", "bucket"];
 
 ### build/query.d.ts#CheckedCypher
 type CheckedCypher = {
@@ -4442,7 +4442,7 @@ export declare function pushSchedule(machine: Machine, options?: ReactiveOptions
 export declare function versionedSignals(): SignalLibrary;
 
 ### build/schedule.chunk.d.ts#CheckOptions
-interface CheckOptions {
+export interface CheckOptions {
   readonly declaredType?: string;
   readonly names?: readonly string[] | "any";
   readonly caps?: readonly Cap[];
@@ -4454,19 +4454,19 @@ interface CheckOptions {
 }
 
 ### build/schedule.chunk.d.ts#CycleIssue
-interface CycleIssue extends Issue {
+export interface CycleIssue extends Issue {
   readonly code: "#CYCLE!";
   readonly nodes: readonly string[];
 }
 
 ### build/schedule.chunk.d.ts#DocChange
-type DocChange = undefined | "skip" | {
+export type DocChange = undefined | "skip" | {
   readonly to: unknown;
   readonly into?: boolean;
 };
 
 ### build/schedule.chunk.d.ts#DocVisit
-interface DocVisit {
+export interface DocVisit {
   readonly place: readonly Key[];
   readonly at: readonly Key[];
   readonly parent?: DocVisit | undefined;
@@ -4484,7 +4484,7 @@ interface DocVisit {
 }
 
 ### build/schedule.chunk.d.ts#Durable
-interface Durable {
+export interface Durable {
   readonly machine: Machine;
   readonly epochs: Epochs;
   readonly counts: DurableCounts;
@@ -4497,7 +4497,7 @@ interface Durable {
 }
 
 ### build/schedule.chunk.d.ts#DurableCounts
-interface DurableCounts {
+export interface DurableCounts {
   readonly compiles: number;
   readonly facts: number;
   readonly evaluations: number;
@@ -4506,7 +4506,7 @@ interface DurableCounts {
 }
 
 ### build/schedule.chunk.d.ts#DurableOptions
-interface DurableOptions {
+export interface DurableOptions {
   readonly declaredType?: string;
   readonly verb?: string;
   readonly volatile?: FactsOptions["volatile"];
@@ -4515,36 +4515,36 @@ interface DurableOptions {
 }
 
 ### build/schedule.chunk.d.ts#Epochs
-interface Epochs {
+export interface Epochs {
   readonly structure: number;
   readonly data: number;
 }
 
 ### build/schedule.chunk.d.ts#GraphCycle
-interface GraphCycle<Id> {
+export interface GraphCycle<Id> {
   readonly nodes: readonly Id[];
   readonly certain: boolean;
 }
 
 ### build/schedule.chunk.d.ts#GraphEdge
-interface GraphEdge<Id> {
+export interface GraphEdge<Id> {
   readonly to: Id | undefined;
   readonly lazy: boolean;
 }
 
 ### build/schedule.chunk.d.ts#GraphNode
-interface GraphNode<Id> {
+export interface GraphNode<Id> {
   readonly edges: readonly GraphEdge<Id>[];
   readonly side?: Side;
 }
 
 ### build/schedule.chunk.d.ts#GraphOptions
-interface GraphOptions {
+export interface GraphOptions {
   readonly eager?: boolean;
 }
 
 ### build/schedule.chunk.d.ts#Issue
-interface Issue {
+export interface Issue {
   readonly code: ErrorCode;
   readonly place: readonly Key[];
   readonly reason: string;
@@ -4554,7 +4554,7 @@ interface Issue {
 }
 
 ### build/schedule.chunk.d.ts#NodeEdge
-interface NodeEdge {
+export interface NodeEdge {
   readonly to: string | undefined;
   readonly field: readonly Key[];
   readonly lazy: boolean;
@@ -4563,10 +4563,10 @@ interface NodeEdge {
 }
 
 ### build/schedule.chunk.d.ts#NodeGraph
-type NodeGraph<Id> = ReadonlyMap<Id, GraphNode<Id>>;
+export type NodeGraph<Id> = ReadonlyMap<Id, GraphNode<Id>>;
 
 ### build/schedule.chunk.d.ts#NodeInfo
-interface NodeInfo {
+export interface NodeInfo {
   readonly id: string;
   readonly doc: unknown;
   readonly facts: DocFacts;
@@ -4575,26 +4575,26 @@ interface NodeInfo {
 }
 
 ### build/schedule.chunk.d.ts#NodeRunOptions
-interface NodeRunOptions {
+export interface NodeRunOptions {
   readonly event?: Thing;
   readonly perform?: Perform;
   readonly signal?: StopSignal;
 }
 
 ### build/schedule.chunk.d.ts#PrintOptions
-interface PrintOptions {
+export interface PrintOptions {
   readonly limit?: number;
   readonly stamp?: (value: object) => unknown;
 }
 
 ### build/schedule.chunk.d.ts#ReadPrints
-interface ReadPrints {
+export interface ReadPrints {
   readonly prints: readonly (readonly unknown[] | undefined)[];
   readonly options: PrintOptions;
 }
 
 ### build/schedule.chunk.d.ts#ReadsCheck
-type ReadsCheck = {
+export type ReadsCheck = {
   readonly same: true;
 } | {
   readonly same: false;
@@ -4605,7 +4605,7 @@ type ReadsCheck = {
 };
 
 ### build/schedule.chunk.d.ts#RefUse
-interface RefUse {
+export interface RefUse {
   readonly visit: DocVisit;
   readonly place: readonly Key[];
   readonly at: readonly Key[];
@@ -4617,7 +4617,7 @@ interface RefUse {
 }
 
 ### build/schedule.chunk.d.ts#Schedule
-interface Schedule {
+export interface Schedule {
   readonly epochs: Epochs;
   readonly counts: ScheduleCounts;
   readonly context: Context;
@@ -4631,32 +4631,32 @@ interface Schedule {
 }
 
 ### build/schedule.chunk.d.ts#ScheduleCounts
-interface ScheduleCounts extends DurableCounts {
+export interface ScheduleCounts extends DurableCounts {
   readonly ahead: number;
 }
 
 ### build/schedule.chunk.d.ts#ScheduleOptions
-interface ScheduleOptions extends DurableOptions {
+export interface ScheduleOptions extends DurableOptions {
   readonly context?: Context;
   readonly selfOf?: (id: string, host: Context) => Thing;
   readonly dataEdges?: boolean;
 }
 
 ### build/schedule.chunk.d.ts#Typing
-interface Typing {
+export interface Typing {
   readonly type: ValueType;
   readonly issues: readonly Issue[];
   readonly places: readonly Typed[];
 }
 
 ### build/schedule.chunk.d.ts#VerifyOptions
-interface VerifyOptions {
+export interface VerifyOptions {
   readonly equal?: (a: unknown, b: unknown) => boolean | undefined;
   readonly prints?: ReadPrints;
 }
 
 ### build/schedule.chunk.d.ts#WalkOptions
-interface WalkOptions {
+export interface WalkOptions {
   readonly declaredType?: string;
   readonly names?: readonly string[];
   readonly caps?: readonly Cap[];
@@ -4664,7 +4664,7 @@ interface WalkOptions {
 }
 
 ### build/schedule.chunk.d.ts#WalkProblem
-interface WalkProblem {
+export interface WalkProblem {
   readonly place: readonly Key[];
   readonly at: readonly Key[];
   readonly code: "#PART?" | "#VALUE!";
@@ -4672,7 +4672,7 @@ interface WalkProblem {
 }
 
 ### build/schedule.chunk.d.ts#WorldIssue
-interface WorldIssue {
+export interface WorldIssue {
   readonly code: "#NOEVAL" | "#TYPE!";
   readonly kind: readonly Key[];
   readonly fallback?: true;
@@ -4684,65 +4684,65 @@ interface WorldIssue {
 }
 
 ### build/schedule.chunk.d.ts#WorldOptions
-interface WorldOptions {
+export interface WorldOptions {
   readonly types?: boolean;
 }
 
 ### build/schedule.chunk.d.ts#check
-declare function check(machine: Machine, doc: unknown, options?: CheckOptions): readonly Issue[];
+export declare function check(machine: Machine, doc: unknown, options?: CheckOptions): readonly Issue[];
 
 ### build/schedule.chunk.d.ts#checkCycles
-declare function checkCycles(target: {
+export declare function checkCycles(target: {
   graph(): NodeGraph<string>;
 }): readonly CycleIssue[];
 
 ### build/schedule.chunk.d.ts#checkWorld
-declare function checkWorld(machine: Machine, verbs: readonly string[], options?: WorldOptions): readonly WorldIssue[];
+export declare function checkWorld(machine: Machine, verbs: readonly string[], options?: WorldOptions): readonly WorldIssue[];
 
 ### build/schedule.chunk.d.ts#components
-declare function components<Id>(graph: NodeGraph<Id>, options?: GraphOptions): readonly (readonly Id[])[];
+export declare function components<Id>(graph: NodeGraph<Id>, options?: GraphOptions): readonly (readonly Id[])[];
 
 ### build/schedule.chunk.d.ts#cycles
-declare function cycles<Id>(graph: NodeGraph<Id>): readonly GraphCycle<Id>[];
+export declare function cycles<Id>(graph: NodeGraph<Id>): readonly GraphCycle<Id>[];
 
 ### build/schedule.chunk.d.ts#durable
-declare function durable(machine: Machine, options?: DurableOptions): Durable;
+export declare function durable(machine: Machine, options?: DurableOptions): Durable;
 
 ### build/schedule.chunk.d.ts#edgesOf
-declare function edgesOf(facts: DocFacts): readonly NodeEdge[];
+export declare function edgesOf(facts: DocFacts): readonly NodeEdge[];
 
 ### build/schedule.chunk.d.ts#heights
-declare function heights<Id>(graph: NodeGraph<Id>, options?: GraphOptions): ReadonlyMap<Id, number>;
+export declare function heights<Id>(graph: NodeGraph<Id>, options?: GraphOptions): ReadonlyMap<Id, number>;
 
 ### build/schedule.chunk.d.ts#mapDocs
-declare function mapDocs(world: World, doc: unknown, change: (visit: DocVisit) => DocChange, options?: WalkOptions): unknown;
+export declare function mapDocs(world: World, doc: unknown, change: (visit: DocVisit) => DocChange, options?: WalkOptions): unknown;
 
 ### build/schedule.chunk.d.ts#mapRefs
-declare function mapRefs(world: World, doc: unknown, change: (use: RefUse) => unknown, options?: WalkOptions): unknown;
+export declare function mapRefs(world: World, doc: unknown, change: (use: RefUse) => unknown, options?: WalkOptions): unknown;
 
 ### build/schedule.chunk.d.ts#necessary
-declare function necessary<Id>(graph: NodeGraph<Id>, observed: Iterable<Id>, options?: GraphOptions): ReadonlySet<Id>;
+export declare function necessary<Id>(graph: NodeGraph<Id>, observed: Iterable<Id>, options?: GraphOptions): ReadonlySet<Id>;
 
 ### build/schedule.chunk.d.ts#nodeLayers
-declare function nodeLayers<Id>(graph: NodeGraph<Id>, options?: GraphOptions): readonly (readonly Id[])[];
+export declare function nodeLayers<Id>(graph: NodeGraph<Id>, options?: GraphOptions): readonly (readonly Id[])[];
 
 ### build/schedule.chunk.d.ts#printReads
-declare function printReads(reads: readonly Read[], options?: PrintOptions): ReadPrints;
+export declare function printReads(reads: readonly Read[], options?: PrintOptions): ReadPrints;
 
 ### build/schedule.chunk.d.ts#refsOf
-declare function refsOf(world: World, doc: unknown, options?: WalkOptions): readonly RefUse[];
+export declare function refsOf(world: World, doc: unknown, options?: WalkOptions): readonly RefUse[];
 
 ### build/schedule.chunk.d.ts#schedule
-declare function schedule(machine: Machine, options?: ScheduleOptions): Schedule;
+export declare function schedule(machine: Machine, options?: ScheduleOptions): Schedule;
 
 ### build/schedule.chunk.d.ts#typeCheck
-declare function typeCheck(machine: Machine, doc: unknown, options?: CheckOptions): Typing;
+export declare function typeCheck(machine: Machine, doc: unknown, options?: CheckOptions): Typing;
 
 ### build/schedule.chunk.d.ts#verifyReads
-declare function verifyReads(target: Machine | Plan, reads: readonly Read[], context: Context, options?: VerifyOptions): ReadsCheck;
+export declare function verifyReads(target: Machine | Plan, reads: readonly Read[], context: Context, options?: VerifyOptions): ReadsCheck;
 
 ### build/schedule.chunk.d.ts#walk
-declare function walk(world: World, doc: unknown, visit: (visit: DocVisit) => void | "skip", options?: WalkOptions): void;
+export declare function walk(world: World, doc: unknown, visit: (visit: DocVisit) => void | "skip", options?: WalkOptions): void;
 
 ### build/tune.d.ts#NameCounts
 export interface NameCounts {

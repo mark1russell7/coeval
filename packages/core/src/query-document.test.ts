@@ -161,8 +161,20 @@ describe("the types of a query document", () => {
     ["two forms", { column: "o.part", value: 1 }, ""],
     ["args with no operation", { column: "o.part", args: [{ value: 1 }, { value: 2 }] }, ""],
     ["an operation with no args", { op: "add" }, "/args"],
+    ["a bucket of a text", { op: "bucket", args: [{ column: "o.part" }, { value: 10 }] }, "/args/0"],
+    ["a bucket of a date", { op: "bucket", args: [{ column: "o.day" }, { value: 10 }] }, "/args/0"],
+    ["a bucket with a width of 0", { op: "bucket", args: [{ column: "o.count" }, { value: 0 }] }, "/args/1"],
+    ["a bucket with a width below 0", { op: "bucket", args: [{ column: "o.count" }, { value: -10 }] }, "/args/1"],
+    ["a bucket with a text as its width", { op: "bucket", args: [{ column: "o.count" }, { value: "10" }] }, "/args/1"],
+    ["a bucket with a column as its width", { op: "bucket", args: [{ column: "o.count" }, { column: "o.count" }] }, "/args/1"],
+    ["a bucket with three values", { op: "bucket", args: [{ column: "o.count" }, { value: 10 }, { value: 10 }] }, "/args"],
   ])("refuses an expression with %s", (_fault, value, path) => {
     expect(pathsOf({ compute: [{ as: "x", value }] })).toEqual([`/compute/0/value${path}`]);
+  });
+
+  it("[QUERY.BUCKET] accepts a bucket of a number with a width above 0, and its column is a number", () => {
+    const compute = [{ as: "start", value: { op: "bucket", args: [{ column: "o.count" }, { value: 0.5 }] } }, { as: "next", value: { op: "add", args: [{ column: "start" }, { value: 0.5 }] } }];
+    expect(pathsOf({ compute })).toEqual([]);
   });
 
   it("needs by or totals in a group", () => {

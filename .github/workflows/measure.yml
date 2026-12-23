@@ -259,13 +259,14 @@ jobs:
           pattern: ladder-run-*
           merge-multiple: true
           path: ${{ runner.temp }}/ladder
-      # The gate is report only (D164): the exit code 3 of a block keeps the job green, and each other failure turns it red.
+      # The gate is report only (D164): the exit code 3 of a block keeps the job green. The exit code 4 of a thin margin
+      # also keeps it green, because this job prints the margin and does not fail on it (D343). Each other failure turns it red.
       - name: Pool the five runs
         env:
           LADDER_BLOCK: "1"
           # A block gives a warning annotation on the pull request (K225, D182).
           LADDER_ANNOTATE: "1"
-        run: node packages/core/bench/ladder.ts merge "$RUNNER_TEMP"/ladder/ladder-*.json || test $? -eq 3
+        run: node packages/core/bench/ladder.ts merge "$RUNNER_TEMP"/ladder/ladder-*.json || { code=$?; test $code -eq 3 || test $code -eq 4; }
 
   # A change of the code of the gate that breaks this flip does not merge. A weekly read comes after the merge (D164).
   ladder-plain:
@@ -295,6 +296,7 @@ jobs:
       # Each row: a name, the true slope of the walk, the exit code, and the text of the gate. The slope 1 is the copy with no fault.
       # A run whose A/A band does not contain 1 does not count. The row then measures a new run and pools its runs, as the
       # gate pools its five runs (K247, D189). After 3 runs with no counted run, the row has no read, and the job fails.
+      # The last field is the number of counted runs. The clean row pools two, and a pass with a thin margin (D343) is a pass (D384).
       - name: Three walks at one setting
         shell: bash
         # The rows check the warning of a block (D182). The stop-commands window keeps the seeded blocks from the annotations.
@@ -303,16 +305,23 @@ jobs:
           noread=""
           token="flip-$RANDOM-$RANDOM"
           echo "::stop-commands::$token"
-          for row in 'slope-2 2 3 block' 'slope-1.3 1.3 3 block' 'linear 1 0 pass'; do
-            read -r name slope want gate <<< "$row"
+          for row in 'slope-2 2 3 block 1' 'slope-1.3 1.3 3 block 1' 'linear 1 0|4 pass 2'; do
+            read -r name slope want gate runs <<< "$row"
             files=()
             for attempt in 1 2 3; do
               LADDER_INJECT="$slope" LADDER_RUN="$attempt" LADDER_TRACE=1 LADDER_JSON="$RUNNER_TEMP/flip-$name-$attempt.json" pnpm exec tsx packages/core/bench/ladder.ts 250 10
               files+=("$RUNNER_TEMP/flip-$name-$attempt.json")
               code=0
               LADDER_BLOCK=1 LADDER_ANNOTATE=1 node packages/core/bench/ladder.ts merge "${files[@]}" > "$name.txt" 2>&1 || code=$?
-              grep -q 'No run counts\.' "$name.txt" || break
-              if [ "$attempt" -lt 3 ]; then echo "Flip row $name: run $attempt does not count, thus the row measures a new run."; fi
+              counted=$(grep -o '"counted":\[[^]]*\]' "$name.txt" | grep -o '"[^"]*"' | grep -vc '"counted"' || true)
+              [ "$counted" -lt "$runs" ] || break
+              if [ "$attempt" = 3 ]; then
+                :
+              elif grep -q 'No run counts\.' "$name.txt"; then
+                echo "Flip row $name: run $attempt does not count, thus the row measures a new run."
+              else
+                echo "Flip row $name: $counted of $runs counted runs, thus the row measures a new run."
+              fi
             done
             cat "$name.txt"
             if grep -q 'No run counts\.' "$name.txt"; then
@@ -323,7 +332,7 @@ jobs:
             fi
             echo "Flip row $name: ${#files[@]} runs measured."
             echo "Flip row $name: exit code $code, expected $want."
-            test "$code" = "$want" || fail=1
+            [[ "$code" =~ ^($want)$ ]] || fail=1
             grep -q "Gate (report only, D164): $gate" "$name.txt" || fail=1
             warned=no
             grep -q '^::warning title=Ladder gate (report only)::Gate (report only, D164): block\.' "$name.txt" && warned=yes

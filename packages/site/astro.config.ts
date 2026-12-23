@@ -30,7 +30,7 @@ export default defineConfig({
       ],
       // A long line of code wraps, thus a code block does not go out of view on a phone.
       expressiveCode: { defaultProps: { wrap: true } },
-      components: { Hero: "./src/components/Hero.astro" },
+      components: { Hero: "./src/components/Hero.astro", Search: "./src/components/Search.astro" },
       sidebar: [
         { label: "Start", items: [{ label: "Home", link: "/" }, "start/model"] },
         {

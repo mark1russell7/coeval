@@ -161,6 +161,24 @@ describe("the stages", () => {
     expect(partsOf(text)).toEqual({ from, compute });
   });
 
+  it("[QUERY.BUCKET] writes a bucket with $floor, and reads it back", () => {
+    const parts: Partial<QueryDocument> = {
+      from,
+      compute: [{ as: "day", value: { op: "bucket", args: [{ column: "orders.at" }, { value: 86_400_000 }] } }, { as: "part", value: { op: "bucket", args: [{ op: "divide", args: [{ column: "orders.at" }, { value: 3 }] }, { value: 0.5 }] } }],
+      group: { by: ["day"], totals: [{ as: "n", fn: "count" }] },
+    };
+    const text = printPipeline({ format: QUERY_FORMAT, from, ...parts });
+    expect(text).toContain('day: { $multiply: [{ $floor: { $divide: ["$orders.at", 86400000] } }, 86400000] }');
+    expect(partsOf(text)).toEqual(parts);
+    expect(partsOf(text.replaceAll(/\$floor: (\{ \$divide: \["\$orders.at", 86400000\] \})/g, "$floor: [$1]"))).toEqual(parts);
+  });
+
+  it.each(['{ $floor: "$count" }', '{ $multiply: [{ $floor: { $divide: ["$count", 10] } }, 20] }', '{ $multiply: [{ $floor: { $divide: ["$count", 10] } }, 10, 2] }', '{ $multiply: [{ $floor: "$count" }, 10] }'])("[QUERY.BUCKET] refuses another use of $floor: %s", (value) => {
+    const found = problemOf(`db.orders.aggregate([{ $addFields: { a: ${value} } }])`);
+    expect(found).toMatchObject({ kind: "unsupported", part: "$floor in another form than a bucket", words: "$floor" });
+    expect(found.problem).toContain('{ $multiply: [{ $floor: { $divide: ["$x", 10] } }, 10] }');
+  });
+
   it("gives two columns of the groups with one name two names in _id", () => {
     const group = { by: ["orders.part", "p.part", "orders._id"] };
     const query: QueryDocument = { format: QUERY_FORMAT, from, joins: [{ table: "parts", as: "p", on: [{ left: "orders.part", right: "p.part" }] }], group, order: [{ column: "p.part" }] };

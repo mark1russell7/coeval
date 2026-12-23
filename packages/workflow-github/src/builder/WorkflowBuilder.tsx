@@ -1459,7 +1459,7 @@ function firstCatalog(manifest: unknown, manifestUrl: string | undefined): { rea
 function DocumentView({ doc }: { readonly doc: unknown }) {
   const text = useMemo(() => JSON.stringify(doc, null, 2), [doc]);
   return (
-    <pre className="wfb-yaml" tabIndex={0} aria-label="The document as JSON">
+    <pre className="wfb-yaml" role="region" tabIndex={0} aria-label="The document as JSON">
       {text}
     </pre>
   );
@@ -1472,11 +1472,11 @@ function Views({ doc }: { readonly doc: unknown }) {
   const shown = view ?? (mode === "general" ? "document" : "yaml");
   return (
     <div className="wfb-views">
-      <div className="wfb-row" role="tablist" aria-label="The views of the workflow">
-        <button type="button" role="tab" className="wfb-need" aria-selected={shown === "document"} aria-pressed={shown === "document"} onClick={() => setView("document")}>
+      <div className="wfb-row" role="group" aria-label="The views of the workflow">
+        <button type="button" className="wfb-need" aria-pressed={shown === "document"} onClick={() => setView("document")}>
           Document
         </button>
-        <button type="button" role="tab" className="wfb-need" aria-selected={shown === "yaml"} aria-pressed={shown === "yaml"} onClick={() => setView("yaml")}>
+        <button type="button" className="wfb-need" aria-pressed={shown === "yaml"} onClick={() => setView("yaml")}>
           YAML for GitHub
         </button>
       </div>
@@ -1590,7 +1590,7 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
                 data-error={box.errors > 0 ? "" : undefined}
                 role="button"
                 tabIndex={0}
-                aria-label={`Job ${box.id}: ${String(box.steps)} steps${box.errors > 0 ? `, ${String(box.errors)} problems` : ""}. Go to the job.`}
+                aria-label={`Job ${box.id}: ${String(box.steps)} ${box.steps === 1 ? "step" : "steps"}${box.errors > 0 ? `, ${String(box.errors)} ${box.errors === 1 ? "problem" : "problems"}` : ""}. Go to the job.`}
                 onClick={() => go(box.id)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
@@ -1600,10 +1600,10 @@ function Diagram({ doc, issues }: { readonly doc: unknown; readonly issues: read
                 }}
               >
                 <rect x={box.x} y={box.y} width={box.w} height={box.h} rx="8" />
-                <text x={box.x + 14} y={box.y + 23} className="wfb-box-id">{box.id}</text>
+                <text x={box.x + 14} y={box.y + 23} className="wfb-box-id">{box.id}</text>{" "}
                 <text x={box.x + 14} y={box.y + 42} className="wfb-box-meta">
                   {box.steps} {box.steps === 1 ? "step" : "steps"}
-                  {box.errors > 0 ? ` · ${String(box.errors)} !` : ""}
+                  {box.errors > 0 ? `, ${String(box.errors)} !` : ""}
                 </text>
               </g>
             ))}
@@ -1647,7 +1647,7 @@ function Yaml({ doc }: { readonly doc: unknown }) {
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <pre className="wfb-yaml" tabIndex={0} aria-label="The YAML text">
+      <pre className="wfb-yaml" role="region" tabIndex={0} aria-label="The YAML text">
         {text.text}
       </pre>
     </section>
