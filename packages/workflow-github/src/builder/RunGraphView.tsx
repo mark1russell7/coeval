@@ -52,7 +52,7 @@ function useFold(entries: readonly RunEntry[]): RunFold {
 
 function Json({ value, label }: { readonly value: unknown; readonly label: string }): JSX.Element {
   return (
-    <pre className="wfb-yaml wfb-run-json" aria-label={label}>
+    <pre className="wfb-yaml wfb-run-json" role="region" tabIndex={0} aria-label={label}>
       {JSON.stringify(value ?? null, null, 2)}
     </pre>
   );

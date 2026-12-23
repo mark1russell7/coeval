@@ -210,7 +210,7 @@ function MergeDiagram() {
                           if (entry === undefined) {
                             return (
                               <td key={column.id} className="ce-merge-cell" data-empty="true" data-label={`${column.index} ${column.label}`}>
-                                <span aria-label="No entry">·</span>
+                                <span role="img" aria-label="No entry">·</span>
                               </td>
                             );
                           }

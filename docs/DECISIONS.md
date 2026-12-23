@@ -8997,6 +8997,27 @@ Thus the counters cost a host with one formula approximately 18 % after the chan
 
 **SemVer.** PATCH: a new function of an entry.
 
+## D381 (2026-12-22): the site check runs each rule of axe-core, with the contrast, in the two themes
+
+**Context.** K276. The probe of D283 examines the names of the controls and the keyboard, and it has no other rule of accessibility. Nothing measured the contrast of a text.
+
+**Decision.**
+
+- `axe-probe.ts` runs each rule of `axe-core` on a page, one time in the light theme and one time in the dark theme. The site check starts it at each width, thus also at the width of a phone.
+- It runs on each page of the guide, on the playground, on the home page, on the model page and on the workflow builder. On a page with buttons, it runs after the first probe selected each button.
+- A fault fails the check, with the rule, the element and the cause. A rule that stops, and a page where the contrast did not run, fail the check too.
+- The build writes the probes with the text of `axe-core` into `packages/site/build/probes`. The folder is not a part of the site, thus no reader loads the rules.
+- `axe-probe.test.tsx` runs the same probe on each component in a DOM with no browser. The rules that need no layout run there.
+- `tokens.test.ts` holds each color of a text at a contrast of 4.5 or more on each ground, in the two themes. It also refuses an opacity on a text.
+
+**The faults that it found.** On six pages, a heading skipped a level. The two views of the builder had the role of a tab and the state of a button. Two panels of one page had one name, and a table had an empty head. A quiet card had an opacity of 0.45 to 0.55, thus its text had a contrast below 3. A quiet card is gray, with a dashed border and full colors. Five light colors are darker.
+
+**Alternatives.** A report with no failure: the faults that a local run can find are corrected, thus the gate can fail from the start. A copy of `axe-core` in the public folder of the site: each reader can then load a file that no page uses. The package `@axe-core/playwright`: the site check has its own browser.
+
+**Limits.** A program finds only a part of the faults of accessibility. The contrast of a text above a gradient has no result, and `axe-core` gives it to a person. The pages of the design are not in the site check.
+
+**SemVer.** PATCH for `workflow-github`: attributes and default colors of the builder. The site is private.
+
 ## D382 (2026-12-22): the syntax kit reads a formula language of tables, and it gives the place of each part
 
 **Context.** M18. D292 named five additions that the formula language of a spreadsheet package needs. Its own reader had a tokenizer and a parser. Its compiler puts each error at the text of a part, but `parse` gave a span only to an issue.

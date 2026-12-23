@@ -94,7 +94,7 @@ function ScheduleDiagram() {
               const column = view.columns[schedule.id];
               return (
                 <section key={schedule.id} className="cv-schedule" aria-label={schedule.title}>
-                  <h4 className="cv-schedule-title">{schedule.title}</h4>
+                  <h3 className="cv-schedule-title">{schedule.title}</h3>
                   <p className="cv-small cv-muted">{schedule.rule}</p>
                   {[...column.cells].map(([id, state]) => (
                     <div key={id} className="cv-cell" data-old={state.old} data-lit={state.lit}>
