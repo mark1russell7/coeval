@@ -1203,14 +1203,14 @@ describe("one meaning", () => {
   }, 300_000);
 
   // Few generated references reach a tree before an error, thus the harness takes more documents. The documents took
-  // 13 s in CI at COUNT 2000, thus each test examines one part of 1000 documents (D96). The last test checks the totals.
+  // 13 s in CI at COUNT 2000, thus each test examines one part of 500 documents (D96, D383). The last test checks the totals.
   const graphTotal = COUNT * 4;
-  const graphParts = Math.ceil(graphTotal / 1000);
+  const graphParts = Math.ceil(graphTotal / 500);
   const graph = { reads: 0, values: 0, cycles: 0, parts: 0 };
   for (let part = 0; part < graphParts; part += 1) {
     it(`[TREE.GRAPH-AGREES] in the generated trees, each read of a run along a static edge is an edge of the graph, and a run with a value has no static cycle: part ${part + 1} of ${graphParts}`, () => {
       const config = CONFIGS.find((item) => item.name === "trees") as Config;
-      const outcome = graphHarness(config, part * 1000, Math.min(graphTotal, (part + 1) * 1000));
+      const outcome = graphHarness(config, part * 500, Math.min(graphTotal, (part + 1) * 500));
       expect(outcome.misses.slice(0, 5)).toEqual([]);
       graph.reads += outcome.reads;
       graph.values += outcome.values;

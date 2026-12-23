@@ -9713,3 +9713,33 @@ A first look at the plans showed a fault. SQLite found the rows of an equality i
 **Alternatives.** A place on each envelope, for example a field `span`: rejected, because literals have no envelope and the document then changes with its white space. A tokenizer that the host gives: rejected, because the printer cannot then write the text back.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: new options and new functions, and the behavior without them stays. Before 1.0.0, a feature is a PATCH.
+
+## D383 (2026-12-22): a seed draws the order of the arms of the ladder
+
+**Context.** Two gates stopped a run on a busy runner. The flip row of slope 2 had no read, because none of its three runs counted. A generated test of TREE.GRAPH-AGREES used 0.606 of its timeout, and the gate of D96 stops at 0.6.
+
+**The cause of the row with no read.** A run counts only when the A/A band of each walk contains 1. The order of the arms turned by one place in each pass, and it went back to front in each second round (D97). Thus each arm had the same two neighbors in each pass, and the time of an arm depends on the arms around it. This gives a fixed offset, not noise, thus a new run on the same order has it again.
+
+- The logs of 11 flip jobs have 41 runs on 5 models of CPU. In slope 2, the A/A ratio of `prepare wide let` was above 1 in 7 of 7 runs, and that of `walk` in 13 of 15.
+- 5 of the 15 runs of slope 2 did not count.
+- The passes of `prepare wide let` had no collection of V8, thus the collector is not the cause.
+- A short local measure of `prepare wide operator` read 0.80 to 0.86 in the forward rounds and 1.16 to 1.29 in the reverse rounds.
+- With the two documents of the A/A arm exchanged, the offset stayed with the place in the order.
+
+**Decision.** `orderOf` of `bench/ladder.ts` draws a new order for each pass, with `shuffle` of `@mark1russell7/rigor-generators`. The seed is the name of the run, the round and the pass. Thus the order of a run is known, and a run that replaces another run has other orders. The memory phase uses the same orders.
+
+The band, the bounds, the count of the rounds and the limit of three runs for each row stay. A row with no read still fails the job.
+
+**The proof.**
+
+- `ladder.test.ts` runs the script of the flip step with ladders of a test. A ladder that does not see a slope of 2 fails the step. A row with no read fails it too.
+- In the old order, one arm came directly after one other arm in 30 of 60 passes. The test permits less than 10.
+- Five short local runs had slope 2. The mean distance of the A/A ratio from 1 was 0.036 with the old order, and 0.020 with the new order. The slopes stayed at 1.86 to 2.05.
+
+**The test of the graph.** The parts of the contracts already have 500 documents, and they use up to 0.24 of the limit in CI. The parts of the first group had 1000 documents and used up to 0.39. The new parts have 500, with the same seeds in the same order. No limit changes.
+
+**Limits.** The part of the machine that carries the offset from one arm to the next is not known. A run with no offset does not count in approximately 4 % of cases, because the band of 10 rounds can miss 1 by chance.
+
+**Alternatives.** A wider band: rejected, because it hides a real offset. An exchange of the two documents in each second round: rejected, because the band then contains 1 with each offset. `armOrder` of `rigor-bench` also turns and goes back to front, thus it has the same fault.
+
+**SemVer.** No release: only the bench, the tests and the documents change.
