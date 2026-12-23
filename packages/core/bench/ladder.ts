@@ -21,8 +21,10 @@
  *
  * Four walks read a wide document of n parts at one level (K267, D278): `prepare` of a function with n parameters, of an
  * operator with n terms and of a `let` with n bindings, and `check` of a panel with n children. A parameter costs less than
- * a term or a binding, thus the function has 8 n parameters. With n parameters, the constant part of `prepare` had the
- * cost of 83 parameters, and the linear walk read a slope of 0.86 to 0.89. A child and a binding cost more than a level of
+ * a term or a binding, thus the function has 2 n parameters, and each pass calls it four times as often (D386). With n
+ * parameters, the constant part of `prepare` had the cost of 83 parameters, and the linear walk read a slope of 0.86 to
+ * 0.89. With 8 n parameters, each hash table of the names grew from 40 KB to 320 KB along the rungs. The larger tables do
+ * not fit the fast caches of each CPU, thus the walk read 1.00 on one model and 1.08 on another. A child and a binding cost more than a level of
  * the chain, thus the panel has n / 4 children and the `let` has n / 4 bindings (D209). With n of them, these two walks took
  * a third of the ladder, and the job of the plain gate passed its limit of 15 minutes on a slow runner.
  *
@@ -31,6 +33,7 @@
  * front in each second round. Each arm then had the same two neighbors in each pass, and the time of an arm
  * depends on the arms around it. Thus the two documents of the A/A arm did not read the same time, on a quiet machine too.
  * The time of a rung in a round is the median of its passes. Each sample walks 8N levels: 8 calls at N, 4 at 2N, 2 at 4N and 1 at 8N.
+ * The wide function makes four times these calls, thus each of its samples also reads 64 N parameters (D386).
  *
  * The A/A arm is a second document of 4N levels, made in the same way, and measured in the same passes. Its ratio to
  * the first document of 4N levels is the noise of one rung. It must be near 1. One full collection by `gc()` follows
@@ -179,8 +182,14 @@ interface TraceLog {
   readonly observer: PerformanceObserver;
 }
 
+/** The levels of the first rung, when the command line gives none. */
+export const BASE = 250;
+/** The parameters of the wide function for each level of a rung (D386). The largest hash table of the names then has 91 KB. */
+export const FN_WIDTH = 2;
+/** The calls of the wide function for each call of another walk. Each pass then reads 64 N parameters. */
+export const FN_CALLS = 8 / FN_WIDTH;
 /** The steps of the rungs, as multiples of N. */
-const STEPS = [1, 2, 4, 8] as const;
+export const STEPS = [1, 2, 4, 8] as const;
 /** The rung with a second document: the A/A arm. */
 const AA_STEP = 4;
 /** The passes of one round. The time of a rung in the round is the median of its passes. */
@@ -450,10 +459,9 @@ function passAt(log: TraceLog, at: number): number {
 /** This function puts each collection in its pass, and gives the record of the counted rounds (K302). */
 function traceOf(
   log: TraceLog,
-  arms: readonly { readonly w: number; readonly d: number }[],
+  arms: readonly { readonly w: number; readonly d: number; readonly calls: number }[],
   names: readonly string[],
   steps: readonly number[],
-  calls: readonly number[],
   rounds: number,
 ): Trace {
   const grid = (): number[][][] => arms.map(() => Array.from({ length: rounds }, () => new Array<number>(PASSES).fill(0)));
@@ -496,7 +504,7 @@ function traceOf(
       walk: names[arm.w] as string,
       step: steps[arm.d] as number,
       second: arm.d === lastDoc,
-      calls: calls[arm.d] as number,
+      calls: arm.calls,
       ns: ns[index] as number[][],
       minor: minor[index] as number[][],
       other: other[index] as number[][],
@@ -541,7 +549,7 @@ function sum(values: readonly number[]): number {
 
 async function measure(): Promise<void> {
   const kernel: Kernel = await import("../src/index.ts");
-  const base = Number(process.argv[2] ?? 250);
+  const base = Number(process.argv[2] ?? BASE);
   const rounds = Number(process.argv[3] ?? 30);
   if (!Number.isInteger(base) || base < 1 || !Number.isInteger(rounds) || rounds < 1) throw new Error("Give whole numbers of levels and rounds.");
   const started = performance.now();
@@ -566,6 +574,8 @@ async function measure(): Promise<void> {
     readonly make: (levels: number) => unknown;
     readonly call: (doc: unknown) => number;
     readonly work?: (doc: unknown) => number;
+    /** The calls of one pass, as a multiple of the calls of its rung. The default is 1. */
+    readonly repeat?: number;
   }
   const quarter = (n: number): number => Math.max(1, Math.round(n / 4));
   const walks: readonly Walk[] = [
@@ -595,7 +605,8 @@ async function measure(): Promise<void> {
     // The compilation of a document with n parts at one level (K267, PLAN.WIDE).
     ...(["fn", "operator", "let"] as const).map((form): Walk => ({
       name: `prepare wide ${form}`,
-      make: (n) => wide(form, form === "fn" ? 8 * n : form === "let" ? quarter(n) : n),
+      make: (n) => wide(form, form === "fn" ? FN_WIDTH * n : form === "let" ? quarter(n) : n),
+      ...(form === "fn" ? { repeat: FN_CALLS } : {}),
       call: (doc) => {
         kernel.prepare(wideFormulas, doc);
         return 1;
@@ -625,7 +636,7 @@ async function measure(): Promise<void> {
     const rest = Math.round(step * base * (more - times));
     return times === 0 && rest === 0 ? walk.call : faulted(walk.call, times, rest === 0 ? undefined : walk.make(rest));
   };
-  const arms = walks.flatMap((walk, w) => (docs[w] as unknown[]).map((doc, d) => ({ w, d, call: callOf(walk, steps[d] as number), doc })));
+  const arms = walks.flatMap((walk, w) => (docs[w] as unknown[]).map((doc, d) => ({ w, d, calls: (calls[d] as number) * (walk.repeat ?? 1), call: callOf(walk, steps[d] as number), doc })));
   // The documents settle in the old generation before the first round (D215). The semi-space of 64 MB holds all of
   // them after they are made, and a full collection moves each one in the order of its addresses.
   const gc = exposedGc();
@@ -639,7 +650,7 @@ async function measure(): Promise<void> {
     for (let pass = 0; pass < PASSES; pass += 1) {
       for (const index of orderOf(name, round, pass, arms.length)) {
         const arm = arms[index] as (typeof arms)[number];
-        const count = calls[arm.d] as number;
+        const count = arm.calls;
         // Each pass starts with the same heap (K302). The trace counts this collection between two passes.
         gc();
         const opened = log === undefined ? 0 : performance.now();
@@ -653,7 +664,7 @@ async function measure(): Promise<void> {
     if (round >= WARM_ROUNDS) passes.forEach((samples, index) => (times[index] as number[]).push(median(samples)));
   }
   if (log !== undefined) await stopTrace(log);
-  const trace = log === undefined ? undefined : traceOf(log, arms, walks.map((walk) => walk.name), steps, calls, rounds);
+  const trace = log === undefined ? undefined : traceOf(log, arms, walks.map((walk) => walk.name), steps, rounds);
   // The memory phase (K209, D105). It starts after all timed rounds, thus the timed passes keep the conditions of D97.
   const memoryStarted = performance.now();
   const empty = (): number => 0;

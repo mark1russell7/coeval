@@ -9825,3 +9825,45 @@ Two of the 15 reads with two runs passed with a thin margin (exit code 4). One r
 **Alternatives.** `x - x % width`: rejected, because the remainder of a number below 0 is below 0, and the bucket is then too high. `CAST(x / width AS INTEGER)`: rejected for the same reason. A function `BUCKET` in the SQL form: rejected, because SQLite cannot read that text. A column as the width: rejected, because no chart needs it, and a width of 0 then has no check.
 
 **SemVer.** PATCH: a new operation, and each document from before keeps its result. Before 1.0.0, a feature is a PATCH.
+
+## D386 (2026-12-23): the wide function of the ladder keeps its hash tables small
+
+**Context.** The job `ladder-plain` failed with the exit code 4 (D343). The walk `prepare wide fn` read the slopes 1.027, 1.076, 1.009, 1.081 and 1.026 on five runners. Its margin to the top of the band was 0.024, and the spread of its runs was 0.033. The bytes of the same walk had the slope 0.996 in each run.
+
+**The cause.** The reading is not noisy. It has a fixed offset for each CPU model.
+
+- In each run, the standard deviation of the rounds was 0.009 to 0.014. That is the smallest group of all walks. Thus more rounds do not help.
+- The two runs with 1.076 and 1.081 had the same CPU model, the AMD EPYC 9V45. An older run on that model read 1.082. In the same Measure run, the three runs on the AMD EPYC 7763 read 1.022 to 1.027.
+- `prepare` puts the names of the parameters in two sets. With 2000 to 16,000 names, a set grows from 40 KB to 320 KB. Two sets alone cost 20 ns for each name at the first rung and 36 ns at the last rung. The larger tables do not fit the fast caches, and the cost of a miss depends on the CPU.
+- A parameter costs approximately 120 ns, and a term of the operator costs more. Thus only this walk shows the cost of the misses.
+- Two causes are excluded. The passes had no page fault on one computer, and each pass allocates the same bytes at each rung.
+
+**Decision.** The function has 2 n parameters and not 8 n, thus 500 to 4000 names and a set of 10 KB to 91 KB. Each pass makes four times the calls. Thus a pass reads 16,000 parameters at each rung, as before, and its time stays the same.
+
+The band, the bounds, the count of the runs and the exit code 4 stay.
+
+**The proof.** One shared computer measured the widths in the same processes. Each of the eight processes is one run of 40 rounds.
+
+| Parameters | Mean slope | Spread of the runs | Mean to the nearest edge of the band |
+| --- | --- | --- | --- |
+| 8 n | 1.055 | 0.019 | -0.003 |
+| 4 n | 1.040 | 0.020 | 0.012 |
+| 3 n | 1.028 | 0.011 | 0.024 |
+| 2 n | 0.988 | 0.015 | 0.040 |
+
+- The offset goes down with the size of the table. The spread on one computer stays approximately the same. The spread between CPU models shows only in CI.
+- With a slope of 1.25 in the calls, six runs of 2 n read 1.12 to 1.20. The band ends at 1.052, thus each one blocks. With 8 n they read 1.22 to 1.27. The constant part of a call lowers the reading of a short function.
+- The full ladder gave the same answer on that computer, with 10 rounds in each run. Three linear runs passed this walk with a margin of 3.0 spreads. Two runs with the slope 1.25 read 1.22, and the walk blocked.
+- With the old test of the distinct names, the walk reads 1.82 and blocks. That is the fault that the walk is there for (D278).
+- `ladder-plain` fails when the slope of 1.25 does not block this walk. `ladder.test.ts` holds the size of the table and the parameters of a pass.
+
+**Alternatives.**
+
+- More rounds or more runs. They do not change an offset of the CPU.
+- A wider band, or no exit code 4 for this walk. Rejected, because it hides a real slope.
+- A document of its own for each call of a pass. In a first set of runs it made the spread smaller, but a second set did not show it. The offset stayed at 1.04.
+- 3 n parameters. The mean is nearer to 1 on this computer, but the tables are larger, thus the offset of the CPU comes back.
+
+**Limits.** The ladder does not read a function with more than 4000 parameters. The test of PLAN.WIDE with 40,000 parts holds that width (D278).
+
+**SemVer.** No release: only the bench, the tests, the workflow and the documents change.
