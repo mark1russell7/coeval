@@ -9772,3 +9772,30 @@ The band, the bounds, the count of the rounds and the limit of three runs for ea
 **Alternatives.** A wider band: rejected, because it hides a real offset. An exchange of the two documents in each second round: rejected, because the band then contains 1 with each offset. `armOrder` of `rigor-bench` also turns and goes back to front, thus it has the same fault.
 
 **SemVer.** No release: only the bench, the tests and the documents change.
+
+## D384 (2026-12-23): the linear row of the flip pools two counted runs
+
+**Context.** The job `ladder-flip` measured one run for its linear row, and it failed on a clean walk at times. The gate of the ladder pools five runs, thus the row read less than the gate reads.
+
+The run files of 36 linear runs of the last 40 Measure runs, read again by the mode `merge`:
+
+| Counted runs in a read | Reads | False blocks |
+| --- | --- | --- |
+| 1 | 29 | 3 |
+| 2 | 15 | 0 |
+| 3 | 9 | 0 |
+| 5 | 5 | 0 |
+
+Two of the 15 reads with two runs passed with a thin margin (exit code 4). One run has no spread, thus it cannot give that code (D343). Each read of a fault row, with one run or more, gave a block.
+
+**Decision.**
+
+- The linear row measures runs until two of them count, with a limit of three runs. It accepts the exit codes 0 and 4.
+- The fault rows stay at one counted run and the exit code 3.
+
+**Alternatives.**
+
+- A new start of the job after a failure. Then a person decides which red is noise.
+- D215 refused a pool for this row, because the pools of that time gave more false blocks. They read the spread of one round. D215 changed the verdict to the interval of the median, and D383 changed the order of the arms.
+
+**Limits.** The pools of the table hold files of different Measure runs, and a pool of the job comes from one runner. The number of reads is small.

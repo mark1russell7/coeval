@@ -94,7 +94,10 @@ describe("the flip step of the ladder (D383)", () => {
   it("passes for a ladder that sees each slope", () => {
     const { code, out } = flip("sees", { slope: "inject", aa: "1" });
     expect(out).toContain("Flip row slope-2: exit code 3, expected 3.");
-    expect(out).toContain("Flip row linear: exit code 0, expected 0.");
+    expect(out).toContain("Flip row slope-2: 1 runs measured.");
+    expect(out).toContain("Flip row linear: 1 of 2 counted runs, thus the row measures a new run.");
+    expect(out).toContain("Flip row linear: 2 runs measured.");
+    expect(out).toContain("Flip row linear: exit code 0, expected 0|4.");
     expect(code, out).toBe(0);
   }, 60_000);
 
@@ -105,10 +108,17 @@ describe("the flip step of the ladder (D383)", () => {
     expect(code, out).toBe(1);
   }, 60_000);
 
+  it("fails for a ladder that reads a slope in a linear walk", () => {
+    const { code, out } = flip("alarm", { slope: "inject === 1 ? 1.5 : inject", aa: "1" });
+    expect(out).toContain("Flip row linear: 2 runs measured.");
+    expect(out).toContain("Flip row linear: exit code 3, expected 0|4.");
+    expect(code, out).toBe(1);
+  }, 60_000);
+
   it("fails with no read when no run of a row counts", () => {
     const { code, out } = flip("noisy", { slope: "inject", aa: "inject === 2 ? 1.05 : 1" });
     expect(out).toContain("Flip row slope-2: no read. No run of 3 counts.");
-    expect(out).toContain("Flip row linear: exit code 0, expected 0.");
+    expect(out).toContain("Flip row linear: exit code 0, expected 0|4.");
     expect(code, out).toBe(1);
   }, 60_000);
 
