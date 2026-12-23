@@ -259,13 +259,14 @@ jobs:
           pattern: ladder-run-*
           merge-multiple: true
           path: ${{ runner.temp }}/ladder
-      # The gate is report only (D164): the exit code 3 of a block keeps the job green, and each other failure turns it red.
+      # The gate is report only (D164): the exit code 3 of a block keeps the job green. The exit code 4 of a thin margin
+      # also keeps it green, because this job prints the margin and does not fail on it (D343). Each other failure turns it red.
       - name: Pool the five runs
         env:
           LADDER_BLOCK: "1"
           # A block gives a warning annotation on the pull request (K225, D182).
           LADDER_ANNOTATE: "1"
-        run: node packages/core/bench/ladder.ts merge "$RUNNER_TEMP"/ladder/ladder-*.json || test $? -eq 3
+        run: node packages/core/bench/ladder.ts merge "$RUNNER_TEMP"/ladder/ladder-*.json || { code=$?; test $code -eq 3 || test $code -eq 4; }
 
   # A change of the code of the gate that breaks this flip does not merge. A weekly read comes after the merge (D164).
   ladder-plain:
