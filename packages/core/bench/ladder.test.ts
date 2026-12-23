@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { orderOf } from "./ladder.ts";
+import { BASE, FN_CALLS, FN_WIDTH, STEPS, orderOf } from "./ladder.ts";
 import { workflowText } from "./workflow-text.ts";
 
 const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -43,6 +43,25 @@ describe("the order of the arms of the ladder (D383)", () => {
       // A random order puts one arm after one other arm in about 1 of 60 passes. The order that turned did it in 30.
       expect(Math.max(...after.values()), `run ${run}`).toBeLessThan(10);
     }
+  });
+});
+
+describe("the wide function of the ladder (D385)", () => {
+  const widths = STEPS.map((step) => step * BASE * FN_WIDTH);
+
+  it("keeps the names of each rung in a hash table that fits the caches of each runner", () => {
+    // V8 doubles a table at each power of two. A table of 4096 names has 91 KB, and one of 16384 names has 320 KB.
+    expect(Math.max(...widths)).toBeLessThanOrEqual(4096);
+  });
+
+  it("fills the same part of the table at each rung", () => {
+    const parts = widths.map((width) => width / 2 ** Math.ceil(Math.log2(width)));
+    expect(new Set(parts).size).toBe(1);
+  });
+
+  it("reads the same count of parameters in each pass, and the count did not go down", () => {
+    const read = STEPS.map((step, rung) => (8 / step) * FN_CALLS * (widths[rung] as number));
+    expect(read).toEqual(STEPS.map(() => 16_000));
   });
 });
 
