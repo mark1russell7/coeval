@@ -65,6 +65,17 @@ export function setIn(doc: unknown, at: readonly Key[], value: unknown): unknown
 const jobsOf = (doc: unknown): Rec => recordOr(getIn(doc, ["value", "jobs"]));
 const needsOf = (job: unknown): string[] => listOr(getIn(job, ["value", "needs"])).filter((need): need is string => typeof need === "string");
 
+/** This function changes the job ids of each group of jobs. A group with no job goes, and so does an empty map of groups. */
+function withGroups(doc: unknown, change: (jobs: readonly unknown[]) => readonly unknown[]): unknown {
+  const groups = getIn(doc, ["value", "groups"]);
+  if (!isRecord(groups)) return doc;
+  const kept = Object.entries(groups).flatMap(([id, group]) => {
+    const jobs = change(listOr(getIn(group, ["jobs"])));
+    return jobs.length === 0 ? [] : [[id, setIn(group, ["jobs"], jobs)] as const];
+  });
+  return setIn(doc, ["value", "groups"], kept.length === 0 ? undefined : Object.fromEntries(kept));
+}
+
 /** This function gives a new id from a base that no key of a record has: `base`, `base-2`, `base-3` and on. */
 export function freeId(taken: Iterable<string>, base: string): string {
   const used = new Set(taken);
@@ -114,7 +125,7 @@ export function removeJob(doc: unknown, id: string): unknown {
     const needs = needsOf(job);
     if (needs.includes(id)) out = setIn(out, ["value", "jobs", other, "value", "needs"], needs.length === 1 ? undefined : needs.filter((need) => need !== id));
   }
-  return out;
+  return withGroups(out, (jobs) => jobs.filter((job) => job !== id));
 }
 
 /**
@@ -138,7 +149,8 @@ export function renameJob(doc: unknown, from: string, to: string): EditResult {
     const next = needs.includes(from) ? setIn(job, ["value", "needs"], needs.map((need) => (need === from ? to : need))) : job;
     renamed[id === from ? to : id] = next;
   }
-  return { ok: true, doc: renameRefs(setIn(doc, ["value", "jobs"], renamed), from, to) };
+  const grouped = withGroups(doc, (ids) => ids.map((id) => (id === from ? to : id)));
+  return { ok: true, doc: renameRefs(setIn(grouped, ["value", "jobs"], renamed), from, to) };
 }
 
 /** This function tells if a job reaches another job through the needs. */
@@ -305,8 +317,32 @@ export function refChoices(doc: unknown, at: readonly Key[], host: readonly RefC
   if (scope.names.has("needs") && scope.needs !== undefined) {
     for (const id of scope.needs) for (const name of Object.keys(recordOr(getIn(jobs[id], ["value", "outputs"])))) out.push(typed(outputType(id, name), "needs", "needs", id, "outputs", name));
   }
-  if (scope.names.has("jobs")) for (const [id, job] of Object.entries(jobs)) for (const name of Object.keys(recordOr(getIn(job, ["value", "outputs"])))) out.push(typed(outputType(id, name), "jobs", "jobs", id, "outputs", name));
+  // The rule of a group reads the results of its own jobs only.
+  const read = Object.entries(jobs).filter(([id]) => scope.jobs?.has(id) !== false);
+  if (scope.names.has("jobs")) for (const [id, job] of read) for (const name of Object.keys(recordOr(getIn(job, ["value", "outputs"])))) out.push(typed(outputType(id, name), "jobs", "jobs", id, "outputs", name));
+  if (scope.names.has("pass")) out.push(...passChoices(doc, at, scope.pass ?? new Set(), catalog));
   return [...out, ...host];
+}
+
+/**
+ * This function gives the reads of a pass (D254, D361): its number, the carried value, and after the pass its value. With a
+ * catalog, the value of the pass has the fields of the output of the step.
+ */
+function passChoices(doc: unknown, at: readonly Key[], fields: ReadonlySet<string>, catalog: Catalog | undefined): RefChoice[] {
+  const out: RefChoice[] = [];
+  for (const field of ["number", "carry", "value"]) {
+    if (!fields.has(field)) continue;
+    if (field !== "value") {
+      out.push(typed(field === "number" ? { kind: "number" } : undefined, "pass", "pass", field));
+      continue;
+    }
+    const step = at[1] === "jobs" && at[4] === "steps" && typeof at[2] === "string" && typeof at[5] === "number" ? getIn(doc, ["value", "jobs", at[2], "value", "steps", at[5]]) : undefined;
+    const procedure = procedureOfStep(step);
+    const output = procedure === undefined ? undefined : outputOfStep(step, catalog?.entries.find((entry) => entry.key === procedure)?.output);
+    out.push(typed(output, "pass", "pass", "value"));
+    if (output !== undefined) for (const read of readsOfType(output)) out.push(typed(read.type, "pass", "pass", "value", ...read.path));
+  }
+  return out;
 }
 
 /** This function gives the output type of each step of the job at the path, by its id, from the catalog. */
@@ -376,7 +412,7 @@ export function outputChoices(doc: unknown, at: readonly Key[], catalog?: Catalo
   const outputType = outputTypeTable(doc, outputTypesOfCatalog(catalog));
   const out: OutputChoice[] = [];
   for (const [id, job] of Object.entries(jobs)) {
-    if (id === here || (here !== undefined && reaches(jobs, id, here))) continue;
+    if (id === here || (here !== undefined && reaches(jobs, id, here)) || scope.jobs?.has(id) === false) continue;
     const row: { lastRow?: true } = getIn(job, ["value", "matrix"]) === undefined ? {} : { lastRow: true };
     const need: readonly OutputEdit[] = here === undefined || needsOf(jobs[here]).includes(id) ? [] : [{ kind: "need", job: here, need: id }];
     const refOf = (name: string): string[] => (here === undefined ? ["jobs", id, "outputs", name] : ["needs", id, "outputs", name]);
@@ -463,15 +499,20 @@ function callIndexAt(doc: unknown, at: readonly Key[]): number | undefined {
   return undefined;
 }
 
-/** This function gives the workflows of a catalog that a workflow can call: its own workspace, not itself, and with a record output. */
-function callableWorkflows(doc: unknown, catalog: Catalog, self: string | undefined): (CatalogEntry & { readonly workflow: { readonly id: string; readonly workspace: string } })[] {
+/**
+ * This function gives the catalog entries that a step of a workflow can call. An entry of the edited workflow (`self`)
+ * is not in the list, because a call of it is a cycle. An entry of a workflow of another workspace is not in the list,
+ * because the host refuses the call. Each entry that is not a workflow stays.
+ *
+ * @param doc - The workflow document.
+ * @param catalog - The catalog of procedures, with the procedures of the workflows.
+ * @param options - The options. The option `self` names the edited workflow.
+ * @returns The entries, in the order of the catalog.
+ */
+export function callableEntries(doc: unknown, catalog: Catalog, options: WorkflowValueOptions = {}): readonly CatalogEntry[] {
   const workspace = getIn(doc, ["value", "workspace"]);
-  return catalog.entries.flatMap((entry) => {
-    const { workflow } = entry;
-    if (workflow === undefined || workflow.id === self) return [];
-    if (typeof workspace === "string" && workspace !== "" && workflow.workspace !== workspace) return [];
-    return [{ ...entry, workflow }];
-  });
+  const inWorkspace = (name: string): boolean => typeof workspace !== "string" || workspace === "" || name === workspace;
+  return catalog.entries.filter(({ workflow }) => workflow === undefined || (workflow.id !== options.self && inWorkspace(workflow.workspace)));
 }
 
 /**
@@ -509,14 +550,15 @@ export function workflowValueChoices(doc: unknown, at: readonly Key[], catalog: 
     if (typeof id === "string" && procedure !== undefined && waits && !earlier.has(procedure)) earlier.set(procedure, id);
   }
   const out: WorkflowValueChoice[] = [];
-  for (const entry of callableWorkflows(doc, catalog, options.self)) {
-    if (entry.output?.kind !== "record") continue;
+  for (const entry of callableEntries(doc, catalog, options)) {
+    const { workflow } = entry;
+    if (workflow === undefined || entry.output?.kind !== "record") continue;
     const known = earlier.get(entry.key);
-    const step = known ?? freeId(taken, outputName([entry.workflow.id]));
+    const step = known ?? freeId(taken, outputName([workflow.id]));
     if (known === undefined) taken.add(step);
     const adds = known === undefined ? { adds: procedureStep(entry, step) } : {};
     for (const [output, field] of Object.entries(entry.output.fields)) {
-      out.push({ ...typed(field.type, "workflows", "steps", step, output), procedure: entry.key, workflow: entry.workflow, output, step, ...adds });
+      out.push({ ...typed(field.type, "workflows", "steps", step, output), procedure: entry.key, workflow, output, step, ...adds });
     }
   }
   return out;

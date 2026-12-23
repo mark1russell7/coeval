@@ -58,6 +58,20 @@ describe("contracts with data", () => {
     expect(twice(day, new Date(0))).toMatchObject({ ok: true });
     expect(twice(day, new Date(0), day)).toMatchObject(fault(2));
   });
+
+  it("a hole of a list is not a part, and it stays a hole in the filled value", () => {
+    const list = { shape: "list", of: "lit" } as const;
+    const holes: Json[] = [];
+    holes.length = 4;
+    holes[1] = 1;
+    const split = splitParts(list, holes);
+    expect(split.ok && split.parts.map((part) => part.key)).toEqual(["1"]);
+    const filled = split.ok ? (split.fill(["x"]) as unknown[]) : [];
+    expect(filled).toHaveLength(4);
+    expect(Object.keys(filled)).toEqual(["1"]);
+    // An item that is undefined is not a hole.
+    expect(splitParts(list, [undefined, 1] as unknown as Json[])).toMatchObject({ ok: true, parts: [{ key: "0" }, { key: "1" }] });
+  });
 });
 
 describe("the scale of the static kit", () => {

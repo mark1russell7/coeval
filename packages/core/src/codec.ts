@@ -77,6 +77,8 @@ interface Encoder {
   readonly json: WeakMap<object, boolean>;
   /** The containers on the way from the root to the value. A container on the way again is a cycle. */
   readonly open: Set<object>;
+  /** The document of each container that the call wrote. A value that shares its parts writes each part one time (D207). */
+  readonly done: Map<object, Json>;
 }
 
 /** A list or a record in a walk of `encodeValue`: its keys, and the index of the item that the walk reads. */
@@ -167,17 +169,20 @@ function encodeTerm(value: unknown, encoder: Encoder): Json {
     encoder.open.delete(top.source);
     stack.pop();
     const out: Json = { type: top.keys === undefined ? "list" : "record", value: top.out };
+    encoder.done.set(top.source, out);
     const parent = stack[stack.length - 1];
     if (parent === undefined) return out;
     putTerm(parent, out);
   }
 }
 
-/** This function gives the document of a value without a walk, or `undefined` for a container that is not JSON. */
+/** This function gives the document of a value without a walk, or `undefined` for a container that the walk must write. */
 function encodeLeaf(value: unknown, encoder: Encoder): Json | undefined {
   if (isJson(value, encoder)) return isEnvelope(value) ? { type: "lit", value: value as Json } : (value as Json);
   if (value === undefined) return { type: ["ext", "undefined"], value: null };
   if (typeof value === "number") return { type: ["ext", "number"], value: numberText(value) };
+  const known = typeof value === "object" && value !== null ? encoder.done.get(value) : undefined;
+  if (known !== undefined) return known;
   for (const [name, codec] of encoder.codecs) {
     if (member(value, name, encoder.domains)) return { type: ["ext", "domain"], value: { domain: name, data: codec.encode(value) } };
   }
@@ -210,6 +215,9 @@ function putTerm(frame: TermFrame, item: Json): void {
  *   (EXT.SPECIFIC, D109). The order of the names decides between unrelated domains.
  * - A list or a plain record with such a value becomes the construct `list` or `record`.
  *
+ * A container at two places of the value gives one document at both places (D207). Thus a value that shares its parts
+ * gives a document that shares its parts, and the work grows with the count of distinct containers.
+ *
  * @param machine - The machine, or only its domains.
  * @param value - The host value.
  * @returns The document. `decodeValue` gives the value again (EXT.ROUNDTRIP).
@@ -217,7 +225,7 @@ function putTerm(frame: TermFrame, item: Json): void {
  */
 export function encodeValue(machine: Pick<Machine, "domains">, value: unknown): Json {
   const domains = machine.domains;
-  return encodeTerm(value, { domains, codecs: codecOrder(domains), json: new WeakMap(), open: new Set() });
+  return encodeTerm(value, { domains, codecs: codecOrder(domains), json: new WeakMap(), open: new Set(), done: new Map() });
 }
 
 /**
@@ -278,6 +286,7 @@ function holdsJson(root: unknown): boolean {
 
 /** A construct `list` or `record` that `decodeValue` reads: its items, and the value that it makes. */
 interface Reading {
+  readonly doc: object;
   readonly source: object;
   /** The keys of a record. A list has `undefined`. */
   readonly keys: readonly string[] | undefined;
@@ -303,10 +312,10 @@ function keep(reading: Reading, value: unknown): void {
 function readingOf(doc: unknown): Reading | undefined {
   if (!isEnvelope(doc) || Object.keys(doc).length !== 2) return undefined;
   const source: unknown = doc.value;
-  if (doc.type === "list" && Array.isArray(source)) return { source, keys: undefined, size: source.length, at: 0, out: [] };
+  if (doc.type === "list" && Array.isArray(source)) return { doc, source, keys: undefined, size: source.length, at: 0, out: [] };
   if (doc.type !== "record" || !isRecord(source)) return undefined;
   const keys = Object.keys(source);
-  return { source, keys, size: keys.length, at: 0, out: {} };
+  return { doc, source, keys, size: keys.length, at: 0, out: {} };
 }
 
 /** This function reads a document that is not a construct `list` or `record`. */
@@ -341,7 +350,8 @@ export function decodeNumber(data: unknown): Result {
  * writes: JSON, `lit`, `list`, `record`, `ext.undefined`, `ext.number` and `ext.domain`. Each other document gives
  * `#VALUE!`. Thus the document of another program causes no evaluation: no call, no effect and no closure.
  *
- * The walk is a loop, and its work grows with the size of the document. Thus a document of any depth gives a value.
+ * The walk is a loop, and its work grows with the size of the document. Thus a document of any depth gives a value. An
+ * object that the document holds at many places decodes one time, and each place gets the same value (EXT.SHARED).
  *
  * @param machine - The machine, or only its domains.
  * @param doc - The document.
@@ -350,15 +360,19 @@ export function decodeNumber(data: unknown): Result {
 export function decodeValue(machine: Pick<Machine, "domains">, doc: unknown): Result {
   const stack: Reading[] = [];
   const open = new Set<object>();
+  const done = new Map<object, unknown>();
   const refuse = (result: Result): Result => placed(result, stack.map(readingKey));
   let next: unknown = doc;
   for (;;) {
-    const inner = readingOf(next);
+    const shared = typeof next === "object" && next !== null ? next : undefined;
+    const known = shared !== undefined && done.has(shared);
+    const inner = known ? undefined : readingOf(next);
     let top = stack.at(-1);
     if (inner === undefined) {
-      const leaf = readLeaf(next, machine.domains);
+      const leaf = known ? ok(done.get(shared)) : readLeaf(next, machine.domains);
       if (!leaf.ok) return refuse(leaf);
       if (top === undefined) return leaf;
+      if (shared !== undefined) done.set(shared, leaf.value);
       keep(top, leaf.value);
     } else {
       if (open.has(inner.source)) return refuse(fail("#VALUE!", "The document has a cycle."));
@@ -369,6 +383,7 @@ export function decodeValue(machine: Pick<Machine, "domains">, doc: unknown): Re
     // The walk leaves each construct that has each of its items.
     while (top.at === top.size) {
       open.delete(top.source);
+      done.set(top.doc, top.out);
       stack.pop();
       const outer = stack.at(-1);
       if (outer === undefined) return ok(top.out);

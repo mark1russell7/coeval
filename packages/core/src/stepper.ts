@@ -1,6 +1,6 @@
 import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, firstRepeat, isEnvelope, isKey, isRecord, typeName } from "./doc.ts";
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
-import { type EvalError, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
+import { type EvalError, type Result, Failure, effectFailed, fail, ok, placed, thrown } from "./errors.ts";
 import { type Effect, type EvalInput, type Machine, type Part, type Perform, RUNNING, counting, intersectCaps, makeContext, narrow, overWork, permits, placeText } from "./evaluate.ts";
 import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
 import type { World } from "./ladder.ts";
@@ -977,8 +977,7 @@ function answer(perform: Perform | undefined, effect: Effect, place: readonly Ke
     given = perform(effect);
     if (!isThenable(given)) return ok(given);
   } catch (error) {
-    if (error instanceof Failure) return placed({ ok: false, error: error.error }, place);
-    return fail("#CALC!", `The host failed the effect ${effect.kind}: ${describe(error)}`, { place, cause: error });
+    return effectFailed(effect.kind, place, error);
   }
   unread(given);
   return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });

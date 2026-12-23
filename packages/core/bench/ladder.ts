@@ -15,6 +15,10 @@
  * each part a copy of its names, thus a time and a memory of the square of the size. A step of the type check costs
  * more than a level of the chain, thus these walks take a quarter of the levels, as the walks of `check` do (D209).
  *
+ * Two more walks read values that share their parts (K259, D207). Each level of such a value holds the level below it
+ * in two fields. `docEquals` compares two such values that are not one object, and `encodeValue` writes such a value
+ * with `NaN` at its leaf. Before K259, `encodeValue` read each way to the leaf, thus a time of 2^n for n levels.
+ *
  * Four walks read a wide document of n parts at one level (K267, D278): `prepare` of a function with n parameters, of an
  * operator with n terms and of a `let` with n bindings, and `check` of a panel with n children. A parameter costs less than
  * a term or a binding, thus the function has 8 n parameters. With n parameters, the constant part of `prepare` had the
@@ -66,6 +70,10 @@
  * has no read. With `LADDER_INJECT=s`, each call walks more levels, so the levels of one call grow as `n^s`. The count of
  * calls does not change, so the fault of a flip keeps the setting of the plain gate.
  *
+ * The mode `merge` also prints the margin of each walk to the nearest edge of its verdict, in spreads of its runs (D343).
+ * With `LADDER_BLOCK=1`, a walk that passes with a margin under 1 spread gives the exit code 4. Thus a gate that passes
+ * or blocks by chance shows before it blocks. One counted run has no spread, so it has no such read.
+ *
  * With `LADDER_TRACE=1`, the script records each collection of V8 that starts in a timed pass (K302). The observer of
  * Node gives the collections after the rounds, and the start of each collection puts it in one pass. The run file then
  * has the time, the collections and their milliseconds of each pass, and the summary has one more table. It shows the
@@ -83,6 +91,7 @@ import { cpus } from "node:os";
 import { constants as perfConstants, PerformanceObserver, type PerformanceEntry } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { getHeapSpaceStatistics } from "node:v8";
+import { type Margin, LEAST_SPREADS, isThin, marginOf, marginText } from "./margin.ts";
 import { allocated, exposedGc } from "./memory.ts";
 
 type Kernel = typeof import("../src/index.ts");
@@ -309,6 +318,13 @@ function binders(levels: number): unknown {
         : { type: "let", value: { bind: { x: level, [`v${level}`]: outer }, body } };
   }
   return body;
+}
+
+/** This function gives a value of `levels` records. Each record holds the record below it in the fields `a` and `b` (K259). */
+function sharedValue(levels: number, leaf: unknown): unknown {
+  let value = leaf;
+  for (let index = 0; index < levels; index += 1) value = { a: value, b: value };
+  return value;
 }
 
 /** This function gives the names `p0`, `p1` and so on, for a wide document (K267). */
@@ -589,6 +605,13 @@ async function measure(): Promise<void> {
     // more than a level of the chain, thus a rung of n levels has n / 4 steps or binders (D209).
     { name: "typeCheck of steps", make: (n) => sequence(quarter(n)), call: (doc) => kernel.typeCheck(kernel.STD_MACHINE, doc).places.length },
     { name: "typeCheck of binders", make: (n) => binders(quarter(n)), call: (doc) => kernel.typeCheck(formulas, doc, { declaredType: "lit" }).places.length },
+    // Values that share their parts (K259, D207). The two values of docEquals are equal, thus the walk reads each pair.
+    {
+      name: "docEquals shared",
+      make: (n) => [sharedValue(n, 1), sharedValue(n, 1)],
+      call: (doc) => (kernel.docEquals((doc as readonly unknown[])[0], (doc as readonly unknown[])[1]) ? 1 : 0),
+    },
+    { name: "encodeValue shared", make: (n) => sharedValue(n, Number.NaN), call: (doc) => (kernel.encodeValue({}, doc) === undefined ? 0 : 1) },
   ];
   const docs = walks.map((walk) => steps.map((step) => walk.make(step * base)));
   const results: WalkRun[] = [];
@@ -732,6 +755,11 @@ function counts(run: LadderRun): boolean {
   return run.walks.every((walk) => quantile(walk.aa, 0.05) <= 1 && quantile(walk.aa, 0.95) >= 1);
 }
 
+/** This function gives the record of a margin for the line `MEASURE`. JSON has no NaN and no infinity, thus they give no number. */
+function marginRecord(margin: Margin): Record<string, unknown> {
+  return { edge: margin.edge, distance: fixed(margin.distance), ...(Number.isFinite(margin.spreads) ? { spread: fixed(margin.spread, 4), spreads: fixed(margin.spreads, 1) } : {}) };
+}
+
 /** This function gives the name of a run: its CI run id and attempt, and its place in the matrix. */
 function runName(run: LadderRun): string {
   return run.ci === undefined ? run.run : `${run.ci} (${run.run})`;
@@ -761,12 +789,17 @@ function merge(files: readonly string[]): void {
     "The interval of the runs is the mean of the medians of the counted runs, plus or minus t times the standard error (90 %).",
     `The claim is linear when the pooled interval meets the band ${(1 - BAND).toFixed(3)} to ${(1 + BAND).toFixed(3)} (D205), and its upper end is less than ${UPPER}.`,
     "",
-    "| Walk | Slope of each counted run | Pooled slope | Pooled 90 % interval | Interval of the runs | Pooled A/A (90 %) | Verdict |",
-    "| --- | --- | ---: | ---: | ---: | ---: | --- |",
+    "| Walk | Slope of each counted run | Pooled slope | Pooled 90 % interval | Interval of the runs | Pooled A/A (90 %) | Margin to the nearest edge | Verdict |",
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
   );
   const measures: Record<string, unknown>[] = [];
   const blocks: string[] = runs.length === 0 ? ["No run counts."] : [];
   const sights: string[] = [];
+  const thin: string[] = [];
+  const readMargin = (what: string, passes: boolean, margin: Margin): string => {
+    if (passes && isThin(margin)) thin.push(`${what} is ${marginText(margin)}.`);
+    return marginText(margin);
+  };
   // The walks of the counted runs for each name. The memory slopes come from the same counted runs (D105).
   const groups = names
     .map((name) => ({
@@ -784,10 +817,12 @@ function merge(files: readonly string[]): void {
     const medians = of.map((walk) => median(walk.slopes));
     const { mean, half } = runsInterval(medians);
     if (pooled.verdict !== "linear") blocks.push(`${name} is ${pooled.verdict}: ${pooled.low.toFixed(3)} to ${pooled.high.toFixed(3)}.`);
+    const margin = marginOf(pooled, of.map((walk) => walk.slopes), { bandTop: 1 + BAND, bandBottom: 1 - BAND, upper: UPPER });
+    const marginCell = readMargin(`The time of ${name}`, pooled.verdict === "linear", margin);
     sights.push(`${name} ${seenTime(pooled.low, pooled.high).toFixed(2)} on time`);
-    measures.push({ walk: name, seen: seenTime(pooled.low, pooled.high), ...pooled, runs: medians.map((value) => fixed(value)), mean: fixed(mean), half: fixed(half) });
+    measures.push({ walk: name, seen: seenTime(pooled.low, pooled.high), margin: marginRecord(margin), ...pooled, runs: medians.map((value) => fixed(value)), mean: fixed(mean), half: fixed(half) });
     lines.push(
-      `| \`${name}\` | ${medians.map((value) => value.toFixed(3)).join(", ")} | ${pooled.slope.toFixed(3)} | ${pooled.low.toFixed(3)} to ${pooled.high.toFixed(3)} | ${mean.toFixed(3)} ± ${half.toFixed(3)} | ${pooled.aa.toFixed(3)} (${pooled.aaP05.toFixed(3)} to ${pooled.aaP95.toFixed(3)}) | ${pooled.verdict} |`,
+      `| \`${name}\` | ${medians.map((value) => value.toFixed(3)).join(", ")} | ${pooled.slope.toFixed(3)} | ${pooled.low.toFixed(3)} to ${pooled.high.toFixed(3)} | ${mean.toFixed(3)} ± ${half.toFixed(3)} | ${pooled.aa.toFixed(3)} (${pooled.aaP05.toFixed(3)} to ${pooled.aaP95.toFixed(3)}) | ${marginCell} | ${pooled.verdict} |`,
     );
   }
   lines.push(
@@ -795,8 +830,8 @@ function merge(files: readonly string[]): void {
     "The memory slopes are the slopes of log bytes against log n. They come from the same counted runs, and they pool in the same way.",
     `The memory verdict is an upper bound only. The claim holds when the upper end of the pooled interval is at most ${UPPER}. A slope under 1 also passes.`,
     "",
-    "| Walk | Bytes at each rung (median of the runs) | Memory slope of each counted run | Pooled slope | Pooled 90 % interval | Interval of the runs | Pooled A/A (90 %) | Verdict |",
-    "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
+    "| Walk | Bytes at each rung (median of the runs) | Memory slope of each counted run | Pooled slope | Pooled 90 % interval | Interval of the runs | Pooled A/A (90 %) | Margin to the bound | Verdict |",
+    "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
   );
   groups.forEach(({ name, of }, index) => {
     const pooled = memorySummary({ byteSlopes: of.flatMap((walk) => walk.byteSlopes), byteAa: of.flatMap((walk) => walk.byteAa) });
@@ -804,22 +839,29 @@ function merge(files: readonly string[]): void {
     const { mean, half } = runsInterval(medians);
     const rungs = (all[0]?.levels ?? []).map((_, d) => median(of.map((walk) => walk.bytes[d] as number)));
     if (pooled.verdict !== "at most linear") blocks.push(`The memory of ${name} is ${pooled.verdict}: the upper end is ${pooled.high.toFixed(3)}.`);
+    const margin = marginOf(pooled, of.map((walk) => walk.byteSlopes), { upper: UPPER });
+    const marginCell = readMargin(`The memory of ${name}`, pooled.verdict === "at most linear", margin);
     sights.push(`${name} ${seenMemory(pooled.low, pooled.high).toFixed(2)} on memory`);
     const record = measures[index] as Record<string, unknown>;
-    record["memory"] = { seen: seenMemory(pooled.low, pooled.high), ...pooled, runs: medians.map((value) => fixed(value)), mean: fixed(mean), half: fixed(half), bytes: rungs.map((value) => Math.round(value)) };
+    record["memory"] = { seen: seenMemory(pooled.low, pooled.high), margin: marginRecord(margin), ...pooled, runs: medians.map((value) => fixed(value)), mean: fixed(mean), half: fixed(half), bytes: rungs.map((value) => Math.round(value)) };
     lines.push(
-      `| \`${name}\` | ${rungs.map((value) => Math.round(value)).join(", ")} | ${medians.map((value) => value.toFixed(3)).join(", ")} | ${pooled.slope.toFixed(3)} | ${pooled.low.toFixed(3)} to ${pooled.high.toFixed(3)} | ${mean.toFixed(3)} ± ${half.toFixed(3)} | ${pooled.aa.toFixed(3)} (${pooled.aaP05.toFixed(3)} to ${pooled.aaP95.toFixed(3)}) | ${pooled.verdict} |`,
+      `| \`${name}\` | ${rungs.map((value) => Math.round(value)).join(", ")} | ${medians.map((value) => value.toFixed(3)).join(", ")} | ${pooled.slope.toFixed(3)} | ${pooled.low.toFixed(3)} to ${pooled.high.toFixed(3)} | ${mean.toFixed(3)} ± ${half.toFixed(3)} | ${pooled.aa.toFixed(3)} (${pooled.aaP05.toFixed(3)} to ${pooled.aaP95.toFixed(3)}) | ${marginCell} | ${pooled.verdict} |`,
     );
   });
   const gateLine = `Gate (report only, D164): ${blocks.length === 0 ? "pass." : `block. ${blocks.join(" ")}`}`;
   lines.push("", gateLine, `Smallest slope that gives a block: ${sights.join(", ")}. Under that size: no read.`);
+  lines.push(
+    thin.length === 0
+      ? `Margins (D343): each walk that passes is at least ${LEAST_SPREADS} spread of its runs from the nearest edge, or it has no spread to read.`
+      : `Margins (D343): too thin, the next runs can block by chance. ${thin.join(" ")}`,
+  );
   writeSummary(lines);
   // A block of the report-only gate gives a warning on the pull request, thus a green check does not hide it (K225, D182).
   // Only the real pool sets LADDER_ANNOTATE, because the flip rows block on purpose.
   if (blocks.length > 0 && process.env["LADDER_ANNOTATE"] === "1") {
     process.stdout.write(`::warning title=Ladder gate (report only)::${gateLine.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}\n`);
   }
-  if (blocks.length > 0 && process.env["LADDER_BLOCK"] === "1") process.exitCode = 3;
+  if (process.env["LADDER_BLOCK"] === "1") process.exitCode = blocks.length > 0 ? 3 : thin.length > 0 ? 4 : 0;
   const excluded = all.filter((run) => !counts(run)).map(runName);
   process.stdout.write(`MEASURE ${JSON.stringify({ id: "STATIC.LINEAR", counted: runs.map(runName), excluded, walks: measures })}\n`);
 }

@@ -217,7 +217,7 @@ describe("a part that query/1 does not have", () => {
     ["{ $skip: 5 }", "$skip", "$skip"],
     ["{ $limit: 5 }, { $match: { part: 1 } }", "$match after $limit", "$match"],
     ['{ $group: { _id: "$part" } }, { $group: { _id: null } }', "$group after $group", "$group"],
-    ['{ $unwind: "$part" }', "$unwind with no $lookup before it", "$unwind"],
+    ['{ $unwind: { path: "$part", includeArrayIndex: "i" } }', "includeArrayIndex of $unwind", "includeArrayIndex"],
     [JOIN, "$lookup with no $unwind after it", "$lookup"],
     ["{ $match: { part: /b/ } }", "a regular expression", "/"],
     ['{ $match: { part: { $regex: "b" } } }', "$regex", "$regex"],

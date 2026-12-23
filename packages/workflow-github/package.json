@@ -56,6 +56,7 @@
   },
   "description": "The GitHub Actions add-on of the workflow language: it reads and writes the YAML of GitHub, and each GitHub expression becomes a document.",
   "dependencies": {
+    "@mark1russell7/algebra": "^0.9.18",
     "@mark1russell7/coeval": "workspace:*",
     "@mark1russell7/workflow": "workspace:*",
     "@mark1russell7/workflow-runner": "workspace:*",

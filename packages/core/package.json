@@ -48,7 +48,7 @@
     "@mark1russell7/board": "^0.2.0",
     "@mark1russell7/cue": "^2.1.1",
     "@mark1russell7/quantity": "^0.5.4",
-    "@mark1russell7/rigor-bench": "^0.3.8",
+    "@mark1russell7/rigor-bench": "^0.3.34",
     "@mark1russell7/rigor-testkit": "^0.2.14",
     "@mark1russell7/sqlite": "^0.3.12",
     "@opentelemetry/sdk-logs": "^3.1.2",

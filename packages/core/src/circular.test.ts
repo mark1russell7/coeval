@@ -185,6 +185,91 @@ describe("circular attributes (L2f, D113)", () => {
     );
   });
 
+  it("[TREE.CIRCULAR-LIMIT] the largest limit of the members holds, thus two orders of the fields give the same value", () => {
+    // The two attributes count to 4 together, and one of them has a limit of 2 rounds.
+    const step = (name: string): Json => iff(greater(4, self(name)), add(self(name), num(1)), num(4));
+    const kind = treeKind({ attributes: { a: { circular: { start: 0, limit: 2 } }, b: { circular: { start: 0, limit: 50 } } } });
+    const world = withKinds({ pair: kind, low: treeKind({ attributes: { a: { circular: { start: 0, limit: 2 } }, b: { circular: { start: 0, limit: 1 } } } }) });
+    const first = agreed(world, node("pair", { a: step("b"), b: step("a") }));
+    const second = agreed(world, node("pair", { b: step("a"), a: step("b") }));
+    expect(first).toEqual({ ok: true, value: { a: 4, b: 4 } });
+    expect(second).toEqual({ ok: true, value: { a: 4, b: 4 } });
+    // The error names the leader and the limit of the fixed point.
+    const over = agreed(world, node("low", { b: step("a"), a: step("b") }));
+    expect(over).toMatchObject({ ok: false, error: { code: "#CYCLE!", reason: expect.stringMatching(/attribute b of low at \[\] does not .* limit of 2 rounds/) } });
+  });
+
+  describe("an evaluation that a host operation starts", () => {
+    /** The part `n` of `count` goes from 0 to 3 in its own fixed point of 4 rounds. */
+    const inside = node("count", { n: iff(greater(3, self("n")), add(self("n"), num(1)), num(3)) });
+    const nestedMachine = (evaluate: (machine: Machine, doc: Json, context: Parameters<typeof reference>[2]) => Result, code?: Evaluator): Machine => {
+      const made: Machine = withKinds(
+        {
+          count: treeKind({ attributes: { n: { circular: { start: 0 } } } }),
+          graph: treeKind(),
+          outside: treeKind({ attributes: { a: { circular: { start: 0 } }, sum: { circular: { start: 0 } } } }),
+          count3: { verbs: { eval: "host.count" }, pure: true },
+          carry: { verbs: { eval: "host.carry" }, parts: { shape: "list" }, pure: true },
+          peek: { verbs: { eval: "host.peek" }, pure: true, reads: ["self"] },
+        },
+        {
+          // The host operation gives the number of a nested evaluation with its own fixed point.
+          "host.count": () => {
+            const result = evaluate(made, inside, makeContext({}, []));
+            return result.ok ? ok((result.value as { readonly n: number }).n) : result;
+          },
+          // This host operation puts the value of its part in a node of a new tree.
+          "host.carry": ({ parts }) => {
+            const item = (parts[0] as (typeof parts)[number]).evaluate();
+            if (!item.ok) return item;
+            const result = evaluate(made, node("graph", { n: path("names", "item") }), makeContext({ item: item.value }, []));
+            return result.ok ? ok((result.value as { readonly n: number }).n) : result;
+          },
+          // This host operation gives the nested evaluation the node around it.
+          "host.peek": ({ context }) => evaluate(made, self("a"), { ...makeContext({}, []), self: context.self }),
+          ...(code === undefined ? {} : { "tree.node": code }),
+        },
+      );
+      return made;
+    };
+    const plan = (machine: Machine, doc: Json, context: Parameters<typeof reference>[2]): Result => prepare(machine, doc).evaluate(context as never);
+
+    it("[TREE.CIRCULAR-NESTED] it has its own fixed point, in the plan and in the reference", () => {
+      const doc = node("outside", { a: add(node("count3"), iff(greater(5, self("a")), num(0), num(1))) });
+      for (const evaluate of [plan, reference]) {
+        expect(evaluate(nestedMachine(evaluate), doc, makeContext({}, STD_CAPS))).toEqual({ ok: true, value: { a: 3 } });
+      }
+    });
+
+    it("[TREE.CIRCULAR-NESTED] a demand from it in the open tree joins the fixed point of that tree", () => {
+      const doc = node("outside", { a: iff(greater(3, node("peek")), add(self("a"), num(1)), num(3)), sum: add(self("a"), node("peek")) });
+      for (const evaluate of [plan, reference]) {
+        expect(evaluate(nestedMachine(evaluate), doc, makeContext({}, STD_CAPS))).toEqual({ ok: true, value: { a: 3, sum: 6 } });
+      }
+    });
+
+    it("[TREE.CIRCULAR-NESTED] in the fixed point of another evaluation, a new tree does not use the cells of the host", () => {
+      const calls: string[] = [];
+      const kept = new Map<readonly Key[], Map<string, AttributeAnswer>>();
+      const cell: AttributeCell = (place, key, compute) => {
+        const byName = kept.get(place) ?? new Map<string, AttributeAnswer>();
+        kept.set(place, byName);
+        const known = byName.get(key);
+        if (known !== undefined) return known;
+        const answer = compute();
+        calls.push(key);
+        byName.set(key, answer);
+        return answer;
+      };
+      const world = nestedMachine(plan, treeNodeEvaluator({ cell }));
+      // Each round carries another approximation of `a` through a new tree. A kept cell gives the first one again.
+      const carried: Json = { type: "carry", value: [self("a")] };
+      const doc = node("outside", { a: iff(greater(3, carried), add(self("a"), num(1)), num(3)) });
+      expect(plan(world, doc, makeContext({}, STD_CAPS))).toEqual({ ok: true, value: { a: 3 } });
+      expect(calls).toEqual(["a"]);
+    });
+  });
+
   it("[TREE.CIRCULAR-CHECK] check accepts a cycle of circular attributes, keeps the other cycles, and finds a bad declaration", () => {
     const both = node("both", { a: self("b"), b: self("a") });
     expect(agreed(machine, both)).toEqual(ok({ a: 0, b: 0 }));

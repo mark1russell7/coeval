@@ -23,11 +23,12 @@
  * The variable `BENCH_ACCEPTED` names another folder of records, for a test.
  *
  * The script also prints the gate of the claim "not slower by more than the margin" (K225, D163). This gate is report only.
+ * The variable `GATE_RECORD_DIR` names the folder of its gate record. Without it, the script writes no record.
  */
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { familyRead, gateLine, gateOf, holdGate, holdPasses, jobModels, notSlowerVerdict, pooledVerdict, readHoldAcceptances, timeVerdict, writeGateLine, type HoldAcceptanceRead, type HoldGate, type NotSlowerVerdict, type PairedTime, type PooledVerdict, type TimeOutcome, type TimeVerdict, type VerdictOptions } from "@mark1russell7/rigor-bench";
+import { familyRead, gateLine, gateOf, gateRecord, gateRunPlace, holdGate, holdPasses, jobModels, notSlowerVerdict, pooledVerdict, readHoldAcceptances, timeVerdict, writeGateLine, writeGateRecord, type GateRecordCase, type HoldAcceptanceRead, type HoldGate, type NotSlowerVerdict, type PairedTime, type PooledVerdict, type TimeOutcome, type TimeVerdict, type VerdictOptions } from "@mark1russell7/rigor-bench";
 import { FAMILIES, limitsOf, limitsRecord, percentOf, type Family } from "./limits.ts";
 
 /** The measurement of one case in one run. The change and the noise are percents. */
@@ -395,6 +396,17 @@ export function gateLines(gate: NotSlowerVerdict): string[] {
   ];
 }
 
+/**
+ * This function gives the cases of the gate record. The value of a case is the ratio `head / base` of its slowest job.
+ * The limit is the margin of the case as a ratio. A case with no job that reached a look has no value.
+ */
+export function gateCases(gate: NotSlowerVerdict): GateRecordCase[] {
+  return gate.cases.map((item) => {
+    const centres = item.jobs.flatMap((job) => (job.centre === undefined ? [] : [job.centre]));
+    return { case: item.case, outcome: item.outcome, ...(centres.length === 0 ? {} : { value: Math.exp(Math.max(...centres)) }), limit: Math.exp(item.margin), unit: "ratio" };
+  });
+}
+
 function main(): void {
   const files = process.argv.slice(2);
   const runs = [read(files[0]), read(files[1])];
@@ -450,6 +462,7 @@ function main(): void {
   lines.push("", armLine(runs), hold, ...(acceptance?.lines ?? []), ...(mixed === "" ? [] : [mixed]));
   const { state, reason } = speedState({ cases: names.length, slower, undecided: counts.get("cannot decide") ?? 0, noRead: noReadNames.length }, hold, faults, different, equalArms(runs), acceptance, mixed);
   const check = gateCheck(gate, runs);
+  writeGateRecord(gateRecord({ gate: "speed", title: GATE_TITLE, enforced: false, at: new Date(), ...gateRunPlace(process.env), cases: gateCases(gate) }));
   const output = process.env["GITHUB_OUTPUT"];
   if (output !== undefined && output !== "") appendFileSync(output, `state=${state}\nreason=${reason}\ngate=${check.text}\ngate_annotation=${check.annotation}\ngate_outcome=${gate.outcome}\n`);
   const text = lines.join("\n");

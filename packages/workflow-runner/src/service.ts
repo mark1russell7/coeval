@@ -1,6 +1,9 @@
 import { Channel } from "@mark1russell7/service/channel";
 import type { RunResult, StartRequest, WorkflowRunner } from "./engine.ts";
 
+export { type MissedRule, SCHEDULE_LOOKBACK, type ScheduledWorkflow, type Scheduler, type SchedulerOptions, type TickReport, scheduleEvent, scheduler } from "./schedule.ts";
+export { SCHEDULE_ATTRIBUTES, SCHEDULE_FAILURE_EVENT, SCHEDULE_METRICS, SCHEDULE_SPAN, type ScheduleOutcome } from "./schedule-telemetry.ts";
+
 /** The answer of a queue to an offer. */
 export type OfferAnswer = { readonly accepted: true; readonly run: string } | { readonly accepted: false; readonly run: string; readonly why: "duplicate" | "full" | "closed" };
 

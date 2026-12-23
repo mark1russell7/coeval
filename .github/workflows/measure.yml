@@ -57,6 +57,7 @@ jobs:
         packages/core/bench/paths.ts
         packages/core/bench/settings.ts
         packages/core/bench/checkpoints.ts
+        packages/core/bench/incremental.ts
         packages/core/bench/limit-gate.ts
         packages/core/bench/positions.ts
         packages/core/bench/regions.ts
@@ -76,6 +77,7 @@ jobs:
         !packages/core/src/reactions*.ts
         !packages/core/src/reactive*.ts
         packages/core/bench/ladder.ts
+        packages/core/bench/margin.ts
         packages/core/bench/memory.ts
         pnpm-lock.yaml
         packages/core/package.json
@@ -84,6 +86,7 @@ jobs:
         .github/workflows/measure.yml
       PLAIN_PATHS: |
         packages/core/bench/ladder.ts
+        packages/core/bench/margin.ts
         packages/core/bench/memory.ts
         .github/workflows/ladder-plain.yml
         .github/workflows/measure.yml

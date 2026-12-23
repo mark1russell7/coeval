@@ -7,6 +7,7 @@ import {
   type Kind,
   type TreeContract,
   GENERATION_LIMIT,
+  MAX_KEY_LENGTH,
   atArgsOf,
   atRuleOf,
   circularOf,
@@ -18,7 +19,7 @@ import {
 import { type PartSlot, type Split, partsOf, pathMatches } from "./parts.ts";
 import { type Cap, type Context, type HostThing, type Resolution, type ResolveOptions, type Thing, ROOTS, THING, isHostThing, resolve, valueOfThing, worldThing } from "./deref.ts";
 import { type AttributeRung, AT_READERS, STD_EVALUATORS } from "./stdlib.ts";
-import { type EvalError, type Failed, type Result, Failure, describe, fail, ok, placed, thrown } from "./errors.ts";
+import { type EvalError, type Failed, type Result, Failure, describe, effectFailed, fail, ok, placed, thrown } from "./errors.ts";
 import {
   type AllOptions,
   type Clause,
@@ -126,6 +127,8 @@ interface Meter {
   work: number;
   /** `true` after the end of the evaluation. Then each entry from the host starts a new count (WORK.AFTER). */
   ended: boolean;
+  /** The fixed point of the trees of the evaluation (TREE.CIRCULAR-NESTED). */
+  readonly flow: RefFlow;
 }
 
 /** The state of one evaluation of the reference. */
@@ -428,11 +431,11 @@ function* causeAndWait(env: Env, ctx: Context, kind: Cap, payload: unknown, plac
     given = perform(effect);
     if (!isThenable(given)) return (effect.outcome = ok(given));
   } catch (error) {
-    return (effect.outcome = hostError(effect, place, error));
+    return (effect.outcome = effectFailed(effect.kind, place, error));
   }
   const outcome = (yield Promise.resolve(given).then(
     (value: unknown) => ok(value),
-    (error: unknown) => hostError(effect, place, error),
+    (error: unknown) => effectFailed(effect.kind, place, error),
   )) as Result;
   return (effect.outcome = outcome);
 }
@@ -462,15 +465,9 @@ function recordEffect(env: Env, ctx: Context, kind: Cap, payload: unknown, place
   return effect;
 }
 
-/** This function gives the outcome of an effect that the host failed. A `Failure` gives its own error value (RUN.CAUSE). */
-function hostError(effect: Effect, place: readonly Key[], error: unknown): Result {
-  if (error instanceof Failure) return placed({ ok: false, error: error.error }, place);
-  return fail("#CALC!", `The host failed the effect ${effect.kind}: ${describe(error)}`, { place, cause: error });
-}
-
 /**
- * This function gives the answer of the mock to an effect. A throw gives `#CALC!` with the cause, and a `Failure`
- * gives its own error value. A promise gives `#CALC!`, because an evaluation does not wait.
+ * This function gives the answer of the mock to an effect. A throw gives `#CALC!` with the cause, a `Failure` gives
+ * its own error value, and a stack overflow gives `#DEPTH!`. A promise gives `#CALC!`, because an evaluation does not wait.
  */
 function answer(perform: Perform | undefined, effect: Effect, place: readonly Key[]): Result {
   if (perform === undefined) return ok(effect.payload);
@@ -479,7 +476,7 @@ function answer(perform: Perform | undefined, effect: Effect, place: readonly Ke
     given = perform(effect);
     if (!isThenable(given)) return ok(given);
   } catch (error) {
-    return hostError(effect, place, error);
+    return effectFailed(effect.kind, place, error);
   }
   unread(given);
   return fail("#CALC!", `The mock gave a promise for the effect ${effect.kind}, and an evaluation does not wait.`, { place });
@@ -866,7 +863,7 @@ function envOf(machine: Machine, options: ReferenceOptions, running: boolean, ro
     scope: { prefix: "", counts: new Map(), alls: 0 },
     held: 0,
     applying: 0,
-    meter: meter ?? { work: 0, ended: false },
+    meter: meter ?? { work: 0, ended: false, flow: { point: undefined } },
     nested: meter !== undefined,
     reading: outer ?? (options.reads === undefined ? undefined : { list: options.reads, root }),
   };
@@ -953,6 +950,8 @@ const activeEnvs: Env[] = [];
 /** One tree of the reference in one evaluation. */
 interface RefTree {
   open: boolean;
+  /** The evaluation of the tree. A node from a nested evaluation in an open tree belongs to the evaluation of the tree. */
+  readonly flow: RefFlow;
 }
 
 /** A node of the reference. Its host thing is the key of the table `refNodes`. */
@@ -982,8 +981,18 @@ interface RefNode {
 
 const refNodes = /* @__PURE__ */ new WeakMap<object, RefNode>();
 
+/** TREE.CIRCULAR-NESTED: one evaluation, with its open fixed point. An evaluation in a host operation has its own. */
+interface RefFlow {
+  point: RefPoint | undefined;
+}
+
 /** The attributes in evaluation in the reference, in the order of their demands (TREE.CYCLE). */
-const inEvaluation: { readonly node: RefNode; readonly name: string; readonly circular: boolean; tentative: boolean }[] = [];
+const inEvaluation: { readonly flow: RefFlow; readonly node: RefNode; readonly name: string; readonly circular: boolean; tentative: boolean }[] = [];
+
+/** TREE.CIRCULAR-NESTED: the open demands of one evaluation, from an index up. */
+function chainFrom(flow: RefFlow, from: number): (typeof inEvaluation)[number][] {
+  return inEvaluation.slice(from).filter((entry) => entry.flow === flow);
+}
 
 function nameOfAttribute(node: RefNode, name: string): string {
   return `${name} of ${node.kind} at [${node.place.join(", ")}]`;
@@ -1084,16 +1093,14 @@ function collectIn(node: RefNode, name: string, declared: unknown): Result {
   return visit(node) ?? acc;
 }
 
-/** TREE.HIGHER-DEPTH: the depth of each root of a generated document in the reference. */
-const refGenerations = /* @__PURE__ */ new WeakMap<RefNode, number>();
-
-/** TREE.HIGHER-DEPTH: the depth of the nearest root of a generated document at or above a node of the reference, or 0. */
+/**
+ * TREE.HIGHER-DEPTH: the count of the generated documents from the root of the tree to a node. The root of a generated
+ * document is a node that another evaluation than the one of its parent made.
+ */
 function generationIn(node: RefNode): number {
-  for (let at: RefNode | undefined = node; at !== undefined; at = at.up) {
-    const depth = refGenerations.get(at);
-    if (depth !== undefined) return depth;
-  }
-  return 0;
+  let depth = 0;
+  for (let at = node; at.up !== undefined; at = at.up) if (at.up.env !== at.env) depth += 1;
+  return depth;
 }
 
 /**
@@ -1104,15 +1111,12 @@ function higherOf(node: RefNode, name: string, term: Json): Result {
   const value = equationOf(node, term, {});
   if (!value.ok) return value;
   const text = nameOfAttribute(node, name);
-  if (documentKey(value.value) === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data.`);
+  if (documentKey(value.value) === undefined) return fail("#VALUE!", `The equation of the higher-order attribute ${text} gives a value that is not JSON data, or a value with a key of more than ${MAX_KEY_LENGTH} characters.`);
   const depth = generationIn(node) + 1;
   if (depth > GENERATION_LIMIT) return fail("#DEPTH!", `The higher-order attribute ${text} is under more than ${GENERATION_LIMIT} generated documents.`);
   const root = equationOf(node, value.value as Json, {});
   if (!root.ok) return root;
-  const made = refNodeOf(root.value);
-  if (made === undefined) return fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`);
-  refGenerations.set(made, depth);
-  return root;
+  return refNodeOf(root.value) === undefined ? fail("#VALUE!", `The document of the higher-order attribute ${text} gives no node of the tree.`) : root;
 }
 
 /** TREE.FORWARD: the last rung. The attribute `forwards` gives a node, and that node answers through its own ladder. */
@@ -1125,11 +1129,7 @@ function forwardOf(node: RefNode, name: string): Result | undefined {
   if (value === undefined || !value.ok) return value;
   const to = refNodeOf(value.value);
   if (to === undefined) return fail("#VALUE!", `The attribute ${target} that ${text} forwards to gives no node of a tree.`);
-  if (!refGenerations.has(to)) {
-    const depth = generationIn(node) + 1;
-    if (depth > GENERATION_LIMIT) return fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`);
-    refGenerations.set(to, depth);
-  }
+  if (generationIn(to) > GENERATION_LIMIT) return fail("#DEPTH!", `The attribute ${text} forwards through more than ${GENERATION_LIMIT} generated documents.`);
   return attributeOf(to, name);
 }
 
@@ -1195,6 +1195,9 @@ interface RefApproximation {
  * each circular attribute that a demand reaches during its rounds joins it.
  */
 interface RefPoint {
+  readonly flow: RefFlow;
+  /** TREE.CIRCULAR-LIMIT: the largest limit of the circular attributes that joined. */
+  limit: number;
   /** The index of the leader in `inEvaluation`. */
   readonly depth: number;
   round: number;
@@ -1202,9 +1205,6 @@ interface RefPoint {
   /** The values of the fixed point, by the node or by the list of the instances of a node (TREE.AT), and by the key. */
   readonly values: Map<object, Map<string, RefApproximation>>;
 }
-
-/** The open fixed point of the reference, or `undefined`. */
-let refPoint: RefPoint | undefined;
 
 /** TREE.CIRCULAR-CHECK: the declaration `circular` of an attribute of a node, or `undefined`. */
 function circularRuleOf(node: RefNode, name: string): CircularRule | undefined {
@@ -1222,7 +1222,7 @@ function sameApproximation(a: Result | undefined, b: Result | undefined): boolea
 
 /** TREE.CIRCULAR: the attributes above the leader read an approximation, thus their results are not final. */
 function readApproximation(point: RefPoint): void {
-  for (const entry of inEvaluation.slice(point.depth + 1)) entry.tentative = true;
+  for (const entry of inEvaluation.slice(point.depth + 1)) if (entry.flow === point.flow) entry.tentative = true;
 }
 
 function approximationsOf(point: RefPoint, owner: object): Map<string, RefApproximation> {
@@ -1250,8 +1250,9 @@ function tentativeIn(point: RefPoint, owner: object, key: string): RefApproximat
  * round of the limit gives `#CYCLE!` at the place of the node of the leader.
  */
 function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readonly ok: true }): Result | undefined {
-  const point: RefPoint = { depth: inEvaluation.length - 1, round: 0, changed: false, values: new Map() };
-  refPoint = point;
+  const { flow } = node.tree;
+  const point: RefPoint = { flow, limit: rule.limit, depth: inEvaluation.length - 1, round: 0, changed: false, values: new Map() };
+  flow.point = point;
   try {
     let before: Result | undefined = ok(rule.start);
     for (;;) {
@@ -1268,14 +1269,14 @@ function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readon
         }
         return result;
       }
-      if (point.round >= rule.limit) {
-        return fail("#CYCLE!", `The cycle of the circular attribute ${nameOfAttribute(node, name)} does not become stable within its limit of ${rule.limit} ${rule.limit === 1 ? "round" : "rounds"}.`, {
+      if (point.round >= point.limit) {
+        return fail("#CYCLE!", `The cycle of the circular attribute ${nameOfAttribute(node, name)} does not become stable within its limit of ${point.limit} ${point.limit === 1 ? "round" : "rounds"}.`, {
           place: node.place,
         });
       }
     }
   } finally {
-    refPoint = undefined;
+    flow.point = undefined;
   }
 }
 
@@ -1283,8 +1284,9 @@ function fixedPointOf(node: RefNode, name: string, rule: CircularRule & { readon
 function roundOf(point: RefPoint, node: RefNode, name: string, rule: CircularRule & { readonly ok: true }): Result | undefined {
   let value = point.values.get(node)?.get(name);
   if (value === undefined || value.round !== point.round) {
+    point.limit = Math.max(point.limit, rule.limit);
     node.pending.add(name);
-    inEvaluation.push({ node, name, circular: true, tentative: false });
+    inEvaluation.push({ flow: point.flow, node, name, circular: true, tentative: false });
     let result: Result | undefined;
     try {
       result = ladderOf(node, name);
@@ -1310,15 +1312,15 @@ function attributeOf(node: RefNode, name: string): Result | undefined {
   if (done !== undefined) return done;
   if (node.pending.has(name)) {
     const from = inEvaluation.findIndex((entry) => entry.node === node && entry.name === name);
-    const point = refPoint;
-    if (point !== undefined && from >= point.depth && inEvaluation.slice(from).every((entry) => entry.circular)) {
+    const { point } = node.tree.flow;
+    if (point !== undefined && from >= point.depth && chainFrom(point.flow, from).every((entry) => entry.circular)) {
       readApproximation(point);
       const kept = point.values.get(node)?.get(name);
       if (kept !== undefined) return kept.result;
       const rule = circularRuleOf(node, name);
       return ok(rule?.ok === true ? rule.start : null);
     }
-    const steps = from < 0 ? [nameOfAttribute(node, name)] : inEvaluation.slice(from).map((entry) => nameOfAttribute(entry.node, entry.name));
+    const steps = from < 0 ? [nameOfAttribute(node, name)] : chainFrom(node.tree.flow, from).map((entry) => nameOfAttribute(entry.node, entry.name));
     return fail("#CYCLE!", `The attributes form a cycle: ${[...steps, nameOfAttribute(node, name)].join(" -> ")}.`);
   }
   const rule = circularRuleOf(node, name);
@@ -1327,11 +1329,11 @@ function attributeOf(node: RefNode, name: string): Result | undefined {
     node.values.set(name, bad);
     return bad;
   }
-  const point = refPoint;
+  const { point } = node.tree.flow;
   if (point !== undefined && rule !== undefined) return roundOf(point, node, name, rule);
   const kept = point === undefined ? undefined : tentativeIn(point, node, name);
   if (kept !== undefined) return kept.result;
-  const entry = { node, name, circular: rule !== undefined, tentative: false };
+  const entry = { flow: node.tree.flow, node, name, circular: rule !== undefined, tentative: false };
   node.pending.add(name);
   inEvaluation.push(entry);
   let result: Result | undefined;
@@ -1377,17 +1379,17 @@ function instanceOf(node: RefNode, attr: string, args: unknown): Result | undefi
   if (found?.result !== undefined) return found.result;
   if (found !== undefined) {
     const from = inEvaluation.findIndex((entry) => entry.node === node && entry.name === name);
-    const steps = inEvaluation.slice(from).map((entry) => nameOfAttribute(entry.node, entry.name));
+    const steps = chainFrom(node.tree.flow, from).map((entry) => nameOfAttribute(entry.node, entry.name));
     return fail("#CYCLE!", `The attributes form a cycle: ${[...steps, nameOfAttribute(node, name)].join(" -> ")}.`);
   }
   // TREE.CIRCULAR-ONCE: the key of the instance in the values of an open fixed point.
   const key = `[${JSON.stringify(attr)},${given.key}]`;
-  const point = refPoint;
+  const { point } = node.tree.flow;
   const kept = point === undefined ? undefined : tentativeIn(point, list, key);
   if (kept !== undefined) return kept.result;
   const item: RefInstance = { attr, names: given.names, result: undefined };
   list.push(item);
-  const entry = { node, name, circular: false, tentative: false };
+  const entry = { flow: node.tree.flow, node, name, circular: false, tentative: false };
   inEvaluation.push(entry);
   let result: Result | undefined;
   try {
@@ -1482,7 +1484,7 @@ const treeDefinition: EvalFn = ({ parts, context, kind, place, machine, typePath
   const contract = found?.ok === true ? found.kind.tree : undefined;
   const of = contract === undefined || found?.ok !== true ? undefined : equationType(found.kind);
   const node: RefNode = {
-    tree: nested ? outer.tree : { open: true },
+    tree: nested ? outer.tree : { open: true, flow: maker?.meter.flow ?? { point: undefined } },
     kind,
     name: doc.name,
     place,

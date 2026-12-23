@@ -459,9 +459,35 @@ const MAX_COLLAPSE = 64;
 const CHAIN_REASON = "The path follows more than 64 references. One resolution follows at most 64.";
 const NO_HOPS: readonly Hop[] = /* @__PURE__ */ Object.freeze([]);
 
-/** A value that can be a reference document: a record with the type `ref`. The full check comes after. */
-function mayBeRef(thing: unknown): boolean {
-  return typeof thing === "object" && thing !== null && (thing as { readonly type?: unknown }).type === "ref";
+/**
+ * The value at the end of the last short walk, when it can be a reference document (DEREF.QUICK). The walk then gives
+ * `undefined`, as for each other path that needs the full algorithm, and the caller takes the value at once. Thus the
+ * walk makes no object, and a path without a reference makes no test for it.
+ */
+let quickThing: Thing | undefined;
+
+/** The path that tells the full algorithm to follow `quickThing` only. Its identity counts, not its steps. */
+const QUICK_END: readonly unknown[] = /* @__PURE__ */ Object.freeze([]);
+
+/** This function gives the value of the end of the short walk to the caller, and clears it. */
+function takeQuickThing(): Thing {
+  const thing = quickThing as Thing;
+  quickThing = undefined;
+  return thing;
+}
+
+/**
+ * This function tells if a walk ends at a thing that can be a reference, and it keeps that thing in `quickThing`
+ * (DEREF.QUICK). The text type `ref` is enough, and the collapse of the full algorithm tests the rest. A type that is
+ * not a text can also give the path `ref`, for example `["ref"]`. Then `isRef` decides. The test is a part of this
+ * function, because each short walk ends here, and V8 examines the identity of each function that it copies.
+ */
+function endsAtRef(thing: unknown): boolean {
+  if (typeof thing !== "object" || thing === null) return false;
+  const type = (thing as { readonly type?: unknown }).type;
+  if (type !== "ref" && (type === undefined || typeof type === "string" || !isRef(thing))) return false;
+  quickThing = thing as Thing;
+  return true;
 }
 
 /** This function tells if each step of a path from an index is a key. */
@@ -478,20 +504,24 @@ function quickRoot(root: unknown): root is "names" | "self" | "event" | "world" 
 /**
  * This function resolves the common path without a record of hops: a root, then keys. Plain values answer the
  * keys, or a host thing answers all of them in one call. It gives `undefined` when the path needs the full
- * algorithm. Examples are a host thing without `resolve`, an envelope, a reference to follow, a step document and a
- * failure of a step (for its exact reason).
+ * algorithm. Examples are a host thing without `resolve`, an envelope, a reference inside the path, a step document
+ * and a failure of a step. The full algorithm gives the exact reason of a failure.
  */
 function resolveQuick(nav: Navigator, ctx: Context, path: readonly unknown[]): Resolution | undefined {
   const root = path[0];
   if (!quickRoot(root)) return undefined;
   if (nav.roots !== undefined && !(nav.roots as readonly string[]).includes(root)) return undefined;
   if (nav.adopt !== undefined) return undefined;
-  return walkQuick(ctx[root], path, nav.plain === true, false);
+  const quick = walkQuick(ctx[root], path, nav.plain === true, false);
+  return quick === undefined && quickThing !== undefined ? resolveFully(nav, ctx, QUICK_END, undefined, undefined) : quick;
 }
 
 /**
  * This function walks the steps of the short path from the value of the root (DEREF.QUICK). `resolveQuick` and each
  * compiled path use it, thus the two cannot disagree. It gives `undefined` when the path needs the full algorithm.
+ * At a reference at the end of the path, it also gives `undefined`, and `quickThing` holds the thing that the walk
+ * reached. The caller starts the full algorithm with `QUICK_END`, which only follows that thing. Thus a host thing
+ * answers the keys of the path one time.
  *
  * @param start - The value of the root.
  * @param path - The steps. The walk starts at the index 1.
@@ -511,7 +541,8 @@ function walkQuick(start: unknown, path: readonly unknown[], plain: boolean, key
       const keys = path.slice(index) as readonly Key[];
       const reached = thing.resolve(keys);
       if (reached === undefined) return { ok: false, code: "#N/A", reason: `The path ${keys.join(".")} reaches nothing.`, hops: NO_HOPS };
-      if (!plain && mayBeRef(reached.thing)) return undefined;
+      // The collapse starts from this answer, thus the thing does not answer the same keys again.
+      if (!plain && endsAtRef(reached.thing)) return undefined;
       return { ok: true, thing: reached.thing, hops: NO_HOPS };
     }
     const step = path[index];
@@ -524,7 +555,7 @@ function walkQuick(start: unknown, path: readonly unknown[], plain: boolean, key
     if (type !== undefined && isEnvelope(here)) return undefined;
     here = (here as Readonly<Record<string, unknown>>)[step];
   }
-  if (!plain && mayBeRef(here)) return undefined;
+  if (!plain && endsAtRef(here)) return undefined;
   return { ok: true, thing: here, hops: NO_HOPS };
 }
 
@@ -589,7 +620,18 @@ class StaticPath implements CompiledPath {
       const quick = walkQuick(start, this.path, this.plain, true);
       if (quick !== undefined) return quick;
     }
-    return resolveFully(this.nav, ctx, this.path, undefined, this.known);
+    return this.fully(ctx);
+  }
+
+  /**
+   * This method starts the full algorithm, for the whole path or only for the thing that the short path reached. It is
+   * not a part of `resolve`, because each formula with a path calls `resolve`, and a small function gets fast code
+   * earlier (DEREF.QUICK).
+   */
+  private fully(ctx: Context): Resolution {
+    return quickThing === undefined
+      ? resolveFully(this.nav, ctx, this.path, undefined, this.known)
+      : resolveFully(this.nav, ctx, QUICK_END, undefined, undefined);
   }
 }
 
@@ -740,11 +782,23 @@ function failedAfter(hops: readonly Hop[], code: ResolveCode | ErrorCode, reason
 }
 
 /**
+ * This function gives the failure of a resolution that follows references without an end. It is not a part of
+ * `collapse`. The walk of a path has two places with `collapse`, and V8 copies only a small function into both. The
+ * test `bench/inline.test.ts` holds the size.
+ *
+ * @param hops - The hops before the failure.
+ * @param closed - `true` for a cycle that the resolution found, and `false` for a chain that is too long.
+ */
+function endlessAfter(hops: readonly Hop[], closed: boolean): Resolution {
+  return failedAfter(hops, "#CYCLE!", closed ? "The references form a cycle." : CHAIN_REASON);
+}
+
+/**
  * This function resolves a path with the full algorithm of `resolve`.
  *
  * @param nav - The world and the code of the evaluators.
  * @param ctx - The context.
- * @param path - The steps.
+ * @param path - The steps, or `QUICK_END` to follow only the thing that the short path reached.
  * @param hops - The list that gets each hop, or `undefined` for no record.
  * @param known - The walker of each step document of the path, from `compilePath`. A reference that a step reaches has its own steps, and the ladder answers them.
  * @returns What the path reached and each hop, or an error.
@@ -758,11 +812,10 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
 
   const collapse = (thing: Thing): Resolution => {
     let here = thing;
-    if (nav.plain === true) return { ok: true, thing: here, hops: done };
-    while (isRef(here)) {
-      if (open?.includes(here) === true) return failedAfter(done, "#CYCLE!", "The references form a cycle.");
+    while (nav.plain !== true && isRef(here)) {
+      const closed = open?.includes(here) === true;
+      if (closed || collapses === MAX_COLLAPSE) return endlessAfter(done, closed);
       collapses += 1;
-      if (collapses > MAX_COLLAPSE) return failedAfter(done, "#CYCLE!", CHAIN_REASON);
       open ??= opened();
       open.push(here);
       const inner = walk(here.value, undefined);
@@ -828,7 +881,8 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
     return { ok: true, thing: here, hops: done };
   };
 
-  if (path.length === 0) return failedAfter(done, "#REF!", "A path has at least one step: its root.");
+  // DEREF.QUICK: the walk of the path gives this state at its end: no hops, no collapse and no open reference.
+  if (path.length === 0) return path === QUICK_END ? collapse(takeQuickThing()) : failedAfter(done, "#REF!", "A path has at least one step: its root.");
   return walk(path, known);
 }
 

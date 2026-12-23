@@ -5843,6 +5843,116 @@ The old verdict asked for an interval that contains the point 1. A narrow interv
 
 **SemVer.** No export of the package changes.
 
+## D206 (2026-11-12): the short path follows each form of a reference, and it asks a host thing one time
+
+**Context.** K261, from a review. The short path of a resolution (DEREF.QUICK) found a reference only by the text type `ref`. `isRef` also accepts the type `["ref"]` and a reference to the kind `ref`. At the end of a path, the short path gave such a document, and the full algorithm followed it. Thus a plan and a traced evaluation gave two results for one document (PLAN.PATH-SAME, DEREF.COLLAPSE).
+
+A host thing can also answer the keys with a reference. The short path then stopped, and the full algorithm asked the thing again for the same keys.
+
+**Decision.**
+
+- The test `endsAtRef` of the short path accepts the text type `ref`, and the collapse tests the rest. For each type that is not a text, `isRef` decides.
+- A reference at the end of the short path goes to the full algorithm, with the thing that the short path reached. The full algorithm only follows it (collapse). It does not walk the path again.
+- Thus one resolution without hops asks a host thing one time for the keys of its path. A reference in the answer has its own path, and the resolution asks for those keys one time.
+- `resolveQuick` and each compiled path keep one step function, `walkQuick`. Thus the two get the rule together.
+
+**Alternatives.**
+
+- Give each value whose type is not a text to the full algorithm. The result is correct, but an envelope with a list type at the end of a path then loses the short path.
+- Follow the reference in the short path. Then the short path has a second copy of the collapse, with its test of a cycle and its bound of 64.
+- Keep the second read, and state it in DEREF.QUICK. A store then reads the keys two times for each reference that it gives.
+
+**Why.** The full algorithm gives the meaning of a path, thus the short path must give its result. At the end of the short path, the full algorithm has no hops, no collapse and no open reference. The handoff starts the collapse in that state. Thus the result does not change, and the host sees one read less.
+
+**Limits.**
+
+- The short path still stops at a reference in the middle of a path. The full algorithm then walks the path again from its root. A host thing ends the short path, thus the short path asked no host thing before that stop. The second walk asks no host thing again.
+- A plain navigation reads each form of a reference as data, as before (DEREF.PLAIN).
+
+**Results.** The first Speed run (43355708743) held one case on both CPU models: a reference with a step document, +3.5 % and +5.7 %. On the Intel job, three more cases of references read slower (+1.4 % to +9.8 %). The other job could not decide them.
+
+These cases do not take the new handoff. They see only a larger `walkQuick` with six parameters, and a `resolveFully` that gets five of its six arguments. Thus `walkQuick` gets its four parameters back. At a reference at its end, it gives a small `QuickEnd`, and the caller starts the collapse. Each call of `resolveFully` gives all six arguments. The Speed run of the next head tells if the cost goes.
+
+The second Speed run (43371656319) held three cases on both jobs:
+
+- a reference with a step document: +9.3 % and +4.4 %
+- resolve without hops, five steps: +2.1 % and +2.1 %
+- PLAN.FIXED a formula with a fixed name and a free name: +6.5 % and +1.5 %
+
+The two short cases call `walkQuick` and then test its answer with `instanceof QuickEnd`. Thus the third design has no class. At a reference at its end, `walkQuick` puts the thing in a variable of the module and gives the frozen answer `QUICK_END`. The caller tests the identity of the answer, and it takes and clears the thing. `resolveFully` gets the thing directly. The case with a step document does not call `walkQuick`. When it stays slower, an accepted record holds its cost with the reason of D206.
+
+## D207 (2026-11-12): a pass of types has a count of work, and the walks of values read a shared part one time
+
+**Context.** K259, from the limits of D200 and D134. D200 gave the walks of types a memo by identity. `callable`, `holdsEnvelope`, `stepType`, `withoutOf` and the flatten of `unionOf` stayed without a memo. The schema reader also reads a shared object of JavaScript at each place. `typeFromSamples`, `encodeValue`, `argsKey` and `documentKey` read each way to a shared value.
+
+A probe on the source of 0.35.0 measured some walks on chains of 12, 14 and 16 levels. Each level holds the level below it two times, as one object.
+
+| Walk | 12 levels | 14 levels | 16 levels |
+| --- | ---: | ---: | ---: |
+| `typeFromSchema` of a shared schema object | 22 ms | 58 ms | 267 ms |
+| `typeFromSamples` of a shared value | 11 ms | 27 ms | 80 ms |
+| `encodeValue` of a shared value with `NaN` at the leaf | 2 ms | 9 ms | 20 ms |
+| `argsKey` of a shared value | 3 ms | 22 ms | 74 ms |
+| `typeCheck` of a step into a shared union | 11 ms | 19 ms | 46 ms |
+| `join` of a shared union and `text` | 8 ms | 7 ms | 21 ms |
+
+The key of `argsKey` had 49141, 196597 and 786421 characters. A memo cannot make that key short, because the text of the key doubles at each level.
+
+`docEquals` and `sameValue` read each pair of containers one time, with the memo of D20. On the source of 0.35.0, two separate chains of 40 levels compared in less than 1 ms. Thus the limit of D200 about `docEquals` was wrong.
+
+**Decision.**
+
+- A pass of types has one count of work. `typeCheck`, `check` with `types: true` and `typeFromSchema` are each one pass. A call of `fits` or `join` outside a pass is a pass of its own. A pass inside a pass adds to the count of the outer pass.
+- One step of a walk of types costs one point. The steps are each step of the rules of `fits`, `join`, `member` and the values of a type that a memo does not answer. Each step of `callable`, `holdsEnvelope`, `stepType`, `withoutOf`, `isPrecise`, `typeIssues` and the flatten of `unionOf` also costs one point. So does each schema that the reader reads.
+- The limit of a check is `maxWork` of the machine, or `WORK_LIMIT`. The other passes take no machine, thus their limit is `WORK_LIMIT`, 200000 points.
+- The count is one variable of the module `types.ts`, as the count of `member` (D200). The error is the error of D134, `workFailure`, with the text "one pass of types". `WORK_LIMIT` and `workFailure` move to `errors.ts`, and `evaluate.ts` exports them again.
+- Past the limit, the step throws a `Failure` with `#WORK!`, and the start of the pass catches it. A catch in a rule gives the error again when the count is spent. A function of the host can catch the error, thus the count decides the result, not the error.
+- Past the limit, a check gives one issue `#WORK!` at the document on the top of its stack. The type of the root is `unknown`. `fits` gives `true`, and `join` gives `unknown`. `typeFromSchema` gives `unknown` and one issue that names the limit.
+- `encodeValue` keeps the document of each container that it writes. A container at two places gives one document at both places. Thus the document shares its parts, and the work grows with the count of distinct containers.
+- `typeFromSamples` keeps the count of repeated readings of D334, because a limit on all values refuses a large list of plain events. The first reading of one object alone keeps its type with the object. Thus the type of a shared sample shares its parts.
+- `argsKey` and `documentKey` keep their own stack (D315) and the text of each container, and they join the texts with `+`. Thus the engine does not copy a shared text. Each text takes its characters from a room of 16,000,000 characters, the size of the table of D126. A key past the room is `undefined`.
+- The reasons of `#VALUE!` for an argument of `tree.at` and for a value of a higher-order attribute name the room.
+
+**Alternatives.**
+
+- A memo for each walk of types without a memo. `stepType` and `withoutOf` make new unions, and the flatten of `unionOf` makes a list of 2^n members. A memo does not make that list short. The count stops it.
+- A second limit for the passes of types. D134 has one limit and one error. A second limit is a second setting for the host, and the pass reads `maxWork`.
+- `false` from `fits` past the limit. Then a check gives a `#TYPE!` that is not true. `true` reads the two types as `unknown`, as a gradual check does.
+- A limit of time. A time changes from run to run, thus the answer changes too.
+- A count of work for `docEquals`. Its memo of pairs reads each pair one time, thus a count adds nothing.
+- A room for the keys without a memo. On the new room, a probe of the two keys of a chain of 40 levels took 2.9 s before the room stopped them.
+
+**Why.** The count gives the same answer in each run, and it uses the one limit of D134. A user sees the stop as an issue of the check. `unknown` is the top of the types, thus `fits` and `join` give the answer of a gradual check. The memos keep each answer exact, and each walk of values reads each distinct part one time.
+
+**Limits.**
+
+- A pass of usual types takes few points. On a probe, a check of 20000 binders of the formula kit took 22003 points. A check of a `let` chain of 40 records took 126 points.
+- The join of a list compares its items in pairs. A list of 250 records with a different field name in each record takes approximately 80000 points, and a list of 500 takes approximately 295000. Thus the default limit gives `#WORK!` for the longer list, and a host with such documents sets `maxWork`.
+- The count is a count of steps, not of time. On a shared machine, the stop of a chain of 40 levels took 63 ms in a check, 38 ms in `join` and 236 ms in `typeFromSchema`.
+- `fits` past the limit gives `true` outside a pass. Thus a caller of `fits` alone can miss a problem of a type past the limit.
+- `member` and `typeText` outside a pass have no count. `member` has the memo of D200, and `typeText` has its room of 4096 characters.
+- `encodeValue` gives documents that share their parts. `prepare` and `decodeValue` read such a part a fixed number of times (D345).
+- A `JSON.stringify` of the host still reads each way to a shared value (D134).
+- A key of more than 16,000,000 characters was legal before this change. Such a key gives `#VALUE!` at this time.
+
+**Results.** On the source before this change, 6 of the 7 new tests fail. Each test ran in its own process, with a limit of 60 s and a heap of 512 MB. The numbers are from the source of 0.35.0. On the source of 0.40.0, the same 6 tests fail: 4 end out of memory, and 2 do not end in 40 s.
+
+| Test | Source of 0.35.0 | New source |
+| --- | --- | --- |
+| TYPE.WORK, a check of a step into a shared union | no end in 60 s | pass, 68 ms |
+| TYPE.WORK, `join` of a shared union | out of memory after 15.5 s | pass, 35 ms |
+| TYPE.WORK, `typeFromSchema` of a shared schema object | out of memory after 6.1 s | pass, 175 ms |
+| TYPE.SHARED, `typeFromSamples` of a shared value | out of memory after 4.7 s | pass, 3 ms |
+| EXT.ENCODE, `encodeValue` of a shared value | out of memory after 3.2 s | pass, 6 ms |
+| DOC.SHARED, `docEquals` and `sameValue` | pass, 3 ms | pass, 3 ms |
+| TREE.KEY-ROOM, `argsKey` and `documentKey` | out of memory after 3.3 s | pass, 4 ms |
+
+The test DOC.SHARED passes on both sources, because the memo of D20 holds. It keeps that memo.
+
+The ladder has two new walks: `docEquals shared` and `encodeValue shared`. Their rungs are chains of N to 8N levels. The verdict of D215 does not change.
+
+**SemVer.** MINOR, because the behaviour changes before 1.0.0. A check of types past the limit gives `#WORK!`. `fits` and `join` past the limit give the top. A key past the room is `undefined`. No export is new, and no export is removed.
+
 ## D209 (2026-11-12): the two walks of the type check in the ladder take a quarter of the levels
 
 **Context.** K300, from K257 (D201). K257 added two walks to the ladder: the type check of a sequence of named steps, and the type check of a nest of binders. Both used the levels of the chain, N to 8N with N = 250.
@@ -5870,6 +5980,57 @@ On the source of K257, the same probe gave slopes from 0.94 to 1.15 at a quarter
 - A fault with a large constant and a small slope is less visible in a smaller document. The flip of the ladder still tests the gate with a fault of known slope.
 
 **Results.** The Measure run of the PR gives the step times and the slopes.
+
+## D208 (2026-11-12): a cache keeps no result of a stack overflow, and each engine keeps the code of a thrown error
+
+**Context.** K260, from a review. A stack overflow of the host gives `#DEPTH!` (VALUE.DEPTH). That result depends on the depth of the demand, not on the document. Some caches dropped such results, and others kept them:
+
+- `visit` of the schedule forgot a node with `#DEPTH!`, and `durable` kept no plan of a compilation with an overflow (D139).
+- `durable.evaluate` kept the result of an evaluation with an overflow. A document that catches the error gives a value, thus the code of the result does not show the overflow. A verification with an overflow kept the old result too.
+- After a walk, the schedule demands each node again. It kept each result of these demands, also after an overflow. A walk with an overflow kept its results, and a cycle that a caught overflow made set the error of each node.
+- `planner` kept a plan of a compilation with an overflow. A fold kept the value of a part that caught an overflow.
+
+The engines had more faults of the same family:
+
+- Each engine had its own copy of the code of a failed effect. It gave `#CALC!` for an overflow of the host, and the kernel did not count it. The mock of `conforms` gave `#DEPTH!` for the same exception.
+- Each engine found a `Failure` only with `instanceof`. Thus a `Failure` of another copy of the kernel lost its code and gave `#CALC!`.
+- The count of the overflows was a variable of one copy of the module. `parse` and `print` did not count their overflows.
+- A host cell that overflowed, or that threw a `Failure`, gave `#CYCLE!` (D108).
+
+**Decision.**
+
+- Each cache compares the count of the overflows before and after its work. A changed count keeps no result. This applies to `durable.evaluate`, its verification, `planner`, the fold and the schedule.
+- After a demand that follows a walk overflows, the schedule drops each node of these demands from its epoch and from `durable`. A reader of an overflowed node gets a result of the depth too (SCHED.DEEP-CYCLE-OVERFLOW).
+- A walk with an overflow of its own keeps no result and finds no cycle. A document that catches the error can read another node, thus the overflow can make a false cycle. The demands after the walk give each result.
+- One function, `effectFailed`, gives the error value of a failed effect. The plan engine, the reference and the stepper use it. A `Failure` gives its error value, and a stack overflow gives `#DEPTH!` (RUN.OUTCOME-OVERFLOW).
+- A `Failure` has a brand: the global symbol `coeval.failure`. The function `isFailure` finds a `Failure` by `instanceof` or by the brand, and each catch of the kernel uses it (FAILURE.SYMBOL).
+- The count of the overflows is one object on the global object, under the global symbol `coeval.overflows`. Each copy of the kernel shares it.
+- `parse` and `print` count their overflows (SYNTAX.DEPTH-OVERFLOW).
+- A `Failure` and a stack overflow of a host cell go on, as an exception of `compute` does. Thus each keeps its own code (TREE.CELL-CYCLE).
+
+**Alternatives.**
+
+- The code `#DEPTH!` of the result as the trigger. A document that catches the overflow gives a value, thus the code does not show it. A reader of a node with `#DEPTH!` can give a value too.
+- A mark on each result that an overflow touched. Each operation and each host value must then carry the mark. The count changes no value, and D139 already uses it.
+- A flag of the evaluation in place of a global count. A cache does not see the flag of a nested evaluation of another plan, for example a host thing that evaluates a formula.
+- Keep the cycles of a walk with an overflow. The overflow can add a read, thus such a cycle can be false.
+- The method `Symbol.hasInstance` on the class `Failure`. It changes `instanceof` for the code of the host too. The function `isFailure` changes only the catches of the kernel.
+
+**Why.** A result that depends on the depth of the stack is not a function of the document and the data. A cache that keeps it gives a wrong value at a later demand. Each catch of the kernel that changes an overflow into a value adds one to the count. Thus two reads of the count find each overflow in the work of a cache. This is also true in a nested evaluation and in another copy of the kernel.
+
+**Limits.**
+
+- A catch outside the kernel does not count. An example is a host function that catches an overflow and gives a value. Such a value can stay in a cache.
+- A copy of the kernel of version 0.34.0 or older has no brand and its own count. Its `Failure` gives `#CALC!` in a newer copy, and its overflows do not change the shared count.
+- A frozen global object refuses the shared count. Then each copy of the kernel keeps its own count.
+- The count does not tell which part of a demand overflowed. Thus an overflow keeps each result of that demand out of the cache. This costs evaluations, not correct values.
+- A walk with an overflow of its own keeps no result. Thus the bound of SCHED.DEEP-CYCLE-BOUND is only for the other walks. A node that overflows at each demand starts a walk at each demand.
+- The memo of a tree and the values of a loop (D113) last for one evaluation. In that evaluation they keep a result of an overflow.
+- A host cell keeps a value that `compute` gave after a caught overflow. The kit does not see the cache of the host, and the package does not export `overflowCount`.
+- A long chain of a tree can overflow, and the second evaluation of the tree gives its value (TREE.LONG-CHAIN, D349). The count stays, thus a cache does not keep that value.
+- Some catches of the kernel give a cautious answer and do not count. An example is the test that a value is plain data.
+
+**SemVer.** An overflow of the host in an effect gives `#DEPTH!` in place of `#CALC!`. A `Failure` or an overflow of a host cell gives its own code in place of `#CYCLE!`. A host can see these changes of behavior. Before 1.0.0 such a change raises MINOR.
 
 ## D212 (2026-11-13): a dispatch of the Speed gate can read the records of an earlier run
 
@@ -5979,6 +6140,67 @@ The fault broke TREE.ONCE and the claim of D134 that other work stays polynomial
 - `prettyJson` gives an empty text for a value with no JSON text, for example `undefined`. The old function threw an error.
 
 **SemVer.** `packages/site` is private, thus no version changes.
+
+## D211 (2026-11-13): `check` splits the value of each document one time in each walk
+
+**Context.** K297, after D205. The ladder arm `check shared` allocated approximately 35 KB for each node at 2000 levels. A larger heap gives more work to the collector of the heap, and its share grew with the size (D205).
+
+A sampling profile of the heap found the sources of the bytes. The profile used Node 24 without tsx, and one check of that document at 2000 levels allocated 24.3 MB.
+
+| Source of the bytes | Share |
+| --- | ---: |
+| `partsOf` and `splitParts`: the closures, the templates and the parts of each split | 54.6 % |
+| The second split of each node, in `enter` of `selvesOf` (a part of the row above) | 21.2 % |
+| The records of `walk`: its items, visits and trails | approximately 15 % |
+| `ask`: the record of the rungs for each document | 7.2 % |
+| The maps of `build` and of the graph, and their growth | 7.7 % |
+| `cycles` of the graph | 6.5 % |
+| `nodeGraph`, `jsonEdges` and `nodeIssues` | 6.4 % |
+
+`check` walks the document two times: one walk for the issues and one walk for the graph of attribute instances. Each walk split the value of each node two times, in `walk` and in `selvesOf`. Thus each node got four splits in one check.
+
+Each split made five closures. The ladder in CI uses tsx, and tsx gives each closure a name through a helper function. Thus a closure costs more there.
+
+**Decision.**
+
+- A visit of `walk` keeps the parts of its split. `selvesOf` reads them. It splits the value again only for a visit that another walk made.
+- `checkAll`, the visit of `build` and `termRefs` get the evaluator from the new internal function `visitAnswer`. It reads the rungs of `ask` in the same order with `answerOf`, without the record of the rungs.
+- The functions of `splitParts` are module functions. Thus a split makes no closure for each value.
+- A record shape with a list of field names keeps its table of the field shapes in a `WeakMap`. A split makes the table only at the first value of the shape.
+- A part gets its optional fields `of`, `address` and `expect` with an assignment, not with a spread copy.
+- In `build`, only a list document gets a map of its items. A place gets its map of the instances with parameters at the first instance.
+- `walk` uses one frozen list for the key `value`, and a module function for the test of a grant. `nodeIssues` makes no function for each node, and no set for a kind without needs.
+
+**Alternatives.**
+
+- A cache of the splits by value, in a `WeakMap`. A split depends on the shape and on the value, and a value can be a number or a text. Thus the cache needs two keys, and it keeps the bytes longer.
+- A lazy `data` of a split. `walk` does not read it. But `splitParts` is public, and its result is a plain record. A getter changes that record for each caller.
+- One walk for the issues and for the graph. The two visitors stop at different documents. Thus that change is larger, and this decision keeps the two walks.
+
+**Why.** Each change removes whole allocations on the path of each node, and no result changes. The parts that `selvesOf` reads come from the split of the same value with the same type. `visitAnswer` gives the evaluator and the rung that `ask` gives. A visit gets `#KIND?` when `ask` gives `unknown-kind`: the visit has no kind, and no own entry answers.
+
+**Limits.**
+
+- The counts are local counts of one machine. A bench run in the pull request measures the gain in CI.
+- This decision has no local time measure. The speed gate in CI shows if a case is slower.
+- The table of a record shape is correct while the list `fields` of the shape does not change. The types of a world declare that list as read-only.
+- After the change, one check of `check shared` at 2000 levels allocates 12.8 MB in the same profile. Each share includes the calls of the function. `build` takes 50 %, the templates of the splits take 22 %, and `cycles` takes 12 %.
+
+**Results.** The bytes that one call allocates, from the median of 7 measures after 3 warm calls, on the base commit and after the change. The arm `check shared` gets `quarter(levels)` boxes and the same count of readers. The table also shows the other arms at 2000 levels.
+
+| Arm | Levels | tsx, before | tsx, after | Change | Node 24, before | Node 24, after | Change |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `check shared` | 250 | 4,669,240 | 2,252,240 | -51.8 % | 3,605,384 | 1,928,352 | -46.5 % |
+| `check shared` | 500 | 9,073,656 | 4,013,816 | -55.8 % | 7,038,104 | 3,807,640 | -45.9 % |
+| `check shared` | 1000 | 17,660,688 | 7,456,992 | -57.8 % | 13,479,992 | 6,744,632 | -50.0 % |
+| `check shared` | 2000 | 34,510,216 | 14,357,248 | -58.4 % | 26,565,520 | 12,981,512 | -51.1 % |
+| `attributeGraph` of the same document | 2000 | 22,435,936 | 11,893,440 | -47.0 % | 18,451,848 | 11,534,656 | -37.5 % |
+| `walk` of the same document | 2000 | 7,448,248 | 3,862,232 | -48.1 % | 5,282,848 | 3,178,664 | -39.8 % |
+| `check tree` | 2000 | 18,614,624 | 6,815,096 | -63.4 % | 13,094,280 | 6,250,464 | -52.3 % |
+
+At 2000 levels under tsx, `check shared` allocated approximately 34 KB for each node before the change, and approximately 14 KB after it. The issues and the graph of 5 documents with issues and without issues have the same digests before and after.
+
+**SemVer.** PATCH. No export of the package changes, and no result changes.
 
 ## D215 (2026-11-14): the ladder reads the interval of the median slope, with a fixed young generation
 
@@ -7874,6 +8096,197 @@ The first three are faults of the printer. The last one is a fault of the law: t
 
 **SemVer.** PATCH before 1.0: a new export, and texts that did not come back are correct.
 
+## D343 (2026-12-22): the ladder gate prints its margin, and a walk that passes by chance fails the plain ladder
+
+**Context.** The weekly job `ladder-plain` blocked on 2026-12-01 with no change of the code. The time interval of `typeCheck of steps` ended at 1.201, and the bound is 1.2. Two more runs of the same morning ended at 1.207 and 1.195. Thus one commit passed and blocked. D215 removed the cause one day later: the interval reads the median slope, and the young generation has a fixed size. But no line of the gate told that a walk was near its edge. The next walk near an edge then also shows only at a random block.
+
+**Decision.**
+
+- The mode `merge` prints the margin of each walk, in spreads of its runs. The margin is the distance of the pooled interval to the nearest edge of the verdict. The spread is the standard deviation of the medians of the counted runs.
+- The time verdict has three edges: the top and the bottom of the band of D205, and the bound 1.2. The memory verdict has only its bound.
+- With `LADDER_BLOCK=1`, a walk that passes with a margin under 1 spread gives the exit code 4. The linear row of `ladder-plain` expects the exit code 0, so that job fails before a block by chance.
+- A block keeps the exit code 3. One counted run has no spread, thus the rows of `ladder-flip` do not read the margin.
+
+**Why.** A pass near an edge is not a stable read. The spread of the runs tells how far the next pool can move, so the distance in spreads has the same meaning for each walk.
+
+**Alternatives.**
+
+- More rounds for one walk. The rounds of one runner share that runner, so more rounds do not make the difference between runners smaller. The margin shows if a walk needs a change.
+- A margin only to the bound 1.2. The time verdict also blocks when the low end leaves the band. A walk near that edge has the same fault.
+- A warning with no exit code. Nobody reads the summary of a green weekly job.
+
+**Limits.** Five runs give a rough spread. A pool of runs that are near each other by chance reads a margin that is too large. The pull request job `ladder-verdict` prints the margin, and it does not fail on it.
+
+## D344 (2026-12-22): a closure with a step document keeps each root when its data can lead to another root
+
+**Context.** A closure adds a kept read of each static read of its body (READS.CLOSURE). A step document can walk outside the keys of its path, so such a read kept its whole root. But a reference in the data of that root can read another root. The list had no read of the other root. Thus `verifyReads` kept an old closure after a change of the other root.
+
+**Decision.** The kernel walks the data of the root one time, when it adds the kept read. The closure keeps only the root when no value can lead to another root. In each other case it keeps each whole root, as an exact path through a reference does (READS.CLOSURE-WALK).
+
+- A reference to the same root with keys only stays in the root, thus it does not count.
+- The walk runs no code of a host. A host thing, a getter and a document whose kind has a `deref` count as a reference.
+- The walk reads at most 1000 values. A larger root counts as a root with a reference.
+
+**Why.** A cache must not give an old result. An extra kept root only costs a new evaluation.
+
+**Alternatives.**
+
+- Each closure with a step document keeps each root. It is simpler, but a change of the event then discards a closure that reads only names.
+- The closure keeps only the roots that the references name. A reference can lead to a second reference in another root, so the walk then follows each of them. The case is rare.
+
+**Limits.** The path of an exact kept read still ends at a host thing (READS.CLOSURE). A host thing that gives a reference to another root must be a new thing when that root changes.
+
+**SemVer.** PATCH: a cache discards a closure that it kept in error. No export changes.
+
+## D345 (2026-12-22): a closed part that a document holds at many places compiles two times at most
+
+**Context.** A host can build a document that holds one object at two places. A chain of n levels, where each level holds the level under it two times, has n objects and 2^n ways. `prepare` compiled each way. `decodeValue` compiled and evaluated each way, thus a small document stopped the host.
+
+**Decision.**
+
+- A compilation keeps each object with parts that it read. At the second place, the object compiles again, and the compiler then watches if its code depends on its place. If not, each later place gets the same code (PLAN.SHARED-PART).
+- Code does not depend on its place when the part is closed and pure, and its fold gave a value with no error. An evaluator that reads the field `place` of its input depends on it. The rules of PLAN.FOLD give the first two conditions.
+- The watch also reads each region of the plan. An error in the code of a region tells the watch that the part keeps one compilation for each place.
+- The compiler keeps the height of the part, thus the limit of the depth gives the same answer at each place.
+- Each other compilation of an object at one more place counts one point. Past the limit, the plan fails with `#WORK!` (PLAN.SHARED-WORK). An object without parts counts nothing.
+- The limit is the larger one of `maxWork` and `WORK_LIMIT`. A host sets a small `maxWork` for the closures of an evaluation, and a usual document must compile there.
+- `decodeValue` is a reader with no evaluation (D308). It keeps the value of each object that it read in the call. Thus a shared object decodes one time, also when its value is not plain data, for example a date (EXT.SHARED).
+
+**Why.** An error, a trace and the address of an effect hold a place. Shared code gives the place of its first way. The watch at the second place finds each such case, and a document without shared objects pays only for the map.
+
+**Alternatives.**
+
+- The code of the first place for each later place. The first compilation then needs the watch for each document, also without a shared object.
+- One code for each object, and a new place for its errors. An evaluator can put its place in a value, thus this does not find each case.
+- Only the count of work. A document that shares a large literal then fails, and its value is small.
+
+**Limits.** A part with a free name compiles one time for each place, and its evaluation also reads each way. The count stops the compilation. The reference interpreter and the stepper read each way to a shared part.
+
+**SemVer.** MINOR: a document with more than 200000 repeated open parts gives `#WORK!`. Before 1.0.0 a change of a result raises MINOR.
+
+## D346 (2026-12-22): a domain can have a content id, and two copies with one id merge
+
+**Context.** Two languages with a domain of one name merge only when the functions of the domain are the same objects (D80). A package manager can install two copies of one module. Each copy makes its own functions, thus the two languages did not merge.
+
+**Decision.**
+
+- A domain gets the optional field `id`, the content id of its definition. Two domains with one id are the same domain, when their parents, steps and covers are equal.
+- One name with two ids is a conflict, and its reason names both ids. This is true also for the same functions.
+- When one of the two domains has no id, the functions decide, as in D80.
+- `extendDomain` keeps the id. An extension changes only the parents, the steps and the covers, thus the merge still compares these fields.
+- The kernel compares the text of the id. It does not read a format and does not make a hash.
+
+**Why.** A function has no content that the kernel can compare. The module that defines the domain knows its source, thus it can name it.
+
+**Alternatives.**
+
+- The kernel hashes the text of each function. A build step can change the text, and a closure hides its state.
+- The kernel fixes the format of the id. A generator of types then depends on the kernel for its format, and the merge needs only the equality.
+
+**Limits.** The id is a claim of the module, as `values` and `covers` are. A wrong id merges two different domains. The merge keeps the functions of the first part. A test with `instanceof` then refuses the members that the class of the other copy makes.
+
+**SemVer.** PATCH: a new optional field. A domain without an id merges as before.
+
+## D347 (2026-12-22): the builder offers the values that are not in scope, by their source, and the diagram shows the outputs
+
+**Context.** The core gives the values of the other jobs (D255) and of the other workflows (D265), with the edits that bring each one into scope. The builder offered only the values in scope. A person added the need, the output and the call by hand. The diagram showed the needs and no value, and the picker offered the open workflow, which makes a cycle.
+
+**The decision.**
+
+- The tray has the group "From another job or workflow". It has one fold for each source: a job, or a workflow of the workspace. A person opens the source, then picks the value.
+- Each pick shows its edits before the click, for example "release waits for build". The click is one operation of the table, `takeOutput` or `takeWorkflowValue`. Thus one undo takes all of its edits back, and the span of the edit names the operation.
+- A value in scope with no edit stays in the groups of the tray. It is not a second time in the new group.
+- A new call step goes before the step of the value. The tray then follows the value to its new place.
+- A GitHub workflow offers the outputs of the other jobs only at the keys that give the context `needs` or `jobs`. It offers no workflow of the workspace, because GitHub cannot call one.
+- `callableEntries(doc, catalog, { self })` is the one rule for the procedures that a document can call. It leaves out the open workflow and the workflows of another workspace. The picker of a step and `workflowValueChoices` both use it.
+- The picker of a step shows the workflows of the workspace as its first group.
+- `jobDiagram` takes the catalog as an option. Then each output is a pill between its job and its readers, and each move of a value is a dashed route. The button "Values" hides them. The board export keeps only the jobs and the needs.
+
+**Alternatives.**
+
+- All values in one flat list. Rejected. A catalog with 50 workflows gives some hundreds of chips, and the source is the first question of a person.
+- A dialog that asks before the edits. Rejected. The edits are visible before the click, and one undo removes them.
+- The data edges between steps in the diagram. Rejected. The diagram has one box for each job, and the steps are in the form below it.
+
+**The limits.** The id of the open workflow comes from the store. A workflow that a host gives in the property `doc` has no id before its first save, thus the pickers then offer it too. The host refuses the cycle at the save (D255).
+
+**SemVer.** `@mark1russell7/workflow` gets PATCH: the new function `callableEntries`. `@mark1russell7/workflow-github` gets PATCH: the new function `githubOutputChoicesAt` and the new parts of the builder.
+
+## D348 (2026-12-22): a fixed point belongs to one evaluation, and it has the largest limit of its members
+
+**Context.** K287, from a review. The open fixed point and the chain of demands were state of the module. A host operation can start an evaluation while a circular attribute evaluates. The circular attributes of that evaluation then joined the fixed point around it. Thus the host operation got the value of the first round, not the value of its own fixed point. Also, only the limit of the leader counted. Two circular attributes with the limits 2 and 50 gave a value or `#CYCLE!`, by the order of the fields.
+
+**The decision.**
+
+- Each evaluation has its own fixed point. The plan finds the evaluation by the runtime of its root, thus a tree and its equations share it. The reference keeps it next to the count of the work.
+- Each demand in the list of open demands has its evaluation. A chain, a `#CYCLE!` reason and a mark of an approximation use only the demands of one evaluation.
+- A node belongs to the evaluation of its tree. A nested evaluation can read an attribute of the open tree around it. That demand joins the fixed point of that tree, thus no memo keeps an approximation as a final value.
+- A new tree in the fixed point of another evaluation does not use the cells of a host. Its values can come from an approximation, and a cell keeps only final values (TREE.CIRCULAR-CELL).
+- The limit of a fixed point is the largest limit of the circular attributes that its rounds reached. An attribute that joins can raise it.
+
+**Why the largest limit.** Each limit says that so many rounds are normal for that attribute. The smallest limit gives `#CYCLE!` for a cycle that one of its attributes permits. The largest limit also has an end, because each limit is a number.
+
+**Alternatives.**
+
+- A count of rounds that does not depend on the leader. A round then reads only the values of the round before. Rejected. A cycle of 150 attributes then needs 150 rounds, not two or three.
+- One fixed point for each strongly connected part of the demands. Not in this change. It needs the algorithm of Tarjan at each demand of an open fixed point. TREE.CIRCULAR-ORDER states what stays open.
+- A table from each runtime to its state. Rejected. The open demands already hold the state, thus an evaluation without a nested one pays nothing for a table.
+
+**The limits.** The order of the fields can still decide when the limit is near the count of the rounds. An attribute that only reads a cycle also gives its limit to the fixed point.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: two corrections, and no change of the API.
+
+## D349 (2026-12-22): the order of the fields changes no depth, and a long chain of demands gives its value
+
+**Context.** K288, from a review. Two results depended on the order of the fields of a tree. First, the generation of a node came from the first demand that reached it. A forward through 70 nodes of the document gave a value in one order and `#DEPTH!` in the other order. Second, a chain of demands nests on the stack of the host. A field at the start of a list fills the memo one box at a time. A field that reads the last of 2000 boxes first needs the whole chain at one time, and the stack ends.
+
+**The decision.**
+
+- A node gets its generation when an equation makes it: the generation of the node of that equation, plus 1. A node of the document has the generation of its parent. No demand changes it. The plan and the reference use the same rule.
+- After an overflow of the stack, the plan evaluates the root of the tree a second time, with a walk of the demands ahead. At most 64 demands nest. The demand at the limit is a cut: the walk puts it in its own list and demands it with an empty chain. Then the walk demands the start again, and the memo has the value.
+- No memo keeps a result that read a cut.
+- A demand that waits for itself is a cycle, and the walk stops. It also stops after 100 cuts at one attribute, because an equation can make a new node in each evaluation. The tree then keeps the first `#DEPTH!`.
+- The count of the overflows stays after a good second time. A schedule can keep a `#DEPTH!` from the first time, and it corrects that value only when it sees the overflow (SCHED.DEEP-CYCLE).
+- A tree with the cells of a host does not evaluate again, because the host sees each computation. A tree that caused an effect does not evaluate again, because the effect then occurs two times.
+
+**Why a second time.** The first time has the speed of before for each tree that fits the stack. Only a tree that had an error pays for the walk.
+
+**Alternatives.**
+
+- The walk for each tree. Rejected. Each demand then pays for a counter and a function, and almost no tree needs them.
+- A larger stack. Rejected. A library does not control the stack of its host, and each size has a longer chain.
+- An evaluator without recursion for each kind. The stepper has that form for documents. A tree calls the evaluators of a host, and they call `resolve` as a function.
+
+**The limits.** An attribute of a long chain can evaluate two or more times, and the count of the work shows it. A chain through the open fixed point of a circular attribute does not use the walk. The reference has no walk, and `agree` permits that difference (VALUE.DEPTH).
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a correction of results that were errors, and no change of the API.
+
+## D350 (2026-12-22): a signature can have type variables, and the check solves them from the arguments
+
+**Context.** K30, from the research R5 P9. A signature had only fixed types. Thus the signature of `map` had `unknown` for the items, and the parameter of its function argument had no type. A wrong use of an item in that function gave no issue.
+
+**The decision.**
+
+- `Signature.vars` names the variables. A text of that list in `params`, `rest` or `to` is the variable. A signature without `vars` does not change.
+- The check types the function arguments last. A type rule tells it with the new field `waits`. The index of an argument does not change its place in the issues.
+- Each value that an argument gives adds its type to the variable, and the solution is the join. Without such a value, the solution is the type that the functions take, when there is one type. Each other variable is `unknown`.
+- A function argument gets the solution for its parameters only when no later type can change it. The function of `reduce` gives the variable that it also takes. Thus its first parameter is `unknown`, and its second parameter has the type of the items.
+- After the solution, each argument must fit the signature without variables. This test makes the check sound, not the search for the solution.
+- `conforms` tests an operation with `number`, `text` and `bool` for the variables. An operation that keeps its signature keeps it for each type.
+- `checkWorld` reports a variable with the name of a base type of the kernel, because it hides that type.
+
+**Why unknown for the first parameter of `reduce`.** The type of the start value is a guess. A start of `null` with a function that gives a number is a correct document. The guess `null` gives an issue there, and a document has no text to correct the guess. An `unknown` finds fewer problems, and it gives no false issue.
+
+**Alternatives.**
+
+- Unification with constraints for a full document. Rejected. The types have unions and subtypes, and the check then needs more than one pass (STATIC.LINEAR).
+- A new term for a variable, for example `{ var: "A" }`. Rejected. Each reader of a type then needs a rule for it. With `vars`, only the signature knows its variables.
+- A second pass over the function of `reduce` with the join. Rejected for the same reason as the first alternative.
+
+**The limits.** The type that the position of the call needs does not give a variable a type. A type rule with `first` does not use `waits`. A union with more than one member that holds a variable gives `unknown`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional fields before 1.0.0.
+
 ## D333 (2026-12-22): the static kit builds a changed document one time, from the leaves
 
 **Context.** `mapRefs` and `mapDocs` applied each change from the root of the document. Thus many changes in one list made many copies of the list, and a deep change overflowed the stack. `mapRefs` also applied a change inside a reference that already had a new document, by a path of the old document.
@@ -8976,6 +9389,281 @@ Thus the counters cost a host with one formula approximately 18 % after the chan
 - The outcome of a call whose append failed, with no entry in the record, gives a doubt. A later look can find the entry. Then `settle` opens the run again with no question.
 
 **SemVer.** MINOR for `@mark1russell7/workflow-runner`. `WorkflowRunner` has the new function `close`, so an implementation of the type must give it. The `name` of the error of a moved run changes from `RecordConflict` to `RunMoved`.
+
+## D341 (2026-12-22): a query reads the rows of other queries, and a recursive part has a limit on its steps
+
+**Context.** A document of `query/1` read only the tables of the store. For example, the question "each task below this task" needs the rows of a query as a table, one time for each level. The caller made these steps by hand, with one evaluation for each level.
+
+**The decision.**
+
+- `with` is a list of named parts. Each part is a query, and each query after it reads the part as a table. A part can have a `recursive` step with the operation `union` or `union-all`.
+- `from` and a join take a `query` in the place of a table. `$in` and `$nin` take `{ "query": … }` in the place of a list.
+- The step of a recursive part reads the rows of the step before it, and not all rows. This is the rule of SQL, and SQLite gives the same rows.
+- With `union`, a row that the part has is not new. A cycle in the data thus ends.
+- The evaluator stops a part after 1,000 steps with the typed problem `stopped: "steps"`. The caller can set another limit in `limits.steps`.
+- The text of `compileSqlite` has a limit on the rows of each recursive part, because SQL cannot count the steps. A part over that limit gives an error, and not a shorter list. `sqliteStopOf` tells this error from the other ones.
+- A column of a part has a name with no dot. A column with the ids of a table is a `ref` column of that table there, so a join can follow it.
+- `$nin` compares only with the cells that have a value. SQL passes no row when the list has a `NULL`, so the printer writes `(x IN (SELECT …)) IS NOT TRUE`.
+- A query in a query has no `order`, no `limit` and no `sets`. It reads no column of the query around it.
+- The evaluator computes a part when a query reads it for the first time. A part that no query reads has no cost, as in SQLite.
+- The span of an evaluation has the count of the recursive steps. The pipeline form and the Cypher form refuse these parts.
+
+**Alternatives.**
+
+- A step that reads all rows of the part. Rejected. SQLite does not have this form, and each step then does the work of the steps before it again.
+- A `LIMIT` in the text with no error. Rejected. The result then has too few rows, and nothing tells it.
+- A hidden column with the level in the SQL text, as a count of the steps. Rejected. With `union`, the level makes equal rows different, so a cycle does not end.
+- A query that reads the columns of the query around it. Rejected. A join on a grouped query gives the same rows, and its cost is clear.
+
+**Limits.** SQLite does not read a part whose rows can change nothing. The evaluator can thus stop a query that SQLite completes. The printed SQL text has no limit on a recursive part.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document, new exports and one optional parameter of `compileSqlite`. Before 1.0.0, a feature is a PATCH.
+
+## D342 (2026-12-22): a query has windows with a rule for ties, and a row for each element of a list
+
+**Context.** A group gives one row for many rows. A document of `query/1` had no part that reads the other rows of a group and keeps each row. Examples are the place of a row in its group, a running total and the change from the row before. A field with a list was not a column of a query, so no query counted the tags of the rows.
+
+**The decision.**
+
+- `windows` is a list. Each window has a name, one of the functions `rank`, `sum` and `lag`, its partition in `by` and its sequence in `order`.
+- The windows operate after `where` and `group`, and before `order`, `limit` and `select`. A window reads the windows before it. To filter on a window, a query reads the query with the window as a table (D341).
+- Two rows are ties when no column of `order` tells them apart. `rank` and `sum` give ties one value. These are the rules of `RANK()` and of the usual frame of `SUM()` in SQL.
+- `lag` needs one sequence of the rows, so it puts ties in the sequence of all their other columns. Rows that are equal in each column give the same result in each sequence.
+- `rank` and `lag` need an `order`. `sum` with no `order` is the total of the partition. A `sum` with no value in its rows has no value.
+- `unwind` operates after the joins. It gives a row for each element of a list, and `keep` keeps a row with no element. The element is a new column, and the list is not a column.
+- A field with the type `list` tells the type of its elements in `items`. An element of another type is a cell with no value, and not an error, because the lists of a store are free data.
+- SQLite keeps a list as a JSON text, and `sqliteListOf` makes that text. `compileSqlite` reads it with `json_each`.
+- The pipeline form has `$unwind` and `$setWindowFields`. The SQL form and the Cypher form refuse the two parts.
+- The span of an evaluation has the count of the unwound rows and the count of the windows.
+
+**Alternatives.**
+
+- A `lag` that takes the sequence of the store for ties. Rejected. The evaluator and SQLite then give different rows, and a change of the store changes the result.
+- A `row number` function. Rejected. It gives ties different numbers, and nothing tells which row is first.
+- Frames with free bounds. Rejected. The three functions answer the known questions, and each frame is one more rule in each form.
+- A window in `compute`. Rejected. An expression of `compute` reads one row.
+
+**Limits.** A document has 4 lists in `unwind` and 20 windows at most. The recursive step of a part has no `unwind` and no `windows`. The pipeline form has no `rank` and no running total with more than one column in `order`.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new optional parts of the document and new exports. Before 1.0.0, a feature is a PATCH.
+
+## D370 (2026-12-22): a kept query changes with its rows, and the evaluator stays its oracle
+
+**Context.** A page keeps the result of a query and shows it again after each change of a row. A full evaluation reads all the rows for that, and its time grows with the table. A plan for one table with groups is known, but most kept queries join two tables or more.
+
+**The decision.**
+
+- `startIncremental` gives a plan with the state of one query. `apply` takes the changed rows of each table and gives the new result.
+- Each join keeps its two sides by the key of the join. A changed row finds its partners there, on each side of the join.
+- A left join also keeps the rows with no partner. The first partner replaces such a row, and the row comes back after the last partner goes.
+- Each group keeps its joined rows and the state of its totals. A total goes forward and back while it stays exact. Else the plan reads the rows of that group again.
+- The steps on one row and the steps after the totals are functions of the evaluator. The plan calls them, so `where`, `compute`, `having` and `windows` have one copy of their rules.
+- The result is equal to `evaluateQuery` over the rows in the order of their ids. A set of rows has no other order that a change keeps.
+- A limit stops the plan when it stops the evaluator. The next change then computes the result again from all the rows, so a caller has no repair to make.
+- The plan has no I/O. The filter language and the rows are inputs, as in the evaluator.
+- Each change makes the span `coeval.query.apply`, with counts only.
+- The bench `bench/incremental.ts` has a gate for one changed row against the full evaluation. The limits of the ratio are 0.25 at 1,000 rows and 0.01 at 100,000 rows.
+
+**Alternatives.**
+
+- A plan that evaluates the query again for the groups of a changed row. Rejected. It must find the rows of a group in each table, and that is the index of the join again.
+- A tree of general operators with counts for each row. Rejected. It also needs an order for the rows, and the state of the groups does the same work with less code.
+- A sum that always goes forward and back. Rejected. A sum of fractions depends on the order of the rows, so the result differs from the evaluator in its last digits.
+- A limit of time in place of a ratio. Rejected. It depends on the machine.
+
+**Limits.** The plan has no `with`, no `sets`, no query in a query, no right or full join and no `unwind`. It needs a `group`. The plan keeps all the rows of its tables and all the joined rows in memory. A sum with fractions reads all the rows of the changed group. The limits of the ratio come from one local run (0.02 and 0.0002), and the first runs in CI confirm or change them.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports of the entry `/query`. Before 1.0.0, a feature is a PATCH.
+
+## D360 (2026-12-22): the scheduler of the runner takes the cron functions as a port, and the run id makes each start exactly one run
+
+**Context.** A workflow can have a schedule trigger, but no part of the runner reads the clock. Each host found the due times and started the runs itself. The parser of a cron line has its home in `@mark1russell7/algebra/cron`. That entry is not on npm yet.
+
+**The decision.**
+
+- `@mark1russell7/workflow` has the type `CronHome` with `parseCron` and `nextFire`. The module `@mark1russell7/algebra/cron` fits it as it is. The package parses no cron line.
+- `schedulesOf` gives the schedules of a document and the reason of each bad one. `nextFires` gives the next times of one line.
+- The entry `/service` of the runner has `scheduler`. Its `tick` offers one run for each due time, and its `round` goes to `loop` of `@mark1russell7/service/loop`.
+- Each schedule has a mark: the last due time that the port took. The mark moves only after the port took the run, so a full queue loses no due time.
+- The id of the event is the id of the trigger with the due time. It makes the run id, so a second offer gives the same run.
+- The marks are in memory. The host gives the field `since` of a workflow, and the scheduler then takes the due times of the time when no process ran.
+- For missed due times, the rule `newest` starts one run with the count of the others in its event. The rule `all` starts each one. The lookback is 7 days.
+- Each due time has a span, and a point of a histogram of its lateness. A schedule that starts no run gives one log record.
+- The builder has the prop `nextFires`. A schedule then shows its next three starts in its own zone, or the reason that it has none.
+
+**Limits.**
+
+- The run id holds the hash of the document. A person can change a document between the offer of a due time and a stop of the host. The host then writes `since` before the next start, or the due time starts a second run.
+- The builder and the scheduler need the port. Until the entry `/cron` is on npm, a host gives its own functions.
+
+**Alternatives.**
+
+- A dependency on the entry `/cron` before its release. Rejected: the package manager cannot install it.
+- A copy of the parser. Rejected. The rules of a clock change then live in two places.
+- A timer for each schedule. Rejected. A period loop needs no plan after a change of a document, and a late tick loses nothing.
+
+**SemVer.** `@mark1russell7/workflow`, `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: new exports and one optional prop. Before 1.0.0, a feature is a PATCH.
+
+## D361 (2026-12-22): a named group of jobs repeats as one unit, each pass has its own job instances, and the needs keep no cycle
+
+**Context.** D254 gave the repeat of a step and rejected an edge back to an earlier job. Row W49 asks for the loop over several jobs, for example a writer and a critic that repeat until the critic accepts.
+
+**The decision.**
+
+- A workflow gets the optional field `groups`: a map from the id of a group to `{ jobs, repeat, name }`. The rule `repeat` has the fields of D254.
+- The group runs as one unit. It starts after each need of its jobs that is outside the group. Each pass runs each job one time, in the order of the needs.
+- The expressions `until` and `carry` read `inputs`, the results of the jobs of the group as `jobs`, and `pass`. A job of the group reads `pass.number` and `pass.carry`.
+- A job after the group reads the outputs of the last pass. When the group fails, each of its jobs fails with the reason, thus no job after it runs.
+- A job that fails in a pass ends the group. A job that its condition skips does not.
+- The repeat of one job is a group with one job.
+- The check gives `group-cycle` when the parts need each other in a cycle, with each group as one part. Thus a job between two jobs of a group is in the group too.
+- The check also gives `group-id`, `group-empty`, `group-job`, `group-job-twice` and `ref-group`.
+- The record: a job in a pass is the instance `job#n`, and its steps are `job#n/step`. The entry `pass` has the id of the group. At the end, each job gets its `job-end` with its plain id. Thus the outputs, the needs and a replay read a job as before.
+- A resume reads each recorded pass and does not evaluate its rule again. The limits `repeatPasses` and 10,000 bytes of carry are the limits of D254.
+- A doubt in a pass stops the group, and an answer of `settle` opens it again (D323). The group then goes on with the same pass. The time in doubt does not count for `within`.
+- Each pass of a job has its own span, with the id of the group and the number of the pass. The failure of a group is an event of the span of the run.
+- The run graph has `groups`, and `passes` for each repeated step and each job of a group.
+- The GitHub mode refuses a group with `github-repeat`.
+
+**Limits.** A group has no condition of its own: the conditions of its jobs do that work. A group is not in a group.
+
+**Alternatives.**
+
+- A field `group` in each job, and the rule at one of them. Rejected. The rule then has no clear place, and a rename of a job can lose it.
+- A new entry kind for the end of a group. Rejected. The end of each job and the last entry `pass` tell the same facts, and an old reader stays correct.
+- A run of its own for each pass. Rejected. The run budget then counts each pass, and one record no longer holds the whole run.
+
+**SemVer.** The three packages `workflow`, `workflow-runner` and `workflow-github` get PATCH: an optional field, new exports and optional fields of the graph. The kinds of the record entries do not change.
+
+## D362 (2026-12-22): a live query keeps its result by change, each total has a derivative, and the reference evaluator is its oracle
+
+**Context.** S3c, from R4 P8, waits for a language over positions. `query/1` is that language: a page shows a query, and its rows change all day. A full evaluation for each changed row reads each table again.
+
+**The decision.**
+
+- `liveQuery` of the entry `/query` starts a query over the rows of its tables. `apply` takes changed rows, and gives the rows of the result that leave a place and those that get one.
+- The result is always that of `evaluateQuery` over the same rows, in the same order, in each bit. A property test compares the two after each change of a seeded sequence.
+- Each total has a state with an operation for one more row and one for one row less. `count` keeps a count, and `min`, `max`, `median` and `percentile` keep the sorted cells of their column.
+- `sum` and `mean` keep an exact sum of whole numbers. A sum with a fraction depends on the order of the additions, thus such a group adds its cells again.
+- Each kind of a join keeps the rows of its two sides by the values of its columns. A changed row meets only the rows with its values.
+- The sorted lists are the summary tree of `@mark1russell7/collections`. An old list stays after an edit, so the patch has the places before and after the change.
+- `distinct`, `sets`, `with`, `unwind`, `windows` and a query in a query evaluate in full for each change (D341, D342). A limit on rows or time also gives a full evaluation, and the next change goes back to the plan.
+- A host gives the position of each batch of its log. A batch at the position of the query or before it does nothing, thus each change counts one time.
+- `crossingsOf` gives the keys that enter and leave the shown rows. A host sends an event for them, for example for a new row in a list with a limit.
+- Each start and each change has a span, a point of a histogram and, for a thrown error, a log record.
+
+**Limits.** The state is in memory, and a new process reads the tables again. The state of a join holds its rows two times.
+
+**Alternatives.**
+
+- A derivative for each operation of a profile of the kernel. Rejected for this row. No profile has a value over a collection, so no document can use it.
+- `sum` as a tree of part sums. Rejected. Its last bits differ from the evaluator, which adds from left to right.
+- The full new result for each change. Rejected. A page then draws each row again, and the host cannot tell which row is new.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports. Before 1.0.0, a feature is a PATCH.
+
+## D363 (2026-12-22): a query of SQLite finds its rows in an index, and its plan is a list of steps in plain words
+
+**Context.** A host keeps its tables in SQLite and runs the text of `compileSqlite`. A table with many rows needs indexes, and a person asks why a query is slow.
+
+A first look at the plans showed a fault. SQLite found the rows of an equality in an index, but it read each row for a range. The text put each comparison in a `COALESCE`, and SQLite has no index for the result of a function.
+
+**The decision.**
+
+- A comparison is in a `COALESCE` only below `$not` or `$nor`. Elsewhere it can be `NULL`, and `WHERE` drops the row then too. A list of values is one `IN`.
+- Each table of a text has its own short name, also in the queries of `sets`. The compile gives these names in `sources`.
+- `sqliteIndexText` gives the SQL of an index. The name of the index is a hash of the stored names, so a rename of a field keeps it.
+- `explainSqlite` reads the rows of `EXPLAIN QUERY PLAN`. Each step has its kind, its table, its index, its count of rows and one sentence.
+- The result names the tables that a step reads as a whole. It proposes one index for each of them, from the filter, the join or the order of the query.
+- The columns with an equality come first in a proposal, and one column with a range is the last. SQLite reads an index from left to right.
+- Each reading of a plan has a span and a point of a histogram. The attribute `mode` tells if a step reads a whole table.
+
+**Limits.** SQLite for Node.js does not give the time of a step. The count of the rows is the measure. A proposal has no column of an `$or`.
+
+**Alternatives.**
+
+- An index on each column. Rejected. Each write then changes each index.
+- A model of the cost in our code. Rejected. SQLite has one, and a host can make the index and read the plan again.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: new exports, one new field of `SqliteQuery`, and the same rows. Before 1.0.0, a feature is a PATCH.
+
+## D364 (2026-12-22): the record of a run has a byte limit, and a run at the limit ends with the two numbers
+
+**Context.** A run can write a large record with no single large value: a matrix, a loop and the calls of a step each add entries. The runner keeps the entries in memory, and a resume reads all of them.
+
+**The decision.**
+
+- The limit `recordBytes` of the runner is a count of bytes: the length of the JSON text of the entries. The default is 100,000,000.
+- A run at the limit starts no more work. A job, a row, a step, a pass, a try and a call with an effect are work.
+- The run ends as `failed`. Its reason gives the bytes of the record and the limit.
+- An effect that started still writes its outcome. A stop there makes an unknown state of the world, which is worse than some more bytes.
+- A call at the limit throws `#SIZE!` and writes no entry. A record only grows, so a resume of the run gets the same answer.
+- The span of the run has the bytes in `workflow.record.bytes`. A run at the limit also has the error event `record-bytes`.
+
+**The probe.** Tests run a loop, a matrix, a chain of jobs, tries and the calls of one step at a small limit. A second group stops the runner after each append. The resume gives the same status and the same reason, with no call two times.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| The record can pass the limit by the outcomes that are open. | The bound is the count of open effects times `outcomeBytes`. The limit is a guard, not a quota. |
+| A blob store makes the entries small, and the limit then counts values that are not in the record. | The runner holds the values in memory, so it counts them. A host with a blob store can raise the limit. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets MINOR: a run with a record above the default limit ended as `succeeded` before, and it ends as `failed` with this version.
+
+## D365 (2026-12-22): a sweep removes the blobs that no run record names, also with a runner in another process
+
+**Context.** An append writes the blob first and the entry last (D249). A stop between the two leaves a blob that no record names. `blobsToRelease` reads the records only, so it does not see that blob.
+
+**The decision.**
+
+- `sweepBlobs` reads the keys of a blob store of the runs, then the records. A key that no record names is an orphan.
+- The first sweep that sees an orphan notes the time and removes nothing. A later sweep removes it after the grace time, one day by default.
+- The notes are JSON data. The host keeps them between two sweeps. With no notes, each grace time starts again.
+- After the removal, the sweep reads the records again. It puts a blob back when a record names it at that time.
+- An append looks for its blobs after its entry, and it puts a blob again when it is gone. The port `has` of the blob store does this.
+- An error during the removal puts each blob back, and the error goes to the host.
+- The report has each blob that a record names and the store does not have.
+- The sweep works on keys, so it also works on a store with sealed blobs. The blob store of the home of backups fits the ports.
+- Each sweep gives a span, a point of a histogram and the count of the removed blobs. An error or a missing blob gives a log record.
+
+**The probe.** A test runs an append and a sweep in each order of their port calls, on an old orphan with the bytes of the append. No order loses the blob. Without the look of the append, or without the second read, some orders lose it.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| The time of the blob in the store is simpler than notes. | A second put of the same bytes writes nothing, so it does not change the time. The byte store of the home gives no time. |
+| The process of the append or of the sweep can stop between its two steps. | It loses a blob only when the other one acts on the same old orphan at that moment. The report of the next sweep then names the missing blob. |
+| A lock between the runners and the sweep is easier to prove. | It stops each append during a sweep, and the blob store port has no lock. |
+
+**SemVer.** `@mark1russell7/workflow-runner` gets PATCH: new exports and an optional method of a port. Before 1.0.0, a feature is a PATCH.
+
+## D366 (2026-12-22): a workspace keeps its own starters in a store of the host, and a person makes one from the open workflow
+
+**Context.** The gallery has the starters of the builder (D242). A team has workflows of its own that it starts again and again with other values.
+
+**The decision.**
+
+- The builder gets a second store port, `starters`: `list`, `save` and `remove`. With no port, the builder has no save of a starter.
+- "Save as a starter" opens a form with a title, a summary and the blanks. The open workflow does not change.
+- Each mark that the workflow holds is a blank. A person also selects texts of the inputs of the steps, and each one becomes a mark at all its places.
+- The gallery shows the starters of the workspace first. Their blanks work as the blanks of the other starters.
+- A save with the title of a saved starter replaces it, and the form tells it first. A remove asks one time, because it is for each person.
+- A secret in the document or in the words of the form stops the save. The check is the check of a saved workflow.
+- A starter does not keep the hashes of the catalogs. They are facts of one workflow at its save.
+- Each save and each remove gives a span `workflow.builder.starter` with the operation, the mode and the count of the blanks. The span has no title and no value.
+
+**The case against.**
+
+| Point against | Answer |
+| --- | --- |
+| A flag on a saved workflow needs no second port. | Rejected. The document of a starter holds marks and does not pass the check, so a host can start it by mistake. A host can keep the two in one table. |
+| The form does not offer a script or a prompt as a blank. | Accepted. A person writes a mark in the text, for example `<question>`, and the form then has it. |
+| A starter of a workspace has no task. | Accepted. Its group is the workspace. A task field can come with a real need. |
+
+**SemVer.** `@mark1russell7/workflow-github` gets PATCH: a new optional prop and new types. Before 1.0.0, a feature is a PATCH.
+
 ## D380 (2026-12-22): generated code reads the counts of a plan
 
 **Context.** K16 and K15, from R1 (P5 and P6). `jsRegions` writes code for each document of a plan, also for a branch that no evaluation takes. `prepareTuned` has the counts of each part, and nothing read them.

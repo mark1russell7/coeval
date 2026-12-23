@@ -1,5 +1,6 @@
 import { isEnvelope, isRecord } from "@mark1russell7/coeval";
-import { type WorkflowEdge, type WorkflowGraph, type WorkflowNode, workflowGraph } from "@mark1russell7/workflow";
+import { type WorkflowEdge, type WorkflowGraph, type WorkflowNode, groupsOf, workflowGraph } from "@mark1russell7/workflow";
+import { passOfKey } from "./job-groups.ts";
 import { type Outcome, type RunEntry, type RunStatus, type StepStatus, type TriggerEvent, isReopen } from "./record.ts";
 
 /**
@@ -36,6 +37,34 @@ export interface RunEffect {
   readonly by?: string;
 }
 
+/** One pass of a repeated step or of a group of jobs: its state, its status and its time. */
+export interface PassRun {
+  /** The number of the pass, from 1. */
+  readonly pass: number;
+  readonly state: RunState;
+  /** The final status of the pass. For a job of a group, it is the status of the job in this pass. */
+  readonly status?: StepStatus;
+  /** The wall time of the start of the first try of the pass, in milliseconds. */
+  readonly started?: number;
+  readonly ended?: number;
+  /** The value of the pass, or the reason of its failure. */
+  readonly value?: unknown;
+  /** The value of `until` after the pass. `true` ends the loop. A pass that failed has none. */
+  readonly until?: boolean;
+  /** The wall time of the start of the next pass, when the rule has `every`. */
+  readonly due?: number;
+}
+
+/** One group of jobs in a run (D361): the jobs, the passes and the state of the group. */
+export interface RunGroup {
+  readonly id: string;
+  readonly name?: string;
+  readonly jobs: readonly string[];
+  readonly state: RunState;
+  /** The passes of the group, from 1. Each one has the result of `until`. */
+  readonly passes: readonly PassRun[];
+}
+
 /** One run of a step: the step in one job instance. A job with a matrix has one instance for each row. */
 export interface StepRun {
   /** The instance of the record, for example `build[3fa1c2d4e5b6]/test`. */
@@ -66,6 +95,10 @@ export interface StepRun {
    * `job/step#n`, and the run of the step holds the tries and the effects of all its passes.
    */
   readonly pass?: number;
+  /** For a repeated step: each pass that started, in its order. */
+  readonly passes?: readonly PassRun[];
+  /** For a step of a job in a group (D361): the pass of the group. Each pass of the group has its own run of the step. */
+  readonly groupPass?: number;
 }
 
 /** The end of a job, from the entry `job-end`, and the rows of its matrix. */
@@ -92,8 +125,10 @@ export interface RunFold {
   readonly end?: RunEntry & { readonly type: "end" };
   /** The run of each step instance, by its instance. */
   readonly steps: Readonly<Record<string, StepRun>>;
-  /** The facts of each job, by its id. */
+  /** The facts of each job, by its id. A job of a group also has the facts of each pass, by `job#n`. */
   readonly jobs: Readonly<Record<string, JobFacts>>;
+  /** The results of the passes of each group of jobs that ended, by the id of the group. */
+  readonly groups?: Readonly<Record<string, readonly PassRun[]>>;
 }
 
 /**
@@ -102,7 +137,11 @@ export interface RunFold {
  */
 function reopened(fold: RunFold, runState: string): RunFold {
   const { end: _end, ...rest } = fold;
-  const jobs = Object.fromEntries(Object.entries(fold.jobs).map(([id, facts]) => [id, facts.status === "in-doubt" || facts.status === "cancelled" ? openJob(facts) : facts]));
+  // The doubt also stopped each group with no last pass. Its jobs have an end from their last pass, and they go on.
+  const groups = groupsOf(fold.start?.doc).filter((group) => fold.groups?.[group.id]?.some((pass) => pass.until === true) !== true);
+  const going = new Set(groups.flatMap((group) => group.jobs));
+  const opens = (id: string, status: StepStatus | undefined): boolean => status === "in-doubt" || status === "cancelled" || (status === "succeeded" && going.has(id));
+  const jobs = Object.fromEntries(Object.entries(fold.jobs).map(([id, facts]) => [id, opens(id, facts.status) ? openJob(facts) : facts]));
   return { ...rest, runState, jobs };
 }
 
@@ -126,6 +165,8 @@ export interface RunGraphNode extends WorkflowNode {
   readonly outputs?: unknown;
   /** For a job with a matrix: the count of its rows. */
   readonly rows?: number;
+  /** For a job of a group: the job in each pass of the group that started. */
+  readonly passes?: readonly PassRun[];
 }
 
 /** The summary of a run: its state, its status, its time, its trigger and its inputs. */
@@ -149,6 +190,8 @@ export interface RunGraph {
   readonly nodes: readonly RunGraphNode[];
   readonly edges: readonly WorkflowEdge[];
   readonly layers: readonly (readonly string[])[];
+  /** The groups of jobs that repeat. A workflow with no group has none. */
+  readonly groups?: readonly RunGroup[];
   /** The count of the entries that the graph shows. */
   readonly entries: number;
 }
@@ -174,9 +217,9 @@ function stateOfMachine(state: string): RunState {
 
 /**
  * The instance of a step is `job/step` or `job[row]/step`. A pass of a repeated step adds `#n`: `job/step#n` (D254).
- * Job ids and step ids have no `/`, `[`, `@` or `#`.
+ * A pass of a group adds `#n` to the job: `job#n/step` (D361). Job ids and step ids have no `/`, `[`, `@` or `#`.
  */
-const INSTANCE = /^([^/[\]@#]+)(?:\[([^\]]*)\])?\/([^/@#]+)(?:#(\d+))?$/;
+const INSTANCE = /^([^/[\]@#]+)(?:#(\d+))?(?:\[([^\]]*)\])?\/([^/@#]+)(?:#(\d+))?$/;
 
 /** The parts of an instance: the instance of its step, the job, the row, the step and the number of a pass. */
 interface InstanceParts {
@@ -185,22 +228,29 @@ interface InstanceParts {
   readonly row?: string;
   readonly id: string;
   readonly pass?: number;
+  readonly groupPass?: number;
 }
 
 /** This function reads an instance of the record, or gives `undefined` for a text that is not an instance. */
 function partsOf(instance: string): InstanceParts | undefined {
   const match = INSTANCE.exec(instance);
   if (match === null) return undefined;
-  const [, job = "", row, id = "", pass] = match;
+  const [, job = "", groupPass, row, id = "", pass] = match;
   const step = pass === undefined ? instance : instance.slice(0, instance.lastIndexOf("#"));
-  return { step, job, id, ...(row === undefined ? {} : { row }), ...(pass === undefined ? {} : { pass: Number(pass) }) };
+  return { step, job, id, ...(groupPass === undefined ? {} : { groupPass: Number(groupPass) }), ...(row === undefined ? {} : { row }), ...(pass === undefined ? {} : { pass: Number(pass) }) };
 }
 
 /** This function gives the run of the step of an instance, or a new run that has not started. A pass gives the run of its step. */
 function runOf(fold: RunFold, parts: InstanceParts): StepRun {
   const known = fold.steps[parts.step];
   if (known !== undefined) return known;
-  return { instance: parts.step, job: parts.job, step: parts.id, ...(parts.row === undefined ? {} : { row: parts.row }), state: "waiting", tries: 0, effects: [] };
+  return { instance: parts.step, job: parts.job, step: parts.id, ...(parts.row === undefined ? {} : { row: parts.row }), ...(parts.groupPass === undefined ? {} : { groupPass: parts.groupPass }), state: "waiting", tries: 0, effects: [] };
+}
+
+/** This function changes one pass of a list of passes, or adds it at its place. */
+function withPass(passes: readonly PassRun[] | undefined, pass: number, change: Partial<PassRun>): readonly PassRun[] {
+  const known = passes?.find((one) => one.pass === pass) ?? { pass, state: "running" };
+  return [...(passes ?? []).filter((one) => one.pass !== pass), { ...known, ...change }].sort((a, b) => a.pass - b.pass);
 }
 
 function withRun(fold: RunFold, run: StepRun): RunFold {
@@ -247,24 +297,35 @@ export function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold {
         state: parts.pass === undefined ? stateOfMachine(entry.to) : "running",
         ...(starts ? { tries: run.tries + 1, started: run.started ?? entry.time } : {}),
         ...(entry.due === undefined ? {} : { due: entry.due }),
-        ...(parts.pass === undefined ? {} : { pass: Math.max(run.pass ?? 0, parts.pass) }),
+        ...(parts.pass === undefined
+          ? {}
+          : {
+              pass: Math.max(run.pass ?? 0, parts.pass),
+              passes: withPass(run.passes, parts.pass, { state: stateOfMachine(entry.to), ...(starts ? { started: run.passes?.find((one) => one.pass === parts.pass)?.started ?? entry.time } : {}) }),
+            }),
       });
     }
     case "step-end": {
       const parts = partsOf(entry.instance);
-      // The step-end of a pass does not end its step. The entry pass and the step-end of the step tell the rest.
-      if (parts === undefined || parts.pass !== undefined) return next;
+      if (parts === undefined) return next;
       const run = runOf(next, parts);
+      // The step-end of a pass does not end its step. The entry pass and the step-end of the step tell the rest.
+      if (parts.pass !== undefined) {
+        const end = { state: stateOfStatus(entry.status), status: entry.status, ended: entry.time, ...(entry.value === undefined ? {} : { value: entry.value }) };
+        return withRun(next, { ...run, passes: withPass(run.passes, parts.pass, end) });
+      }
       const { due: _due, ...rest } = run;
       return withRun(next, { ...rest, state: stateOfStatus(entry.status), status: entry.status, ended: entry.time, ...(entry.value === undefined ? {} : { value: entry.value }) });
     }
     case "pass": {
       const parts = partsOf(entry.instance);
-      if (parts === undefined) return next;
+      const result = { until: entry.until, ...(entry.due === undefined ? {} : { due: entry.due }) };
+      // An instance with no step is the id of a group of jobs.
+      if (parts === undefined) return { ...next, groups: { ...next.groups, [entry.instance]: withPass(next.groups?.[entry.instance], entry.pass, { ...result, state: "done", ended: entry.time }) } };
       const run = runOf(next, parts);
       const { due: _due, ...rest } = run;
       // The step waits for its next pass until the due time.
-      return withRun(next, { ...rest, state: "running", pass: Math.max(run.pass ?? 0, entry.pass), ...(entry.due === undefined ? {} : { due: entry.due }) });
+      return withRun(next, { ...rest, state: "running", pass: Math.max(run.pass ?? 0, entry.pass), ...(entry.due === undefined ? {} : { due: entry.due }), passes: withPass(run.passes, entry.pass, result) });
     }
     case "effect-start": {
       const parts = partsOf(instanceOfEffect(entry.at));
@@ -365,6 +426,36 @@ function stepNode(node: WorkflowNode, runs: readonly StepRun[], expected: number
   return { ...base, state: end?.state ?? "skipped", ...(end?.status === undefined ? {} : { status: end.status }), ...(ended === undefined ? {} : { ended }) };
 }
 
+/** The state of some jobs or passes as one: a failure first, then a run, then a success. Parts that did not start give `waiting`. */
+function together(states: readonly RunState[]): RunState {
+  for (const state of ["failed", "running"] as const) if (states.includes(state)) return state;
+  if (states.includes("waiting")) return states.includes("done") ? "running" : "waiting";
+  return states.includes("done") ? "done" : "skipped";
+}
+
+/** This function gives the job in each pass of its group: its steps give the start, and its entry `job-end` gives the end. */
+function jobPasses(fold: RunFold, job: string, runs: readonly StepRun[], ended: boolean): readonly PassRun[] {
+  const numbers = new Set(runs.flatMap((run) => (run.groupPass === undefined ? [] : [run.groupPass])));
+  for (const key of Object.keys(fold.jobs)) {
+    const at = passOfKey(key);
+    if (at?.job === job) numbers.add(at.pass);
+  }
+  return [...numbers]
+    .sort((a, b) => a - b)
+    .map((pass) => {
+      const facts = fold.jobs[`${job}#${String(pass)}`];
+      const started = earliest(runs.filter((run) => run.groupPass === pass).map((run) => run.started ?? run.ended));
+      return {
+        pass,
+        state: facts?.status !== undefined ? stateOfStatus(facts.status) : ended ? "failed" : "running",
+        ...(facts?.status === undefined ? {} : { status: facts.status }),
+        ...(started === undefined ? {} : { started }),
+        ...(facts?.ended === undefined ? {} : { ended: facts.ended }),
+        ...(facts?.outputs === undefined ? {} : { value: facts.outputs }),
+      };
+    });
+}
+
 /**
  * This function gives the graph of a run from its fold. The nodes and the edges are the graph of the builder for the
  * document of the run. Thus a view of a run and the builder draw one graph.
@@ -385,6 +476,8 @@ export function runGraphOf(fold: RunFold): RunGraph {
   const doc = fieldsOf(start.doc);
   const jobs = fieldsOf(doc["jobs"]);
   const triggers = Array.isArray(doc["triggers"]) ? (doc["triggers"] as readonly unknown[]) : [];
+  const groupList = groupsOf(start.doc);
+  const groupJobs = new Set(groupList.flatMap((group) => group.jobs));
   const byJob = new Map<string, StepRun[]>();
   for (const stepRun of Object.values(fold.steps)) byJob.set(stepRun.job, [...(byJob.get(stepRun.job) ?? []), stepRun]);
   const nodes = shape.nodes.map((node): RunGraphNode => {
@@ -395,11 +488,16 @@ export function runGraphOf(fold: RunFold): RunGraph {
     }
     const job = node.kind === "job" ? node.id.slice("job:".length) : (node.job ?? "");
     const facts = fold.jobs[job] ?? {};
-    const runs = byJob.get(job) ?? [];
+    const all = byJob.get(job) ?? [];
+    const passes = groupJobs.has(job) ? jobPasses(fold, job, all, ended) : undefined;
+    // A node of a group shows the last pass. The list `passes` of the job has each pass, and a run of a step names its pass.
+    const last = passes?.at(-1)?.pass;
+    const runs = last === undefined ? all : all.filter((stepRun) => stepRun.groupPass === last);
     const closed = facts.status !== undefined || ended;
+    const rowCount = facts.rows ?? (last === undefined ? undefined : fold.jobs[`${job}#${String(last)}`]?.rows);
     if (node.kind === "job") {
-      const started = earliest(runs.map((stepRun) => stepRun.started ?? stepRun.ended));
-      const state: RunState = facts.status !== undefined ? stateOfStatus(facts.status) : ended ? (runs.length > 0 ? "failed" : "skipped") : runs.length > 0 ? "running" : "waiting";
+      const started = earliest(all.map((stepRun) => stepRun.started ?? stepRun.ended));
+      const state: RunState = facts.status !== undefined ? stateOfStatus(facts.status) : ended ? (all.length > 0 ? "failed" : "skipped") : all.length > 0 ? "running" : "waiting";
       return {
         ...node,
         state,
@@ -408,16 +506,34 @@ export function runGraphOf(fold: RunFold): RunGraph {
         ...(started === undefined ? {} : { started }),
         ...(facts.ended === undefined ? {} : { ended: facts.ended }),
         ...(facts.outputs === undefined ? {} : { outputs: facts.outputs }),
-        ...(facts.rows === undefined ? {} : { rows: facts.rows }),
+        ...(rowCount === undefined ? {} : { rows: rowCount }),
+        ...(passes === undefined || passes.length === 0 ? {} : { passes }),
       };
     }
     const index = Number(node.id.slice(node.id.lastIndexOf(":") + 1));
     const steps = fieldsOf(jobs[job])["steps"];
     const step = String(fieldsOf(Array.isArray(steps) ? steps[index] : undefined)["id"]);
     const matrix = fieldsOf(jobs[job])["matrix"] !== undefined;
-    return stepNode(node, runs.filter((stepRun) => stepRun.step === step), matrix ? facts.rows : 1, closed, ended);
+    const shown = stepNode(node, runs.filter((stepRun) => stepRun.step === step), matrix ? rowCount : 1, closed || (last !== undefined && fold.jobs[`${job}#${String(last)}`]?.status !== undefined), ended);
+    return last === undefined ? shown : { ...shown, runs: all.filter((stepRun) => stepRun.step === step) };
   });
-  return { run, nodes, edges: shape.edges, layers: shape.layers, entries: fold.count };
+  const groups = groupList.map((group): RunGroup => {
+    const parts = group.jobs.map((job) => nodes.find((node) => node.id === `job:${job}`)).filter((node) => node !== undefined);
+    const results = fold.groups?.[group.id] ?? [];
+    const numbers = [...new Set(parts.flatMap((node) => (node.passes ?? []).map((one) => one.pass)))].sort((a, b) => a - b);
+    const passes = numbers.map((pass): PassRun => {
+      const own = parts.flatMap((node) => (node.passes ?? []).filter((one) => one.pass === pass));
+      const result = results.find((one) => one.pass === pass);
+      const started = earliest(own.map((one) => one.started));
+      const states = own.map((one) => one.state);
+      // A job of the pass with no entry waits for another job of the pass, or the run ended before it.
+      if (result === undefined && own.length < parts.length) states.push(ended ? "failed" : "running");
+      const { ended: end, due, until = false } = result ?? {};
+      return { pass, state: together(states), ...(started === undefined ? {} : { started }), ...(result === undefined ? {} : { until }), ...(end === undefined ? {} : { ended: end }), ...(due === undefined ? {} : { due }) };
+    });
+    return { id: group.id, ...(group.name === undefined ? {} : { name: group.name }), jobs: group.jobs, state: together(parts.map((node) => node.state)), passes };
+  });
+  return { run, nodes, edges: shape.edges, layers: shape.layers, ...(groups.length === 0 ? {} : { groups }), entries: fold.count };
 }
 
 /**

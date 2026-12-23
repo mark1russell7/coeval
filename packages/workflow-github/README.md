@@ -36,8 +36,11 @@ unmount(); // removes the builder
 - The props `workspaces` and `onWorkspace` put a menu of the workspaces in the bar. The host gets the choice and gives the new `workspace` with `update`. A choice is not an edit.
 - With a store, a change after the last save shows "Unsaved changes" by Save, and the page warns before it goes.
 - The menu Open, a starter and pasted YAML ask before they replace unsaved edits. Each request and each answer is a span `workflow.builder.replace` of the `tracer`.
+- The prop `starters` gives the store of the starters of the workspace: `list`, `save` and `remove`. A person saves the open workflow as a starter and selects its blanks, and the gallery shows it to each person of the workspace. Each save and each remove is a span `workflow.builder.starter`.
 - Undo and Redo go back and forward through the edits of the document. The keys of one field in one second are one step.
 - The host gives its catalog of procedures: a manifest of the format `procedures.manifest/1` in `manifest`, or its address in `manifestUrl`. Without the two, the builder shows a sample catalog.
+- The prop `workflowId` gives the id of the first document in the store of the host. The builder then offers no call of the workflow itself.
+- The prop `nextFires` gives the next times of a cron line. A schedule then shows its next starts, or the reason that it has none.
 - The prop `hosts` gives the hosts of the workspace. A step of a procedure of another host (the field `host` of its entry) gets a warning.
 - The picker groups the procedures by package (the field `package` of an entry, or the first part of its path). Its search reads all the entries.
 - `mountBuilder` adds the style sheet to the head of the page, or to the shadow root of the element. The host sheets come after it, so they win.

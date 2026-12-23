@@ -4,6 +4,7 @@ import { workflowMachine } from "./language.ts";
 import { type StartEntry, startKeyOf } from "./starts.ts";
 import { inputProblems, knownInputs } from "./input-schema.ts";
 import { type FieldKind, type ValueType, inputTargets, outputOfStep, typeAtPath, typeFits, typeLabel, typeOfInput, workspaceDefaultOf } from "./catalog.ts";
+import { type WorkflowGroup, groupOfJobs, groupsOf } from "./groups.ts";
 import { outputTypeTable } from "./values.ts";
 import { type FormulaEngine, formulaInputs, formulaLanguage, formulaProblems, isFormula } from "./formula.ts";
 
@@ -159,7 +160,9 @@ export interface WorkflowScope {
   readonly needs?: ReadonlySet<string>;
   /** The axes of the matrix of the job. `any` is a computed matrix. */
   readonly matrix?: ReadonlySet<string> | "any" | undefined;
-  /** The fields of the name `pass` that the position can read. Only a position in a repeated step has them. */
+  /** The jobs that the name `jobs` has. Only the rule of a group limits them: it reads the jobs of the group. */
+  readonly jobs?: ReadonlySet<string>;
+  /** The fields of the name `pass` that the position can read. Only a position in a repeated step or in a job of a group has them. */
   readonly pass?: ReadonlySet<string>;
 }
 type Scope = WorkflowScope;
@@ -202,8 +205,18 @@ function matrixAxes(matrix: unknown): ReadonlySet<string> | "any" | undefined {
 /** The part of a job that holds an expression. A step part gives the index of the step. */
 type JobPart = "if" | "env" | "matrix" | "outputs" | { readonly step: number };
 
-/** This function gives the scope of an expression in a part of a job. */
-function jobScopeOf(job: Readonly<Record<string, unknown>>, part: JobPart): WorkflowScope {
+/** This function gives the scope of the rule of a group of jobs: the inputs, the results of the jobs of the group, and `pass`. */
+function groupScope(group: WorkflowGroup | undefined): WorkflowScope {
+  return withPass({ names: new Set(["inputs", "jobs"]), jobs: new Set(group?.jobs) }, PASS_INPUT_FIELDS);
+}
+
+/** This function gives the scope of an expression in a part of a job. A job of a group also reads the pass of its group. */
+function jobScopeOf(job: Readonly<Record<string, unknown>>, part: JobPart, grouped: boolean): WorkflowScope {
+  const scope = jobScope(job, part);
+  return grouped ? withPass(scope, PASS_INPUT_FIELDS) : scope;
+}
+
+function jobScope(job: Readonly<Record<string, unknown>>, part: JobPart): WorkflowScope {
   const needs = new Set(listOr(job["needs"]).filter((need): need is string => typeof need === "string"));
   if (part === "matrix") return { names: new Set(["inputs", "needs"]), needs };
   const axes = matrixAxes(job["matrix"]);
@@ -232,15 +245,17 @@ export function scopeAt(doc: unknown, at: readonly Key[]): WorkflowScope | undef
   if (field === "triggers") return { names: new Set() };
   if (field === "env") return { names: new Set(["inputs"]) };
   if (field === "outputs") return { names: new Set(["inputs", "jobs"]) };
+  if (field === "groups") return at[3] === "repeat" ? groupScope(groupsOf(doc).find((group) => group.id === id)) : undefined;
   if (field !== "jobs" || typeof id !== "string") return undefined;
+  const grouped = groupOfJobs(doc).has(id);
   const job = recordOr(doc.value["jobs"])[id];
   if (!isEnvelope(job)) return undefined;
   const j = recordOr(job.value);
   if (part === "steps" && typeof index === "number") {
     const step = listOr(j["steps"])[index];
-    return stepFieldScope(jobScopeOf(j, { step: index }), isEnvelope(step) ? recordOr(step.value) : {}, stepField);
+    return stepFieldScope(jobScopeOf(j, { step: index }, grouped), isEnvelope(step) ? recordOr(step.value) : {}, stepField);
   }
-  if (part === "if" || part === "env" || part === "matrix" || part === "outputs") return jobScopeOf(j, part);
+  if (part === "if" || part === "env" || part === "matrix" || part === "outputs") return jobScopeOf(j, part, grouped);
   return undefined;
 }
 
@@ -553,6 +568,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       if (name === "needs" && scope.needs !== undefined && !has(scope.needs, key)) error("ref-needs", ref.at, `The job does not need the job ${key}. Add ${key} to its needs.`);
       else if (name === "needs" && job !== undefined) jobResultIssues("needs", job, ref.path.slice(3), ref.at);
       if (name === "jobs" && job === undefined) error("ref-job", ref.at, `The workflow has no job ${key}.`);
+      else if (name === "jobs" && scope.jobs !== undefined && !has(scope.jobs, key)) error("ref-group", ref.at, `The rule of a group reads the jobs of the group only. The job ${key} is not one of them.`);
       else if (name === "jobs" && job !== undefined) jobResultIssues("job", job, ref.path.slice(3), ref.at);
       if (name === "matrix" && scope.matrix !== undefined && scope.matrix !== "any" && !has(scope.matrix, key)) error("ref-matrix", ref.at, `The matrix of the job has no axis ${key}.`);
     }
@@ -601,7 +617,9 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
   for (const [key, expr] of Object.entries(recordOr(value["env"]))) checkRefs(expr, [...root, "env", key], top);
   for (const [key, expr] of Object.entries(recordOr(value["outputs"]))) checkRefs(expr, [...root, "outputs", key], { names: new Set(["inputs", "jobs"]) });
 
-  // The jobs.
+  // The groups of jobs that repeat, and the jobs.
+  const members = groupOfJobs(doc);
+  checkGroups();
   const graph = new Map<string, { edges: { to: string; lazy: boolean }[] }>();
   for (const [id, job] of Object.entries(jobs)) {
     const at = [...root, "jobs", id];
@@ -611,17 +629,18 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       continue;
     }
     const j = recordOr(job.value);
+    const grouped = members.has(id);
     const needs = listOr(j["needs"]).filter((need): need is string => typeof need === "string");
     graph.set(id, { edges: needs.map((to) => ({ to, lazy: false })) });
     needs.forEach((need, index) => {
       if (need === id) error("needs-self", [...at, "value", "needs", index], `The job ${id} cannot need itself.`);
       else if (!jobIds.has(need)) error("needs-unknown", [...at, "value", "needs", index], `The workflow has no job ${need}.`);
     });
-    if (j["matrix"] !== undefined) checkRefs(j["matrix"], [...at, "value", "matrix"], jobScopeOf(j, "matrix"));
+    if (j["matrix"] !== undefined) checkRefs(j["matrix"], [...at, "value", "matrix"], jobScopeOf(j, "matrix", grouped));
     matrixIssues(j["matrix"], [...at, "value", "matrix"], report);
     timeoutIssues(j["timeout"], [...at, "value", "timeout"], report);
-    if (j["if"] !== undefined) checkRefs(j["if"], [...at, "value", "if"], jobScopeOf(j, "if"));
-    for (const [key, expr] of Object.entries(recordOr(j["env"]))) checkRefs(expr, [...at, "value", "env", key], jobScopeOf(j, "env"));
+    if (j["if"] !== undefined) checkRefs(j["if"], [...at, "value", "if"], jobScopeOf(j, "if", grouped));
+    for (const [key, expr] of Object.entries(recordOr(j["env"]))) checkRefs(expr, [...at, "value", "env", key], jobScopeOf(j, "env", grouped));
     const seen = new Set<string>();
     stepTypes = new Map();
     for (const step of listOr(j["steps"])) {
@@ -636,7 +655,7 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
         return;
       }
       const s = recordOr(step.value);
-      const scope = jobScopeOf(j, { step: index });
+      const scope = jobScopeOf(j, { step: index }, grouped);
       for (const field of ["if", "do", "env"] as const) if (s[field] !== undefined) checkRefs(s[field], [...sat, "value", field], stepFieldScope(scope, s, field));
       if (s["retry"] !== undefined) retryIssues(s["retry"], [...sat, "value", "retry"], options.maxTries, report);
       if (s["repeat"] !== undefined) {
@@ -666,7 +685,50 @@ export function checkWorkflow(doc: unknown, options: WorkflowCheckOptions = {}):
       }
     });
     if (listOr(j["steps"]).length === 0) warn("steps-none", [...at, "value", "steps"], `The job ${id} has no step.`);
-    for (const [key, expr] of Object.entries(recordOr(j["outputs"]))) checkRefs(expr, [...at, "value", "outputs", key], jobScopeOf(j, "outputs"));
+    for (const [key, expr] of Object.entries(recordOr(j["outputs"]))) checkRefs(expr, [...at, "value", "outputs", key], jobScopeOf(j, "outputs", grouped));
+  }
+
+  /**
+   * The groups of jobs (D361). A job is in one group at most. With each group as one unit, the needs have no cycle. Thus no
+   * job outside a group is between two jobs of the group.
+   */
+  function checkGroups(): void {
+    const groups = groupsOf(doc);
+    const taken = new Map<string, string>();
+    for (const group of groups) {
+      const at = [...root, "groups", group.id];
+      if (!ID.test(group.id)) error("group-id", at, `The id of a group has letters, digits, _ and -, and it does not start with a digit or -. ${JSON.stringify(group.id)} does not.`);
+      else if (jobIds.has(group.id)) error("group-id", at, `A job has the id ${group.id} already. Give the group its own id.`);
+      const given = recordOr(recordOr(value["groups"])[group.id]);
+      const listed = listOr(given["jobs"]);
+      if (listed.length === 0) error("group-empty", [...at, "jobs"], `The group ${group.id} has no job.`);
+      listed.forEach((job, index) => {
+        if (typeof job !== "string") return;
+        const first = taken.get(job);
+        if (!jobIds.has(job)) error("group-job", [...at, "jobs", index], `The workflow has no job ${job}.`);
+        else if (first !== undefined) error("group-job-twice", [...at, "jobs", index], first === group.id ? `The group ${group.id} names the job ${job} two times.` : `The job ${job} is in the group ${first} already. A job is in one group at most.`);
+        else taken.set(job, group.id);
+      });
+      repeatIssues(given["repeat"], [...at, "repeat"], options.maxPasses, report);
+      const rule = recordOr(given["repeat"]);
+      for (const field of ["until", "carry"] as const) if (rule[field] !== undefined) checkRefs(rule[field], [...at, "repeat", field], groupScope(group));
+    }
+    if (groups.length === 0) return;
+    const unitOf = (job: string): string => (members.has(job) ? `group ${members.get(job)?.id ?? ""}` : `job ${job}`);
+    const units = new Map<string, { edges: { to: string; lazy: boolean }[] }>();
+    for (const [id, job] of Object.entries(jobs)) {
+      const unit = unitOf(id);
+      const edges = units.get(unit)?.edges ?? [];
+      const needs = isEnvelope(job) ? listOr(recordOr(job.value)["needs"]) : [];
+      // The needs between two jobs of one group are the order in a pass, not an edge between two units.
+      for (const need of needs) if (typeof need === "string" && jobIds.has(need) && unitOf(need) !== unit) edges.push({ to: unitOf(need), lazy: false });
+      units.set(unit, { edges });
+    }
+    for (const cycle of cycles(units as NodeGraph<string>)) {
+      const group = groups.find((one) => cycle.nodes.includes(`group ${one.id}`));
+      // A cycle of jobs with no group gives the error needs-cycle.
+      if (cycle.certain && group !== undefined) error("group-cycle", [...root, "groups", group.id, "jobs"], `The group ${group.id} runs as one unit, but these parts need each other in a cycle: ${cycle.nodes.join(", ")}. Put each job between two jobs of the group in the group.`);
+    }
   }
 
   /** The start of a trigger is in the catalog of the workspace, and so is each type of its event. */
@@ -748,6 +810,8 @@ export interface WorkflowNode {
   readonly kind: "trigger" | "job" | "step" | "output";
   /** The job of a step or of a job output. A workflow output has none. */
   readonly job?: string;
+  /** The id of the group of a job, when the job repeats with a group (D361). */
+  readonly group?: string;
   readonly label: string;
   /** The JSON path of the node in the document. */
   readonly at: readonly Key[];
@@ -834,6 +898,7 @@ export function workflowGraph(doc: unknown, options: WorkflowGraphOptions = {}):
   const value = doc.value;
   const jobs = recordOr(value["jobs"]);
   const jobGraph = new Map<string, { edges: { to: string; lazy: boolean }[] }>();
+  const groups = groupOfJobs(doc);
   // The output nodes, known before the jobs, because a step can read an output of a job that comes later in the map.
   const outputNodes = new Set<string>();
   if (options.outputs === true) {
@@ -859,7 +924,8 @@ export function workflowGraph(doc: unknown, options: WorkflowGraphOptions = {}):
     const j = isEnvelope(job) ? recordOr(job.value) : {};
     const needs = listOr(j["needs"]).filter((need): need is string => typeof need === "string" && need in jobs);
     jobGraph.set(id, { edges: needs.map((to) => ({ to, lazy: false })) });
-    nodes.push({ id: `job:${id}`, kind: "job", label: labelOf(j, id), at: ["value", "jobs", id] });
+    const group = groups.get(id);
+    nodes.push({ id: `job:${id}`, kind: "job", ...(group === undefined ? {} : { group: group.id }), label: labelOf(j, id), at: ["value", "jobs", id] });
     for (const need of needs) edges.push({ from: `job:${need}`, to: `job:${id}`, kind: "needs" });
     if (needs.length === 0) listOr(value["triggers"]).forEach((trigger, index) => edges.push({ from: `trigger:${triggerIdOf(trigger, index)}`, to: `job:${id}`, kind: "start" }));
     const stepIds = new Map<string, string>();

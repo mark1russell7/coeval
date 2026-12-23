@@ -288,6 +288,13 @@ The file `docs/DECISIONS.md` of the repository is the record. This page gives th
 | D322 | A condition or an input of a workflow can hold a formula of another language, for example Vex. The document names each value that the formula reads (W15). |
 | D323 | An answer of the host or of a person opens a run in doubt again. The runner also asks the host at the time limit of a step, after a throw of the port and after the answer `running` (W38). |
 | D324 | A runner has `close` for a planned restart: it waits for the live calls and releases each lease. A recovery tries again at the end of a lease. A run that moved gives `RunMoved`, and a failed append reads the record again (W39). |
+| D360 | The scheduler of the runner takes the cron functions as a port. Each due time starts one run, and the builder shows the next starts of a schedule (W21). |
+| D361 | A named group of jobs repeats as one unit until a condition. Each pass has its own job instances, and the needs of the jobs keep no cycle (W49). |
+| D362 | A live query keeps its result by change. Each total has a derivative, the change gives the rows that enter and leave, and the reference evaluator is its oracle. |
+| D363 | A query of SQLite finds its rows in an index, also for a range. Its plan is a list of steps in plain words, with a proposal of an index for each table that it reads as a whole. |
+| D364 | The record of a run has a byte limit, 100 MB by default. A run at the limit starts no more work and ends as failed, with the two numbers. |
+| D365 | A sweep removes the blobs that no run record names, after a grace time. An append of another process during the sweep loses no blob. |
+| D366 | A workspace keeps its own starters in a store of the host. A person saves the open workflow as a starter and selects its blanks. |
 | D380 | `hotRegions` of the entry `/tune` gives generated JavaScript only to the parts that the counts of a plan select. `prepareTuned` uses it with the option `regions`. |
 | D382 | The syntax kit reads a formula language of tables: Unicode names, `[Unit price]`, `.5`, words without case and call steps. `parseSpans` gives the place of each part. |
 

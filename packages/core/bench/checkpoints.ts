@@ -10,6 +10,7 @@
  * depend on the machine. The A/A pair (full, full) gives the noise.
  *
  * `paths.ts` starts the gate after its table, in each job of the workflow `bench.yml`. A block or a no read fails the job.
+ * The variable `GATE_RECORD_DIR` names the folder of the gate record. Without it, the gate writes no record.
  */
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -83,7 +84,7 @@ export function replayOf(arm: ArmName, rung: Rung): () => Doc {
 /** This function runs the gate. The result is `true` when each rung is within its limit. */
 export function checkpointGate(rounds: number, run: string, flags: readonly string[] = []): Promise<boolean> {
   const intro = `The replay from a checkpoint of each ${String(CHECKPOINT_EVERY)} versions against the full replay (K320, D271)`;
-  return limitGate({ file: import.meta.url, base: "full", candidate: "checkpoint", rungs: RUNGS, title: "Checkpoint replay gate", intro }, rounds, run, flags);
+  return limitGate({ file: import.meta.url, base: "full", candidate: "checkpoint", rungs: RUNGS, id: "checkpoint-replay", title: "Checkpoint replay gate", intro }, rounds, run, flags);
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {

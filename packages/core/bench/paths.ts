@@ -62,6 +62,7 @@ import { freshRun, type FreshArm, type FreshRecord } from "@mark1russell7/rigor-
 import { median } from "@mark1russell7/rigor-statistics";
 import type { Measured } from "./cases.ts";
 import { checkpointGate } from "./checkpoints.ts";
+import { incrementalGate } from "./incremental.ts";
 import { GATE_ROUNDS } from "./limit-gate.ts";
 import { limitsOf } from "./limits.ts";
 import { REGION_ROUNDS, regionGate } from "./regions.ts";
@@ -313,6 +314,8 @@ async function main(): Promise<void> {
   if (!(await checkpointGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
   // The gate of the regions compares two plans of the head only (D316).
   if (!(await regionGate(REGION_ROUNDS, run, FLAGS))) process.exitCode = 1;
+  // The gate of a kept query compares the change of one row with the full evaluation (K323, D370).
+  if (!(await incrementalGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
   // The gate of one plan at many positions also compares two arms of the head (K17, D309).
   if (!(await positionsGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
   // The gate of a plan that tunes itself compares two arms of the head too (K16, D310).

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  Failure,
   STD_CAPS,
   STD_DEFINITIONS,
   STD_MACHINE,
@@ -492,6 +493,22 @@ describe("the memo cells of a host (L2c, D108)", () => {
     expect(result.ok ? undefined : result.error.cause).toBe(own);
   });
 
+  it("[TREE.CELL-CYCLE] a stack overflow or a Failure of the cell keeps its own code, not #CYCLE!", () => {
+    const doc = node("panel", { width: path("self", "height"), height: 1 });
+    const failing = (error: unknown): Machine => {
+      const cell: AttributeCell = (_place, attribute, compute) => {
+        if (attribute === "height") throw error;
+        return compute();
+      };
+      return { ...STD_MACHINE, evaluators: { ...STD_MACHINE.evaluators, "tree.node": treeNodeEvaluator({ cell }) } };
+    };
+    // The cell throws the error of a stack overflow, as a signal library does at the limit of the stack of the host.
+    const deep = prepare(failing(new RangeError("Maximum call stack size exceeded")), doc).evaluate();
+    expect(deep).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    const full = prepare(failing(new Failure({ code: "#FULL", reason: "The store is full." })), doc).evaluate();
+    expect(full).toMatchObject({ ok: false, error: { code: "#FULL", reason: "The store is full." } });
+  });
+
   // The equation `badge` of a card makes a node. The machine caches the plan of the equation (TREE.PLAN), thus the
   // badge of each card of each document comes from one plan.
   const cards = { ...kinds, card: treeKind({ equations: { badge: node("item", { w: add(path("self", "parent", "width"), 1) }) } }) };
@@ -546,5 +563,52 @@ describe("the memo cells of a host (L2c, D108)", () => {
     computed.length = 0;
     expect(plan.evaluate(makeContext({ width: 10 }))).toEqual(first);
     expect(computed).toEqual([]);
+  });
+});
+
+describe("a long chain of demands (K288, D349)", () => {
+  const num = (value: number): Json => ({ type: "number", value });
+  /** The step to the instance `wide` with the argument 1 (TREE.AT). */
+  const wide: Json = { type: ["tree", "at"], value: { attr: "wide", args: { by: 1 } } };
+  /** Each box has the width of the box before it, plus 1. In `steps`, the width is an instance. */
+  const chain = withKinds({
+    row: treeKind({ down: { x: whenFirst(num(1), add(path("names", "prev", "x"), 1)) } }),
+    ring: treeKind({ down: { x: whenFirst(path("self", "end"), add(path("names", "prev", "x"), 1)) } }),
+    steps: treeKind({ down: { before: whenFirst(num(0), path("names", "prev", wide)) } }),
+    box: treeKind({ at: { wide: { params: ["by"], equation: add(path("self", "before"), path("names", "by")) } } }),
+  });
+  const boxes = (count: number): Json => list(...Array.from({ length: count }, () => node("box")));
+  const end = (count: number): Json => path("self", "children", count - 1, "x");
+  const context = makeContext({}, STD_CAPS);
+  const run = (doc: Json): Result => prepare(chain, doc).evaluate(context);
+
+  it("[TREE.LONG-CHAIN] a chain of 2000 boxes gives its value in each order of the fields", () => {
+    const children = boxes(2000);
+    for (const doc of [node("row", { last: end(2000), children }), node("row", { children, last: end(2000) })]) {
+      expect(run(doc)).toMatchObject({ ok: true, value: { last: 2000 } });
+    }
+    expect(evaluate(chain, node("row", { last: end(2000), children }), context).result).toMatchObject({ ok: true, value: { last: 2000 } });
+  });
+
+  it("[TREE.LONG-CHAIN] a chain of instances gives its value, and a cycle of 2000 boxes still ends with an error", () => {
+    const children = boxes(2000);
+    expect(run(node("steps", { last: path("self", "children", 1999, wide), children }))).toMatchObject({ ok: true, value: { last: 2000 } });
+    expect(run(node("ring", { end: end(2000), children }))).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    // The next evaluation starts with no open demand.
+    expect(run(node("ring", { end: end(3), children: boxes(3) }))).toMatchObject({ ok: false, error: { code: "#CYCLE!" } });
+    expect(run(node("row", { end: end(3), children: boxes(3) }))).toMatchObject({ ok: true, value: { end: 3 } });
+  });
+
+  it("[TREE.LONG-CHAIN] a tree that caused an effect before the overflow does not evaluate again", () => {
+    const seen: unknown[] = [];
+    const world: Machine = {
+      ...chain,
+      world: { ...chain.world, kinds: { ...chain.world.kinds, loud: { ...treeKind({ down: { x: whenFirst(num(1), add(path("names", "prev", "x"), 1)) } }), caps: [] } } },
+    };
+    const doc = node("loud", { said: { type: "log", value: ["once"] }, last: end(2000), children: boxes(2000) });
+    const { result, effects } = evaluate(world, doc, context);
+    seen.push(...effects);
+    expect(result).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+    expect(seen).toHaveLength(1);
   });
 });

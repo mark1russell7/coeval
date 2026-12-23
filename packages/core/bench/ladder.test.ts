@@ -1,13 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { orderOf } from "./ladder.ts";
 import { workflowText } from "./workflow-text.ts";
 
-const PACKAGES = fileURLToPath(new URL("../../", import.meta.url));
+const PACKAGES = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dir = mkdtempSync(join(tmpdir(), "coeval-ladder-"));
 
 afterAll(() => {

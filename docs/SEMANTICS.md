@@ -658,7 +658,7 @@ T-FORWARD  [TREE.FORWARD]
 A circular attribute has the declaration `circular: { start, limit }`, and its value is a fixed point (D113). One evaluation has at most one open fixed point `P`. The leader of `P` is the first circular attribute of the demand. `round(P)` is the number of the round, and `P(ν, a)` is the last value of an attribute with the round that gave it.
 
 ```text
-T-CIRCULAR  [TREE.CIRCULAR, TREE.CIRCULAR-ORDER, TREE.CIRCULAR-LIMIT]
+T-CIRCULAR  [TREE.CIRCULAR, TREE.CIRCULAR-ORDER, TREE.CIRCULAR-LIMIT, TREE.CIRCULAR-NESTED]
     a is circular in κν, state(ν, a) = new, and no fixed point is open        r0 = ok(start)
     ri = rungs(ν, a) in the round i of the new point P with the leader (ν, a)
     ─────────────────────────────────────
@@ -666,7 +666,9 @@ T-CIRCULAR  [TREE.CIRCULAR, TREE.CIRCULAR-ORDER, TREE.CIRCULAR-LIMIT]
     no value of the round i is new by DOC.EQUALS      ⇒  demand(ν, a) = ri, and each circular attribute
                                                          of that round gets state := done(its value)
     i = limit, and a value of the round i is new      ⇒  demand(ν, a) = err(#CYCLE!, the place of ν)
-    else the round i + 1 starts. The default of limit is 100
+    else the round i + 1 starts. The limit is the largest limit of the circular attributes that the
+    rounds reached, and the default of each one is 100
+    a host operation that starts an evaluation starts its own chain of demands and its own P
 
 T-APPROXIMATION  [TREE.CIRCULAR, TREE.CIRCULAR-MIXED]
     state(ν, a) = pending, P is open, and the chain from (ν, a) to this demand is in P
@@ -776,12 +778,13 @@ ST-HANDLE  [HANDLE.PART, HANDLE.DO, HANDLE.ABORT, HANDLE.RETURN, HANDLE.VALUE]
 An evaluation and a run evaluate the same steps. The handler `evaluate` does not wait, and the handler `run` waits for the host (D11). The plan, `evaluate` and the reference use the first handler. `run` and `plan.run` use the second handler.
 
 ```text
-X-EVALUATE  [RUN.EVAL, RUN.MOCK, RUN.OUTCOME]
+X-EVALUATE  [RUN.EVAL, RUN.MOCK, RUN.OUTCOME, RUN.OUTCOME-OVERFLOW, FAILURE.SYMBOL]
     the handler evaluate, or an effect of a runner in a run without perform and not under drive: the effect does not wait
         no mock                         ⇒  ok(u)
         the mock gives a                ⇒  ok(a)
         the mock throws Failure(e)      ⇒  place(err(e), ρ)
-        the mock throws x               ⇒  err(#CALC!, ρ), with the cause x
+        the mock overflows the stack    ⇒  err(#DEPTH!, ρ)
+        the mock throws another x       ⇒  err(#CALC!, ρ), with the cause x
         the mock gives a promise        ⇒  err(#CALC!, ρ)
     the outcome of the effect is this result
 
@@ -791,7 +794,7 @@ X-RUN  [RUN.SEQ, RUN.CAUSE, RUN.OUTCOME, RUN.THENABLE]
         perform(e) = a promise p                 ⇒  wait(p, a ↦ done(ok(a))), and a rejection x gives done(failed(x))
         perform throws x                         ⇒  done(failed(x))
     a promise is each value with a function then, also of another realm or of a library
-    failed(Failure(e)) = place(err(e), ρ), and failed(x) = err(#CALC!, ρ) with the cause x
+    failed(Failure(e)) = place(err(e), ρ), failed(an overflow of the stack) = err(#DEPTH!, ρ), and failed(x) = err(#CALC!, ρ) with the cause x
     the outcome of the effect is this result, and a run that stops at the wait gives it no outcome
 
 X-NEEDS-RUNNER  [RUN.NEEDS-RUNNER]
@@ -931,10 +934,10 @@ P-FREE  [PLAN.FOLD]
     free(d) = ⊤                                                 when a part gives ⊤, or when d is not pure
     sees(κ, i) is the list of the names that the scope rules of κ give the part i (STATIC.REFS)
 
-P-FOLD  [PLAN.FOLD, PLAN.SHARED]
+P-FOLD  [PLAN.FOLD, PLAN.FOLD-OVERFLOW, PLAN.SHARED]
     the plan has no trace, and the option fold is not false        free(d) = ∅
     d is not a runner, and the facts mark its code pure and not volatile        κ.side ≠ run        κ.effects = []
-    C⟦d⟧(Γ₀, probe) = r, without a refusal and without an exception        r ≠ err(#DEPTH!)        r is plain data
+    C⟦d⟧(Γ₀, probe) = r, without a refusal, an exception or an overflow        r ≠ err(#DEPTH!)        r is plain data
     ─────────────────────────────────────
     C⟦d⟧(Γ, rt) = v at each evaluation, with v = freeze(copy(r)), the same object each time
     Γ₀ has traps for self, event and names, the world of M and no capabilities
@@ -997,7 +1000,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 
 | Rows | Why no rule names them |
 | --- | --- |
-| DOC.STORED, DOC.EQUALS, DOC.RECORD, DOC.HOST-EQUALS, RESULT.* | They tell when two documents or two results are the same. The rules use DOC.EQUALS as a relation. |
+| DOC.STORED, DOC.EQUALS, DOC.SHARED, DOC.RECORD, DOC.HOST-EQUALS, RESULT.* | They tell when two documents or two results are the same. The rules use DOC.EQUALS as a relation. |
 | WORLD.MERGE, WORLD.CONFLICT, WORLD.REPLACE, WORLD.LAWS, WORLD.RESTRICT, MACHINE.MERGE, MACHINE.KNOWN, MACHINE.AGREES, MACHINE.RESTRICT, LANG.* | They make a machine from parts before an evaluation starts. Each rule reads the machine that they give. |
 | COMPOSE.EXTEND, COMPOSE.RESTRICT, COMPOSE.UNIFY, COMPOSE.EXTEND-UNIFY, COMPOSE.INCREMENTAL, COMPOSE.CONFLICT, COMPOSE.EXTEND-VERB, COMPOSE.PIRACY, FORMULA.EXTEND | They are recipes and conflicts of the merge (D35). |
 | COMPOSE.BOUNDARY, CAP.PURE-ONE, RUN.IF-TRUTH, STDOPS.* | They tell what one evaluator or one runner of a language does. That code is host code, the function F or G of the rules. |
@@ -1009,7 +1012,7 @@ A rule of this page names each other row of `SPEC.md`. A test fails for a row th
 | TREE.CHECK-UNKNOWN, TREE.CHECK-RESERVED, TREE.CHECK-COMPLETE, TREE.CIRCULAR-CHECK, TREE.AT-CHECK, TREE.HIGHER-CHECK, TREE.FORWARD-CHECK, TREE.TYPE-SELF, TREE.TYPE-RESULT | They tell what `check` finds about a tree before a run. |
 | TREE.GRAPH, TREE.GRAPH-CYCLE, TREE.GRAPH-DEPTH, TREE.GRAPH-JSON, TREE.GRAPH-AGREES | They are the graph of attribute instances, an abstract version of T-DEMAND. |
 | TREE.CELL, TREE.CELL-KEPT, TREE.CELL-PLAN, TREE.CELL-STORE, TREE.CELL-CYCLE, TREE.CELL-DOCUMENT, TREE.CELL-NESTED, TREE.CIRCULAR-CELL, TREE.AT-CELL, TREE.HIGHER-CELL | They tell how a host keeps the results of T-DEMAND between evaluations. |
-| TREE.PLAN, TREE.HIGHER-PLAN, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.WIDE, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, PLAN.EACH, PLAN.EACH-OPTIONS, PLAN.EACH-RUNTIME, FORMULA.SPEED, WORK.KEEPS, WORK.QUIET, TUNE.* | They tell when the plan compiles, what it keeps, what it counts and how fast it is. SIM-PLAN gives its meaning. |
+| TREE.PLAN, TREE.HIGHER-PLAN, TREE.KEY-ROOM, TREE.LONG-CHAIN, PLAN.SHARED-PART, PLAN.SHARED-WORK, EXT.SHARED, PLAN.ONCE, PLAN.TOTAL, PLAN.CACHE, PLAN.CACHE-ZERO, PLAN.CACHE-OVERFLOW, PLAN.COMPILE-SPEED, PLAN.LEAN, PLAN.RUN-OPTIONS, PLAN.DEEP, PLAN.WIDE, PLAN.REGION, PLAN.REGION-ERROR, PLAN.REGION-READ, PLAN.REGION-TEXT, PLAN.REGION-SIZE, PLAN.REGION-REFUSED, PLAN.EACH, PLAN.EACH-OPTIONS, PLAN.EACH-RUNTIME, FORMULA.SPEED, WORK.KEEPS, WORK.QUIET, TUNE.* | They tell when the plan compiles, what it keeps, what it counts, how fast it is, and how much of the stack and the work of the host it takes. SIM-PLAN gives its meaning. |
 | PLAN.PATH, PLAN.PATH-EXPORT, PLAN.PATH-READS, PLAN.PATH-ROUTE, PLAN.PATH-STD, PLAN.PATH-STD-SAME, PLAN.PATH-STD-AGREES, PLAN.PATH-STD-NAV, PLAN.PATH-STD-CACHE, PLAN.PATH-STD-WRAP | They are the compiled form of a path. R-SAME gives its meaning. |
 | PLAN.GUARD, PLAN.GUARD-NONE, PLAN.GUARD-BOUNDARY | A guard tests a value against a type at a boundary, and this page has no types. |
 | PLAN.TRACE, TRACE.*, HOP.*, DEREF.HOPS, READS.*, REF.READS | They tell what the trace, the hops and the list of reads record beside the result. |

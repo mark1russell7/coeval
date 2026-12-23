@@ -180,6 +180,36 @@ describe("plans", () => {
     expect(plans(7)).toBe(plans(7));
   });
 
+  it("[PLAN.CACHE-OVERFLOW] a planner keeps no plan of a compilation with a stack overflow, thus the next call compiles again", () => {
+    let armed = false;
+    let compiles = 0;
+    // The compilation throws the error of a stack overflow on demand. Thus the test needs no deep document.
+    const deep: CompiledEvaluator = {
+      compile: () => {
+        compiles += 1;
+        if (armed) throw new RangeError("Maximum call stack size exceeded");
+        return () => ok(1);
+      },
+    };
+    const machine: Machine = { world: { kinds: { deep: { verbs: { eval: "deep" } } }, defaults: {} }, evaluators: { deep } };
+    for (const [doc, options] of [
+      [{ type: "deep", value: null }, {}],
+      ["x", { declaredType: "deep" }],
+    ] as const) {
+      const plans = planner(machine, options);
+      armed = true;
+      const first = plans(doc);
+      armed = false;
+      expect(first.evaluate()).toMatchObject({ ok: false, error: { code: "#DEPTH!" } });
+      // The plan of the overflow depends on the depth of the stack, not on the document. The next call compiles again.
+      const second = plans(doc);
+      expect(second).not.toBe(first);
+      expect(second.evaluate()).toEqual(ok(1));
+      expect(plans(doc)).toBe(second);
+    }
+    expect(compiles).toBe(4);
+  });
+
   it("[PLAN.CACHE-ZERO] a planner keeps -0 and 0 apart", () => {
     const plans = planner(STD_MACHINE, { declaredType: "number" });
     expect(plans(0).evaluate()).toEqual({ ok: true, value: 0 });
@@ -208,6 +238,21 @@ describe("plans", () => {
     };
     const result = prepare(machine, { type: "bad", value: null }).evaluate();
     expect(result).toMatchObject({ ok: false, error: { code: "#CALC!", cause: boom, place: [] } });
+  });
+
+  it.each([
+    ["no result", undefined],
+    ["null", null],
+    ["a failure with no error", { ok: false }],
+  ])("[VALUE.THROW] an evaluator that gives %s gives #CALC! at its place, and it throws nothing", (_, bad) => {
+    const machine: Machine = {
+      ...STD_MACHINE,
+      world: { ...STD_MACHINE.world, kinds: { ...STD_MACHINE.world.kinds, bad: { verbs: { eval: "bad" } } } },
+      evaluators: { ...STD_MACHINE.evaluators, bad: () => bad as never },
+    };
+    expect(prepare(machine, { type: "bad", value: null }).evaluate()).toMatchObject({ ok: false, error: { code: "#CALC!", place: [] } });
+    const inside = prepare(machine, { type: "add", value: [1, { type: "bad", value: null }] }).evaluate();
+    expect(inside).toMatchObject({ ok: false, error: { code: "#CALC!", place: [1] } });
   });
 
   it("[VALUE.DEPTH] a stack overflow in an evaluator gives #DEPTH!", () => {
