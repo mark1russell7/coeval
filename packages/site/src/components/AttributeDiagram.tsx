@@ -100,6 +100,7 @@ function AttributeDiagram() {
               const lit = order !== undefined && order <= shown;
               const failed = lit && result !== undefined && !result.ok;
               const unread = done && order === undefined;
+              const formula = formulaText(formulaOf(scenario.doc, slot));
               const resultText = !lit ? (unread ? "not read" : "") : result === undefined ? "" : result.ok ? JSON.stringify(result.value) : result.error.code;
               return (
                 <g
@@ -111,7 +112,8 @@ function AttributeDiagram() {
                   role="button"
                   tabIndex={0}
                   aria-pressed={slot.id === selected.id}
-                  aria-label={`${slot.text}: ${formulaText(formulaOf(scenario.doc, slot))}. ${lit ? `Evaluation ${String(order)}, ${resultText}` : unread ? "Not read" : "Not yet evaluated"}.`}
+                  // The name starts with the text of the row, in its order. Thus a voice command can say what the reader sees.
+                  aria-label={`${lit ? `Evaluation ${String(order)}, ` : ""}${slot.key}: ${formula}, ${lit || unread ? resultText : "not yet evaluated"}. The ${slot.text}.`}
                   onClick={() => setPicked(slot.id)}
                   onKeyDown={(event) => onKey(event, slot)}
                 >
@@ -119,13 +121,13 @@ function AttributeDiagram() {
                   <circle className="ce-attr-order" data-lit={lit} cx={slot.x + 14} cy={slot.y} r="9" />
                   <text className="ce-attr-order-text" x={slot.x + 14} y={slot.y + 4} textAnchor="middle">
                     {lit ? order : ""}
-                  </text>
+                  </text>{" "}
                   <text className="ce-attr-key" x={slot.x + 30} y={slot.y - 2}>
                     {slot.key}
-                  </text>
+                  </text>{" "}
                   <text className="ce-attr-formula" x={slot.x + 30} y={slot.y + 12}>
-                    {formulaText(formulaOf(scenario.doc, slot))}
-                  </text>
+                    {formula}
+                  </text>{" "}
                   <text className="ce-attr-result" data-failed={failed} data-unread={unread} x={slot.right - 8} y={slot.y - 2} textAnchor="end">
                     {resultText}
                   </text>

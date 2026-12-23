@@ -78,9 +78,9 @@ function Ring({ reads, breaks, selected, onSelect }: { readonly reads: readonly 
           >
             {selected === read.duty && <circle cx={at.x} cy={at.y} r={LAMP + 6} style={{ fill: "none", stroke: "var(--ce-selected)" }} strokeWidth="2" strokeDasharray="5 3" />}
             <circle cx={at.x} cy={at.y} r={LAMP} style={{ fill: look.fill, stroke: look.stroke }} strokeWidth={look.width} strokeDasharray={look.dash} />
-            <text x={at.x} y={at.y + 5} textAnchor="middle" fontSize="13" fontWeight="700" style={{ fontFamily: "var(--font-mono)", fill: read.state === "found" ? "var(--ce-stop)" : undefined }}>
-              {read.duty === "local" ? "loc" : read.duty}
-            </text>
+            <text x={at.x} y={at.y + 5} textAnchor="middle" fontSize={read.duty === "local" ? "12" : "13"} letterSpacing={read.duty === "local" ? "-0.8" : undefined} fontWeight="700" style={{ fontFamily: "var(--font-mono)", fill: read.state === "found" ? "var(--ce-stop)" : undefined }}>
+              {read.duty}
+            </text>{" "}
             <text x={at.x} y={labelY(at, { x: CX, y: CY }, LAMP)} textAnchor="middle" fontSize="12" style={{ fill: "var(--color-ink-secondary)" }}>
               {item.short}
             </text>

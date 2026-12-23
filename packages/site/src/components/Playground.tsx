@@ -359,13 +359,14 @@ function Playground() {
               <p className="cv-problem cv-syntax-problem">
                 <span className="cv-syntax-label">Problem</span> at character {issue.offset + 1}: {issue.message} The picture keeps the last good document.
               </p>
-              <pre className="cv-syntax-echo" aria-hidden="true">
+              {/* The site gives each `pre` the tab key, and hidden text cannot have the focus. Thus this is a `div`. */}
+              <div className="cv-syntax-echo" aria-hidden="true">
                 {marked.before}
                 <mark className="cv-syntax-mark" data-empty={marked.marked === "" ? "true" : undefined}>
                   {marked.marked}
                 </mark>
                 {marked.after}
-              </pre>
+              </div>
               <button type="button" className="ce-btn" onClick={showIssue}>
                 Select the problem in the text
               </button>

@@ -79,7 +79,7 @@ function Picture({ state, chosen, onChoose }: { readonly state: VersionsState; r
         const size = version === chosen ? 9 : 7;
         const look = { fill: version === 0 ? "var(--color-surface)" : "var(--color-ink-secondary)", stroke: "var(--color-ink-secondary)" };
         return (
-          <g key={`dot-${String(version)}`} className="ce-node" role="button" tabIndex={0} aria-pressed={version === chosen} aria-label={`Replay to version ${String(version)}`} onClick={() => onChoose(version)} onKeyDown={key(version)} style={{ cursor: "pointer" }}>
+          <g key={`dot-${String(version)}`} className="ce-node" role="button" tabIndex={0} aria-pressed={version === chosen} aria-label={`v${String(version)}, replay to version ${String(version)}`} onClick={() => onChoose(version)} onKeyDown={key(version)} style={{ cursor: "pointer" }}>
             <circle cx={x} cy={LINE_Y} r="14" fill="transparent" />
             {other ? <rect x={x - size} y={LINE_Y - size} width={2 * size} height={2 * size} style={look} strokeWidth="2" /> : <circle cx={x} cy={LINE_Y} r={size} style={look} strokeWidth="2" />}
             {version === chosen && <circle cx={x} cy={LINE_Y} r="13" style={{ fill: "none", stroke: "var(--ce-selected)" }} strokeWidth="2" strokeDasharray="5 3" />}

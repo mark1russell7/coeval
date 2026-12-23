@@ -8,11 +8,12 @@ function withCode(text: string): ReactNode[] {
   return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
-/** The text with a mark at the span of each issue, and the number of the issue after the mark. */
+/** The text with a mark at the span of each issue, and the number of the issue after the mark. The text is in the input too, thus a screen reader does not read it again.
+ * It is a `div`, because the site gives each `pre` the tab key, and hidden text cannot have the focus. */
 function MarkedText({ text, issues }: { readonly text: string; readonly issues: Parameters<typeof textPieces>[1] }) {
   const pieces = textPieces(text, issues);
   return (
-    <pre className="ce-mono" aria-hidden="true" style={{ margin: 0, padding: "var(--space-2) var(--space-3)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--color-surface-sunken)", borderRadius: "var(--radius)" }}>
+    <div className="ce-mono" aria-hidden="true" style={{ margin: 0, padding: "var(--space-2) var(--space-3)", whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--color-surface-sunken)", borderRadius: "var(--radius)" }}>
       {pieces.map((piece, index) =>
         piece.issues.length === 0 ? (
           <span key={index}>{piece.text}</span>
@@ -25,7 +26,7 @@ function MarkedText({ text, issues }: { readonly text: string; readonly issues: 
           </span>
         ),
       )}
-    </pre>
+    </div>
   );
 }
 
