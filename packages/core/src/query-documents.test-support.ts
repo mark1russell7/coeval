@@ -54,6 +54,8 @@ class Make {
   /** True when the document has only the parts that the pipeline form has. */
   private readonly forPipeline: boolean;
   private names = 0;
+  /** True for the computed columns of the groups. A total can differ in its last bits, and `bucket` makes a full step of such a difference. Thus it reads no total here. */
+  private inGroups = false;
 
   constructor(pick: fc.GeneratorValue, form: Form | undefined, values: Values, within: Form | undefined = form) {
     this.pick = pick;
@@ -90,7 +92,8 @@ class Make {
     const form = this.int(depth === 0 || type === "date" || type === "yes-no" ? 1 : 4);
     if (form === 0 && columns.length > 0) return { column: this.one(columns).name };
     if (form <= 1) return { value: this.cell(type) };
-    const op = type === "text" ? "concat" : this.one(["add", "subtract", "multiply", "divide"] as const);
+    const op = type === "text" ? "concat" : this.one(this.inGroups ? (["add", "subtract", "multiply", "divide"] as const) : (["add", "subtract", "multiply", "divide", "bucket"] as const));
+    if (op === "bucket") return { op, args: [this.expression(scope, type, depth - 1), { value: this.one([0.25, 1, 3, 10, 3_600_000]) }] };
     const args = this.list(2, 4, () => this.expression(scope, type, depth - 1));
     const first = args[0]!;
     // "(a - b) - c" of $subtract is one operation in the normal form of a pipeline.
@@ -244,7 +247,9 @@ class Make {
       const totals = this.list(by.length === 0 ? 1 : 0, 3, () => this.total(scope)).filter(({ fn, column }) => !isSql || (!isNew.has(`${fn} ${column}`) && isNew.add(`${fn} ${column}`)));
       const totalColumns = totals.map(({ as, type }) => ({ name: as, type }));
       scope = [...by, ...totalColumns];
+      this.inGroups = true;
       const columns = this.compute(scope, 2, compute);
+      this.inGroups = false;
       inResult = this.mixed(computed, this.mixed(totalColumns, scope.slice(by.length + totals.length)));
       const having = this.yes() ? this.filter(scope, 1) : undefined;
       group = {
@@ -326,6 +331,9 @@ export const normalFilterArb = (columns: readonly Column[], depth: number, value
 
 /** This function gives the filters of each query of a document. */
 export const filtersOf = (query: query1.QueryDocument): unknown[] => [query, ...(query.sets ?? []).map((set) => set.query)].flatMap((body) => [body.where, body.group?.having]);
+
+/** This function tells if a query of a document has the operation `bucket`. */
+export const hasBucket = (query: query1.QueryDocument): boolean => [query, ...(query.sets ?? []).map((set) => set.query)].some((body) => JSON.stringify(body.compute ?? []).includes('"op":"bucket"'));
 
 /** This function counts the keys of a filter at each level. */
 export const keysIn = (filter: unknown): number => (typeof filter === "object" && filter !== null ? Object.values(filter).reduce<number>((sum, one) => sum + (Array.isArray(filter) ? 0 : 1) + keysIn(one), 0) : 0);

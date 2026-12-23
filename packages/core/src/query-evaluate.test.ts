@@ -98,6 +98,33 @@ describe("the filters and computed columns", () => {
   });
 });
 
+describe("the bucket of a number", () => {
+  const startOf = (count: unknown, width: number): unknown => {
+    const tables = new Map([["t", { fields: [{ name: "at", type: "number" }], rows: [{ id: "a", values: { at: count } }] }]]);
+    const result = evaluateQuery({ format: "query/1", from: { table: "t" }, compute: [{ as: "start", value: { op: "bucket", args: [{ column: "t.at" }, { value: width }] } }], select: [{ column: "start" }] }, tables, filters);
+    if (!result.ok) throw new Error(JSON.stringify(result.problems));
+    return result.rows[0]!["start"];
+  };
+
+  it.each([
+    ["a number in a bucket", 25, 10, 20],
+    ["the start of a bucket", 20, 10, 20],
+    ["the last whole number of a bucket", 29, 10, 20],
+    ["zero", 0, 10, 0],
+    ["a number below 0", -1, 10, -10],
+    ["the start of a bucket below 0", -20, 10, -20],
+    ["a number with a fraction below 0", -0.25, 10, -10],
+    ["the last number before a start", 29.999999999999996, 10, 20],
+    ["a width with a fraction", 1.8, 0.5, 1.5],
+    ["the last millisecond of a day", Date.UTC(2026, 11, 14) - 1, 86_400_000, Date.UTC(2026, 11, 13)],
+    ["a time before 1970", Date.UTC(1969, 11, 30, 5), 86_400_000, Date.UTC(1969, 11, 30)],
+    ["no value", undefined, 10, null],
+    ["a text in a column of numbers", "25", 10, null],
+  ])("[QUERY.BUCKET] gives the largest multiple of the width that is not above %s", (_kind, count, width, start) => {
+    expect(startOf(count, width)).toBe(start);
+  });
+});
+
 describe("the groups", () => {
   it("gives the totals of each group, in the order of its first row", () => {
     const group = {

@@ -13,7 +13,7 @@ import fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { RUN_SCALE, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
-import { documentArb, filtersOf, keysIn, tablesArb, VALUES, type Values } from "./query-documents.test-support.ts";
+import { documentArb, filtersOf, hasBucket, keysIn, tablesArb, VALUES, type Values } from "./query-documents.test-support.ts";
 import { filters } from "./query-filters.test-support.ts";
 
 type Row = Readonly<Record<string, query1.QueryCell | null>>;
@@ -405,11 +405,91 @@ describe("the span of a compile", () => {
  */
 const EXACT: Values = { ...VALUES, number: fc.constantFrom(-3, -0.5, 0, 0.25, 1, 2, 10, 1024) };
 
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+
+/** This function gives the query that counts the events of a table for each bucket of their times. */
+const countBy = (width: number): query1.QueryDocument => ({
+  format: query1.QUERY_FORMAT,
+  from: { table: "events" },
+  compute: [{ as: "start", value: { op: "bucket", args: [{ column: "events.at" }, { value: width }] } }],
+  group: { by: ["start"], totals: [{ as: "n", fn: "count" }] },
+  order: [{ column: "start" }],
+});
+
+/** This function gives a table of events at some times. An event with `undefined` has no time. */
+const eventsAt = (times: readonly (number | undefined)[]): ReadonlyMap<string, query1.QueryTableData> =>
+  new Map([["events", { fields: [{ name: "at", type: "number" }], rows: times.map((at, i) => row(`e${i}`, { at })) }]]);
+
+describe("the time buckets", () => {
+  it.each<[string, readonly (number | undefined)[], readonly Row[]]>([
+    ["times below 0", [-1, -DAY, -DAY - 1, 0], [{ start: -2 * DAY, n: 1 }, { start: -DAY, n: 2 }, { start: 0, n: 1 }]],
+    ["events with no time", [undefined, 5, undefined], [{ start: null, n: 2 }, { start: 0, n: 1 }]],
+    ["the two ends of a day", [DAY, 2 * DAY - 1, 2 * DAY], [{ start: DAY, n: 2 }, { start: 2 * DAY, n: 1 }]],
+    ["no event", [], []],
+  ])("[QUERY.BUCKET] counts %s by day in the evaluator and in SQLite", (_kind, times, rows) => {
+    const tables = eventsAt(times);
+    expect(rowsOf(query1.evaluateQuery(countBy(DAY), tables, filters))).toEqual(rows);
+    expect(rowsOf(inSqlite(countBy(DAY), tables))).toEqual(rows);
+  });
+
+  it("[QUERY.BUCKET] reads a computed value and a total, and gives no value for a number that is too large", () => {
+    const tables = eventsAt([7, 8, -30, undefined, 1e308]);
+    const query: query1.QueryDocument = {
+      format: query1.QUERY_FORMAT,
+      from: { table: "events" },
+      compute: [{ as: "start", value: { op: "bucket", args: [{ op: "multiply", args: [{ column: "events.at" }, { value: 10 }] }, { value: 100 }] } }],
+      group: { by: ["start"], totals: [{ as: "last", fn: "max", column: "events.at" }], compute: [{ as: "tens", value: { op: "bucket", args: [{ column: "last" }, { value: 10 }] } }] },
+      where: { "events.at": { $not: { $gt: 1e300 } } },
+      order: [{ column: "start" }],
+    };
+    const rows = [{ start: null, last: null, tens: null }, { start: -300, last: -30, tens: -30 }, { start: 0, last: 8, tens: 0 }];
+    expect(rowsOf(query1.evaluateQuery(query, tables, filters))).toEqual(rows);
+    expect(rowsOf(inSqlite(query, tables))).toEqual(rows);
+    const tooLarge = countBy(0.01);
+    expect(rowsOf(query1.evaluateQuery(tooLarge, eventsAt([1e308]), filters))).toEqual([{ start: null, n: 1 }]);
+    expect(rowsOf(inSqlite(tooLarge, eventsAt([1e308])))).toEqual([{ start: null, n: 1 }]);
+  });
+});
+
+describe.each(SEEDS)("the time buckets, seed %i", (seed) => {
+  // Most times are near a start of a day, because a wrong direction or a wrong end changes the count only there.
+  const nearArb = fc.tuple(fc.integer({ min: -3, max: 3 }), fc.constantFrom(-HOUR, -1, -0.5, 0, 0.5, 1, HOUR)).map(([day, offset]) => day * DAY + offset);
+  const timeArb = fc.option(fc.oneof(nearArb, fc.integer({ min: -4 * DAY, max: 4 * DAY }), fc.integer({ min: -8.64e15, max: 8.64e15 })), { nil: undefined, freq: 8 });
+
+  /** This function counts by whole-number division. It is not the formula of the evaluator, so the two cannot have one fault. */
+  const countOf = (times: readonly (number | undefined)[], width: number): Row[] => {
+    const counts = new Map<number | null, number>();
+    for (const at of times) {
+      let start: number | null = null;
+      if (at !== undefined) {
+        const whole = BigInt(Math.floor(at));
+        const rest = whole % BigInt(width);
+        start = Number(whole - (rest < 0n ? rest + BigInt(width) : rest));
+      }
+      counts.set(start, (counts.get(start) ?? 0) + 1);
+    }
+    return [...counts].toSorted(([a], [b]) => (a ?? Number.NEGATIVE_INFINITY) - (b ?? Number.NEGATIVE_INFINITY)).map(([start, n]) => ({ start, n }));
+  };
+
+  it("[QUERY.BUCKET] gives the same count by hour and by day in the evaluator and in SQLite, and it is the count of a division of whole numbers", () => {
+    fc.assert(
+      fc.property(fc.array(timeArb, { maxLength: 20 }), fc.constantFrom(HOUR, DAY), (times, width) => {
+        const tables = eventsAt(times);
+        const evaluated = rowsOf(query1.evaluateQuery(countBy(width), tables, filters));
+        expect(rowsOf(inSqlite(countBy(width), tables))).toEqual(evaluated);
+        expect(evaluated).toEqual(countOf(times, width));
+      }),
+      { seed, numRuns: scaled(300) },
+    );
+  }, 20_000 * RUN_SCALE);
+});
+
 describe.each(SEEDS)("the rows of SQLite and of the evaluator, seed %i", (seed) => {
   it("[QUERY.SQLITE-SAME] gives the same rows for each generated document over generated tables, with ties in any order", () => {
     let compared = 0;
     let rows = 0;
-    const covered = { joins: 0, groups: 0, orders: 0, limits: 0, filters: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0 };
+    const covered = { joins: 0, groups: 0, orders: 0, limits: 0, filters: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0, bucket: 0 };
     fc.assert(
       fc.property(documentArb(undefined, EXACT), tablesArb(EXACT), (query, tables) => {
         fc.pre(filtersOf(query).every((filter) => keysIn(filter) <= 64) && query1.evaluateQuery(query, tables, filters).ok);
@@ -423,6 +503,7 @@ describe.each(SEEDS)("the rows of SQLite and of the evaluator, seed %i", (seed) 
         if (query.limit !== undefined && query.limit < 10) covered.limits++;
         if (query.where !== undefined || query.group?.having !== undefined) covered.filters++;
         if (query.distinct === true) covered.distinct++;
+        if (hasBucket(query)) covered.bucket++;
         for (const { op } of query.sets ?? []) covered[op]++;
         for (const { kind } of query.joins ?? []) if (kind === "right" || kind === "full") covered[kind]++;
         for (const { fn } of query.group?.totals ?? []) if (fn === "median" || fn === "percentile") covered[fn]++;
