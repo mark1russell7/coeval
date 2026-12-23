@@ -1,5 +1,15 @@
 # @mark1russell7/workflow-runner
 
+## 0.8.1
+
+### Patch Changes
+
+- 50d9d8a: The declarations of the build mark each exported name with `export`, because the new version of the build tool prints them so. The API is the same.
+- Updated dependencies [50d9d8a]
+- Updated dependencies [50d9d8a]
+  - @mark1russell7/coeval@0.42.1
+  - @mark1russell7/workflow@0.4.6
+
 ## 0.8.0
 
 ### Minor Changes
