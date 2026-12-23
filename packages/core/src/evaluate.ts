@@ -3030,32 +3030,45 @@ export function totalCode(code: Code): Code {
  * exception. The code gets the context that its grant permits, thus a compiled parent cannot widen it (CAP.NARROW-CODE).
  *
  * Each document of a plan calls `placedCall`. The first optimizing compiler of V8 puts a function into its caller only
- * below 100 bytes of bytecode. Thus the rare paths are functions of their own. `bench/inline.test.ts` holds the size.
+ * below 100 bytes of bytecode. Thus `placedCall` has only the path of a value, and one call for all other paths.
+ * `bench/inline.test.ts` holds the size.
  */
 function placedCode(inner: Code, place: readonly Key[], name: string): Code {
   const placedCall: Code = (ctx, rt) => {
+    let result: Result | undefined;
+    let caught: unknown;
     try {
-      return settled(inner(granted(ctx), rt), rt, place);
+      result = inner(granted(ctx), rt);
+      if (result.ok) return result;
     } catch (error) {
-      return threwAt(error, name, rt, place);
+      result = undefined;
+      caught = error;
     }
+    return failedCall(result, caught, rt, place, name);
   };
   return placedCall;
 }
 
-/** This function gives a result with a value as it is, and it gives each error its place. */
-function settled(result: Result, rt: Runtime, place: readonly Key[]): Result {
-  return result.ok ? result : failedAt(result, rt, place);
+/**
+ * This function is the path of `placedCode` for all that is not a value: an error, or an exception when `result` is
+ * `undefined`. A bad result of a host, for example a failure with no error, is an exception too.
+ */
+function failedCall(result: Result | undefined, caught: unknown, rt: Runtime, place: readonly Key[], name: string): Result {
+  if (result === undefined) return threwAt(caught, name, rt, place);
+  try {
+    return failedAt(result, rt, place);
+  } catch (error) {
+    return threwAt(error, name, rt, place);
+  }
 }
 
-/** This function is the path of `placedCode` for an exception: it changes the exception into an error with its place. */
+/** This function changes an exception into an error with its place. */
 function threwAt(error: unknown, name: string, rt: Runtime, place: readonly Key[]): Result {
   return failedAt(thrown(error, `the evaluator ${name}`), rt, place);
 }
 
 /**
- * This function is the rare path of `placedCode`: it gives the error its place. It also tells the probe of a fold about
- * the error (PLAN.SHARED-PART). It is a function of its own, because each document of a plan has the code of `placedCode`.
+ * This function gives an error its place. It also tells the probe of a fold about the error (PLAN.SHARED-PART).
  */
 function failedAt(result: Result, rt: Runtime, place: readonly Key[]): Result {
   if (rt instanceof Probe) rt.failed = true;

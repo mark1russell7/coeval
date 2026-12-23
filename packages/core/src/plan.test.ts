@@ -240,6 +240,21 @@ describe("plans", () => {
     expect(result).toMatchObject({ ok: false, error: { code: "#CALC!", cause: boom, place: [] } });
   });
 
+  it.each([
+    ["no result", undefined],
+    ["null", null],
+    ["a failure with no error", { ok: false }],
+  ])("[VALUE.THROW] an evaluator that gives %s gives #CALC! at its place, and it throws nothing", (_, bad) => {
+    const machine: Machine = {
+      ...STD_MACHINE,
+      world: { ...STD_MACHINE.world, kinds: { ...STD_MACHINE.world.kinds, bad: { verbs: { eval: "bad" } } } },
+      evaluators: { ...STD_MACHINE.evaluators, bad: () => bad as never },
+    };
+    expect(prepare(machine, { type: "bad", value: null }).evaluate()).toMatchObject({ ok: false, error: { code: "#CALC!", place: [] } });
+    const inside = prepare(machine, { type: "add", value: [1, { type: "bad", value: null }] }).evaluate();
+    expect(inside).toMatchObject({ ok: false, error: { code: "#CALC!", place: [1] } });
+  });
+
   it("[VALUE.DEPTH] a stack overflow in an evaluator gives #DEPTH!", () => {
     const deep = (n: number): number => deep(n + 1) + 1;
     const machine: Machine = {
