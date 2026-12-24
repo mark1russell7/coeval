@@ -26,12 +26,14 @@ type BlobSweepReport: build/index.d.ts#BlobSweepReport
 type BlobSweepState: build/index.d.ts#BlobSweepState
 type CallTrace: build/engine.chunk.d.ts#CallTrace
 type CallTraces: build/engine.chunk.d.ts#CallTraces
+type CalledRun: build/graph.d.ts#CalledRun
 type CloseOptions: build/engine.chunk.d.ts#CloseOptions
 type CloseReport: build/engine.chunk.d.ts#CloseReport
 type EndEntry: build/record.chunk.d.ts#EndEntry
 type JobFacts: build/graph.d.ts#JobFacts
 LEASE_ATTRIBUTES: build/index.d.ts#LEASE_ATTRIBUTES
 LEASE_EVENTS: build/index.d.ts#LEASE_EVENTS
+type LeaseEntry: build/index.d.ts#LeaseEntry
 type LeaseEvent: build/index.d.ts#LeaseEvent
 type Outcome: build/record.chunk.d.ts#Outcome
 type PassRun: build/graph.d.ts#PassRun
@@ -90,6 +92,7 @@ WORKFLOW_CALL_DURATION: build/index.d.ts#WORKFLOW_CALL_DURATION
 WORKFLOW_CALL_FAILURE_EVENT: build/index.d.ts#WORKFLOW_CALL_FAILURE_EVENT
 WORKFLOW_CALL_SPAN: build/index.d.ts#WORKFLOW_CALL_SPAN
 WORKFLOW_SPANS: build/engine.chunk.d.ts#WORKFLOW_SPANS
+type WaitReader: build/index.d.ts#WaitReader
 type WorkflowCallOutcome: build/index.d.ts#WorkflowCallOutcome
 type WorkflowOfCall: build/engine.chunk.d.ts#WorkflowOfCall
 type WorkflowRunner: build/engine.chunk.d.ts#WorkflowRunner
@@ -101,6 +104,8 @@ endOf: build/record.chunk.d.ts#endOf
 foldRunEntry: build/graph.d.ts#foldRunEntry
 foldRunRecord: build/graph.d.ts#foldRunRecord
 isOpenRun: build/record.chunk.d.ts#isOpenRun
+isRelease: build/index.d.ts#isRelease
+leaseOf: build/index.d.ts#leaseOf
 memoryStore: build/record.chunk.d.ts#memoryStore
 retentionPlan: build/index.d.ts#retentionPlan
 retentionProblems: build/index.d.ts#retentionProblems
@@ -110,6 +115,7 @@ runGraph: build/graph.d.ts#runGraph
 runGraphOf: build/graph.d.ts#runGraphOf
 sweepBlobs: build/index.d.ts#sweepBlobs
 triggerInputs: build/engine.chunk.d.ts#triggerInputs
+waitEndOf: build/index.d.ts#waitEndOf
 workflowRunner: build/engine.chunk.d.ts#workflowRunner
 
 ## ./service (build/service.d.ts): names
@@ -133,6 +139,7 @@ scheduler: build/service.d.ts#scheduler
 
 ## ./graph (build/graph.d.ts): names
 
+CalledRun: build/graph.d.ts#CalledRun
 JobFacts: build/graph.d.ts#JobFacts
 PassRun: build/graph.d.ts#PassRun
 RunEffect: build/graph.d.ts#RunEffect
@@ -460,6 +467,17 @@ export declare function triggerInputs(doc: unknown, triggerId: string, event: Tr
 ### build/engine.chunk.d.ts#workflowRunner
 export declare function workflowRunner(options: RunnerOptions): WorkflowRunner;
 
+### build/graph.d.ts#CalledRun
+export interface CalledRun {
+  readonly run: string;
+  readonly mode: "call" | "start";
+  readonly key: string;
+  readonly at: string;
+  readonly state?: RunState;
+  readonly started: number;
+  readonly ended?: number;
+}
+
 ### build/graph.d.ts#JobFacts
 export interface JobFacts {
   readonly status?: StepStatus;
@@ -569,6 +587,7 @@ export interface StepRun {
   readonly tries: number;
   readonly due?: number;
   readonly effects: readonly RunEffect[];
+  readonly calls?: readonly CalledRun[];
   readonly value?: unknown;
   readonly pass?: number;
   readonly passes?: readonly PassRun[];
@@ -686,6 +705,11 @@ export declare const LEASE_ATTRIBUTES: {
 ### build/index.d.ts#LEASE_EVENTS
 export declare const LEASE_EVENTS = "coeval.workflow.lease.events";
 
+### build/index.d.ts#LeaseEntry
+type LeaseEntry = RunEntry & {
+  readonly type: "lease";
+};
+
 ### build/index.d.ts#LeaseEvent
 type LeaseEvent = "moved" | "landed" | "released" | "kept" | "again";
 
@@ -771,6 +795,13 @@ export declare const WORKFLOW_CALL_FAILURE_EVENT = "coeval.workflow.call.failure
 ### build/index.d.ts#WORKFLOW_CALL_SPAN
 export declare const WORKFLOW_CALL_SPAN = "coeval.workflow.call";
 
+### build/index.d.ts#WaitReader
+interface WaitReader {
+  readonly read: (run: string) => Promise<readonly RunEntry[]> | readonly RunEntry[];
+  readonly lease: number;
+  readonly holder?: string;
+}
+
 ### build/index.d.ts#WorkflowCallOutcome
 type WorkflowCallOutcome = RunStatus | "started" | "error";
 
@@ -783,6 +814,12 @@ export declare function blobRecords(store: RunStore, blobs: RunBlobs, options?: 
 ### build/index.d.ts#blobsToRelease
 export declare function blobsToRelease(removed: readonly (readonly RunEntry[])[], kept: readonly (readonly RunEntry[])[]): string[];
 
+### build/index.d.ts#isRelease
+export declare function isRelease(lease: LeaseEntry): boolean;
+
+### build/index.d.ts#leaseOf
+export declare function leaseOf(entries: readonly RunEntry[]): LeaseEntry | undefined;
+
 ### build/index.d.ts#retentionPlan
 export declare function retentionPlan(runs: readonly RunFacts[], rules: readonly RetentionRule[], now: number): RetentionPlan;
 
@@ -794,6 +831,9 @@ export declare function runFactsOf(entries: readonly RunEntry[]): RunFacts | und
 
 ### build/index.d.ts#sweepBlobs
 export declare function sweepBlobs(options: BlobSweepOptions): Promise<BlobSweepReport>;
+
+### build/index.d.ts#waitEndOf
+export declare function waitEndOf(lease: LeaseEntry, reader: WaitReader): Promise<number>;
 
 ### build/record.chunk.d.ts#EndEntry
 export type EndEntry = RunEntry & {

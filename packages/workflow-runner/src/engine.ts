@@ -13,6 +13,7 @@ import { observeWorkflowCall, type WorkflowCallFacts } from "./call-telemetry.ts
 import { type RunDoubt, doubtsOf, reopening } from "./doubt.ts";
 import { type ReconcileMoment, observeReconcile } from "./doubt-telemetry.ts";
 import { observeLease } from "./lease-telemetry.ts";
+import { type LeaseEntry, isRelease, leaseOf, waitEndOf } from "./lease-wait.ts";
 import { type EndEntry, type Outcome, type RefusalCode, type RunEntry, type RunOrigin, type RunStart, type RunStatus, type RunStore, type StepStatus, type TriggerEvent, RecordConflict, RunHeld, RunMoved, RunnerClosed, endOf, isReopen } from "./record.ts";
 import { type CallTraces, type WorkflowSpan, WORKFLOW_ATTRIBUTES, activeContext, closeSpan, inSpan, isError, jobSpan, launchSpan, runSpan, settleSpan, stepSpan } from "./telemetry.ts";
 
@@ -493,9 +494,6 @@ interface Prior {
 
 /** The entry that names the run of a call of a workflow. */
 type ChildEntry = RunEntry & { readonly type: "child" };
-
-/** The entry of a lease. */
-type LeaseEntry = RunEntry & { readonly type: "lease" };
 
 /** The entry that ends one pass of a repeated step. */
 type PassEntry = RunEntry & { readonly type: "pass" };
@@ -1177,37 +1175,6 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     if (lease?.holder === holder && isRelease(lease) && lease.children?.includes(result.run) === true) await resume(caller);
   }
 
-  /** This function gives the last lease of a record with no end. */
-  function leaseOf(entries: readonly RunEntry[]): LeaseEntry | undefined {
-    if (endOf(entries) !== undefined) return undefined;
-    // The end of a run ends its lease. Thus a lease from before a `settle` is not the lease of the open run.
-    const last = entries.findLast((entry) => entry.type === "lease" || isReopen(entry));
-    return last?.type === "lease" ? last : undefined;
-  }
-
-  /** A release ends the lease at once, also for a reader with another wall clock. */
-  function isRelease(lease: LeaseEntry): boolean {
-    return lease.until <= lease.time;
-  }
-
-  /**
-   * This function gives the wall time from which a recovery can take a run with a released lease. It is the end of the wait
-   * and one lease time, so the runner of the wait can take the run first. The wait for a called run ends at the end of that
-   * run. The same holder id needs no extra time there, because the runner of the wait is this runner before its restart.
-   */
-  async function freeAt(lease: LeaseEntry): Promise<number> {
-    if (lease.due === undefined && lease.children === undefined) return 0;
-    let free = lease.due === undefined ? Infinity : lease.due + limits.lease;
-    for (const child of lease.children ?? []) {
-      const entries = await options.store.read(child);
-      const end = endOf(entries);
-      // A host can remove the record of a run that ended. Then the wait has no end in the store, and the resume decides.
-      if (entries.length === 0) return 0;
-      if (end !== undefined) free = Math.min(free, lease.holder === holder ? 0 : end.time + limits.lease);
-    }
-    return free;
-  }
-
   async function resumeOnce(id: string, recovery: boolean, begun?: WorkflowSpan): Promise<RunResult> {
     const caller = activeContext();
     if (begun !== undefined) {
@@ -1235,7 +1202,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
     const lease = leaseOf(entries);
     const released = lease !== undefined && isRelease(lease);
     if (released && recovery) {
-      const free = await freeAt(lease);
+      const free = await waitEndOf(lease, { read: (run) => options.store.read(run), lease: limits.lease, holder });
       if (wall() < free) throw new Parked(lease.holder, Number.isFinite(free) ? free : wall(), lease.children);
     }
     if (lease !== undefined && !released && lease.until > wall()) {
@@ -1863,14 +1830,7 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
         return this.finish("refuse", "refused", `The origin of the run holds ${String(origin.length)} runs. The limit is ${String(limits.origin)}.`);
       }
       const loops = origin.filter((one) => one.workspace === this.first.owner && one.document === this.document);
-      if (loops.length > limits.loops) {
-        unstart();
-        return this.finish(
-          "refuse",
-          "refused",
-          `The document of this run is ${String(loops.length)} times in the origin of the run. The limit is ${String(limits.loops)}. A loop goes through the runs ${runsText(loops)}.`,
-        );
-      }
+      // The stated limit is first. Thus a workflow that states the most that the runner gives also gets the code.
       const stated = recursionDepthOf(this.doc);
       if (stated !== undefined && loops.length > stated) {
         unstart();
@@ -1880,6 +1840,14 @@ export function workflowRunner(options: RunnerOptions): WorkflowRunner {
           `The workflow states the recursion limit ${String(stated)}, and ${String(loops.length)} runs of it are above this run. The recursion goes through the runs ${runsText(loops)}.`,
           undefined,
           "#RECURSION!",
+        );
+      }
+      if (loops.length > limits.loops) {
+        unstart();
+        return this.finish(
+          "refuse",
+          "refused",
+          `The document of this run is ${String(loops.length)} times in the origin of the run. The limit is ${String(limits.loops)}. A loop goes through the runs ${runsText(loops)}.`,
         );
       }
       const budget = await budgetOf(this.first.owner);

@@ -1,7 +1,7 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { type Catalog, getIn, type WorkflowIssue } from "@mark1russell7/workflow";
 import { useEffect, useMemo, useState } from "react";
-import type { JobDiagram } from "./diagram.ts";
+import type { CallStep, JobDiagram } from "./diagram.ts";
 
 /** The module of the diagram. It holds `ireko` and `highways`. */
 export type DiagramModule = typeof import("./diagram.ts");
@@ -44,9 +44,10 @@ export type DiagramState =
  * @param issues - The problems of the check, to count the errors of each job.
  * @param side - `right` for a flow from left to right, `bottom` for a flow from top to bottom.
  * @param values - The catalog of procedures, for a diagram with the outputs and the routes of their values.
+ * @param calls - The steps that called a workflow, for the diagram of a run. A new list starts a new layout.
  * @returns The state of the diagram.
  */
-export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom", values?: Catalog): DiagramState {
+export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom", values?: Catalog, calls?: readonly CallStep[]): DiagramState {
   const jobs = hasJobs(doc);
   const [module, setModule] = useState<DiagramModule | undefined>(loaded);
   const [failed, setFailed] = useState(false);
@@ -63,8 +64,8 @@ export function useJobDiagram(doc: unknown, issues: readonly WorkflowIssue[], si
   }, [jobs, module, failed]);
   return useMemo((): DiagramState => {
     if (!jobs) return { state: "ready", diagram: NO_JOBS, module };
-    if (module !== undefined) return { state: "ready", diagram: module.jobDiagram(doc, issues, side, values), module };
+    if (module !== undefined) return { state: "ready", diagram: module.jobDiagram(doc, issues, side, values, calls), module };
     if (failed) return { state: "failed", retry: () => setFailed(false) };
     return { state: "loading" };
-  }, [jobs, module, failed, doc, issues, side, values]);
+  }, [jobs, module, failed, doc, issues, side, values, calls]);
 }

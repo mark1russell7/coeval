@@ -105,6 +105,8 @@ const runner = workflowRunner({
 - The wait holds no process. The runner releases the lease, and the release names the called runs in `children`. A wait with no time limit has no timer.
 - The end of the called run wakes the caller. After a restart, `recover` takes each called run and then its caller. The caller ends one time.
 - A recovery with another `holder` id takes the caller one lease time after the end of the called run. Until then, the caller is in `waiting` with its `children`.
+- `waitEndOf` gives that time for the release in a record. `leaseOf` gives the last lease of an open run, and `isRelease` tells if it is a release.
+- `runGraph` gives the called runs of each step in the field `calls`, with the state of each run from the outcome of the call.
 - A called run that does not succeed fails the step with the code `#CALL!`. A retry of the step gives the same run and the same end.
 - The time limit of the step ends the wait, and the called run goes on. After a restart, the time limit of the step starts again.
 - Keep the record of a called run while its caller is open. With no record, a resume of the caller starts the workflow again.

@@ -54,13 +54,18 @@ unmount(); // removes the builder
 ```js
 import { mountRunGraph } from "@mark1russell7/workflow-github/builder";
 
-const view = mountRunGraph(element, { entries });
-view.update({ entries: longerEntries }); // a live run: the view folds only the new entries
+const runs = { [childRun]: { name: "Build the image", state: "running" } };
+const onOpenRun = (run) => openRunPage(run);
+const view = mountRunGraph(element, { entries, runs, onOpenRun });
+view.update({ entries: longerEntries, runs, onOpenRun }); // a live run: the view folds only the new entries
 view(); // removes the view
 ```
 
 - The diagram is the diagram of the jobs of the builder. Each job shows its state as a word and a line style.
 - A click on a job shows its steps. A click on a step shows the inputs and the outcome of each call, and the output of the step.
+- A step that called a workflow is a node of the diagram, with the state of the called run. A dashed line comes from its job.
+- The host gives `onOpenRun`, and a click on that node opens the called run. A step with more than one called run opens the list of its runs.
+- The host gives `runs`, with the name and the newest state of each called run. A replay shows only the states of the record.
 - The slider and the buttons replay the record from its start. **Follow the end** shows each new entry of a live run.
 
 ## The starters

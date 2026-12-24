@@ -33,6 +33,7 @@ export {
   type RunState,
   type RunSummary,
   type StepRun,
+  type CalledRun,
   foldRunEntry,
   foldRunRecord,
   runFold,
@@ -62,6 +63,7 @@ export { BLOB_SWEEP_GRACE, BLOB_SWEEP_MAX, type BlobSweepOptions, type BlobSweep
 export { BLOB_SWEEP_ATTRIBUTES, BLOB_SWEEP_FAILURE_EVENT, BLOB_SWEEP_METRICS, BLOB_SWEEP_SPAN, type BlobSweepOutcome } from "./blob-telemetry.ts";
 export { RUN_MACHINE, STEP_MACHINE } from "./machines.ts";
 export { WORKFLOW_CALL_ATTRIBUTES, WORKFLOW_CALL_DURATION, WORKFLOW_CALL_FAILURE_EVENT, WORKFLOW_CALL_SPAN, type WorkflowCallOutcome } from "./call-telemetry.ts";
+export { type LeaseEntry, type WaitReader, isRelease, leaseOf, waitEndOf } from "./lease-wait.ts";
 export { LEASE_ATTRIBUTES, LEASE_EVENTS, type LeaseEvent } from "./lease-telemetry.ts";
 export { type RunDoubt, doubtsOf } from "./doubt.ts";
 export { RECONCILE_ANSWERS, RECONCILE_ATTRIBUTES, type ReconcileKind, type ReconcileMoment } from "./doubt-telemetry.ts";

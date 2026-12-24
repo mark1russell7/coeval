@@ -65,6 +65,27 @@ export interface RunGroup {
   readonly passes: readonly PassRun[];
 }
 
+/** One run that a step called, from the entry `child` of the record. */
+export interface CalledRun {
+  /** The id of the called run. */
+  readonly run: string;
+  /** With `call`, the step waits for the end of the run. With `start`, it does not wait. */
+  readonly mode: "call" | "start";
+  /** The idempotency key of the call: the same for each try. */
+  readonly key: string;
+  /** The address of the last effect that made the call. */
+  readonly at: string;
+  /**
+   * The state of the run, from the outcome of the call. The mode `start` gives no state, because the record of the caller
+   * does not have the end of that run. A call that a time limit stopped is `failed`, and its run can go on.
+   */
+  readonly state?: RunState;
+  /** The wall time of the entry `child`, in milliseconds. */
+  readonly started: number;
+  /** The wall time of the outcome of the call, in milliseconds. Only the mode `call` has it. */
+  readonly ended?: number;
+}
+
 /** One run of a step: the step in one job instance. A job with a matrix has one instance for each row. */
 export interface StepRun {
   /** The instance of the record, for example `build[3fa1c2d4e5b6]/test`. */
@@ -88,6 +109,8 @@ export interface StepRun {
   readonly due?: number;
   /** The calls of the step, in the order of their start. */
   readonly effects: readonly RunEffect[];
+  /** The runs that the step called, in the order of their start. A step with no such call has no field. */
+  readonly calls?: readonly CalledRun[];
   /** The output of the step: the value of a success, or the reason of a failure. */
   readonly value?: unknown;
   /**
@@ -257,6 +280,12 @@ function withRun(fold: RunFold, run: StepRun): RunFold {
   return { ...fold, steps: { ...fold.steps, [run.instance]: run } };
 }
 
+/** This function changes the called run of a step that agrees with a test. The mode `start` has no state, so its run does not change. */
+function withCall(run: StepRun, test: (call: CalledRun) => boolean, change: (call: CalledRun) => CalledRun): StepRun {
+  if (run.calls?.some((call) => call.mode === "call" && test(call)) !== true) return run;
+  return { ...run, calls: run.calls.map((call) => (call.mode === "call" && test(call) ? change(call) : call)) };
+}
+
 /** The instance of the address of an effect: the text before its `@`. */
 function instanceOfEffect(at: string): string {
   const cut = at.indexOf("@");
@@ -332,7 +361,17 @@ export function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold {
       if (parts === undefined) return next;
       const run = runOf(next, parts);
       const effect: RunEffect = { at: entry.at, procedure: entry.procedure, try: entry.try, payload: entry.payload, started: entry.time, ...(entry.call === undefined ? {} : { call: entry.call }) };
-      return withRun(next, { ...run, effects: [...run.effects, effect] });
+      // A later try has the same key, and it waits for the same run again.
+      const again = withCall(run, (call) => call.key === entry.key, ({ ended: _ended, ...call }) => ({ ...call, at: entry.at, state: "running" }));
+      return withRun(next, { ...again, effects: [...run.effects, effect] });
+    }
+    case "child": {
+      const parts = partsOf(instanceOfEffect(entry.at));
+      if (parts === undefined) return next;
+      const run = runOf(next, parts);
+      const call: CalledRun = { run: entry.run, mode: entry.mode, key: entry.key, at: entry.at, ...(entry.mode === "call" ? { state: "running" as const } : {}), started: entry.time };
+      // A changed document gives another run for one key. The earlier run has no record, so the new run takes its place.
+      return withRun(next, { ...run, calls: [...(run.calls ?? []).filter((one) => one.key !== entry.key), call] });
     }
     case "effect-end": {
       const parts = partsOf(instanceOfEffect(entry.at));
@@ -344,7 +383,8 @@ export function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold {
         open < 0
           ? [...run.effects, { at: entry.at, outcome: entry.outcome, ended: entry.time, ...reconciled }]
           : run.effects.map((effect, index) => (index === open ? { ...effect, outcome: entry.outcome, ended: entry.time, ...reconciled } : effect));
-      return withRun(next, { ...run, effects });
+      const ended = entry.again === true ? run : withCall(run, (call) => call.at === entry.at, (call) => ({ ...call, state: entry.outcome.ok ? "done" : "failed", ended: entry.time }));
+      return withRun(next, { ...ended, effects });
     }
     case "job-end":
       return {

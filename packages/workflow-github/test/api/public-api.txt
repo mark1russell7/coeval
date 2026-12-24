@@ -59,6 +59,7 @@ type BuilderRunResult: build/builder.d.ts#BuilderRunResult
 type BuilderSpan: build/builder.d.ts#BuilderSpan
 type BuilderTracer: build/builder.d.ts#BuilderTracer
 type BuilderView: build/builder.d.ts#BuilderView
+type CalledRunFacts: build/builder.d.ts#CalledRunFacts
 MountOptions: build/builder.d.ts#MountOptions
 MountedBuilder: build/builder.d.ts#MountedBuilder
 MountedRunGraph: build/builder.d.ts#MountedRunGraph
@@ -210,6 +211,12 @@ interface BuilderTracer {
 ### build/builder.d.ts#BuilderView
 type BuilderView = "simple" | "full";
 
+### build/builder.d.ts#CalledRunFacts
+interface CalledRunFacts {
+  readonly name?: string;
+  readonly state?: RunState;
+}
+
 ### build/builder.d.ts#MountOptions
 export interface MountOptions {
   readonly styles?: boolean;
@@ -230,6 +237,8 @@ export interface MountedRunGraph {
 ### build/builder.d.ts#RunGraphProps
 interface RunGraphProps {
   readonly entries: readonly RunEntry[];
+  readonly runs?: Readonly<Record<string, CalledRunFacts>>;
+  readonly onOpenRun?: (run: string) => void;
 }
 
 ### build/builder.d.ts#SavedMode

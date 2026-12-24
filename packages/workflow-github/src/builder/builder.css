@@ -1377,6 +1377,12 @@
 
 /* The graph of a run. Each state has a word and a line style, and its color only adds to them. */
 
+/* A call step has round ends, and a dashed line comes from its job. Thus its shape tells it from a job. */
+
+.wfb-call-line path:first-child {
+  stroke-dasharray: 5 4;
+}
+
 .wfb-run-box[data-state="waiting"] rect {
   stroke: var(--color-rule);
   stroke-dasharray: 4 4;
