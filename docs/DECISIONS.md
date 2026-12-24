@@ -9966,7 +9966,9 @@ A run that the host starts in its port `call` does not change. The transport of 
 
 **The decision.** `bench/query.ts` has two gates on `limitGate`. The first gate compares the evaluator with code by hand for the same query. The queries are a filter, a group with totals and a join, each at 10, 1,000 and 10,000 rows. The second gate changes one row and compares a live query with a full evaluation, at 100, 1,000 and 10,000 rows. The two arms of a rung give the same rows, and the gate checks that.
 
-**The limits.** Each limit is a ratio of two arms on one machine, thus it does not depend on the machine. It is approximately 2.5 times the median of five local reads. The first runs in CI confirm or change the limits.
+**The limits.** Each limit is a ratio of two arms on one machine, thus it does not depend on the machine. It is approximately 2.5 times the median of a read in CI.
+
+The first limits came from five local reads, and the first read in CI changed two of them. The filter of 10 rows went from 2,000 to 950. The group of 10,000 rows went from 260 to 205. With the old limits, work four times as slow passed the filter of 10 rows (4 × 388). `query.test.ts` holds the ratios of that read, and it checks the two rules for each rung.
 
 **The job.** The gates run in the job `query` of `bench.yml`, and `Speed OK` waits for it. The job `bench` needs 12 to 13 minutes of its 15 minutes, thus the gates do not fit there. The gates also need no base commit and no second job.
 
@@ -10004,3 +10006,17 @@ A run that the host starts in its port `call` does not change. The transport of 
 **The proof.** Seven queries with lists and equal rows get seeded changes. After each change, the result is that of the evaluator, and the patches rebuild it. This also holds with a limit on the rows. One change of 4,000 equal rows does a small number of comparisons.
 
 **SemVer.** PATCH: the results are the same, and more queries change by the change alone. `LiveFullPart` keeps its six names, thus code that compares them still compiles. Before 1.0.0, a feature is a PATCH.
+
+## D394: The SQLite form has a speed gate against SQL text by hand (2026-12-24)
+
+**The question.** D391 gives speed gates to the evaluator and to a live query. A page with a database uses the SQLite form of `/query`, and no gate reads it. What does this gate compare?
+
+**The decision.** `bench/query.ts` has a third gate, `query-sqlite`. The queries and the sizes are those of the first gate. The arm `hand` gives SQLite the text that a person writes for the same query. The arm `sqlite` compiles the document, gives SQLite that text and reads the rows. Both arms read one database in memory and prepare their text in each call.
+
+**What each size shows.** At 10 rows, the compile takes the largest part of the time. Thus a slow compile is beyond the limit there. At 10,000 rows, SQLite takes the largest part. Thus a text that makes SQLite do more work is beyond the limit there.
+
+**The limits.** Each limit is approximately 2.5 times the ratio of a local read. The first read in CI confirms or changes them.
+
+**The proof.** `query.test.ts` checks that the compiled text, the text by hand and the evaluator give the same rows on each rung. That check does not read the order of the rows. The text by hand of a filter and of a join has no `ORDER BY`. The input `slow_query` also repeats the work of the arm `sqlite`.
+
+**SemVer.** The package does not change its code or its API. PATCH: a bench change only.

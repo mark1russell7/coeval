@@ -92,6 +92,8 @@ jobs:
         packages/core/src/query-live-plan.ts
         packages/core/src/query-live-totals.ts
         packages/core/src/query-live.ts
+        packages/core/src/query-sqlite-keys.ts
+        packages/core/src/query-sqlite.ts
         packages/core/src/query-telemetry.ts
         packages/core/bench/cases.ts
         packages/core/bench/checkpoints.ts
@@ -203,12 +205,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
-  # The gates of the query language compare two arms of this commit (K307, K362, D391). They need no base and no second job.
+  # The gates of the query language compare two arms of this commit (K307, K362, D391, D394). They need no base and no second job.
   query:
     needs: changes
     if: needs.changes.outputs.match == 'true' && !inputs.records
     runs-on: ubuntu-latest
-    # 12 rungs with 12 rounds of four processes need approximately 6 minutes.
+    # 21 rungs with 12 rounds of four processes need approximately 11 minutes.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -222,7 +224,7 @@ jobs:
       - uses: mark1russell7/template/.github/actions/gate-record@f398e6e8af7ca0ad66dd49bd45f3ec445d5fc5db # main
         with:
           mode: start
-      - name: Compare the evaluator with code by hand, and a live query with a full evaluation
+      - name: Compare the evaluator and the SQLite form with code by hand, and a live query with a full evaluation
         run: node packages/core/bench/query.ts
         env:
           QUERY_SLOW: ${{ inputs.slow_query || '' }}
