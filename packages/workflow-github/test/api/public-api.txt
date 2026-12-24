@@ -53,7 +53,9 @@ BUILDER_CSS: build/builder.d.ts#BUILDER_CSS
 BUILDER_OPTIONAL: build/builder.d.ts#BUILDER_OPTIONAL
 BUILDER_SPANS: build/builder.d.ts#BUILDER_SPANS
 type BuilderChange: build/builder.d.ts#BuilderChange
+type BuilderDecision: build/builder.d.ts#BuilderDecision
 type BuilderEdit: build/builder.d.ts#BuilderEdit
+type BuilderProposal: build/builder.d.ts#BuilderProposal
 type BuilderRunRequest: build/builder.d.ts#BuilderRunRequest
 type BuilderRunResult: build/builder.d.ts#BuilderRunResult
 type BuilderSpan: build/builder.d.ts#BuilderSpan
@@ -158,6 +160,7 @@ export declare const BUILDER_SPANS: {
   readonly run: "workflow.builder.run";
   readonly replace: "workflow.builder.replace";
   readonly starter: "workflow.builder.starter";
+  readonly proposal: "workflow.builder.proposal";
 };
 
 ### build/builder.d.ts#BuilderChange
@@ -169,10 +172,25 @@ type BuilderChange = Operation | {
   readonly op: "load";
 };
 
+### build/builder.d.ts#BuilderDecision
+interface BuilderDecision {
+  readonly id: string;
+  readonly decisions: readonly ProposalDecision[];
+  readonly doc: unknown;
+}
+
 ### build/builder.d.ts#BuilderEdit
 interface BuilderEdit {
   readonly change: BuilderChange;
   readonly doc: unknown;
+}
+
+### build/builder.d.ts#BuilderProposal
+interface BuilderProposal {
+  readonly id: string;
+  readonly by?: string;
+  readonly note?: string;
+  readonly changes: readonly Operation[];
 }
 
 ### build/builder.d.ts#BuilderRunRequest
@@ -297,6 +315,8 @@ interface WorkflowBuilderProps {
   readonly doc?: unknown;
   readonly workflowId?: string;
   readonly onEdit?: (edit: BuilderEdit) => void;
+  readonly proposal?: BuilderProposal;
+  readonly onDecide?: (decision: BuilderDecision) => void;
   readonly run?: (request: BuilderRunRequest) => Promise<BuilderRunResult>;
   readonly tracer?: BuilderTracer;
   readonly workspaces?: readonly string[];

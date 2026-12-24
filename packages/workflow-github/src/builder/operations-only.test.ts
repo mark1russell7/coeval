@@ -15,7 +15,7 @@ describe("the builder changes a document only through the operations", () => {
     for (const name of EDITS) expect(imports, name).not.toContain(name);
   });
 
-  it("sets the document only in apply, in a load, in a move to a workspace, in undo and redo, and after a save", () => {
+  it("sets the document only in apply, in a load, in a move to a workspace, in undo and redo, after a save, and after a decision about a proposal", () => {
     // The present of the edit history is the document. Thus each change of the document is a change of the history.
     expect(source).not.toContain("setDoc(");
     const calls = source.split("\n").filter((line) => line.includes("setHistory(")).map((line) => line.trim());
@@ -23,6 +23,8 @@ describe("the builder changes a document only through the operations", () => {
       `if (workspace !== undefined && mode === "general") setHistory(mapHistory(history, (one) => inWorkspace(one, workspace)));`,
       "setHistory(historyOf(next));",
       "setHistory((current) => {",
+      // The decide applies the kept changes, and each one is an operation of the table.
+      "setHistory((current) => recordEdit(current, decision.doc));",
       `setHistory((current) => (kind === "undo" ? undo(current) : redo(current)));`,
       "setHistory((current) => markSaved(current, body));",
     ]);

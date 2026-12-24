@@ -66,6 +66,7 @@ WORKFLOW_VERSION: build/index.d.ts#WORKFLOW_VERSION
 WORKFLOW_WORLD: build/index.d.ts#WORKFLOW_WORLD
 type WorkflowCallCycle: build/index.d.ts#WorkflowCallCycle
 type WorkflowCallOptions: build/index.d.ts#WorkflowCallOptions
+type WorkflowChangesOptions: build/index.d.ts#WorkflowChangesOptions
 type WorkflowCheckOptions: build/index.d.ts#WorkflowCheckOptions
 type WorkflowDependent: build/index.d.ts#WorkflowDependent
 type WorkflowEdge: build/index.d.ts#WorkflowEdge
@@ -144,6 +145,7 @@ typeOfSchema: build/index.d.ts#typeOfSchema
 vexFormulas: build/index.d.ts#vexFormulas
 withCatalogs: build/index.d.ts#withCatalogs
 workflowCallCycles: build/index.d.ts#workflowCallCycles
+workflowChanges: build/index.d.ts#workflowChanges
 workflowDependents: build/index.d.ts#workflowDependents
 workflowGraph: build/index.d.ts#workflowGraph
 workflowMachine: build/index.d.ts#workflowMachine
@@ -681,6 +683,12 @@ interface WorkflowCallOptions {
   readonly unlimited?: boolean;
 }
 
+### build/index.d.ts#WorkflowChangesOptions
+interface WorkflowChangesOptions {
+  readonly table?: OperationTable;
+  readonly context?: OperationContext;
+}
+
 ### build/index.d.ts#WorkflowCheckOptions
 interface WorkflowCheckOptions {
   readonly machine?: Machine;
@@ -1025,6 +1033,9 @@ export declare function withCatalogs(doc: unknown, hashes: CatalogHashes): unkno
 
 ### build/index.d.ts#workflowCallCycles
 export declare function workflowCallCycles(workflows: Iterable<WorkflowOfSet>, options?: WorkflowCallOptions): readonly WorkflowCallCycle[];
+
+### build/index.d.ts#workflowChanges
+export declare function workflowChanges(options?: WorkflowChangesOptions): ChangeAlgebra<unknown, Operation, string>;
 
 ### build/index.d.ts#workflowDependents
 export declare function workflowDependents(workflows: Iterable<WorkflowOfSet>, id: string, options?: WorkflowCallOptions): readonly WorkflowDependent[];
