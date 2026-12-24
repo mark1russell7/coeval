@@ -82,8 +82,11 @@ export async function limitGate(gate: LimitGate, rounds: number, run: string, fl
   return line === undefined;
 }
 
-/** This function measures one arm of one rung in this process, and prints the time and the result for the fresh runner. */
-export function measureArm(operation: () => unknown): void {
+/**
+ * This function measures one arm of one rung in this process, and prints the time and the result for the fresh runner. An
+ * operation that changes its result at each call gives `last`: the result that the two arms compare.
+ */
+export function measureArm(operation: () => unknown, last: () => unknown = operation): void {
   const time = timeArm(operation, { samples: SAMPLES, targetMs: TARGET_MS, warmMs: 100 });
-  process.stdout.write(`${JSON.stringify({ ms: time.ms, hash: JSON.stringify(operation()) })}\n`);
+  process.stdout.write(`${JSON.stringify({ ms: time.ms, hash: JSON.stringify(last()) })}\n`);
 }

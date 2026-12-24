@@ -9959,3 +9959,19 @@ A run that the host starts in its port `call` does not change. The transport of 
 **The proof.** `schedule.test.ts` starts the loop of the service on a clock of its own, with no port. The runs start at the instants that `fireTimes` gives, and at no other instant. The cases include the two clock changes of a year. `next-starts.test.tsx` reads the next starts across a clock change with no prop.
 
 **SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: an option becomes optional, and a prop gets a default. `@mark1russell7/workflow` gets PATCH for the fix of the check. Before 1.0.0, a feature is a PATCH.
+
+## D391: The query language has speed gates in a CI job of its own (2026-12-24)
+
+**The question.** K307 asks for a gate that finds a large loss of speed in the evaluator of `/query`. K362 asks for a speed record of a live query against a full evaluation. Where do these gates run, and what do they compare?
+
+**The decision.** `bench/query.ts` has two gates on `limitGate`. The first gate compares the evaluator with code by hand for the same query. The queries are a filter, a group with totals and a join, each at 10, 1,000 and 10,000 rows. The second gate changes one row and compares a live query with a full evaluation, at 100, 1,000 and 10,000 rows. The two arms of a rung give the same rows, and the gate checks that.
+
+**The limits.** Each limit is a ratio of two arms on one machine, thus it does not depend on the machine. It is approximately 2.5 times the median of five local reads. The first runs in CI confirm or change the limits.
+
+**The job.** The gates run in the job `query` of `bench.yml`, and `Speed OK` waits for it. The job `bench` needs 12 to 13 minutes of its 15 minutes, thus the gates do not fit there. The gates also need no base commit and no second job.
+
+**The proof.** The dispatch input `slow_query` repeats the work of the arms `query` and `live`. With 3 rounds on a local machine, each rung was within its limit. With the work four times, 9 of 12 rungs were beyond the limit, 3 rungs had no read, and the two gates were red. `query.test.ts` holds the same rule on fixed times.
+
+**Not in the gates.** The text forms (the SQL text, the GraphQL text and the MongoDB filter) have no speed gate. A person starts them one time for each query, and their work grows with the length of the text only.
+
+**SemVer.** The package does not change its code or its API. PATCH: a bench change only.
