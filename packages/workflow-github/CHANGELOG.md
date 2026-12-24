@@ -1,5 +1,20 @@
 # @mark1russell7/workflow-github
 
+## 0.1.40
+
+### Patch Changes
+
+- 22eae7a: A schedule needs no cron functions of the host. The option `cron` of `scheduler` and the prop `nextFires` of the builder have a default: the entry `/cron` of `@mark1russell7/algebra` 0.9.19. The builder thus shows the next starts of each schedule. PATCH: before 1.0.0, a feature is a PATCH.
+- Updated dependencies [22eae7a]
+- Updated dependencies [22eae7a]
+- Updated dependencies [22eae7a]
+- Updated dependencies [22eae7a]
+- Updated dependencies [22eae7a]
+- Updated dependencies [22eae7a]
+  - @mark1russell7/coeval@0.42.2
+  - @mark1russell7/workflow@0.4.7
+  - @mark1russell7/workflow-runner@0.9.2
+
 ## 0.1.39
 
 ### Patch Changes

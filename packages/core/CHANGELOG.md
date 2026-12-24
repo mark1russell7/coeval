@@ -2,6 +2,15 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.42.2
+
+### Patch Changes
+
+- 22eae7a: A held error of another copy of the kernel gives its error in each engine. The new export `isHeld` tells if a value is a held error of this copy or of another copy. A stack overflow in SpiderMonkey, an `InternalError` with the text "too much recursion", gives `#DEPTH!`. Before, it gave `#CALC!`. PATCH: before 1.0.0, a feature and a fix are a PATCH.
+- 22eae7a: `explainSqlite` proposes one index for each part of an `$or`. Before, a filter with only an `$or` got no proposal, and SQLite read each row. The sources of `compileSqlite` have the new optional field `either`. PATCH: a feature before 1.0.0.
+- 22eae7a: A live query with `unwind` or `distinct` changes by the changed rows alone. Before, such a query evaluated in full for each change. The key of a row has the places of its list elements, or the cells of its equal rows. PATCH: a feature before 1.0.0.
+- 22eae7a: The bench has three speed gates for the entry `/query`. One gate compares the evaluator with code by hand, and one compares a live query with a full evaluation. The third gate compares the SQLite form with SQL text by hand. PATCH: the code of the package does not change.
+
 ## 0.42.1
 
 ### Patch Changes

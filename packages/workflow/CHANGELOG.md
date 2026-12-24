@@ -1,5 +1,16 @@
 # @mark1russell7/workflow
 
+## 0.4.7
+
+### Patch Changes
+
+- 22eae7a: The check of a schedule accepts a list of names in a cron line, for example `JAN,DEC`. It also accepts a step after a range of names. Before, it refused these lines. PATCH: a fix.
+- Updated dependencies [22eae7a]
+- Updated dependencies [22eae7a]
+- Updated dependencies [22eae7a]
+- Updated dependencies [22eae7a]
+  - @mark1russell7/coeval@0.42.2
+
 ## 0.4.6
 
 ### Patch Changes
