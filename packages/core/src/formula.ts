@@ -120,12 +120,41 @@ const NO_PROOFS: Proven = { yes: [], no: [] };
 /** The mark of a field that the profile leaves out of a record. */
 const SKIPPED: unique symbol = /* @__PURE__ */ Symbol("skipped");
 
+/**
+ * The brand of a `Held`. It is a global symbol, thus a copy of the kernel knows the held errors of each other copy
+ * (HELD.SYMBOL).
+ */
+const HELD: unique symbol = /* @__PURE__ */ Symbol.for("coeval.held") as never;
+
 /** The value of a name whose binding failed. A reference to the name gives the error. */
 export class Held {
   readonly error: EvalError;
 
   constructor(error: EvalError) {
     this.error = error;
+    Object.defineProperty(this, HELD, { value: true });
+  }
+}
+
+/**
+ * This function tells if a value is a `Held` of this copy or of another copy of the kernel (HELD.SYMBOL). A plain
+ * object is not one, and most values of a host are plain. Thus the function reads the brand of the other objects only.
+ *
+ * @param value - The value.
+ * @returns `true` for a `Held`.
+ */
+export function isHeld(value: unknown): value is Held {
+  if (typeof value !== "object" || value === null) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto !== Object.prototype && proto !== Array.prototype && proto !== null && (proto === Held.prototype || hasHeldBrand(value));
+}
+
+/** This function reads the brand of a `Held`. A proxy can throw at the read, and such a value is not a held error. */
+function hasHeldBrand(value: object): boolean {
+  try {
+    return (value as { readonly [HELD]?: unknown })[HELD] === true;
+  } catch {
+    return false;
   }
 }
 
@@ -887,7 +916,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
     if (!found.ok) return fail(found.code, found.reason);
     if (address) return ok(found.thing);
     const reached = valueOfThing(found.thing);
-    if (reached instanceof Held) return { ok: false, error: reached.error };
+    if (isHeld(reached)) return { ok: false, error: reached.error };
     if (missing !== undefined && missing(reached)) return fail("#N/A", "The path reaches no value.");
     return ok(reached);
   };
@@ -895,7 +924,7 @@ function formulaCode(profile: FormulaProfile): Readonly<Record<string, CompiledE
   const held = (ctx: Context, rt: Runtime, head: string | undefined): Failed | undefined => {
     if (head === undefined || !Object.hasOwn(ctx.names, head)) return undefined;
     const bound = ctx.names[head];
-    if (!(bound instanceof Held)) return undefined;
+    if (!isHeld(bound)) return undefined;
     // The result comes from the binding of the name, thus the runtime resolves the name for the list of reads (READS.RECORD).
     rt.resolve(ctx, ["names", head]);
     return { ok: false, error: bound.error };

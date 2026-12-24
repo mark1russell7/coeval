@@ -143,7 +143,9 @@ export function isFailure(error: unknown): error is Failure {
 }
 
 /**
- * This function tells if an exception is the overflow of the stack of the host.
+ * This function tells if an exception is the overflow of the stack of the host. V8 and JavaScriptCore throw a
+ * `RangeError` whose message has "call stack". SpiderMonkey throws an `InternalError` with "too much recursion"
+ * (VALUE.DEPTH-HOSTS). A host has no global `InternalError` in another engine, thus the test reads the name.
  *
  * @param error - The exception.
  * @returns `true` for a stack overflow.
@@ -152,7 +154,8 @@ export function isStackOverflow(error: unknown): boolean {
   try {
     // A regular expression that compiles near the limit of the stack throws a SyntaxError with the same message.
     // Thus the test reads the message with includes, and it accepts a SyntaxError.
-    return (error instanceof RangeError || error instanceof SyntaxError) && error.message.includes("call stack");
+    if (error instanceof RangeError || error instanceof SyntaxError) return error.message.includes("call stack");
+    return error instanceof Error && error.name === "InternalError" && error.message.includes("too much recursion");
   } catch {
     // Near the limit of the stack, the test itself can overflow.
     return true;

@@ -9922,3 +9922,22 @@ A run that the host starts in its port `call` does not change. The transport of 
 **The proof.** `called-runs.test.ts` folds the records of real runs and tests the wait rule. `run-graph.test.tsx` fails when a click on a call step does not open its run. `calls.test.ts` has a stated limit that is equal to `loops`.
 
 **SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: each change is a new export, a new optional field or a fix. Before 1.0.0, a feature is a PATCH.
+
+## D389 (2026-12-24): a held error has a global brand, and the kernel knows the overflow of each host
+
+**Context.** K260 has two parts that D208 left open.
+
+- The kernel found a `Held` with `instanceof`. A page with two copies of the kernel has two such classes. A held error of one copy was then a plain value for the other copy. A reference gave the object in place of the error.
+- `isStackOverflow` read the text of V8 and JavaScriptCore only. SpiderMonkey throws an `InternalError` with the text "too much recursion". An overflow in Firefox thus gave `#CALC!`, and a cache kept that result.
+
+**Decision.**
+
+- The constructor of `Held` sets the brand `Symbol.for("coeval.held")`, as `Failure` does. The new export `isHeld` reads it, and each check of the kernel uses `isHeld` (HELD.SYMBOL).
+- `isHeld` reads the prototype first. A plain record or a list is not a held error, thus a reference to plain data reads no brand.
+- `isStackOverflow` also accepts an error with the name `InternalError` and the text "too much recursion" (VALUE.DEPTH-HOSTS). It reads the name, because only SpiderMonkey has the class.
+
+**Limits.** No CI job runs the tests in SpiderMonkey. The test throws an error of the same name and text.
+
+**The proof.** `copies.test.ts` has a second class with the brand, and it reads the held error in the five engines. Its tests fail when `isHeld` tests the class only, and when `isStackOverflow` reads the text of V8 only.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a fix and one new export. Before 1.0.0, a feature and a fix are a PATCH.

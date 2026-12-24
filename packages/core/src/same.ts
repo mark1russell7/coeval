@@ -1,6 +1,6 @@
 import { type Key, docEquals, equalWith } from "./doc.ts";
 import type { EvalError, Result } from "./errors.ts";
-import { Held } from "./formula.ts";
+import { isHeld } from "./formula.ts";
 
 /**
  * This function tells if two results are the same for an early cutoff (RESULT.SAME). A schedule uses it to stop the
@@ -30,7 +30,7 @@ export function sameResult(a: Result<unknown>, b: Result<unknown>, equal?: (a: u
 
 /** The rule of `sameResult` for held errors. Two `Held` values are the same when their errors are the same. */
 function sameHeld(x: unknown, y: unknown): boolean | undefined {
-  if (x instanceof Held || y instanceof Held) return x instanceof Held && y instanceof Held && sameError(x.error, y.error);
+  if (isHeld(x) || isHeld(y)) return isHeld(x) && isHeld(y) && sameError(x.error, y.error);
   return undefined;
 }
 

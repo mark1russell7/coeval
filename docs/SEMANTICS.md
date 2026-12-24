@@ -412,7 +412,7 @@ E-RUNNER  [RUN.WAIT, RUN.DRIVE-NESTED, MACHINE.RUNNER]
     ─────────────────────────────────────
     M, Γ ⊢ᵦ v : τd @ ρ, h ⇓ place(drive(S), ρ) ! ε
 
-E-THROW  [VALUE.THROW, VALUE.DEPTH, PLAN.FAIL-LATE, PLAN.FAIL-PART]
+E-THROW  [VALUE.THROW, VALUE.DEPTH, VALUE.DEPTH-HOSTS, PLAN.FAIL-LATE, PLAN.FAIL-PART]
     the code F or G throws x, when it compiles d or when it evaluates d
     ─────────────────────────────────────
     M, Γ ⊢ᵦ v : τd @ ρ, h ⇓ place(thrown(x), ρ) ! ε
@@ -475,7 +475,7 @@ These rules give the meaning `F(n)` of each construct of the formula kit, as `fo
 F-LIT  [FORMULA.LIT]
     F(lit)⟨d⟩ = ok(d.value)
 
-F-REF  [FORMULA.REF, EVAL.PATH, FORMULA.ADDRESS, FORMULA.LET]
+F-REF  [FORMULA.REF, EVAL.PATH, FORMULA.ADDRESS, FORMULA.LET, HELD.SYMBOL]
     F(ref)⟨d⟩, with π = d.value, in this order:
         π is no list, or π = []                       ⇒  err(#VALUE!)
         π = [names, x, …] and Γ.names(x) = held(e)    ⇒  err(e)

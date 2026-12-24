@@ -53,7 +53,7 @@ import {
   reachedOf,
   waitedReason,
 } from "./evaluate.ts";
-import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
+import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep, isHeld } from "./formula.ts";
 import { isThenable, limitOf, unread } from "./waits.ts";
 
 /*
@@ -1604,7 +1604,7 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
     // FORMULA.LET: a path through a name whose binding failed gives the error of the binding.
     const head = path[0] === "names" && typeof path[1] === "string" ? path[1] : undefined;
     const bound = head === undefined ? undefined : own(context.names, head);
-    if (bound instanceof Held) {
+    if (isHeld(bound)) {
       // The result comes from the binding of the name, thus the name is a read (READS.RECORD).
       walk(["names", head]);
       return { ok: false, error: bound.error };
@@ -1614,7 +1614,7 @@ export function formulaDefinitions(profile: FormulaProfile = {}): Definitions {
     // FORMULA.ADDRESS: an address gives what the path reaches.
     if (address === true) return ok(found.thing);
     const reached = valueOfThing(found.thing);
-    if (reached instanceof Held) return { ok: false, error: reached.error };
+    if (isHeld(reached)) return { ok: false, error: reached.error };
     if (profile.missing?.(reached) === true) return fail("#N/A", "The path reaches no value.");
     return ok(reached);
   };

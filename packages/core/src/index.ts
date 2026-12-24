@@ -265,6 +265,7 @@ export {
   type OpFn,
   type Signature,
   Held,
+  isHeld,
   STD_EXT,
   formulaEvaluators,
   formulaFacts,
