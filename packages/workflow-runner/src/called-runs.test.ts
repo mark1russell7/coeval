@@ -11,7 +11,7 @@ const flow = (name: string, steps: readonly Record<string, unknown>[]) => ({
 });
 
 /** This function runs a workflow with one step that calls the workflow `flow.child`. The work of the child fails `faults` times. */
-async function recordOf(more: Record<string, unknown>, faults = 0): Promise<{ readonly entries: readonly RunEntry[]; readonly child: string }> {
+async function runOfCaller(more: Record<string, unknown>, faults = 0): Promise<{ readonly entries: readonly RunEntry[]; readonly child: string }> {
   const store = memoryStore();
   const clock = fakeClock(1_000_000);
   let left = faults;
@@ -37,7 +37,7 @@ const callsOf = (entries: readonly RunEntry[]): readonly CalledRun[] | undefined
 
 describe("the runs that a step called, in the fold of its record", () => {
   test("a called run runs from the entry child to the outcome of the call", async () => {
-    const { entries, child } = await recordOf({});
+    const { entries, child } = await runOfCaller({});
     const at = entries.findIndex((entry) => entry.type === "child");
     expect(callsOf(entries.slice(0, at))).toBeUndefined();
     expect(callsOf(entries.slice(0, at + 1))).toMatchObject([{ run: child, mode: "call", state: "running" }]);
@@ -47,17 +47,17 @@ describe("the runs that a step called, in the fold of its record", () => {
   });
 
   test("a called run that failed gives the state failed", async () => {
-    const { entries, child } = await recordOf({}, 1);
+    const { entries, child } = await runOfCaller({}, 1);
     expect(callsOf(entries)).toMatchObject([{ run: child, state: "failed" }]);
   });
 
   test("a run of the mode start has no state, because the record does not have its end", async () => {
-    const { entries, child } = await recordOf({ mode: "start" });
+    const { entries, child } = await runOfCaller({ mode: "start" });
     expect(callsOf(entries)?.map(({ run, mode, state, ended }) => ({ run, mode, state, ended }))).toEqual([{ run: child, mode: "start", state: undefined, ended: undefined }]);
   });
 
   test("a later try of the call waits for the same run again", async () => {
-    const { entries, child } = await recordOf({}, 1);
+    const { entries, child } = await runOfCaller({}, 1);
     const start = entries.find((entry) => entry.type === "effect-start")!;
     const again: RunEntry = { ...start, at: "main/sub@2/do", try: 2, time: start.time + 10 };
     const end: RunEntry = { type: "effect-end", at: "main/sub@2/do", outcome: { ok: true, value: {} }, time: start.time + 20 };
@@ -66,7 +66,7 @@ describe("the runs that a step called, in the fold of its record", () => {
   });
 
   test("a changed document gives another run for one call, and the new run takes the place of the earlier one", async () => {
-    const { entries } = await recordOf({});
+    const { entries } = await runOfCaller({});
     const at = entries.findIndex((entry) => entry.type === "child");
     const second = { ...entries[at], run: "another" } as RunEntry;
     expect(callsOf([...entries.slice(0, at + 1), second])?.map((one) => one.run)).toEqual(["another"]);
