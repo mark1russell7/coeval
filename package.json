@@ -34,6 +34,10 @@
   },
   "conventions": {
     "rules": {
+      "no-console": {
+        "baseline": 0,
+        "reason": "No source file calls console. A new call fails the check at once."
+      },
       "gate-trigger": {
         "allow": [
           "chain-memory.yml"
