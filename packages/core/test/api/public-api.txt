@@ -1373,6 +1373,7 @@ export interface Read {
   readonly free: boolean;
   readonly kept?: true;
   readonly hops?: readonly Hop[];
+  readonly followed?: true;
 }
 
 ### build/evaluate.chunk.d.ts#RegionCompiler
@@ -4602,6 +4603,7 @@ export type ReadsCheck = {
   readonly read: Read;
   readonly now: Result;
   readonly inPlace?: true;
+  readonly followed?: true;
 };
 
 ### build/schedule.chunk.d.ts#RefUse

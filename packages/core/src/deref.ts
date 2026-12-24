@@ -253,6 +253,19 @@ export interface ResolveOptions {
   readonly hops?: boolean;
 }
 
+/**
+ * One reference that a resolution followed (DEREF.COLLAPSE): the path of the reference, and its depth. A reference on
+ * the path itself has the depth 0. A reference that the path of a reference reaches has the depth of that reference
+ * plus 1. The list of a resolution has the order of the walk, thus the references below a reference come after it.
+ */
+export interface Followed {
+  /** The path of the reference. It resolves in the context of the reader (DEREF.READER). */
+  readonly path: readonly unknown[];
+  readonly depth: number;
+  /** What the path of the reference reached, after the walk of that path. */
+  reached?: Resolution;
+}
+
 /** This function gives the own entries of an envelope, when it has a record of them. */
 function ownEntries(envelope: Envelope): Readonly<Record<string, string>> | undefined {
   const own = field(envelope as JsonRecord, "own");
@@ -507,13 +520,13 @@ function quickRoot(root: unknown): root is "names" | "self" | "event" | "world" 
  * algorithm. Examples are a host thing without `resolve`, an envelope, a reference inside the path, a step document
  * and a failure of a step. The full algorithm gives the exact reason of a failure.
  */
-function resolveQuick(nav: Navigator, ctx: Context, path: readonly unknown[]): Resolution | undefined {
+function resolveQuick(nav: Navigator, ctx: Context, path: readonly unknown[], followed?: Followed[]): Resolution | undefined {
   const root = path[0];
   if (!quickRoot(root)) return undefined;
   if (nav.roots !== undefined && !(nav.roots as readonly string[]).includes(root)) return undefined;
   if (nav.adopt !== undefined) return undefined;
   const quick = walkQuick(ctx[root], path, nav.plain === true, false);
-  return quick === undefined && quickThing !== undefined ? resolveFully(nav, ctx, QUICK_END, undefined, undefined) : quick;
+  return quick === undefined && quickThing !== undefined ? resolveFully(nav, ctx, QUICK_END, undefined, undefined, followed) : quick;
 }
 
 /**
@@ -628,10 +641,25 @@ class StaticPath implements CompiledPath {
    * not a part of `resolve`, because each formula with a path calls `resolve`, and a small function gets fast code
    * earlier (DEREF.QUICK).
    */
-  private fully(ctx: Context): Resolution {
+  private fully(ctx: Context, followed?: Followed[]): Resolution {
     return quickThing === undefined
-      ? resolveFully(this.nav, ctx, this.path, undefined, this.known)
-      : resolveFully(this.nav, ctx, QUICK_END, undefined, undefined);
+      ? resolveFully(this.nav, ctx, this.path, undefined, this.known, followed)
+      : resolveFully(this.nav, ctx, QUICK_END, undefined, undefined, followed);
+  }
+
+  /**
+   * This function resolves the path as `resolve` does, and the list `followed` gets each reference that the full
+   * algorithm follows (READS.BOUND-REF). The short path follows no reference. A resolution without a list of reads
+   * uses `resolve`, thus its code stays the code before K262 (D210).
+   */
+  follow(ctx: Context, followed: Followed[]): Resolution {
+    const from = this.from;
+    if (from !== FULL) {
+      const start = from === FROM_NAMES ? ctx.names : from === FROM_WORLD ? ctx.world : from === FROM_SELF ? ctx.self : ctx.event;
+      const quick = walkQuick(start, this.path, this.plain, true);
+      if (quick !== undefined) return quick;
+    }
+    return this.fully(ctx, followed);
   }
 }
 
@@ -718,6 +746,29 @@ export function resolve(nav: Navigator, ctx: Context, path: readonly unknown[], 
   return resolveFully(nav, ctx, path, options.hops === false ? undefined : [], undefined);
 }
 
+/**
+ * This function resolves a path as `resolve` does, and it adds each reference that the resolution follows to the list
+ * `followed` (READS.BOUND-REF, D210). A reference resolves in the context of its reader (DEREF.READER). Thus the list
+ * tells which paths of the context a resolution read through the data. The record of the reads, `verifyReads` and the
+ * fold use this function.
+ *
+ * @param nav - The world and the code of the evaluators.
+ * @param ctx - The context.
+ * @param path - The steps.
+ * @param followed - The list that gets each reference, in the order of the walk.
+ * @param hops - `true` records each hop.
+ * @param compiled - The compiled path of the same steps, or `undefined`. A path of this function and of this navigator walks its short path first.
+ * @returns What the path reached and each hop, or an error.
+ */
+export function resolveFollowing(nav: Navigator, ctx: Context, path: readonly unknown[], followed: Followed[], hops: boolean, compiled?: CompiledPath): Resolution {
+  if (!hops) {
+    if (compiled !== undefined && compiled.nav === nav && compiled instanceof StaticPath) return compiled.follow(ctx, followed);
+    const quick = resolveQuick(nav, ctx, path, followed);
+    if (quick !== undefined) return quick;
+  }
+  return resolveFully(nav, ctx, path, hops ? [] : undefined, undefined, followed);
+}
+
 /** The functions `deref` and `has` of the input of a walker, for one navigator. */
 interface WalkSteps {
   readonly nav: Navigator;
@@ -793,6 +844,29 @@ function endlessAfter(hops: readonly Hop[], closed: boolean): Resolution {
   return failedAfter(hops, "#CYCLE!", closed ? "The references form a cycle." : CHAIN_REASON);
 }
 
+/** The walk of the steps of one path in a resolution. */
+type Walk = (steps: readonly unknown[], walkers: KnownWalkers | undefined) => Resolution;
+
+/**
+ * This function gives a walk that adds the path of each reference to a list before the walk of that path. After the
+ * walk, the entry gets what the path reached (READS.BOUND-REF).
+ *
+ * @param walk - The walk of the resolution.
+ * @param followed - The list that gets each reference.
+ */
+function recorded(walk: Walk, followed: Followed[]): Walk {
+  let depth = 0;
+  return (steps, walkers) => {
+    const entry: Followed = { path: steps, depth };
+    followed.push(entry);
+    depth += 1;
+    const reached = walk(steps, walkers);
+    depth -= 1;
+    entry.reached = reached;
+    return reached;
+  };
+}
+
 /**
  * This function resolves a path with the full algorithm of `resolve`.
  *
@@ -801,9 +875,17 @@ function endlessAfter(hops: readonly Hop[], closed: boolean): Resolution {
  * @param path - The steps, or `QUICK_END` to follow only the thing that the short path reached.
  * @param hops - The list that gets each hop, or `undefined` for no record.
  * @param known - The walker of each step document of the path, from `compilePath`. A reference that a step reaches has its own steps, and the ladder answers them.
+ * @param followed - The list that gets each reference that the resolution follows, or `undefined`.
  * @returns What the path reached and each hop, or an error.
  */
-function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], hops: Hop[] | undefined, known: KnownWalkers | undefined): Resolution {
+function resolveFully(
+  nav: Navigator,
+  ctx: Context,
+  path: readonly unknown[],
+  hops: Hop[] | undefined,
+  known: KnownWalkers | undefined,
+  followed?: Followed[],
+): Resolution {
   const done = hops ?? NO_HOPS;
   let collapses = 0;
   // The references whose paths are in evaluation. A reference that is in this list again closes a cycle.
@@ -818,7 +900,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
       collapses += 1;
       open ??= opened();
       open.push(here);
-      const inner = walk(here.value, undefined);
+      const inner = enter(here.value, undefined);
       open.pop();
       if (!inner.ok) return inner;
       here = adopt(inner.thing);
@@ -827,7 +909,7 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
     return { ok: true, thing: here, hops: done };
   };
 
-  const walk = (steps: readonly unknown[], walkers: KnownWalkers | undefined): Resolution => {
+  const walk: Walk = (steps, walkers) => {
     const root = steps[0];
     if (typeof root !== "string" || !(ROOTS as readonly string[]).includes(root)) {
       return failedAfter(done, "#REF!", `A path starts with a root: ${ROOTS.join(", ")}.`);
@@ -880,6 +962,10 @@ function resolveFully(nav: Navigator, ctx: Context, path: readonly unknown[], ho
     }
     return { ok: true, thing: here, hops: done };
   };
+
+  // The walk of the path of a reference. Only a resolution with the list `followed` has another function here, thus
+  // `collapse` keeps its size and its code (READS.BOUND-REF).
+  const enter: Walk = followed === undefined ? walk : recorded(walk, followed);
 
   // DEREF.QUICK: the walk of the path gives this state at its end: no hops, no collapse and no open reference.
   if (path.length === 0) return path === QUICK_END ? collapse(takeQuickThing()) : failedAfter(done, "#REF!", "A path has at least one step: its root.");
