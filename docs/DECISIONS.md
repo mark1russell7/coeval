@@ -10015,7 +10015,7 @@ The first limits came from five local reads, and the first read in CI changed tw
 
 **What each size shows.** At 10 rows, the compile takes the largest part of the time. Thus a slow compile is beyond the limit there. At 10,000 rows, SQLite takes the largest part. Thus a text that makes SQLite do more work is beyond the limit there.
 
-**The limits.** Each limit is approximately 2.5 times the ratio of a local read. The first read in CI confirms or changes them.
+**The limits.** Each limit is approximately 2.5 times the ratio of a local read. The first read in CI confirmed them: each rung is within its limit, and four times its ratio is beyond the limit.
 
 **The proof.** `query.test.ts` checks that the compiled text, the text by hand and the evaluator give the same rows on each rung. That check does not read the order of the rows. The text by hand of a filter and of a join has no `ORDER BY`. The input `slow_query` also repeats the work of the arm `sqlite`.
 
