@@ -8,7 +8,8 @@
  *
  * - A change reads the changed rows, and for a join also the rows with their values. It does not read the tables again (`mode` is `incremental`).
  * - A total changes by its derivative (query-live-totals.ts). Only `sum` and `mean` of numbers with a fraction read their group again.
- * - `distinct`, `sets`, `with`, `unwind`, `windows` and a query in a query have no derivative here (`LiveFullPart`).
+ * - `unwind` changes only the elements of the changed rows, and `distinct` only the rows with the cells of the changed rows.
+ * - `sets`, `with`, `windows` and a query in a query have no derivative here (`LiveFullPart`).
  *   Such a query evaluates in full for each change (`mode` is `full`), and the patch still has only the changed rows.
  * - A limit on rows or time stops the change, as it stops the evaluator. The next change evaluates in full, and it goes back to the plan when it can.
  *
@@ -85,7 +86,7 @@ export class LiveQuery {
   /** The part of the document that makes each change a full evaluation, or undefined. */
   readonly fullPart: LiveFullPart | undefined;
   private readonly query: QueryDocument;
-  private readonly sources: readonly string[];
+  private readonly body: CheckedBody;
   private readonly filters: FilterLanguage;
   private readonly limits: QueryLimits;
   private readonly byId: boolean;
@@ -101,7 +102,7 @@ export class LiveQuery {
   constructor(checked: { readonly query: QueryDocument; readonly columns: readonly QueryColumn[]; readonly bodies: ReadonlyMap<QueryBody, CheckedBody> }, tables: ReadonlyMap<string, QueryTableData>, filters: FilterLanguage, options: LiveQueryOptions) {
     this.query = checked.query;
     this.columns = checked.columns;
-    this.sources = checked.bodies.get(checked.query)!.sources;
+    this.body = checked.bodies.get(checked.query)!;
     this.filters = filters;
     this.limits = options.limits ?? {};
     this.byId = options.rowOrder === "id";
@@ -198,7 +199,7 @@ export class LiveQuery {
     if (this.fullPart !== undefined) return undefined;
     try {
       this.checkSizes();
-      const plan = new LivePlan(this.query, this.columns, this.sources, new Map([...this.tables].map(([id, { fields }]) => [id, fields])), this.filters, this.limits);
+      const plan = new LivePlan(this.query, this.columns, this.body, new Map([...this.tables].map(([id, { fields }]) => [id, fields])), this.filters, this.limits);
       // The joined tables come first. Thus each row of the first table meets all its matches one time.
       for (const [ref, { table }] of [...tableRefsOf(this.query).entries()].toReversed()) for (const row of this.tables.get(table)!.rows.values()) plan.change(ref, 1, row);
       const { read } = plan;

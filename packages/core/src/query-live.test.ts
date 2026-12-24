@@ -145,9 +145,7 @@ describe("a part with no derivative", () => {
     ["sets", ask({ select: [SIZE], sets: [{ op: "union", query: { from: { table: "asks" }, select: [SIZE] } }] })],
     ["query", { format: QUERY_FORMAT, from: { table: "inner", query: { from: { table: "asks" }, select: [SIZE] } } }],
     ["query", ask({ where: { "asks.size": { $in: { query: { from: { table: "asks" }, where: { "asks.team": "x" }, select: [SIZE] } } } } })],
-    ["unwind", ask({ unwind: [{ column: "asks.tags", as: "tag" }], select: [{ column: "tag" }] })],
     ["windows", ask({ windows: [{ as: "place", fn: "rank", order: [{ column: "asks.size" }] }] })],
-    ["distinct", ask({ select: [SIZE], distinct: true })],
   ];
 
   it.each(PARTS)("[QUERY.LIVE-SAME] has the result of a full evaluation: %s", (part, query) => {
@@ -227,6 +225,92 @@ describe("the change of the shown rows", () => {
   });
 });
 
+describe("the lists and the equal rows of a live query", () => {
+  const fields: readonly QueryField[] = [...NUMBERS, { name: "tags", type: "list", items: "text" }, { name: "sizes", type: "list", items: "number" }];
+  const TAGS = [{ column: "asks.tags", as: "tag" }];
+  const tagged = (id: string, team: string, ...tags: unknown[]): QueryRow => ({ id, values: { team, size: tags.length, tags } });
+  const lists = (...rows: QueryRow[]): Tables => new Map([["asks", { fields, rows }]]);
+  const change = ({ id, values }: QueryRow): QueryRowChange => ({ table: "asks", id, values });
+
+  it("[QUERY.LIVE-PATCH] changes only the rows of the elements of a changed row", () => {
+    const live = started(ask({ unwind: TAGS, select: [{ column: "tag" }] }), lists(tagged("a", "x", "one", "two"), tagged("b", "x", "three")));
+    expect(live.fullPart).toBeUndefined();
+    expect(live.rows().map(({ key }) => key)).toEqual(['["a",0]', '["a",1]', '["b",0]']);
+    expect(live.apply([change(tagged("a", "x", "one", "four", "five"))])).toEqual({
+      ok: true,
+      mode: "incremental",
+      removed: [{ key: '["a",1]', at: 1 }],
+      inserted: [{ key: '["a",1]', at: 1, row: { tag: "four" } }, { key: '["a",2]', at: 2, row: { tag: "five" } }],
+    });
+  });
+
+  it("[QUERY.LIVE-PATCH] shows a cell while one row has it", () => {
+    const live = started(ask({ select: [{ column: "asks.team", as: "team" }], distinct: true }), table([["a", "x", 1], ["b", "y", 1], ["c", "y", 1]]));
+    expect(live.fullPart).toBeUndefined();
+    expect(live.rows()).toEqual([{ key: '["x"]', row: { team: "x" } }, { key: '["y"]', row: { team: "y" } }]);
+    expect(live.apply([{ table: "asks", id: "c" }])).toEqual({ ok: true, mode: "incremental", removed: [], inserted: [] });
+    expect(live.apply([{ table: "asks", id: "b" }])).toEqual({ ok: true, mode: "incremental", removed: [{ key: '["y"]', at: 1 }], inserted: [] });
+  });
+
+  it("[QUERY.LIVE-SAME] gives the place of the first equal row when that row goes", () => {
+    const live = started(ask({ select: [{ column: "asks.team", as: "team" }], distinct: true }), table([["a", "x", 1], ["b", "y", 1], ["c", "x", 1]]));
+    live.apply([{ table: "asks", id: "a" }]);
+    expect(live.rows().map(({ row }) => row["team"])).toEqual(["y", "x"]);
+  });
+
+  it("[QUERY.LIVE-SAME] stops at the limit on the rows of the elements, and goes back to the plan", () => {
+    const query = ask({ unwind: TAGS, select: [{ column: "tag" }] });
+    const limits = { rows: 3 };
+    const live = started(query, lists(tagged("a", "x", "1", "2"), tagged("b", "x", "3")), { limits });
+    expect(live.apply([change(tagged("b", "x", "3", "4"))])).toMatchObject({ ok: false, stopped: "rows" });
+    expect(live.apply([change(tagged("a", "x", "1"))])).toMatchObject({ ok: true, mode: "full" });
+    expect(live.apply([change(tagged("a", "x", "5"))])).toMatchObject({ ok: true, mode: "incremental" });
+  });
+
+  const tagArb = fc.oneof({ weight: 5, arbitrary: fc.constantFrom("a", "b", "c") }, { weight: 1, arbitrary: fc.constantFrom(null, 7) });
+  const sizeArb = fc.oneof({ weight: 5, arbitrary: fc.integer({ min: -1, max: 3 }) }, { weight: 1, arbitrary: fc.constantFrom(-0, "no") });
+  const valuesArb = fc.record({ team: fc.constantFrom("x", "y"), size: fc.integer({ min: 0, max: 3 }), tags: fc.oneof({ weight: 6, arbitrary: fc.array(tagArb, { maxLength: 3 }) }, { weight: 1, arbitrary: fc.constant("not a list") }), sizes: fc.array(sizeArb, { maxLength: 3 }) }, { requiredKeys: [] });
+  const idArb = fc.integer({ min: 0, max: 5 }).map((n) => `r${n}`);
+  const stepsArb = fc.array(fc.array(fc.record({ table: fc.constant("asks"), id: idArb, values: fc.option(valuesArb, { nil: undefined, freq: 4 }) }), { minLength: 1, maxLength: 3 }), { minLength: 1, maxLength: 8 });
+  const BOTH = [{ column: "asks.tags", as: "tag" }, { column: "asks.sizes", as: "one", keep: true }];
+  const JOINED = { joins: [{ table: "asks", as: "other", kind: "left", on: [{ left: "asks.team", right: "other.team" }] }] };
+  const QUERIES: readonly (readonly [name: string, parts: Record<string, unknown>])[] = [
+    ["one list", { unwind: TAGS, select: [{ column: "asks._id", as: "id" }, { column: "tag" }] }],
+    ["two lists, the second with keep", { unwind: BOTH, select: [{ column: "asks._id", as: "id" }, { column: "tag" }, { column: "one" }], order: [{ column: "one", direction: "desc" }], limit: 4 }],
+    ["a list with a filter and a group", { unwind: BOTH, where: { one: { $gte: 0 } }, group: { by: ["tag"], totals: [{ as: "n", fn: "count" }, { as: "sum", fn: "sum", column: "one" }] } }],
+    ["a list after a join", { ...JOINED, unwind: [{ column: "other.tags", as: "tag", keep: true }], select: [{ column: "asks._id", as: "id" }, { column: "tag" }] }],
+    ["equal rows of a list", { unwind: BOTH, select: [{ column: "tag" }, { column: "one" }], distinct: true, order: [{ column: "tag", direction: "asc" }], limit: 3 }],
+    ["equal rows of a join", { ...JOINED, select: [{ column: "asks.size", as: "size" }], distinct: true }],
+    ["equal rows of groups", { group: { by: ["asks.team", "asks.size"], totals: [{ as: "n", fn: "count" }] }, select: [{ column: "n" }], distinct: true }],
+  ];
+
+  describe.each(SEEDS)("seed %i", (seed) => {
+    it.each(QUERIES)("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change: %s", (_name, parts) => {
+      const query = ask(parts);
+      let incremental = 0;
+      fc.assert(
+        fc.property(fc.uniqueArray(fc.record({ id: idArb, values: valuesArb }), { selector: ({ id }) => id, maxLength: 5 }), stepsArb, fc.boolean(), fc.option(fc.integer({ min: 3, max: 12 }), { nil: undefined, freq: 2 }), (first, batches, byId, rows) => {
+          const options: LiveQueryOptions = { rowOrder: byId ? "id" : "arrival", ...(rows !== undefined && { limits: { rows } }) };
+          let tables = lists(...(byId ? first.toSorted((a, b) => (a.id < b.id ? -1 : 1)) : first));
+          const live = started(query, tables, options);
+          let shown = live.rows();
+          for (const batch of batches) {
+            tables = after(tables, batch, byId);
+            const result = live.apply(batch);
+            expect(live.result()).toEqual(evaluateQuery(query, tables, filters, options.limits));
+            if (result.ok) shown = applyLivePatch(shown, result);
+            expect(shown).toEqual(live.rows());
+            expect(new Set(shown.map(({ key }) => key)).size).toBe(shown.length);
+            if (result.mode === "incremental") incremental += 1;
+          }
+        }),
+        { seed, numRuns: scaled(100) },
+      );
+      expect(incremental).toBeGreaterThan(floorOf(100));
+    });
+  });
+});
+
 describe("the work of one change", () => {
   const COUNT = 4000;
   const TEAMS = 4;
@@ -237,6 +321,7 @@ describe("the work of one change", () => {
     ["each total of a group", { group: { by: ["asks.team"], totals: TOTALS } }],
     ["an order with a limit", { order: [{ column: "asks.size", direction: "desc" }], limit: 10 }],
     ["a filter", { where: { "asks.size": { $gte: 2500 } } }],
+    ["equal rows", { select: [{ column: "asks.team", as: "team" }], distinct: true }],
   ])("[QUERY.LIVE-WORK] is small for %s, and a full evaluation compares many more cells", (_kind, parts) => {
     let compared = 0;
     const counting: FilterLanguage = { ...filters, compareStorageValues: (a, b) => ((compared += 1), filters.compareStorageValues(a, b)) };
@@ -292,7 +377,7 @@ describe("the telemetry of a live query", () => {
   });
 
   it("[QUERY.LIVE-SPAN] is the parent of the full evaluation of a query with no plan", async () => {
-    started(ask({ distinct: true }), table([["a", "x", 1]]));
+    started(ask({ windows: [{ as: "place", fn: "rank", order: [{ column: "asks.size" }] }] }), table([["a", "x", 1]]));
     const spans = await capture.spans();
     const [live, inner] = [QUERY_LIVE_SPAN, QUERY_SPAN].map((name) => spans.find((span) => span.name === name)!);
     expect(inner!.parentSpanContext?.spanId).toBe(live!.spanContext().spanId);

@@ -9987,3 +9987,20 @@ A run that the host starts in its port `call` does not change. The transport of 
 **The proof.** `query-sqlite-plan.test.ts` makes the proposed indexes in SQLite and reads the new plan. No step reads the whole table, and the rows are the same.
 
 **SemVer.** PATCH: a new optional field, and more proposals. Before 1.0.0, a feature is a PATCH.
+
+## D393: A live query has a derivative for `unwind` and `distinct` (2026-12-24)
+
+**The question.** A live query evaluates in full for each change when its document has one of six parts (D362, K361). Which of these parts can the plan of D362 take as it is?
+
+**The decision.** The plan takes `unwind` and `distinct`. The two need only the changed row and one more state.
+
+- **`unwind`.** A changed row gives one row for each element of its list. The place of such a row has one more part: the place of the element in the list. Thus the order is that of the evaluator, also with two lists or with a join before them. The key is the JSON list of the ids and of the places of the elements.
+- **`distinct`.** The plan keeps the rows of the result with equal cells in the order of their places, and it shows the first one. When that row goes, the next one gives the place. The key is the JSON list of the cells.
+
+**The limits.** The count of the rows after each list has the limit of the evaluator. At that limit the query evaluates in full, as before.
+
+**What stays in full.** The set operations, `with`, `windows` and a query in a query. Each query in a document needs a plan of its own, and that is K367.
+
+**The proof.** Seven queries with lists and equal rows get seeded changes. After each change, the result is that of the evaluator, and the patches rebuild it. This also holds with a limit on the rows. One change of 4,000 equal rows does a small number of comparisons.
+
+**SemVer.** PATCH: the results are the same, and more queries change by the change alone. `LiveFullPart` keeps its six names, thus code that compares them still compiles. Before 1.0.0, a feature is a PATCH.
