@@ -44,6 +44,21 @@ export interface OutputBox {
   readonly h: number;
 }
 
+/** A step that called a workflow, for a diagram of a run: the id of its node, its job and its name. */
+export interface CallStep {
+  readonly id: string;
+  readonly job: string;
+  readonly label: string;
+}
+
+/** A call step in the diagram: its box. */
+export interface CallBox extends CallStep {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
 /** The diagram of the jobs of a workflow. */
 export interface JobDiagram {
   readonly boxes: readonly JobBox[];
@@ -52,6 +67,10 @@ export interface JobDiagram {
   readonly outputs?: readonly OutputBox[];
   /** The routes of the values: from a job to its output, and from an output to each job or output that reads it. */
   readonly flows?: readonly NeedRoute[];
+  /** The steps that called a workflow. Only the diagram of a run with such a call has them. */
+  readonly calls?: readonly CallBox[];
+  /** The routes from a job to each of its call steps. */
+  readonly callRoutes?: readonly NeedRoute[];
   readonly width: number;
   readonly height: number;
 }
@@ -60,6 +79,9 @@ export interface JobDiagram {
 export const jobBoxSize = (id: string): { readonly width: number; readonly height: number } => ({ width: Math.max(120, Math.round(id.length * 8.4 + 40)), height: 56 });
 
 const ROOT = "workflow:root";
+
+/** The size of the box of a call step, from the length of its name. The second line holds a state and a count of runs. */
+const callBoxSize = (label: string): { readonly width: number; readonly height: number } => ({ width: Math.max(140, Math.round(label.length * 8.4 + 40)), height: 50 });
 
 /** The size of the box of an output, from the length of its words. */
 const outputBoxSize = (text: string): { readonly width: number; readonly height: number } => ({ width: Math.max(72, Math.round(text.length * 7 + 28)), height: 30 });
@@ -108,9 +130,10 @@ function valuesOf(doc: unknown, catalog: Catalog): { readonly outputs: readonly 
  * @param side - `right` for a flow from left to right, `bottom` for a flow from top to bottom.
  * @param values - The catalog of procedures, for a diagram with the values: each output is a box, and each value that moves
  * through it is a route. Without it, the diagram has only the jobs and their needs.
+ * @param calls - The steps that called a workflow, for the diagram of a run. Each one is a box with a route from its job.
  * @returns The boxes and the routes, from the origin.
  */
-export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom", values?: Catalog): JobDiagram {
+export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side: "right" | "bottom", values?: Catalog, calls: readonly CallStep[] = []): JobDiagram {
   const jobs = getIn(doc, ["value", "jobs"]);
   const entries = isRecord(jobs) ? Object.entries(jobs) : [];
   if (entries.length === 0) return { boxes: [], routes: [], width: 0, height: 0 };
@@ -121,20 +144,23 @@ export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side:
   });
   const { outputs, links } = values === undefined ? { outputs: [], links: [] } : valuesOf(doc, values);
   const outputById = new Map(outputs.map((output) => [output.id, output]));
+  const callById = new Map(calls.filter((call) => ids.has(call.job)).map((call) => [call.id, call]));
+  const callLinks = [...callById.values()].map((call): Link => ({ id: `${call.job}~>${call.id}`, source: call.job, target: call.id }));
   const root = layers.nested(
     ROOT,
     { side, padding: 0, header: 0, gap: 40 },
     ...entries.map(([id]) => node(id, { label: id, size: jobBoxSize(id) })),
     ...outputs.map((output) => node(output.id, { label: output.name, size: outputBoxSize(outputWords(output)) })),
+    ...[...callById.values()].map((call) => node(call.id, { label: call.label, size: callBoxSize(call.label) })),
   );
-  const placed = layout({ root, edges: [...needs, ...links] }, { router: "orthogonal", graphRouter: cornersRouter({ name: "corners", margin: 10 }) });
+  const placed = layout({ root, edges: [...needs, ...links, ...callLinks] }, { router: "orthogonal", graphRouter: cornersRouter({ name: "corners", margin: 10 }) });
   const xs = placed.nodes.filter((box) => box.id !== ROOT);
   const points = placed.edges.flatMap((edge) => edge.points);
   const minX = Math.min(...xs.map((box) => box.x), ...points.map((p) => p.x)) - 8;
   const minY = Math.min(...xs.map((box) => box.y), ...points.map((p) => p.y)) - 8;
   const maxX = Math.max(...xs.map((box) => box.x + box.width), ...points.map((p) => p.x)) + 8;
   const maxY = Math.max(...xs.map((box) => box.y + box.height), ...points.map((p) => p.y)) + 8;
-  const boxes = xs.filter((box) => !outputById.has(box.id)).map((box) => {
+  const boxes = xs.filter((box) => !outputById.has(box.id) && !callById.has(box.id)).map((box) => {
     const steps = getIn(jobs, [box.id, "value", "steps"]);
     return {
       id: box.id,
@@ -146,7 +172,7 @@ export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side:
       errors: issuesUnder(issues, ["value", "jobs", box.id]).filter((issue) => issue.level === "error").length,
     };
   });
-  const routes = placed.edges.flatMap((edge): NeedRoute[] => {
+  const all = placed.edges.flatMap((edge): NeedRoute[] => {
     const pts = edge.points.map((p) => ({ x: p.x - minX, y: p.y - minY }));
     const end = pts[pts.length - 1];
     const before = pts[pts.length - 2];
@@ -155,7 +181,19 @@ export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side:
     return [{ id: edge.id, from: edge.source, to: edge.target, d: toSvgPath(curveOf(pts, { type: "rounded", radius: 10 })), head: { ...end, angle } }];
   });
   const size = { width: Math.ceil(maxX - minX), height: Math.ceil(maxY - minY) };
-  if (values === undefined) return { boxes, routes, ...size };
+  const isCall = new Set(callLinks.map((link) => link.id));
+  const routes = isCall.size === 0 ? all : all.filter((route) => !isCall.has(route.id));
+  const called =
+    isCall.size === 0
+      ? {}
+      : {
+          calls: xs.flatMap((box): CallBox[] => {
+            const call = callById.get(box.id);
+            return call === undefined ? [] : [{ ...call, x: box.x - minX, y: box.y - minY, w: box.width, h: box.height }];
+          }),
+          callRoutes: all.filter((route) => isCall.has(route.id)),
+        };
+  if (values === undefined) return { boxes, routes, ...called, ...size };
   const isValue = new Set(links.map((link) => link.id));
   return {
     boxes,
@@ -165,6 +203,7 @@ export function jobDiagram(doc: unknown, issues: readonly WorkflowIssue[], side:
       return output === undefined ? [] : [{ ...output, x: box.x - minX, y: box.y - minY, w: box.width, h: box.height }];
     }),
     flows: routes.filter((route) => isValue.has(route.id)),
+    ...called,
     ...size,
   };
 }

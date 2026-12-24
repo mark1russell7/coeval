@@ -529,13 +529,16 @@ describe("the telemetry of a call of a workflow", () => {
   });
 });
 
-test("the fold of the record reads the new entry and gives the same steps", async () => {
+test("the fold of the record reads the new entry as the called run of its step, and nothing else changes", async () => {
   const shared = world();
   const { run } = await processOf(shared).runner.start(manual(parent()));
   const entries = entriesOf(shared, run);
   const others = entries.filter((entry) => entry.type !== "child");
   expect(others).toHaveLength(entries.length - 1);
-  expect({ ...foldRunRecord(runFold(), entries), count: 0 }).toEqual({ ...foldRunRecord(runFold(), others), count: 0 });
+  const { steps, ...fold } = foldRunRecord(runFold(), entries);
+  expect(steps["main/sub"]?.calls).toHaveLength(1);
+  const plain = Object.fromEntries(Object.entries(steps).map(([id, { calls: _calls, ...run }]) => [id, run]));
+  expect({ ...fold, steps: plain, count: 0 }).toEqual({ ...foldRunRecord(runFold(), others), count: 0 });
 });
 
 /** A workflow that calls itself: each run starts the next one, and it states the recursion limit `depth`. */
@@ -566,6 +569,12 @@ describe("a workflow that states a recursion limit", () => {
     expect(runs.at(-1)?.at(-1)).toMatchObject({ type: "end", status: "refused", code: "#RECURSION!", why: expect.stringContaining(`states the recursion limit ${String(depth)}, and ${String(depth + 1)} runs of it are above this run`) });
     // The step that made the call gets the same code, so its record tells the cause.
     expect(runs.at(-2)?.find((entry) => entry.type === "effect-end" && !entry.outcome.ok)).toMatchObject({ outcome: { code: "#RECURSION!" } });
+  });
+
+  test("a workflow that states the most that the runner gives also gets the code, not the loop limit of the runner", async () => {
+    const { shared, runs } = await loopOf(3, { loops: 3 });
+    expect(shared.calls).toHaveLength(4);
+    expect(runs.at(-1)?.at(-1)).toMatchObject({ status: "refused", code: "#RECURSION!", why: expect.stringContaining("states the recursion limit 3") });
   });
 
   test("the span of the refused run and the span of the step above it have the code as the class of the error", async () => {

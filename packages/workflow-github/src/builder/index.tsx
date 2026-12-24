@@ -4,7 +4,7 @@ import WorkflowBuilder from "./WorkflowBuilder.tsx";
 import css from "./builder.css?inline";
 import type { WorkflowBuilderProps } from "./store.ts";
 
-export type { RunGraphProps } from "./RunGraphView.tsx";
+export type { CalledRunFacts, RunGraphProps } from "./RunGraphView.tsx";
 export type { StarterBlank } from "../starters.ts";
 export { BUILDER_SPANS } from "./store.ts";
 export type { BuilderChange, BuilderEdit, BuilderRunRequest, BuilderRunResult, BuilderSpan, BuilderTracer, BuilderView, SavedMode, SavedStarter, SavedWorkflow, SpanValue, StarterStore, WorkflowBuilderProps, WorkflowStore } from "./store.ts";

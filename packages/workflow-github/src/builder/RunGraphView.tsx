@@ -1,9 +1,18 @@
 import { useMemo, useRef, useState, type JSX } from "react";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
-import { type PassRun, type RunFold, type RunGraph, type RunGraphNode, type RunState, type StepRun, foldRunRecord, runFold, runGraph, runGraphOf } from "@mark1russell7/workflow-runner/graph";
+import { type CalledRun, type PassRun, type RunFold, type RunGraph, type RunGraphNode, type RunState, type StepRun, foldRunRecord, runFold, runGraph, runGraphOf } from "@mark1russell7/workflow-runner/graph";
+import type { CallStep } from "./diagram.ts";
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
 
 const NO_ISSUES: readonly never[] = [];
+
+/** The facts of a called run that the host knows, for example from its list of the runs. */
+export interface CalledRunFacts {
+  /** The name of the called workflow. */
+  readonly name?: string;
+  /** The state of the run. It is newer than the state that the record of the caller gives. */
+  readonly state?: RunState;
+}
 
 /** The props of the run graph. */
 export interface RunGraphProps {
@@ -12,6 +21,10 @@ export interface RunGraphProps {
    * append. The view folds only the new entries.
    */
   readonly entries: readonly RunEntry[];
+  /** The facts of the called runs, by the id of the run. Without them, the view shows the id and the state from the record. */
+  readonly runs?: Readonly<Record<string, CalledRunFacts>>;
+  /** The host opens a called run. Without this function, a call step shows its runs and opens none. */
+  readonly onOpenRun?: (run: string) => void;
 }
 
 /** The word of each state. A state has a word and a line style, not only a color. */
@@ -22,6 +35,24 @@ export const RUN_STATE_WORDS: Readonly<Record<RunState, string>> = {
   failed: "failed",
   skipped: "skipped",
 };
+
+/** The state of a called run in the view. A run of the mode `start` is `started` when no one gives its state. */
+type CallState = RunState | "started";
+
+/** The part of the props that a call step reads. In a replay, the view gives no facts, because they tell the state of today. */
+type CallHost = Pick<RunGraphProps, "runs" | "onOpenRun">;
+
+const callWords = (state: CallState): string => (state === "started" ? "started" : RUN_STATE_WORDS[state]);
+const stateOfCall = (call: CalledRun, { runs }: CallHost): CallState => runs?.[call.run]?.state ?? call.state ?? "started";
+const nameOfCall = (call: CalledRun, { runs }: CallHost): string => runs?.[call.run]?.name ?? `run ${call.run.slice(0, 12)}`;
+
+/** The state of the called runs of one step as one state: a failure first, then a run that goes on. */
+function stateOfCalls(calls: readonly CalledRun[], host: CallHost): CallState {
+  const states = calls.map((call) => stateOfCall(call, host));
+  return (["failed", "running", "waiting", "started", "skipped"] as const).find((state) => states.includes(state)) ?? "done";
+}
+
+const callsOfNode = (node: RunGraphNode): readonly CalledRun[] => node.runs.flatMap((run) => run.calls ?? []);
 
 /** This function gives the text of a time span in milliseconds. */
 export function spanText(started: number | undefined, ended: number | undefined): string {
@@ -58,11 +89,40 @@ function Json({ value, label }: { readonly value: unknown; readonly label: strin
   );
 }
 
-function StateTag({ state }: { readonly state: RunState }): JSX.Element {
+function StateTag({ state }: { readonly state: CallState }): JSX.Element {
   return (
     <span className="wfb-tag wfb-run-state" data-state={state}>
-      {RUN_STATE_WORDS[state]}
+      {callWords(state)}
     </span>
+  );
+}
+
+/** The runs that a step called. A click opens a run, when the host can open it. */
+function CalledRuns({ calls, host, label }: { readonly calls: readonly CalledRun[] | undefined; readonly host: CallHost; readonly label: string }): JSX.Element | null {
+  if (calls === undefined || calls.length === 0) return null;
+  const { onOpenRun } = host;
+  return (
+    <ul className="wfb-run-steps" aria-label={`The runs that ${label} called`}>
+      {calls.map((call) => {
+        const state = stateOfCall(call, host);
+        const words = (
+          <>
+            <span>{nameOfCall(call, host)}</span> <StateTag state={state} />
+          </>
+        );
+        return (
+          <li key={call.key}>
+            {onOpenRun === undefined ? (
+              words
+            ) : (
+              <button type="button" className="wfb-btn wfb-run-step" data-state={state} onClick={() => onOpenRun(call.run)}>
+                {words} <span className="wfb-run-span">Open the run</span>
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -97,7 +157,7 @@ function passOfEffect(at: string): number | undefined {
 }
 
 /** The inputs and the output of each run of a step. */
-function StepDetails({ node }: { readonly node: RunGraphNode }): JSX.Element {
+function StepDetails({ node, host }: { readonly node: RunGraphNode; readonly host: CallHost }): JSX.Element {
   return (
     <section className="wfb-card wfb-run-details" aria-label={`The step ${node.label}`}>
       <div className="wfb-card-head">
@@ -116,6 +176,7 @@ function StepDetails({ node }: { readonly node: RunGraphNode }): JSX.Element {
             {run.due === undefined ? "" : ` · ${run.passes?.some((one) => one.due === run.due) === true ? "next pass" : "next try"} at ${clockText(run.due)}`}
           </p>
           <Passes passes={run.passes} label={`The passes of ${node.label}`} />
+          <CalledRuns calls={run.calls} host={host} label={node.label} />
           {run.effects.map((effect) => (
             <div key={`${effect.at}:${String(effect.started ?? effect.ended)}`} className="wfb-run-effect">
               <h5 className="wfb-run-effect-title">
@@ -140,7 +201,7 @@ function StepDetails({ node }: { readonly node: RunGraphNode }): JSX.Element {
 }
 
 /** The steps of one job, as buttons. A click opens the inputs and the output of a step. */
-function JobSteps({ graph, job, open, onOpen }: { readonly graph: RunGraph; readonly job: RunGraphNode; readonly open: string | undefined; readonly onOpen: (id: string) => void }): JSX.Element {
+function JobSteps({ graph, job, open, onOpen, host }: { readonly host: CallHost; readonly graph: RunGraph; readonly job: RunGraphNode; readonly open: string | undefined; readonly onOpen: (id: string) => void }): JSX.Element {
   const id = job.id.slice("job:".length);
   const steps = graph.nodes.filter((node) => node.kind === "step" && node.job === id);
   const opened = steps.find((node) => node.id === open);
@@ -167,7 +228,7 @@ function JobSteps({ graph, job, open, onOpen }: { readonly graph: RunGraph; read
           </li>
         ))}
       </ol>
-      {opened === undefined ? null : <StepDetails node={opened} />}
+      {opened === undefined ? null : <StepDetails node={opened} host={host} />}
       {job.outputs === undefined ? null : (
         <>
           <h4 className="wfb-run-effect-title">Outputs of the job</h4>
@@ -182,8 +243,11 @@ function JobSteps({ graph, job, open, onOpen }: { readonly graph: RunGraph; read
  * The graph of a run: the diagram of the jobs of the builder, with the state of each job from the record. A click on a
  * job shows its steps, and a click on a step shows the inputs and the output of each call. The slider replays the
  * record from its start. At its end, the view follows a live record.
+ *
+ * A step that called a workflow is a node of the diagram, with the state of the called run. A click on it opens that run.
+ * A step with more than one called run opens the list of its runs.
  */
-export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
+export default function RunGraphView({ entries, runs, onOpenRun }: RunGraphProps): JSX.Element {
   const fold = useFold(entries);
   // `undefined` follows the end of the record. A number shows the first entries only.
   const [at, setAt] = useState<number | undefined>(undefined);
@@ -192,13 +256,24 @@ export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
   const shown = at === undefined || at >= entries.length ? undefined : at;
   const graph = useMemo(() => (shown === undefined ? runGraphOf(fold) : runGraph(entries.slice(0, shown))), [fold, entries, shown]);
   const doc = fold.start?.doc;
-  const drawn = useJobDiagram(doc, NO_ISSUES, "right");
+  const callSteps = useMemo(() => new Map(graph.nodes.filter((node) => node.kind === "step" && callsOfNode(node).length > 0).map((node) => [node.id, node])), [graph]);
+  // The layout changes only when another step calls a workflow, not at each entry of the record.
+  const callKey = JSON.stringify([...callSteps.values()].map(({ id, job: owner = "", label }): CallStep => ({ id, job: owner, label })));
+  const callList = useMemo(() => JSON.parse(callKey) as readonly CallStep[], [callKey]);
+  const drawn = useJobDiagram(doc, NO_ISSUES, "right", undefined, callList);
   const diagram = drawn.state === "ready" ? drawn.diagram : NO_JOBS;
   const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
   const openJob = job === undefined ? undefined : byId.get(`job:${job}`);
   const open = (id: string) => {
     setJob(id === job ? undefined : id);
     setStep(undefined);
+  };
+  const host: CallHost = { ...(shown !== undefined || runs === undefined ? {} : { runs }), ...(onOpenRun === undefined ? {} : { onOpenRun }) };
+  const openCall = (node: RunGraphNode) => {
+    const [only, more] = callsOfNode(node);
+    if (only !== undefined && more === undefined && onOpenRun !== undefined) return onOpenRun(only.run);
+    setJob(node.job);
+    setStep(node.id);
   };
   const run = graph.run;
   return (
@@ -256,6 +331,12 @@ export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
                 <path d="M -9 -5 L 0 0 L -9 5 z" transform={`translate(${String(route.head.x)} ${String(route.head.y)}) rotate(${String(route.head.angle)})`} />
               </g>
             ))}
+            {(diagram.callRoutes ?? []).map((route) => (
+              <g key={route.id} className="wfb-need-line wfb-call-line">
+                <path d={route.d} fill="none" />
+                <path d="M -9 -5 L 0 0 L -9 5 z" transform={`translate(${String(route.head.x)} ${String(route.head.y)}) rotate(${String(route.head.angle)})`} />
+              </g>
+            ))}
             {diagram.boxes.map((box) => {
               const node = byId.get(`job:${box.id}`);
               const state = node?.state ?? "waiting";
@@ -286,6 +367,36 @@ export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
                 </g>
               );
             })}
+            {(diagram.calls ?? []).map((box) => {
+              const node = callSteps.get(box.id);
+              if (node === undefined) return null;
+              const calls = callsOfNode(node);
+              const state = stateOfCalls(calls, host);
+              const only = calls.length === 1 ? calls[0] : undefined;
+              const words = `${callWords(state)}${only === undefined ? `, ${String(calls.length)} runs` : ""}`;
+              const action = only === undefined ? "Show its called runs." : onOpenRun === undefined ? "Show its called run." : `Open the called run: ${nameOfCall(only, host)}.`;
+              return (
+                <g
+                  key={box.id}
+                  className="wfb-box wfb-run-box wfb-run-call"
+                  data-state={state}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${box.label}: ${words}. ${action}`}
+                  onClick={() => openCall(node)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      openCall(node);
+                    }
+                  }}
+                >
+                  <rect x={box.x} y={box.y} width={box.w} height={box.h} rx="25" />
+                  <text x={box.x + 20} y={box.y + 21} className="wfb-box-id">{box.label}</text>{" "}
+                  <text x={box.x + 20} y={box.y + 38} className="wfb-box-meta">{words}</text>
+                </g>
+              );
+            })}
           </svg>
         </div>
       )}
@@ -299,7 +410,7 @@ export default function RunGraphView({ entries }: RunGraphProps): JSX.Element {
           <Passes passes={group.passes} label={`The passes of the group ${group.name ?? group.id}`} />
         </section>
       ))}
-      {openJob === undefined ? null : <JobSteps graph={graph} job={openJob} open={step} onOpen={(id) => setStep(id === step ? undefined : id)} />}
+      {openJob === undefined ? null : <JobSteps host={host} graph={graph} job={openJob} open={step} onOpen={(id) => setStep(id === step ? undefined : id)} />}
     </figure>
   );
 }

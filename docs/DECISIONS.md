@@ -9896,3 +9896,29 @@ A run that the host starts in its port `call` does not change. The transport of 
 **The proof.** `telemetry.test.ts` reads the two traces and the links of each mode. It also has a stop during the wait, a store that fails, a host with no context manager and a host with no provider. The propagation gate finds only the two faults of the new trace.
 
 **SemVer.** `@mark1russell7/workflow-runner` gets MINOR: the place of a called run in the traces changes by default. Before 1.0.0, a break is a MINOR.
+
+## D388 (2026-12-24): a step that called a workflow is a node of the run graph
+
+**Context.** The record of a run has the entry `child` for each called run (D266). The fold of the run graph did not read it. Thus the view showed the call as one more step, and a host drew its own list of called runs below the graph.
+
+**Decision.**
+
+- The fold keeps the called runs of each step in the field `calls`. A called run has its id, its mode and its state from the outcome of the call.
+- The key of the call joins the tries. A later try waits for the same run, thus the state is `running` again.
+- The mode `start` gives no state, because the record of the caller does not have the end of that run. The view shows the word "started".
+- The diagram has one node for each step with a called run, not one node for each run. A matrix of 200 rows then adds one node. The node shows the worst state.
+- A click on the node calls `onOpenRun` of the host with the id of the run. A step with more than one called run opens the list of its runs.
+- The host can give the name and the newest state of each run in `runs`. A replay does not use them, because they tell the state of the present time.
+
+**Limits.** A time limit can stop the wait while the called run goes on. The record then gives `failed`, and only the host knows the newest state.
+
+**Alternatives.** A node for each step of a job in the diagram. Rejected: the diagram of a large workflow is then not readable. The steps stay in the list of the job.
+
+**Two more changes of the runner.**
+
+- The runner compares the stated recursion limit before its own limit `loops`. A workflow that states the most that the runner gives then also gets the code `#RECURSION!`. Before, that refusal had no code.
+- The wait rule of a released lease is public: `leaseOf`, `isRelease` and `waitEndOf`. A host that shows or takes open runs then needs no copy of the rule.
+
+**The proof.** `called-runs.test.ts` folds the records of real runs and tests the wait rule. `run-graph.test.tsx` fails when a click on a call step does not open its run. `calls.test.ts` has a stated limit that is equal to `loops`.
+
+**SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: each change is a new export, a new optional field or a fix. Before 1.0.0, a feature is a PATCH.

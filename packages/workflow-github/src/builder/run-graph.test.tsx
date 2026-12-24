@@ -2,7 +2,7 @@
 import { act } from "react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
-import { type MountedRunGraph, mountRunGraph } from "./index.tsx";
+import { type MountedRunGraph, type RunGraphProps, mountRunGraph } from "./index.tsx";
 import { clockText, spanText } from "./RunGraphView.tsx";
 import { loadDiagram } from "./lazy-diagram.ts";
 
@@ -43,12 +43,12 @@ const RECORD: readonly RunEntry[] = [
   { type: "end", status: "failed", why: "A step failed.", time: 1533 },
 ];
 
-async function mount(entries: readonly RunEntry[]): Promise<{ host: HTMLElement; mounted: MountedRunGraph }> {
+async function mount(entries: readonly RunEntry[], more: Omit<RunGraphProps, "entries"> = {}): Promise<{ host: HTMLElement; mounted: MountedRunGraph }> {
   const host = document.createElement("div");
   document.body.append(host);
   let mounted: MountedRunGraph | undefined;
   await act(async () => {
-    mounted = mountRunGraph(host, { entries });
+    mounted = mountRunGraph(host, { entries, ...more });
   });
   if (mounted === undefined) throw new Error("mountRunGraph gave no answer");
   return { host, mounted };
@@ -128,6 +128,77 @@ describe("mountRunGraph", () => {
     const { host } = await mount([]);
     expect(host.textContent).toContain("The record has no job yet.");
     expect(host.textContent).toContain("No run");
+  });
+});
+
+/** A step that calls a workflow: its first entries, and the end of the call. */
+const CALLING = "release/publish@1/do";
+const childOf = (run: string, mode: "call" | "start" = "call", key = "k2"): RunEntry => ({ type: "child", at: CALLING, key, run, mode, time: 1522 });
+/** The record until the call of the step `publish`, with its called runs. */
+const waitsFor = (...children: readonly RunEntry[]): readonly RunEntry[] => [...RECORD.slice(0, 10), ...children];
+const callNode = (host: HTMLElement): Element | null => host.querySelector(".wfb-run-call");
+const labelOf = (element: Element | null): string | null | undefined => element?.getAttribute("aria-label");
+
+describe("a step that called a workflow", () => {
+  it("is a node of the graph with the state of its called run, and a click opens that run", async () => {
+    const opened: string[] = [];
+    const onOpenRun = (run: string) => void opened.push(run);
+    const { host, mounted } = await mount(waitsFor(), { onOpenRun });
+    // The step has made no call yet, so the graph has only the jobs.
+    expect(callNode(host)).toBeNull();
+    const entries = waitsFor(childOf("child-run-000001"));
+    await act(async () => mounted.update({ entries, onOpenRun }));
+    expect(host.querySelectorAll(".wfb-run-box")).toHaveLength(3);
+    expect(host.querySelectorAll(".wfb-call-line")).toHaveLength(1);
+    expect(labelOf(callNode(host))).toBe("publish: running. Open the called run: run child-run-00.");
+    await click(callNode(host));
+    expect(opened).toEqual(["child-run-000001"]);
+    // The end of the call gives the state of the called run.
+    await act(async () => mounted.update({ entries: [...entries, ...RECORD.slice(10)], onOpenRun }));
+    expect(callNode(host)?.getAttribute("data-state")).toBe("failed");
+    expect(callNode(host)?.textContent).toBe("publish failed");
+  });
+
+  it("opens the called run from the keyboard", async () => {
+    const opened: string[] = [];
+    const { host } = await mount(waitsFor(childOf("child-run-000001")), { onOpenRun: (run) => void opened.push(run) });
+    for (const key of ["Enter", " ", "a"]) await act(async () => void callNode(host)?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })));
+    expect(opened).toEqual(["child-run-000001", "child-run-000001"]);
+  });
+
+  it("shows the name and the state that the host gives, and only the record in a replay", async () => {
+    const runs = { "child-run-000001": { name: "Publish the notes", state: "done" } } as const;
+    const { host } = await mount(waitsFor(childOf("child-run-000001", "start")), { runs, onOpenRun: () => undefined });
+    expect(labelOf(callNode(host))).toBe("publish: done. Open the called run: Publish the notes.");
+    // The entry before the last one has no called run. The replay of a record with one more entry has it, with no newer state.
+    await click([...host.querySelectorAll("button")].find((button) => button.textContent === "Back one entry"));
+    expect(callNode(host)).toBeNull();
+    document.body.replaceChildren();
+    const longer = await mount([...waitsFor(childOf("child-run-000001", "start")), RECORD[10]!], { runs, onOpenRun: () => undefined });
+    await click([...longer.host.querySelectorAll("button")].find((button) => button.textContent === "Back one entry"));
+    expect(callNode(longer.host)?.getAttribute("data-state")).toBe("started");
+  });
+
+  it("opens the list of its runs when it called more than one, and each run of the list opens", async () => {
+    const opened: string[] = [];
+    const runs = { "child-run-000002": { name: "Second", state: "failed" } } as const;
+    const { host } = await mount(waitsFor(childOf("child-run-000001"), childOf("child-run-000002", "call", "k3")), { runs, onOpenRun: (run) => void opened.push(run) });
+    expect(labelOf(callNode(host))).toBe("publish: failed, 2 runs. Show its called runs.");
+    await click(callNode(host));
+    expect(opened).toEqual([]);
+    const list = [...host.querySelectorAll("[aria-label='The runs that publish called'] button")];
+    expect(list.map((button) => button.textContent)).toEqual(["run child-run-00 running Open the run", "Second failed Open the run"]);
+    await click(list[1]);
+    expect(opened).toEqual(["child-run-000002"]);
+  });
+
+  it("shows its run and opens none when the host cannot open a run", async () => {
+    const { host } = await mount(waitsFor(childOf("child-run-000001")));
+    expect(labelOf(callNode(host))).toBe("publish: running. Show its called run.");
+    await click(callNode(host));
+    const list = host.querySelector("[aria-label='The runs that publish called']");
+    expect(list?.textContent).toBe("run child-run-00 running");
+    expect(list?.querySelector("button")).toBeNull();
   });
 });
 
