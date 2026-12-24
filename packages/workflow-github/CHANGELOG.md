@@ -1,5 +1,13 @@
 # @mark1russell7/workflow-github
 
+## 0.1.39
+
+### Patch Changes
+
+- c194057: The run graph shows each step that called a workflow as a node, with the state of the called run. `mountRunGraph` has two new optional props. `onOpenRun` opens the called run after a click on its node. `runs` gives the name and the newest state of each called run. PATCH: before 1.0.0, a feature is a PATCH.
+- Updated dependencies [c194057]
+  - @mark1russell7/workflow-runner@0.9.1
+
 ## 0.1.38
 
 ### Patch Changes
