@@ -84,6 +84,51 @@ describe("a query on an indexed column", () => {
     });
   }
 
+  const CHOICES: readonly (readonly [name: string, query: Record<string, unknown>, columns: readonly (readonly string[])[]])[] = [
+    ["two columns", { where: { $or: [{ "o.status": "open" }, { "o.count": { $gte: 390 } }] } }, [["status"], ["count"]]],
+    ["a part with two conditions", { where: { $or: [{ "o.status": "open", "o.due": { $lt: "2026-12-05" } }, { "o.part": "p3" }] } }, [["status", "due"], ["part"]]],
+    ["an or in an or", { where: { $or: [{ $or: [{ "o.status": "late" }, { "o.part": "p3" }] }, { "o._id": "o7" }] } }, [["status"], ["part"], ["_id"]]],
+    ["an or in an and", { where: { $and: [{ "o.count": { $ne: 3 } }, { $or: [{ "o.status": "open" }, { "o.part": "p3" }] }] } }, [["status"], ["part"]]],
+    ["two parts with one column", { where: { $or: [{ "o.count": { $lt: 5 } }, { "o.count": { $gt: 395 } }] } }, [["count"]]],
+  ];
+
+  it.each(CHOICES)("[QUERY.INDEX-READ] reads one index for each part of an or: %s", (_name, parts, columns) => {
+    const plain = planOf(store(), from(parts));
+    expect(plain.whole).toEqual(["orders"]);
+    expect(plain.proposals).toEqual(columns.map((list) => ({ table: "orders", columns: list })));
+    const indexed = planOf(store(plain.proposals), from(parts), { indexes: plain.proposals });
+    expect(indexed.whole).toEqual([]);
+    expect(indexed.proposals).toEqual([]);
+    expect(new Set(indexed.steps.map(({ kind }) => kind))).toEqual(new Set(["search"]));
+    expect(indexed.steps.map(({ index }) => index)).toEqual(expect.arrayContaining([...plain.proposals]));
+    expect(bag(indexed.rows)).toEqual(bag(plain.rows));
+    expect(plain.rows.length).toBeGreaterThan(0);
+  });
+
+  it("[QUERY.INDEX-READ] proposes no index for an or when one part reads each row", () => {
+    const proposals = (where: Record<string, unknown>): readonly query1.QueryIndex[] => planOf(store(), from({ where })).proposals;
+    expect(proposals({ $or: [{ "o.status": "open" }, { "o.count": { $ne: 3 } }] })).toEqual([]);
+    expect(proposals({ $or: [{ "o.status": "open" }, { "o.count": { $exists: false } }] })).toEqual([]);
+    // A condition next to the or needs one index only.
+    expect(proposals({ "o.part": "p3", $or: [{ "o.status": "open" }, { "o.count": 3 }] })).toEqual([{ table: "orders", columns: ["part"] }]);
+    // The second or helps, because the first has a part with no column.
+    expect(proposals({ $and: [{ $or: [{ "o.status": "open" }, { "o.count": { $ne: 3 } }] }, { $or: [{ "o.part": "p3" }, { "o._id": "o7" }] }] })).toEqual([{ table: "orders", columns: ["part"] }, { table: "orders", columns: ["_id"] }]);
+  });
+
+  it("[QUERY.INDEX-READ] proposes only the index that an or still needs", () => {
+    const query = from({ where: { $or: [{ "o.status": "open" }, { "o.part": "p3" }] } });
+    const indexes = [{ table: "orders", columns: ["status"] }];
+    const half = planOf(store(indexes), query, { indexes });
+    expect(half.whole).toEqual(["orders"]);
+    expect(half.proposals).toEqual([{ table: "orders", columns: ["part"] }]);
+  });
+
+  it("[QUERY.INDEX-READ] proposes no index for an or over the columns of two tables", () => {
+    const query = from({ joins: [{ ...JOIN, kind: "inner" }], where: { $or: [{ "o.status": "open" }, { "p.name": "name 3" }] } });
+    const { proposals } = planOf(store(), query);
+    expect(proposals.filter(({ columns }) => columns.includes("status") || columns.includes("name"))).toEqual([]);
+  });
+
   it("[QUERY.INDEX-READ] keeps the rows with no value out of a range, and in its opposite", () => {
     const indexes = [{ table: "orders", columns: ["status"] }];
     const count = (where: Record<string, unknown>): number => planOf(store(indexes), from({ where })).rows.length;

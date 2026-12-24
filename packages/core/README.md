@@ -492,7 +492,7 @@ if (start.ok) {
 }
 ```
 
-The result is always that of `evaluateQuery` over the same rows. A change reads only the changed rows, their matches in the joins and the totals of their groups. A query with `distinct`, `sets`, `with`, `unwind`, `windows` or a query in a query evaluates in full for each change. A host that reads a log gives the position of each batch, and an old batch does nothing.
+The result is always that of `evaluateQuery` over the same rows. A change reads only the changed rows, the elements of their lists, their matches in the joins and the totals of their groups. A query with `sets`, `with`, `windows` or a query in a query evaluates in full for each change. A host that reads a log gives the position of each batch, and an old batch does nothing.
 
 A saved query has ids, so a rename does not change it. A step follows a link by its name, and `expandQuery` gives its joins:
 

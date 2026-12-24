@@ -1,3 +1,4 @@
+import { nextFire, parseCron, type Cron } from "@mark1russell7/algebra/cron";
 import type { Machine } from "@mark1russell7/coeval";
 import { canonicalHash } from "@mark1russell7/rigor-generators";
 import { schedulesOf, type CronHome, type WorkflowSchedule } from "@mark1russell7/workflow";
@@ -30,9 +31,9 @@ export interface ScheduledWorkflow {
 export type MissedRule = "newest" | "all";
 
 /** The ports and the options of a scheduler. */
-export interface SchedulerOptions<C> {
-  /** The cron functions. The module `@mark1russell7/algebra/cron` fits as it is. */
-  readonly cron: CronHome<C>;
+export interface SchedulerOptions<C = Cron> {
+  /** The cron functions. The default is `parseCron` and `nextFire` of `@mark1russell7/algebra/cron`, thus a host gives no fire time. */
+  readonly cron?: CronHome<C>;
   /** This function gives the workflows of the host. Each tick calls it, thus a changed document applies at the next tick. */
   readonly workflows: () => readonly ScheduledWorkflow[] | Promise<readonly ScheduledWorkflow[]>;
   /** This function takes one run, as `offer` of `runQueue` does. An answer `full` or `closed` keeps the due time for the next tick. */
@@ -72,6 +73,9 @@ export interface Scheduler {
 /** The longest time back for a missed due time: 7 days. */
 export const SCHEDULE_LOOKBACK: number = 7 * 86_400_000;
 
+/** The home of the cron functions. It knows the names of the fields, the macros and the rules of a clock change. */
+const CRON_HOME: CronHome<Cron> = { parseCron, nextFire };
+
 /** This function gives the event of a due time. Its id makes the run id, thus one due time of one trigger has one run. */
 export function scheduleEvent(schedule: WorkflowSchedule, due: number, missed: number): TriggerEvent {
   const at = new Date(due).toISOString();
@@ -89,7 +93,9 @@ export function scheduleEvent(schedule: WorkflowSchedule, due: number, missed: n
  *
  * @param options - The ports and the options.
  */
-export function scheduler<C>(options: SchedulerOptions<C>): Scheduler {
+export function scheduler<C = Cron>(options: SchedulerOptions<C>): Scheduler {
+  // Without the port, no value has the type C of the host, thus the parsed lines of the home take its place.
+  const cron = options.cron ?? (CRON_HOME as unknown as CronHome<C>);
   const wall = options.wall ?? Date.now;
   const lookback = options.lookback ?? SCHEDULE_LOOKBACK;
   if (!(lookback > 0)) throw new RangeError("The lookback of a scheduler must be more than 0 milliseconds.");
@@ -107,7 +113,7 @@ export function scheduler<C>(options: SchedulerOptions<C>): Scheduler {
     const times: number[] = [];
     let at = Math.max(mark, now - lookback);
     for (;;) {
-      const next = options.cron.nextFire(schedule.cron, at, { zone: schedule.zone });
+      const next = cron.nextFire(schedule.cron, at, { zone: schedule.zone });
       if (next === undefined || !(next > at)) return times;
       if (next > now) {
         upcoming = Math.min(upcoming ?? next, next);
@@ -130,7 +136,7 @@ export function scheduler<C>(options: SchedulerOptions<C>): Scheduler {
     const nextTold = new Set<string>();
     for (const workflow of workflows) {
       const { doc, owner, document } = workflow;
-      const read = schedulesOf(doc, options.cron);
+      const read = schedulesOf(doc, cron);
       // The document has no id: its hash names it, thus a changed document starts again from `since`.
       const name = read.schedules.length + read.problems.length === 0 ? "" : (document ?? canonicalHash(doc));
       for (const { trigger, why } of read.problems) {

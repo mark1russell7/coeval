@@ -379,6 +379,7 @@ isAlias: build/evaluate.chunk.d.ts#isAlias
 isAllowedOrder: build/index.d.ts#isAllowedOrder
 isClosure: build/index.d.ts#isClosure
 isEnvelope: build/evaluate.chunk.d.ts#isEnvelope
+isHeld: build/index.d.ts#isHeld
 isHostThing: build/evaluate.chunk.d.ts#isHostThing
 isKey: build/evaluate.chunk.d.ts#isKey
 isKind: build/evaluate.chunk.d.ts#isKind
@@ -2984,6 +2985,9 @@ export declare function isAllowedOrder(steps: readonly StepSpec[], order: readon
 ### build/index.d.ts#isClosure
 export declare function isClosure(value: unknown): value is Closure;
 
+### build/index.d.ts#isHeld
+export declare function isHeld(value: unknown): value is Held;
+
 ### build/index.d.ts#isStep
 export declare function isStep<S extends string>(ladder: StepLadder<S>, value: unknown): value is S;
 
@@ -4062,6 +4066,7 @@ interface SqliteSource {
   readonly name: string;
   readonly table: string;
   readonly filter: readonly string[];
+  readonly either?: readonly (readonly string[])[];
   readonly join: readonly string[];
   readonly stops: boolean;
 }

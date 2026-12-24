@@ -22,7 +22,7 @@ const GATES: Readonly<Record<string, Gate>> = {
   speed: {
     workflow: "bench.yml",
     list: "GATE_PATHS",
-    entries: ["bench/paths.ts", "bench/cases.ts", "bench/merge.ts", "bench/speed-read.ts", "bench/esbuild.ts"],
+    entries: ["bench/paths.ts", "bench/query.ts", "bench/cases.ts", "bench/merge.ts", "bench/speed-read.ts", "bench/esbuild.ts"],
     data: ["bench/limits.json", "bench/changed-results.json", "bench/accepted/263.json"],
   },
   ladder: { workflow: "measure.yml", list: "LADDER_PATHS", entries: ["bench/ladder.ts"], data: [] },

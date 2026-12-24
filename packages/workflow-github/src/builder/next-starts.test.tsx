@@ -46,9 +46,20 @@ describe("the next starts of a schedule", () => {
     };
     expect(await shown({ doc: withSchedule("0 6 * * *"), nextFires: broken })).toBe("This schedule starts no run. The host cannot read this cron line.");
   });
-  it("shows nothing with no port, and nothing for an empty line", async () => {
-    expect(await shown({ doc: withSchedule("0 6 * * *") })).toBeUndefined();
-    document.body.replaceChildren();
+  it("reads the line with the cron home when the host gives no port", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 9, 24, 12));
+    try {
+      // Zurich shows the hour from 2 to 3 two times on October 25. The schedule starts one time on that day.
+      expect(await shown({ doc: withSchedule("30 2 * * *", "Europe/Zurich") })).toBe(
+        "The next starts in Europe/Zurich: Sun, Oct 25, 2026, 2:30 AM · Mon, Oct 26, 2026, 2:30 AM · Tue, Oct 27, 2026, 2:30 AM",
+      );
+      document.body.replaceChildren();
+      expect(await shown({ doc: withSchedule("0 25 * * *") })).toMatch(/^This schedule starts no run\. .+/);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+  it("shows nothing for an empty line", async () => {
     expect(await shown({ doc: withSchedule(""), nextFires: () => ({ ok: true, times: [0] }) })).toBeUndefined();
   });
 });

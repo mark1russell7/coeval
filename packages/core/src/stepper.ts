@@ -2,7 +2,7 @@ import { type Envelope, type Json, type Key, type TypeRef, docEquals, field, fir
 import { type Cap, type Context, type Resolution, type ResolveOptions, type Thing, isHostThing, worldThing } from "./deref.ts";
 import { type EvalError, type Result, Failure, effectFailed, fail, ok, placed, thrown } from "./errors.ts";
 import { type Effect, type EvalInput, type Machine, type Part, type Perform, RUNNING, counting, intersectCaps, makeContext, narrow, overWork, permits, placeText } from "./evaluate.ts";
-import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep } from "./formula.ts";
+import { type FormulaProfile, type OpFn, Held, STD_EXT, callTooDeep, isHeld } from "./formula.ts";
 import type { World } from "./ladder.ts";
 import { pathMatches } from "./parts.ts";
 import { type Definitions, STD_DEFINITIONS } from "./reference.ts";
@@ -226,9 +226,9 @@ function closureOf(value: unknown): Closure | undefined {
   return value instanceof StepClosure ? value.closure : undefined;
 }
 
-/** A held error is a `Held`, as in the plan. A record of data with the old key is data (STEPPER.FORGE, D199). */
+/** A held error is a `Held`, as in the plan. A `Held` of another copy of the kernel is one too (HELD.SYMBOL). A record of data with the old key is data (STEPPER.FORGE, D199). */
 function heldOf(value: unknown): EvalError | undefined {
-  return value instanceof Held ? value.error : undefined;
+  return isHeld(value) ? value.error : undefined;
 }
 
 /** The judgment 2: K-START and K-COMPUTED. */
@@ -1258,7 +1258,7 @@ export function encodeConfiguration(configuration: Configuration): Json {
     const known = done.get(value);
     if (known !== undefined) return known;
     let out: unknown = value;
-    if (value instanceof StepClosure || value instanceof Held) {
+    if (value instanceof StepClosure || isHeld(value)) {
       const mark: Record<string, unknown> = {};
       const [key, inner] = value instanceof StepClosure ? [CLOSURE_MARK, value.closure] : [HELD_MARK, value.error];
       open.push(() => setField(mark, key, encode(inner)));

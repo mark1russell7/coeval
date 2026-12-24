@@ -41,6 +41,14 @@ const MOST_NODE_BYTES = 300;
 /** The functions that V8 calls for each node and for each attribute of a tree. */
 const TREE_FUNCTIONS = ["treeNode", "read", "climb"];
 
+/** The case that reads four steps from a name that holds a record. Each reference asks if its first name holds an error. */
+const PATH_CASE = "PLAN.PATH the same path, without the declaration";
+/**
+ * The most bytes of bytecode of `isHeld`. It has 31 bytes and one read of a field. With a read of the prototype it had
+ * 88 bytes and two calls. V8 then kept the code of a reference out of `evaluate`, and a reference was 10 % slower.
+ */
+const MOST_HELD_BYTES = 40;
+
 let file = "";
 
 beforeAll(async () => {
@@ -86,6 +94,16 @@ describe("the size of the call of an evaluator", () => {
     const sizes = sizesOf(bytecodeOf("placedCall", ENVELOPE_CASE));
     expect(sizes).toHaveLength(1);
     expect(sizes[0]).toBeLessThanOrEqual(MOST_CALL_BYTES);
+  }, 30000);
+});
+
+describe("the test for a held error", () => {
+  it("[HELD.SYMBOL] reads one field and calls no function, because each reference calls `isHeld`", () => {
+    const bytecode = bytecodeOf("isHeld", PATH_CASE);
+    const sizes = sizesOf(bytecode);
+    expect(sizes).toHaveLength(1);
+    expect(sizes[0]).toBeLessThanOrEqual(MOST_HELD_BYTES);
+    expect(bytecode).not.toMatch(/ Call[A-Z]/);
   }, 30000);
 });
 

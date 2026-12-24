@@ -3,19 +3,25 @@
  *
  * - Each join keeps its rows by the values of its columns, on the two sides. A changed row meets only the rows with its values.
  * - `compute`, `where`, `group.compute` and `group.having` are the functions of the reference evaluator, on the changed rows and groups only.
+ * - `unwind` gives a changed row one row for each element of its lists.
  * - A group keeps the states of its totals (query-live-totals.ts).
+ * - `distinct` keeps the rows of the result with equal cells in the order of their places, and shows the first one.
  * - The result is one sorted list (query-live-order.ts). A limit shows its first rows.
  *
- * The order of the evaluator is the order of the places. The place of a row has one part for each table, and a group has the place of its first row.
+ * The order of the evaluator is the order of the places. The place of a row has one part for each table and one part for each list of `unwind`.
+ * A group has the place of its first row.
  */
-import { MAX_QUERY_ROWS, aliasOf, columnsOfTable, FILTER_POLICY, queriesIn, type FilterLanguage, type QueryBody, type QueryCell, type QueryColumn, type QueryDocument, type QueryFilter, type QueryJoin, type QueryTable, type QueryTables } from "./query-document.ts";
-import { cellAt, cellsOfRow, computed, keyOf, rowOfTuple, Stopped, withCell, type Cells, type QueryLimits, type QueryRow, type Tuple } from "./query-evaluate.ts";
+import { MAX_QUERY_ROWS, aliasOf, columnsOfTable, FILTER_POLICY, isCellOf, queriesIn, QUERY_LIST_TYPE, type FilterLanguage, type QueryBody, type QueryCell, type QueryColumn, type QueryColumnType, type QueryDocument, type QueryFilter, type QueryJoin, type QueryTable, type QueryTables, type QueryUnwind, type CheckedBody } from "./query-document.ts";
+import { cellAt, cellsOfRow, computed, keyOf, rowOfTuple, Stopped, tupleKey, withCell, type Cells, type QueryLimits, type QueryRow, type Tuple } from "./query-evaluate.ts";
 import { itemAt, itemsOf, placeIn, sizeOf, sortedList, withItem, withoutItem, type SortedList } from "./query-live-order.ts";
 import { comparePlaces, liveTotals, type LiveTotal, type Member, type Place } from "./query-live-totals.ts";
 
 /** One row that a live query shows, with its key. */
 export interface LiveRow {
-  /** The key of the row: the id of its table row. A join has its ids as a JSON list, and a group has the values of `by` as a JSON list. */
+  /**
+   * The key of the row: the id of its table row. A join has its ids as a JSON list, and `unwind` adds the place of each element to that list.
+   * A group has the values of `by` as a JSON list, and a row of `distinct` has its cells as a JSON list.
+   */
   readonly key: string;
   readonly row: Readonly<Record<string, QueryCell | null>>;
 }
@@ -34,9 +40,9 @@ export interface PlacedRow {
   readonly row: QueryRow;
 }
 
-/** One row during the steps before `group`: the id of its row in each table, its place and its cells. */
+/** One row during the steps before `group`: the id of its row in each table, its place and its cells. After `unwind`, the ids also have the places of the elements. */
 interface PlanRow extends Member {
-  readonly ids: readonly (string | null)[];
+  readonly ids: readonly (string | number | null)[];
 }
 
 /** One row of the result before the limit. */
@@ -117,13 +123,24 @@ function joinedRow(left: PlanRow | undefined, right: PlanRow | undefined): PlanR
   return { ids: [...left.ids, last], place: [...left.place, right === undefined ? null : right.place.at(-1)!], cells: { ...left.cells, ...right?.cells } };
 }
 
+/** This function gives one row for each element of a list, as the evaluator does. A row with no element stays with `keep`, and its place in the list is `null`. */
+function unwoundRows({ ids, place, cells }: PlanRow, { column, as, keep }: QueryUnwind, type: QueryColumnType): PlanRow[] {
+  const list: unknown = cellAt(cells, column);
+  const elements: readonly unknown[] = Array.isArray(list) ? list : [];
+  if (elements.length === 0) return keep === true ? [{ ids: [...ids, null], place: [...place, null], cells }] : [];
+  return elements.map((element, i) => ({ ids: [...ids, i], place: [...place, i], cells: withCell(cells, as, isCellOf(type, element) ? element : undefined) }));
+}
+
 /** One group: its rows, the states of its totals, and its row in the result. */
 interface LiveGroup {
   members: SortedList<PlanRow>;
   readonly totals: readonly LiveTotal[];
 }
 
-/** A part of a document that a change cannot update alone. `query` is a query in the place of a table, or in `$in` and `$nin`. */
+/**
+ * A part of a document that a change cannot update alone. `query` is a query in the place of a table, or in `$in` and `$nin`.
+ * No document gives `unwind` and `distinct`, because the plan has them (D393). The two names stay for the code that reads them.
+ */
 export type LiveFullPart = "with" | "sets" | "query" | "unwind" | "windows" | "distinct";
 
 /** This function gives the first part of a document that a change cannot update alone, or undefined when the plan fits the document. */
@@ -132,9 +149,7 @@ export function fullPartOf(query: QueryDocument): LiveFullPart | undefined {
     ["with", query.with !== undefined],
     ["sets", query.sets !== undefined],
     ["query", queriesIn(query).length > 0],
-    ["unwind", query.unwind !== undefined],
     ["windows", query.windows !== undefined],
-    ["distinct", query.distinct === true],
   ];
   return parts.find(([, has]) => has)?.[0];
 }
@@ -151,6 +166,8 @@ export class LivePlan {
   private readonly query: QueryDocument;
   private readonly columns: readonly QueryColumn[];
   private readonly sources: readonly string[];
+  /** The type of the elements of each list of `unwind`. */
+  private readonly elements: readonly QueryColumnType[];
   private readonly tables: QueryTables;
   private readonly limits: QueryLimits;
   private readonly compare: FilterLanguage["compareStorageValues"];
@@ -159,18 +176,25 @@ export class LivePlan {
   private readonly joins: LiveJoin[] = [];
   /** The count of the rows after each join. */
   private readonly sizes: number[] = [];
+  /** The count of the rows after each list of `unwind`. */
+  private readonly unwound: number[];
   private readonly groups = new Map<string, LiveGroup>();
   private out: SortedList<OutRow>;
+  /** With `distinct`: the row of each key, and the rows with equal cells in the order of their places. */
+  private readonly origins = new Map<string, OutRow>();
+  private readonly equals = new Map<string, SortedList<OutRow>>();
   /** The row of the result with each key, for the changes after the last patch and for the removal of a row. */
   private readonly outs = new Map<string, OutRow>();
   /** The rows of the result before the changes after the last patch, by their key. */
   private readonly before = new Map<string, OutRow | undefined>();
   private readonly touched = new Set<string>();
 
-  constructor(query: QueryDocument, columns: readonly QueryColumn[], sources: readonly string[], tables: QueryTables, filters: FilterLanguage, limits: QueryLimits) {
+  constructor(query: QueryDocument, columns: readonly QueryColumn[], { sources, elements }: Pick<CheckedBody, "sources" | "elements">, tables: QueryTables, filters: FilterLanguage, limits: QueryLimits) {
     this.query = query;
     this.columns = columns;
     this.sources = sources;
+    this.elements = elements;
+    this.unwound = elements.map(() => 0);
     this.tables = tables;
     this.limits = limits;
     this.compare = filters.compareStorageValues;
@@ -192,7 +216,9 @@ export class LivePlan {
     this.read += 1;
     const table = tableRefsOf(this.query)[ref]!;
     const nothing = Array.from({ length: ref }, () => null);
-    const own: PlanRow = { ids: [...nothing, row.id], place: [...nothing, place], cells: cellsOfRow(aliasOf(table), columnsOfTable(this.tables.get(table.table)!), row) };
+    const fields = this.tables.get(table.table)!;
+    const lists = fields.filter(({ type }) => type === QUERY_LIST_TYPE).map(({ name }) => name);
+    const own: PlanRow = { ids: [...nothing, row.id], place: [...nothing, place], cells: cellsOfRow(aliasOf(table), columnsOfTable(fields), row, lists) };
     if (ref === 0) this.enter(0, sign, own);
     else this.joins[ref - 1]!.change(false, sign, own);
   }
@@ -241,13 +267,25 @@ export class LivePlan {
     this.enter(join + 1, sign, row);
   }
 
-  private afterJoins(sign: Sign, { ids, place, cells: before }: PlanRow): void {
+  /** This function gives a joined row its rows for each list of `unwind`, and gives them to the next steps. */
+  private afterJoins(sign: Sign, joined: PlanRow): void {
+    let rows: readonly PlanRow[] = [joined];
+    for (const [i, unwind] of (this.query.unwind ?? []).entries()) {
+      rows = rows.flatMap((row) => unwoundRows(row, unwind, this.elements[i]!));
+      this.read += rows.length;
+      this.unwound[i]! += sign * rows.length;
+      this.guard(this.unwound[i]!);
+    }
+    for (const row of rows) this.passed(sign, row);
+  }
+
+  private passed(sign: Sign, { ids, place, cells: before }: PlanRow): void {
     const cells = computed(before, this.query.compute ?? []);
     if (!this.where(cells)) return;
     const row: PlanRow = { ids, place, cells };
     if (this.query.group === undefined) {
-      const key = ids.length === 1 ? ids[0]! : JSON.stringify(ids);
-      this.setOut(key, sign === 1 ? this.outRow(key, place, cells) : undefined);
+      const key = ids.length === 1 ? String(ids[0]!) : JSON.stringify(ids);
+      this.setRow(key, sign === 1 ? this.outRow(key, place, cells) : undefined);
       return;
     }
     const key = keyOf(cells, this.query.group.by ?? []);
@@ -274,17 +312,43 @@ export class LivePlan {
     const first = itemAt(group.members, 0);
     if (first === undefined && by.length > 0) {
       this.groups.delete(key);
-      this.setOut(key, undefined);
+      this.setRow(key, undefined);
       return;
     }
     const start = by.reduce<Cells>((cells, column) => withCell(cells, column, cellAt(first!.cells, column)), {});
     const counted = totals.reduce<Cells>((cells, total, i) => withCell(cells, total.as, group.totals[i]!.value(() => itemsOf(group.members))), start);
     const cells = computed(counted, compute);
-    this.setOut(key, this.having(cells) ? this.outRow(key, first?.place ?? [], cells) : undefined);
+    this.setRow(key, this.having(cells) ? this.outRow(key, first?.place ?? [], cells) : undefined);
   }
 
   private outRow(key: string, place: Place, cells: Cells): OutRow {
     return { key, place, order: (this.query.order ?? []).map(({ column }) => cellAt(cells, column)), tuple: this.sources.map((column) => cellAt(cells, column)) };
+  }
+
+  /** This function sets the row with a key, or removes it. With `distinct`, the result has the first of the rows with equal cells. */
+  private setRow(key: string, row: OutRow | undefined): void {
+    if (this.query.distinct !== true) {
+      this.setOut(key, row);
+      return;
+    }
+    const old = this.origins.get(key);
+    if (old !== undefined) this.changeEqual(-1, old);
+    if (row === undefined) this.origins.delete(key);
+    else {
+      this.origins.set(key, row);
+      this.changeEqual(1, row);
+    }
+  }
+
+  /** This function adds or removes one of the rows with equal cells, and gives the result the first one. */
+  private changeEqual(sign: Sign, row: OutRow): void {
+    const cells = tupleKey(row.tuple);
+    const list = this.equals.get(cells) ?? sortedList<OutRow>((a, b) => comparePlaces(a.place, b.place));
+    const rows = sign === 1 ? withItem(list, row) : withoutItem(list, row);
+    const first = itemAt(rows, 0);
+    if (first === undefined) this.equals.delete(cells);
+    else this.equals.set(cells, rows);
+    this.setOut(cells, first === undefined ? undefined : { ...first, key: cells });
   }
 
   /** This function sets the row of the result with a key, or removes it. The first change after a patch keeps the row before it. */

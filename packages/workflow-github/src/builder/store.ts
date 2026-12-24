@@ -152,8 +152,8 @@ export interface WorkflowBuilderProps {
    */
   readonly hosts?: readonly string[];
   /**
-   * The port of the next fire times of a cron line, for example `nextFires` of `@mark1russell7/workflow` with
-   * `@mark1russell7/algebra/cron`. With it, a schedule shows its next starts, or the reason that it has none.
+   * The port of the next fire times of a cron line. A schedule shows its next starts, or the reason that it has none. The
+   * default is `nextFires` of `@mark1russell7/workflow` with `@mark1russell7/algebra/cron`.
    */
   readonly nextFires?: NextFiresPort;
   /** The first view. The default is `full`. A person changes the view in the bar. */

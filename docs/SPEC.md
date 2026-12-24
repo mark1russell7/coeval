@@ -127,6 +127,7 @@ The modes of composition come from Erdweg, Giarrusso and Rendel (2012), through 
 | DEREF.HOPS | A resolution can skip the record of its hops. |
 | DEREF.SYMBOL | The brand of a host thing is a global symbol. Two copies of the kernel know the things of each other. |
 | FAILURE.SYMBOL | The brand of a `Failure` is a global symbol. Each engine, the formula kit and `conforms` give the error value of a `Failure` of another copy of the kernel (D208). |
+| HELD.SYMBOL | The brand of a held error is a global symbol. Each engine, `sameResult`, `verifyReads` and the JSON form of a configuration know a `Held` of another copy of the kernel (D389). |
 | DEREF.WALK-CODE | A walker can give the code of its failure, for example `#REF!` for a position outside a space. The default code is `#N/A`. |
 | DEREF.NO-WALKER | A step that is not a key, and not a document of a kind with the verb `step`, gives `#STEP?`. |
 | TREE.PARENT | A node of a tree reads its parent through the field `parent`. |
@@ -249,6 +250,7 @@ The modes of composition come from Erdweg, Giarrusso and Rendel (2012), through 
 | VALUE.ANY | A value can be any value of the host, not only JSON. |
 | VALUE.THROW | An evaluator that throws gives `#CALC!`. The exception is the cause. |
 | VALUE.DEPTH | An overflow of the stack of the host gives `#DEPTH!`. This is also true when the test of the overflow overflows the stack. |
+| VALUE.DEPTH-HOSTS | The kernel knows the overflow of the stack of each host: a `RangeError` with "call stack", and an `InternalError` with "too much recursion" (D389). |
 | VALUE.FAILURES | The function `failures` lists the errors where they started. |
 | TRACE.ORDER | A trace is in the order of the starts. Each start comes before its end. |
 | EVAL.DETERMINISTIC | An evaluation is a function of the machine, the document, the context and the mock. A plan gives the same result, effects and reads again, also after an evaluation in another context. A new plan and the reference give the same result and effects too. An overflow of the stack of the host is the one exception (K94). A property test examines generated documents of six machines. |
@@ -1023,7 +1025,7 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.SQLITE-EMPTY | A total of no cell is `null`, and `count` of no cell is 0, as in the evaluator. |
 | QUERY.SQLITE-CELLS | SQLite reads a stored cell of a wrong type, and the evaluator drops it. `sqliteCellOf` gives the stored form of each cell. |
 | QUERY.SQLITE-LIMITS | The text has a limit only on the rows of each recursive part, and no limit on time. The host sets its limits on the connection. |
-| QUERY.INDEX-READ | A query with an equality, a list of values, a range or a join on an indexed column does not read each row of its table. The plan of SQLite shows it. The rows are those of the query with no index. |
+| QUERY.INDEX-READ | A query with an equality, a list of values, a range or a join on an indexed column does not read each row of its table. An `$or` with an indexed column in each part also does not. The plan of SQLite shows it. The rows are those of the query with no index. |
 | QUERY.INDEX-NAME | The name of an index comes from the stored names of its table and columns. A rename does not change it, and other columns give another name. |
 | QUERY.EXPLAIN | Each step of a plan has a plain sentence with the names of the query, and no stored name. A table that a step reads as a whole is in `whole`. |
 | QUERY.EXPLAIN-SPAN | Each reading of a plan has one span and one point of a histogram, with the mode and the counts only. A thrown error also has a log record. |
@@ -1046,7 +1048,7 @@ The entry `/query` has the document `query/1`, its checks, its reference evaluat
 | QUERY.CYPHER-TELEMETRY | Each check of a Cypher text makes one span and one point of the histogram of the names, with counts only. The span of its expand is a child of its span. |
 | QUERY.LIVE-SAME | After each change of the rows, a live query has the result of `evaluateQuery` over the same rows. This holds at a limit on rows too. |
 | QUERY.LIVE-PATCH | The patches of a live query rebuild its shown rows. A replay of a log with positions gives the same rows, and each change counts one time. |
-| QUERY.LIVE-WORK | One changed row of a query with a plan reads that row and its matches in the joins. The count of comparisons grows with the logarithm of the count of rows. |
+| QUERY.LIVE-WORK | One changed row of a query with a plan reads that row, the elements of its lists and its matches in the joins. The count of comparisons grows with the logarithm of the count of rows. |
 | QUERY.LIVE-SPAN | Each start and each change of a live query has a span with its mode and counts, and one point of a histogram. A thrown error also has a log record. None has a name of a table or a column, or a value. |
 | QUERY.SPAN | Each evaluation makes one span with its outcome and the counts of the tables, the rows that it read and the rows of the result. A query with a recursive part also has the count of its steps. A query with `unwind` has the count of the unwound rows, and a query with `windows` has the count of its windows. Each change of an incremental plan also makes one span, with the counts of the joined rows and of the groups that changed. The span has no name of a table or a column, and no value. |
 

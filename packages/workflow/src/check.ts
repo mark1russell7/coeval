@@ -144,7 +144,7 @@ const ID = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const TRIGGER_ID = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
 /** The kinds of a trigger that a source fires. Its inputs come from the event, through its map `inputs`. */
 const SOURCE_TRIGGERS: ReadonlySet<string> = new Set(["trigger.schedule", "trigger.event", "trigger.feed"]);
-const CRON_FIELD = /^(\*|\d+(-\d+)?)(\/\d+)?(,(\*|\d+(-\d+)?)(\/\d+)?)*$|^[A-Za-z]{3}(-[A-Za-z]{3})?$/;
+const CRON_FIELD = /^(\*|(\d+|[A-Za-z]{3})(-(\d+|[A-Za-z]{3}))?)(\/\d+)?(,(\*|(\d+|[A-Za-z]{3})(-(\d+|[A-Za-z]{3}))?)(\/\d+)?)*$/;
 
 type Record_ = Readonly<Record<string, unknown>>;
 const recordOr = (value: unknown): Record_ => (isRecord(value) ? value : {});

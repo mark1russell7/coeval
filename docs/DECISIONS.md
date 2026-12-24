@@ -9922,3 +9922,101 @@ A run that the host starts in its port `call` does not change. The transport of 
 **The proof.** `called-runs.test.ts` folds the records of real runs and tests the wait rule. `run-graph.test.tsx` fails when a click on a call step does not open its run. `calls.test.ts` has a stated limit that is equal to `loops`.
 
 **SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: each change is a new export, a new optional field or a fix. Before 1.0.0, a feature is a PATCH.
+
+## D389 (2026-12-24): a held error has a global brand, and the kernel knows the overflow of each host
+
+**Context.** K260 has two parts that D208 left open.
+
+- The kernel found a `Held` with `instanceof`. A page with two copies of the kernel has two such classes. A held error of one copy was then a plain value for the other copy. A reference gave the object in place of the error.
+- `isStackOverflow` read the text of V8 and JavaScriptCore only. SpiderMonkey throws an `InternalError` with the text "too much recursion". An overflow in Firefox thus gave `#CALC!`, and a cache kept that result.
+
+**Decision.**
+
+- The constructor of `Held` sets the brand `Symbol.for("coeval.held")`, as `Failure` does. The new export `isHeld` reads it, and each check of the kernel uses `isHeld` (HELD.SYMBOL).
+- `isHeld` reads the brand and nothing else, as `isHostThing` does. Each reference calls it, thus its cost is in each reference. The first form read the prototype of the value before the brand. V8 then kept the code of a reference out of `evaluate`. Two CI jobs measured a reference to a record or a list as 3 % to 12 % slower. With the brand alone, V8 puts that code into `evaluate` again, as before this change.
+- `isStackOverflow` also accepts an error with the name `InternalError` and the text "too much recursion" (VALUE.DEPTH-HOSTS). It reads the name, because only SpiderMonkey has the class.
+
+**Limits.** No CI job runs the tests in SpiderMonkey. The test throws an error of the same name and text.
+
+**The proof.** `copies.test.ts` has a second class with the brand, and it reads the held error in the five engines. Its tests fail when `isHeld` tests the class only, and when `isStackOverflow` reads the text of V8 only. `bench/inline.test.ts` reads the bytecode of `isHeld`. It fails when the function calls another function or has more than 40 bytes.
+
+**SemVer.** `@mark1russell7/coeval` gets PATCH: a fix and one new export. Before 1.0.0, a feature and a fix are a PATCH.
+
+## D390 (2026-12-24): the scheduler and the builder use the cron home by default
+
+**Context.** D360 made the cron functions a port, because the entry `/cron` of `@mark1russell7/algebra` was not on npm. The entry is in `@mark1russell7/algebra` 0.9.19, and the two packages already depend on that package. Each host still gave the functions itself.
+
+**Decision.**
+
+- The option `cron` of `scheduler` is optional. Its default is `parseCron` and `nextFire` of the entry `/cron`.
+- The prop `nextFires` of the builder has the same default. Thus a schedule shows its next starts with no code of the host.
+- The two packages ask for `@mark1russell7/algebra` 0.9.19 or later.
+- The check of a workflow accepts a list of names, for example `JAN,DEC`, and a step after a range of names. The home reads them, and the check refused them.
+- The port stays. A host with other rules for a cron line gives its own functions.
+
+**Limits.** The home also reads a macro, for example `@daily`. The check of a workflow accepts only five fields, thus a run of such a document gets the status `invalid`.
+
+**The proof.** `schedule.test.ts` starts the loop of the service on a clock of its own, with no port. The runs start at the instants that `fireTimes` gives, and at no other instant. The cases include the two clock changes of a year. `next-starts.test.tsx` reads the next starts across a clock change with no prop.
+
+**SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: an option becomes optional, and a prop gets a default. `@mark1russell7/workflow` gets PATCH for the fix of the check. Before 1.0.0, a feature is a PATCH.
+
+## D391: The query language has speed gates in a CI job of its own (2026-12-24)
+
+**The question.** K307 asks for a gate that finds a large loss of speed in the evaluator of `/query`. K362 asks for a speed record of a live query against a full evaluation. Where do these gates run, and what do they compare?
+
+**The decision.** `bench/query.ts` has two gates on `limitGate`. The first gate compares the evaluator with code by hand for the same query. The queries are a filter, a group with totals and a join, each at 10, 1,000 and 10,000 rows. The second gate changes one row and compares a live query with a full evaluation, at 100, 1,000 and 10,000 rows. The two arms of a rung give the same rows, and the gate checks that.
+
+**The limits.** Each limit is a ratio of two arms on one machine, thus it does not depend on the machine. It is approximately 2.5 times the median of a read in CI.
+
+The first limits came from five local reads, and the first read in CI changed two of them. The filter of 10 rows went from 2,000 to 950. The group of 10,000 rows went from 260 to 205. With the old limits, work four times as slow passed the filter of 10 rows (4 × 388). `query.test.ts` holds the ratios of that read, and it checks the two rules for each rung.
+
+**The job.** The gates run in the job `query` of `bench.yml`, and `Speed OK` waits for it. The job `bench` needs 12 to 13 minutes of its 15 minutes, thus the gates do not fit there. The gates also need no base commit and no second job.
+
+**The proof.** The dispatch input `slow_query` repeats the work of the arms `query` and `live`. With 3 rounds on a local machine, each rung was within its limit. With the work four times, 9 of 12 rungs were beyond the limit, 3 rungs had no read, and the two gates were red. `query.test.ts` holds the same rule on fixed times.
+
+**Not in the gates.** The text forms (the SQL text, the GraphQL text and the MongoDB filter) have no speed gate. A person starts them one time for each query, and their work grows with the length of the text only.
+
+**SemVer.** The package does not change its code or its API. PATCH: a bench change only.
+
+## D392: An `$or` gets one index for each part (2026-12-24)
+
+**The question.** `explainSqlite` proposes one index for the conditions that each row must pass (D363). A filter with only an `$or` has no such condition, so it got no proposal and SQLite read each row. K364 asks for the indexes of such a filter.
+
+**The decision.** The compile gives the columns of a good index for each part of an `$or`, in the new field `either` of a source. `explainSqlite` proposes these indexes when no single index helps. SQLite reads one index for each part and puts the rows together. It does that only when each part has an index, thus one part with no usable column gives no proposal.
+
+**The details.** An `$or` in an `$or` gives its own parts, because SQLite reads them in the same way. With more than one `$or`, the first good one counts. An `$or` over the columns of two tables gives no proposal. When the host has a part of the indexes, the proposals are only the other ones.
+
+**The proof.** `query-sqlite-plan.test.ts` makes the proposed indexes in SQLite and reads the new plan. No step reads the whole table, and the rows are the same.
+
+**SemVer.** PATCH: a new optional field, and more proposals. Before 1.0.0, a feature is a PATCH.
+
+## D393: A live query has a derivative for `unwind` and `distinct` (2026-12-24)
+
+**The question.** A live query evaluates in full for each change when its document has one of six parts (D362, K361). Which of these parts can the plan of D362 take as it is?
+
+**The decision.** The plan takes `unwind` and `distinct`. The two need only the changed row and one more state.
+
+- **`unwind`.** A changed row gives one row for each element of its list. The place of such a row has one more part: the place of the element in the list. Thus the order is that of the evaluator, also with two lists or with a join before them. The key is the JSON list of the ids and of the places of the elements.
+- **`distinct`.** The plan keeps the rows of the result with equal cells in the order of their places, and it shows the first one. When that row goes, the next one gives the place. The key is the JSON list of the cells.
+
+**The limits.** The count of the rows after each list has the limit of the evaluator. At that limit the query evaluates in full, as before.
+
+**What stays in full.** The set operations, `with`, `windows` and a query in a query. Each query in a document needs a plan of its own, and that is K367.
+
+**The proof.** Seven queries with lists and equal rows get seeded changes. After each change, the result is that of the evaluator, and the patches rebuild it. This also holds with a limit on the rows. One change of 4,000 equal rows does a small number of comparisons.
+
+**SemVer.** PATCH: the results are the same, and more queries change by the change alone. `LiveFullPart` keeps its six names, thus code that compares them still compiles. Before 1.0.0, a feature is a PATCH.
+
+## D394: The SQLite form has a speed gate against SQL text by hand (2026-12-24)
+
+**The question.** D391 gives speed gates to the evaluator and to a live query. A page with a database uses the SQLite form of `/query`, and no gate reads it. What does this gate compare?
+
+**The decision.** `bench/query.ts` has a third gate, `query-sqlite`. The queries and the sizes are those of the first gate. The arm `hand` gives SQLite the text that a person writes for the same query. The arm `sqlite` compiles the document, gives SQLite that text and reads the rows. Both arms read one database in memory and prepare their text in each call.
+
+**What each size shows.** At 10 rows, the compile takes the largest part of the time. Thus a slow compile is beyond the limit there. At 10,000 rows, SQLite takes the largest part. Thus a text that makes SQLite do more work is beyond the limit there.
+
+**The limits.** Each limit is approximately 2.5 times the ratio of a local read. The first read in CI confirms or changes them.
+
+**The proof.** `query.test.ts` checks that the compiled text, the text by hand and the evaluator give the same rows on each rung. That check does not read the order of the rows. The text by hand of a filter and of a join has no `ORDER BY`. The input `slow_query` also repeats the work of the arm `sqlite`.
+
+**SemVer.** The package does not change its code or its API. PATCH: a bench change only.

@@ -2,7 +2,7 @@ import { docEquals } from "./doc.ts";
 import { type Result, fail, ok } from "./errors.ts";
 import type { Context, Hop } from "./deref.ts";
 import { type Machine, type Plan, type Read, keptAgain, readAgain, rootContext } from "./evaluate.ts";
-import { Held } from "./formula.ts";
+import { isHeld } from "./formula.ts";
 import { sameResult } from "./same.ts";
 
 /*
@@ -236,7 +236,7 @@ function heldStop(root: Context, path: readonly unknown[]): Result | undefined {
   const name = path[1];
   if (path.length <= 2 || path[0] !== "names" || typeof name !== "string" || !Object.hasOwn(root.names, name)) return undefined;
   const bound = root.names[name];
-  return bound instanceof Held ? { ok: false, error: bound.error } : undefined;
+  return isHeld(bound) ? { ok: false, error: bound.error } : undefined;
 }
 
 /**

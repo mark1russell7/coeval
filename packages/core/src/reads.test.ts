@@ -823,6 +823,18 @@ describe("the reads of an evaluation", () => {
     const failed: Read[] = [];
     expect(plan.evaluate(names({ box }), { reads: failed })).toMatchObject({ ok: false, error: { code: "#NAME?", place: ["body"], reason: "The context has no name b." } });
     expect(verifyReads(plan, failed, names({ box, b: 1 }))).toMatchObject({ same: false });
+    // Code of the host that fails behind the reference fails the read, and the roots stay too.
+    const broken = {
+      ...thing("store", {}, false),
+      deref: (): unknown => {
+        throw new Error("no store");
+      },
+    };
+    const away = { a: ref("world", "b") };
+    const threw: Read[] = [];
+    expect(plan.evaluate(context({ names: { box: away }, world: broken }), { reads: threw })).toMatchObject({ ok: false, error: { code: "#CALC!", place: ["body"] } });
+    expect(threw.filter((read) => read.kept === true).map((read) => read.path[0])).toEqual(["self", "names", "world", "event", "caps"]);
+    expect(verifyReads(plan, threw, context({ names: { box: away }, world: { b: 1 } }))).toMatchObject({ same: false });
     const short: Read[] = [];
     expect(plan.evaluate(names({ box: { a: 1 }, b: 1 }), { reads: short })).toEqual(ok(1));
     expect(short).toHaveLength(2);

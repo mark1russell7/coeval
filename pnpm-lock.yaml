@@ -454,7 +454,7 @@ importers:
   packages/workflow-github:
     dependencies:
       '@mark1russell7/algebra':
-        specifier: ^0.9.18
+        specifier: ^0.9.19
         version: 0.9.19(zod@4.6.7)
       '@mark1russell7/coeval':
         specifier: workspace:*
@@ -542,7 +542,7 @@ importers:
   packages/workflow-runner:
     dependencies:
       '@mark1russell7/algebra':
-        specifier: ^0.9.18
+        specifier: ^0.9.19
         version: 0.9.19(zod@4.6.7)
       '@mark1russell7/coeval':
         specifier: workspace:*

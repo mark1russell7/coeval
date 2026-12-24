@@ -5,7 +5,7 @@ import { type CheckOptions, typeCheck } from "./static.ts";
 import { isPrecise, member, typeText } from "./types.ts";
 import { boundariesOf } from "./typing.ts";
 import { type Effect, type Machine, type Perform, type Read, type TraceNode, JOURNAL, capText, evaluate, makeContext, prepare, run, sharedCopy } from "./evaluate.ts";
-import { type FormulaProfile, Held, isClosure } from "./formula.ts";
+import { type FormulaProfile, isClosure, isHeld } from "./formula.ts";
 import { type Definitions, reference, referenceRun } from "./reference.ts";
 import { jsRegions } from "./regions.ts";
 import { stepper } from "./stepper.ts";
@@ -166,7 +166,7 @@ export function sameValue(a: unknown, b: unknown, equal?: (a: unknown, b: unknow
 /** The rules of `sameValue` for the values that two tiers make again: closures and held errors. */
 function sameInTiers(x: unknown, y: unknown): boolean | undefined {
   if (isClosure(x) || isClosure(y)) return isClosure(x) && isClosure(y) && docEquals(closureParams(x), closureParams(y));
-  if (x instanceof Held || y instanceof Held) return x instanceof Held && y instanceof Held && errorDiffers(x.error, y.error, false) === undefined;
+  if (isHeld(x) || isHeld(y)) return isHeld(x) && isHeld(y) && errorDiffers(x.error, y.error, false) === undefined;
   return undefined;
 }
 

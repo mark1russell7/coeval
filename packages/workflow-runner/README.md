@@ -40,12 +40,11 @@ const result = await runner.start({ doc, owner: "technical", trigger: { kind: "m
 A document tells its times in a trigger `schedule`. The entry `/service` has the scheduler that starts the runs.
 
 ```ts
-import * as cron from "@mark1russell7/algebra/cron";
 import { runQueue, scheduler } from "@mark1russell7/workflow-runner/service";
 import { loop } from "@mark1russell7/service/loop";
 
 const queue = runQueue(runner, 100);
-const schedules = scheduler({ cron, workflows: () => store.workflows(), offer: queue.offer });
+const schedules = scheduler({ workflows: () => store.workflows(), offer: queue.offer });
 loop(schedule, schedules.round, { name: "schedules" }).start(); // `schedule` is a period of 15 s, for example
 ```
 
@@ -53,7 +52,7 @@ loop(schedule, schedules.round, { name: "schedules" }).start(); // `schedule` is
 - A full queue keeps the due time, and the next tick offers it again.
 - Give the field `since` of each workflow from the store. The scheduler then takes the due times of the time when no process ran.
 - After missed due times, one run starts, and `event.data.missed` has the count of the others. The option `missed: "all"` starts each one.
-- `cron` is a port. The entry `/cron` of `@mark1russell7/algebra` fits it. Until its release, give functions of the type `CronHome`.
+- The fire times come from the entry `/cron` of `@mark1russell7/algebra`. The option `cron` gives other functions of the type `CronHome`.
 - Each due time gives a span `coeval.workflow.schedule` and a point of `coeval.workflow.schedule.lateness`. A bad schedule gives one log record.
 
 ## The lease of a run

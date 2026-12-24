@@ -77,7 +77,7 @@ import {
 } from "./model.ts";
 import { EMPTY_CATALOG, SAMPLE_CATALOG, SAMPLE_STARTS, filterCatalog, groupCatalog, groupOf, loadCatalog, loadHostCatalog, WORKFLOW_GROUP, type CatalogGroup } from "./catalog.ts";
 import { NO_JOBS, useJobDiagram } from "./lazy-diagram.ts";
-import { NextStarts, type NextFiresPort } from "./NextStarts.tsx";
+import { NextStarts, homeNextFires, type NextFiresPort } from "./NextStarts.tsx";
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blankPlaces, STARTERS, startersByTask } from "../starters.ts";
 import { type OpenStarter, starterDoc, starterMode } from "./starters.ts";
@@ -136,8 +136,8 @@ interface Builder {
   readonly hosts: readonly string[] | undefined;
   /** The keys of the procedures that change data in workspaces that the catalog does not name. The check cannot check their grants. */
   readonly unchecked: ReadonlySet<string>;
-  /** The port of the next fire times of a cron line, from the props. */
-  readonly nextFires: NextFiresPort | undefined;
+  /** The port of the next fire times of a cron line: the one of the props, or the cron home. */
+  readonly nextFires: NextFiresPort;
 }
 
 const BuilderContext = createContext<Builder | undefined>(undefined);
@@ -1782,7 +1782,7 @@ function Verdict({ issues, calm, live = false }: { readonly issues: readonly Wor
   );
 }
 
-/** The cron line of a schedule, and its time zone in the general mode. With the port `nextFires`, the next starts show below the line. */
+/** The cron line of a schedule, and its time zone in the general mode. The next starts show below the line. */
 function ScheduleFields({ at, zones }: { readonly at: Path; readonly zones: string }) {
   const { doc, put, mode, nextFires } = useBuilder();
   const cron = getIn(doc, [...at, "value", "cron"]);
@@ -1814,7 +1814,7 @@ function ScheduleFields({ at, zones }: { readonly at: Path; readonly zones: stri
         </label>
       ) : null}
       <span className="wfb-note">Five fields: minute, hour, day of the month, month, day of the week.</span>
-      {nextFires === undefined || typeof cron !== "string" ? null : <NextStarts cron={cron} zone={typeof zone === "string" ? zone : undefined} port={nextFires} />}
+      {typeof cron !== "string" ? null : <NextStarts cron={cron} zone={typeof zone === "string" ? zone : undefined} port={nextFires} />}
     </div>
   );
 }
@@ -2450,7 +2450,7 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, starters, workspace, starts: hostStarts, manifest, manifestUrl, hosts, nextFires, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, workflowId, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, starters, workspace, starts: hostStarts, manifest, manifestUrl, hosts, nextFires = homeNextFires, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, workflowId, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
   // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
   const [view, setView] = useState<BuilderView>(firstView);

@@ -1093,8 +1093,8 @@ interface Scheduler {
 }
 
 ### build/service.d.ts#SchedulerOptions
-interface SchedulerOptions<C> {
-  readonly cron: CronHome<C>;
+interface SchedulerOptions<C = Cron> {
+  readonly cron?: CronHome<C>;
   readonly workflows: () => readonly ScheduledWorkflow[] | Promise<readonly ScheduledWorkflow[]>;
   readonly offer: (request: StartRequest) => OfferAnswer | Promise<OfferAnswer>;
   readonly missed?: MissedRule;
@@ -1122,4 +1122,4 @@ export declare function runQueue(runner: WorkflowRunner, capacity: number): RunQ
 export declare function scheduleEvent(schedule: WorkflowSchedule, due: number, missed: number): TriggerEvent;
 
 ### build/service.d.ts#scheduler
-export declare function scheduler<C>(options: SchedulerOptions<C>): Scheduler;
+export declare function scheduler<C = Cron>(options: SchedulerOptions<C>): Scheduler;

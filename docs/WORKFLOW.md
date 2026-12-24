@@ -214,7 +214,7 @@ The page holds only its view. The rules are in the packages (D224):
 - The picker groups the procedures by package. Its search reads all the entries and shows the first 8 matches.
 - An entry of a manifest can name its package and its host. With the prop `hosts`, a step of a procedure of another host gets the warning `procedure-host`.
 - A start shows the fields of its kind. A schedule has a cron line and a time zone. An event has its types. An event or a feed has a condition `when`. A click or a call has a summary.
-- With the prop `nextFires`, a schedule shows its next three starts in its own zone, or the reason that it has none (D360). Without the prop, the builder does not check a cron line.
+- A schedule shows its next three starts in its own zone, or the reason that it has none (D360). The times come from the cron home, or from the prop `nextFires` (D390).
 - The run rules of a job or a step are in a folded part. It has the time limit, the matrix, the retry rule, the repeat rule and `continue`.
 - The tray of a value offers the values of the other jobs and of the workflows of the workspace. Each one tells what the pick adds before a person takes it.
 - The part "Loops of jobs" makes a group of jobs that repeats. Its buttons put a job in the group or take it out.

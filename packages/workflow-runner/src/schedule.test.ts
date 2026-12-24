@@ -1,5 +1,6 @@
 // The scheduler: each due time starts one run, also after a full queue, a stop and an error of another schedule.
 import { fakeClock } from "@mark1russell7/algebra/clock";
+import { fireTimes, parseCron } from "@mark1russell7/algebra/cron";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { loop, type Schedule } from "@mark1russell7/service/loop";
 import type { CronHome } from "@mark1russell7/workflow";
@@ -155,6 +156,59 @@ test("the loop of the service starts the runs through the queue, and each due ti
   }
   await rounds.stop();
   expect(calls).toEqual(["2026-12-22T01:00:00.000Z", "2026-12-22T02:00:00.000Z", "2026-12-22T03:00:00.000Z"]);
+});
+
+describe("the cron functions of the home, with no port of the host", () => {
+  /** This function starts the service loop on a clock from `from` to `until`, and gives the instant of each call. */
+  async function callsOf(line: string, zone: string, from: number, until: number): Promise<number[]> {
+    const clock = fakeClock(from);
+    const calls: number[] = [];
+    const runner = workflowRunner({
+      store: memoryStore(),
+      clock,
+      wall: () => clock.now(),
+      procedures: { "work.do": { idempotent: true } },
+      access: () => ({ ok: true, why: "open" }),
+      redact: (value) => value,
+      call: (request) => {
+        calls.push(clock.now());
+        return Promise.resolve({ made: request.key });
+      },
+    });
+    const queue = runQueue(runner, 10);
+    const ticks = scheduler({ workflows: () => [{ doc: flow([trigger(line, { zone })]), owner: "w", since: from - 1 }], offer: queue.offer, wall: () => clock.now() });
+    const period = { value: 15, unit: "min" };
+    const every: Schedule = { from: "start", period, jitter: 0, first: period, timeout: period, backoff: null, overlap: "skip", lanes: 1, budget: null, hold: false, stable: null };
+    const rounds = loop(every, ticks.round, { name: "schedule", clock });
+    rounds.start();
+    while (clock.now() + 15 * MINUTE < until) {
+      await clock.advance(15 * MINUTE);
+      await rounds.settle();
+      while (queue.size() > 0) expect((await queue.next()).status).toBe("succeeded");
+    }
+    await rounds.stop();
+    return calls;
+  }
+
+  test.each([
+    ["each weekday at 6:30", "30 6 * * MON-FRI", "UTC", START, 5],
+    ["a fixed time in the hour that Zurich skips in spring", "30 2 * * *", "Europe/Zurich", Date.UTC(2027, 2, 27), 3],
+    ["a fixed time in the hour that Zurich shows two times in autumn", "30 2 * * *", "Europe/Zurich", Date.UTC(2027, 9, 30), 3],
+    ["the names of the months, at midnight in New York", "0 0 * JAN,DEC *", "America/New_York", START, 3],
+  ])("the loop starts one run at each fire time: %s", async (_name, line, zone, from, days) => {
+    const until = from + days * DAY;
+    const read = parseCron(line);
+    if (!read.ok) throw new Error(read.why);
+    const fires = fireTimes(read.cron, from, until, { zone });
+    expect(fires).toHaveLength(line.includes("MON-FRI") ? 4 : days);
+    expect(await callsOf(line, zone, from, until)).toEqual(fires);
+  });
+
+  test("a line that the home refuses starts no run, and the report has the reason of the home", async () => {
+    const report = await scheduler({ workflows: () => [{ doc: flow([trigger("0 0 6 * * *")]), owner: "w" }], offer: () => ({ accepted: true, run: "r" }), wall: () => START }).tick();
+    const read = parseCron("0 0 6 * * *");
+    expect(report).toMatchObject({ accepted: [], problems: [{ owner: "w", trigger: "0", why: read.ok ? "" : read.why }] });
+  });
 });
 
 describe("a schedule with an error", () => {
