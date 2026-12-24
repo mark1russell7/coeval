@@ -9941,3 +9941,21 @@ A run that the host starts in its port `call` does not change. The transport of 
 **The proof.** `copies.test.ts` has a second class with the brand, and it reads the held error in the five engines. Its tests fail when `isHeld` tests the class only, and when `isStackOverflow` reads the text of V8 only.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a fix and one new export. Before 1.0.0, a feature and a fix are a PATCH.
+
+## D390 (2026-12-24): the scheduler and the builder use the cron home by default
+
+**Context.** D360 made the cron functions a port, because the entry `/cron` of `@mark1russell7/algebra` was not on npm. The entry is in `@mark1russell7/algebra` 0.9.19, and the two packages already depend on that package. Each host still gave the functions itself.
+
+**Decision.**
+
+- The option `cron` of `scheduler` is optional. Its default is `parseCron` and `nextFire` of the entry `/cron`.
+- The prop `nextFires` of the builder has the same default. Thus a schedule shows its next starts with no code of the host.
+- The two packages ask for `@mark1russell7/algebra` 0.9.19 or later.
+- The check of a workflow accepts a list of names, for example `JAN,DEC`, and a step after a range of names. The home reads them, and the check refused them.
+- The port stays. A host with other rules for a cron line gives its own functions.
+
+**Limits.** The home also reads a macro, for example `@daily`. The check of a workflow accepts only five fields, thus a run of such a document gets the status `invalid`.
+
+**The proof.** `schedule.test.ts` starts the loop of the service on a clock of its own, with no port. The runs start at the instants that `fireTimes` gives, and at no other instant. The cases include the two clock changes of a year. `next-starts.test.tsx` reads the next starts across a clock change with no prop.
+
+**SemVer.** `@mark1russell7/workflow-runner` and `@mark1russell7/workflow-github` get PATCH: an option becomes optional, and a prop gets a default. `@mark1russell7/workflow` gets PATCH for the fix of the check. Before 1.0.0, a feature is a PATCH.

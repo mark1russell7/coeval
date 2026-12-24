@@ -1,12 +1,16 @@
 import { useMemo, type JSX } from "react";
 import { dayText } from "@mark1russell7/algebra/clock";
-import { SCHEDULE_ZONE, type NextFires } from "@mark1russell7/workflow";
+import { nextFire, parseCron } from "@mark1russell7/algebra/cron";
+import { SCHEDULE_ZONE, nextFires, type NextFires } from "@mark1russell7/workflow";
 
 /** The count of the times that the builder shows below a cron line. */
 const SHOWN = 3;
 
 /** The port of the next fire times. `nextFires` of `@mark1russell7/workflow` with a cron home has this shape. */
 export type NextFiresPort = (cron: string, zone: string | undefined, after: number, count: number) => NextFires;
+
+/** The port with the cron home. The builder uses it when the host gives none (D390). */
+export const homeNextFires: NextFiresPort = (cron, zone, after, count) => nextFires({ parseCron, nextFire }, cron, zone, after, count);
 
 /**
  * This component shows the next times of a schedule in its own zone, or the reason that it has none. A person thus sees

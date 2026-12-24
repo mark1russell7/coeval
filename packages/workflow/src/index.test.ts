@@ -119,6 +119,16 @@ describe("checkWorkflow", () => {
     // The default caller is the workspace of the workflow. A named default asks the grant of that workspace.
     expect(run({ "/target/workspace": "caller", "/targets/*/workspace": { workspace: "product" } })).toEqual([["grant", `${step}/targets/0/workspace`]]);
   });
+  it("accepts the names of months and days also in a list and with a step", () => {
+    const codesOf = (cron: string): string[] => {
+      const doc = clone(SAMPLE_WORKFLOW);
+      doc.value.triggers = [{ type: ["trigger", "schedule"], value: { cron } }];
+      return checkWorkflow(doc).map((issue) => issue.code);
+    };
+    for (const line of ["0 0 * JAN,DEC *", "30 6 * * MON-FRI", "30 6 * * MON-FRI/2", "0 6 1,15 * MON,WED"]) expect(codesOf(line)).not.toContain("cron");
+    for (const line of ["0 0 * JANUARY *", "0 0 * JAN,, *", "@daily", "0 0 6 * * *"]) expect(codesOf(line)).toContain("cron");
+  });
+
   it("finds a bad cron line and a bad kind through the kernel", () => {
     const doc = clone(SAMPLE_WORKFLOW);
     doc.value.triggers.push({ type: ["trigger", "schedule"], value: { cron: "every day" } });
