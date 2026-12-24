@@ -10020,3 +10020,22 @@ The first limits came from five local reads, and the first read in CI changed tw
 **The proof.** `query.test.ts` checks that the compiled text, the text by hand and the evaluator give the same rows on each rung. That check does not read the order of the rows. The text by hand of a filter and of a join has no `ORDER BY`. The input `slow_query` also repeats the work of the arm `sqlite`.
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
+
+## D395: The changes of an agent are a proposal in the builder (2026-12-24)
+
+**The question.** An agent can change a workflow with the operations of D256. A person must see each change first, and keep it or drop it. Which code applies the kept changes?
+
+**The decision.** The entry `/versions` has the decide (D257). A document type needs only a change algebra. `workflowChanges` of `@mark1russell7/workflow` is that algebra, and a change is an operation of the table. Thus the builder, a program and an agent have one form of a change.
+
+- The builder has the prop `proposal`: an id, a sender, a note and the changes. A card shows the words of each change with a check box.
+- The kept changes are one step of undo. `onEdit` gets each kept change, and `onDecide` gets one decision for each change.
+- The workflow does not change before the decision. The save of the builder writes the workflow.
+- Kept changes that do not fit give the reason, and the button of the decision is off.
+
+**The changes of a diff.** Each change stands alone. The changes of the steps go from the last step to the first one, thus a dropped change moves no step that another change names. A value of an input is one change. A new order of the steps is one change of the whole list.
+
+**The limits.** The words of a change can be true and the change can still make a problem. For example, a person drops a new job and keeps a need of it. The check of the builder shows that problem after the decision. An undo changes the workflow, and it does not open the proposal again. The order of the keys of a record is not a change.
+
+**The proof.** `changes.test.ts` applies the diff of random documents and gets the second document. It also drops random changes, and each kept change is in its step. `proposal.test.tsx` fails when a dropped change is in the saved workflow, and when the card stays after another workflow opens.
+
+**SemVer.** `@mark1russell7/workflow` gets a new export. `@mark1russell7/workflow-github` gets two new optional props. Before 1.0.0, a feature is a PATCH.

@@ -19,6 +19,7 @@ const machine = workflowMachine(); // the kernel machine of the language
 - With `{ unlimited: true }`, `workflowCallCycles` gives only the cycles through no workflow that states a limit. A host refuses a save on such a cycle.
 - `jobOutputs` gives each declared output of each job with its source and its type. The check compares that type with the input that takes it.
 - `workflowValueChoices` gives the outputs of the other workflows of the workspace that a step can read. `takeWorkflowValue` adds the call step and the reference.
+- `workflowChanges` gives the change algebra of a workflow for the entry `/versions` of `@mark1russell7/coeval`: `diff`, `apply` and the words of each change. With `decide`, a person keeps or drops each change of an agent.
 - A step that calls a workflow can have the `mode` `call` (the step waits for the outputs) or `start` (the step gives the run id).
 
 ```ts
