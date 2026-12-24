@@ -9975,3 +9975,15 @@ A run that the host starts in its port `call` does not change. The transport of 
 **Not in the gates.** The text forms (the SQL text, the GraphQL text and the MongoDB filter) have no speed gate. A person starts them one time for each query, and their work grows with the length of the text only.
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
+
+## D392: An `$or` gets one index for each part (2026-12-24)
+
+**The question.** `explainSqlite` proposes one index for the conditions that each row must pass (D363). A filter with only an `$or` has no such condition, so it got no proposal and SQLite read each row. K364 asks for the indexes of such a filter.
+
+**The decision.** The compile gives the columns of a good index for each part of an `$or`, in the new field `either` of a source. `explainSqlite` proposes these indexes when no single index helps. SQLite reads one index for each part and puts the rows together. It does that only when each part has an index, thus one part with no usable column gives no proposal.
+
+**The details.** An `$or` in an `$or` gives its own parts, because SQLite reads them in the same way. With more than one `$or`, the first good one counts. An `$or` over the columns of two tables gives no proposal. When the host has a part of the indexes, the proposals are only the other ones.
+
+**The proof.** `query-sqlite-plan.test.ts` makes the proposed indexes in SQLite and reads the new plan. No step reads the whole table, and the rows are the same.
+
+**SemVer.** PATCH: a new optional field, and more proposals. Before 1.0.0, a feature is a PATCH.

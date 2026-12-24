@@ -4066,6 +4066,7 @@ interface SqliteSource {
   readonly name: string;
   readonly table: string;
   readonly filter: readonly string[];
+  readonly either?: readonly (readonly string[])[];
   readonly join: readonly string[];
   readonly stops: boolean;
 }

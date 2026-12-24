@@ -3,7 +3,8 @@
  * SQLite finds the rows of an equality, of a range and of a join in an index.
  *
  * - An index of SQLite works from left to right. Thus the columns with an equality come first, and one column with a range is the last.
- * - Only a condition that each row must pass counts: the conditions of the filter and of its `$and`.
+ * - A condition that each row must pass counts: the conditions of the filter and of its `$and`.
+ * - For an `$or`, SQLite reads one index for each part. Thus each part must have a column, or no index helps.
  * - A query with a limit can read its first rows from an index in the order of the result.
  */
 
@@ -40,6 +41,29 @@ function own(columns: Iterable<string>, alias: string): string[] {
   return [...columns].filter((column) => column.startsWith(`${alias}.`)).map((column) => column.slice(alias.length + 1));
 }
 
+/** This function gives the parts of an `$or`. A part that is an `$or` itself gives its own parts, as SQLite reads them. */
+function partsOf(list: readonly QueryFilter[]): QueryFilter[] {
+  return list.flatMap((one) => (one["$or"] !== undefined && Object.keys(one).length === 1 ? partsOf(one["$or"] as readonly QueryFilter[]) : [one]));
+}
+
+/** This function gives each `$or` that each row must pass, as the list of its parts. */
+function choicesOf(filter: QueryFilter): QueryFilter[][] {
+  return Object.entries(filter).flatMap(([key, list]) => {
+    if (key === "$or") return [partsOf(list as readonly QueryFilter[])];
+    return key === "$and" ? (list as readonly QueryFilter[]).flatMap(choicesOf) : [];
+  });
+}
+
+/** This function gives the columns of a good index of one table: each column with an equality, and then one more column. */
+function indexOf({ equal, range }: Keys, alias: string, order?: string): string[] {
+  const exact = own(equal, alias);
+  const after = own(range, alias).filter((column) => !exact.includes(column));
+  const last = after.length > 0 ? after : own(order === undefined ? [] : [order], alias).filter((column) => !exact.includes(column));
+  return [...exact, ...last.slice(0, 1)];
+}
+
+const keysOf = (filter: QueryFilter): Keys => addKeys(filter, { equal: new Set(), range: new Set() });
+
 /** How a text ends the read of the tables of a query. */
 export interface ReadEnd {
   /** The first column of the order, when the query stops at a limit. */
@@ -57,15 +81,15 @@ export const NO_END: ReadEnd = { stops: false };
  */
 export function sourcesOf(query: QueryBody, short: readonly (string | undefined)[], { order, stops }: ReadEnd): SqliteSource[] {
   const refs: readonly QueryTable[] = [query.from, ...(query.joins ?? [])];
-  const { equal, range } = addKeys(query.where ?? {}, { equal: new Set(), range: new Set() });
+  const keys = keysOf(query.where ?? {});
+  const choices = choicesOf(query.where ?? {}).map((parts) => parts.map(keysOf));
   return refs.flatMap((ref, i) => {
     const name = short[i];
     if (name === undefined) return [];
     const alias = aliasOf(ref);
-    const exact = own(equal, alias);
-    const after = own(range, alias).filter((column) => !exact.includes(column));
-    const last = after.length > 0 ? after : own(order === undefined ? [] : [order], alias).filter((column) => !exact.includes(column));
+    // The first `$or` with a column of this table in each part is the good one. An `$or` with no part passes no row.
+    const either = choices.map((parts) => parts.map((part) => indexOf(part, alias))).find((lists) => lists.length > 0 && lists.every((columns) => columns.length > 0));
     const on = i === 0 ? [] : query.joins![i - 1]!.on.flatMap(({ left, right }) => [left, right]);
-    return [{ name, table: ref.table, filter: [...exact, ...last.slice(0, 1)], join: [...new Set(own(on, alias))], stops }];
+    return [{ name, table: ref.table, filter: indexOf(keys, alias, order), ...(either === undefined ? {} : { either }), join: [...new Set(own(on, alias))], stops }];
   });
 }

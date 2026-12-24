@@ -61,7 +61,10 @@ export interface SqliteExplanation {
   readonly steps: readonly SqliteStep[];
   /** The ids of the tables that a step reads as a whole. With no table here, each table has a good index. */
   readonly whole: readonly string[];
-  /** A good index for each table of `whole` with a condition, a join or an order. The host makes one, and reads the plan again. */
+  /**
+   * A good index for each table of `whole` with a condition, a join or an order. The host makes one, and reads the plan again.
+   * A table with an `$or` only has one index for each part of it, and SQLite uses them when all of them exist.
+   */
   readonly proposals: readonly QueryIndex[];
 }
 
@@ -169,8 +172,11 @@ function readPlan(sql: SqliteQuery, plan: readonly SqlitePlanRow[], names: Sqlit
     if (step.kind === "scan" || step.kind === "own-index") {
       // The first table of a join has no value to search for, so only its filter helps. A later one also has the values of the join.
       const columns = step.kind === "own-index" || (source.filter.length === 0 && reads.size > 0) ? source.join : source.filter;
-      const proposal = { table: source.table, columns };
-      if (columns.length > 0 && !known.has(sqliteIndexName(proposal, names))) proposals.set(JSON.stringify(proposal), proposal);
+      // An `$or` gets one index for each part, when no single index helps.
+      for (const list of columns.length > 0 ? [columns] : (source.either ?? [])) {
+        const proposal = { table: source.table, columns: list };
+        if (!known.has(sqliteIndexName(proposal, names))) proposals.set(JSON.stringify(proposal), proposal);
+      }
     }
     reads.add(source.name);
   }

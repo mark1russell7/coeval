@@ -116,6 +116,8 @@ export interface SqliteSource {
   readonly table: string;
   /** The columns of a good index for the filter: each column with an equality, and then one column with a range or the order. */
   readonly filter: readonly string[];
+  /** The columns of a good index for each part of an `$or`, when each part has one. SQLite reads one index for each part. */
+  readonly either?: readonly (readonly string[])[];
   /** The columns of a good index for the join. The first table of a query has none. */
   readonly join: readonly string[];
   /** This value is true when the limit of the text can end the read of the table before its last row. */
