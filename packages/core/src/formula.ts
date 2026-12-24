@@ -137,20 +137,16 @@ export class Held {
 }
 
 /**
- * This function tells if a value is a `Held` of this copy or of another copy of the kernel (HELD.SYMBOL). A plain
- * object is not one, and most values of a host are plain. Thus the function reads the brand of the other objects only.
+ * This function tells if a value is a `Held` of this copy or of another copy of the kernel (HELD.SYMBOL). Each
+ * reference calls it. Thus it reads the brand and nothing else, as `isHostThing` does: one read of a field. A call of
+ * `Object.getPrototypeOf` at this place made a reference 10 % slower. A proxy can throw at the read, and such a value
+ * is not a held error.
  *
  * @param value - The value.
  * @returns `true` for a `Held`.
  */
 export function isHeld(value: unknown): value is Held {
   if (typeof value !== "object" || value === null) return false;
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto !== Object.prototype && proto !== Array.prototype && proto !== null && (proto === Held.prototype || hasHeldBrand(value));
-}
-
-/** This function reads the brand of a `Held`. A proxy can throw at the read, and such a value is not a held error. */
-function hasHeldBrand(value: object): boolean {
   try {
     return (value as { readonly [HELD]?: unknown })[HELD] === true;
   } catch {

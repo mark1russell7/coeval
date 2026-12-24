@@ -9933,12 +9933,12 @@ A run that the host starts in its port `call` does not change. The transport of 
 **Decision.**
 
 - The constructor of `Held` sets the brand `Symbol.for("coeval.held")`, as `Failure` does. The new export `isHeld` reads it, and each check of the kernel uses `isHeld` (HELD.SYMBOL).
-- `isHeld` reads the prototype first. A plain record or a list is not a held error, thus a reference to plain data reads no brand.
+- `isHeld` reads the brand and nothing else, as `isHostThing` does. Each reference calls it, thus its cost is in each reference. The first form read the prototype of the value before the brand. V8 then kept the code of a reference out of `evaluate`. Two CI jobs measured a reference to a record or a list as 3 % to 12 % slower. With the brand alone, V8 puts that code into `evaluate` again, as before this change.
 - `isStackOverflow` also accepts an error with the name `InternalError` and the text "too much recursion" (VALUE.DEPTH-HOSTS). It reads the name, because only SpiderMonkey has the class.
 
 **Limits.** No CI job runs the tests in SpiderMonkey. The test throws an error of the same name and text.
 
-**The proof.** `copies.test.ts` has a second class with the brand, and it reads the held error in the five engines. Its tests fail when `isHeld` tests the class only, and when `isStackOverflow` reads the text of V8 only.
+**The proof.** `copies.test.ts` has a second class with the brand, and it reads the held error in the five engines. Its tests fail when `isHeld` tests the class only, and when `isStackOverflow` reads the text of V8 only. `bench/inline.test.ts` reads the bytecode of `isHeld`. It fails when the function calls another function or has more than 40 bytes.
 
 **SemVer.** `@mark1russell7/coeval` gets PATCH: a fix and one new export. Before 1.0.0, a feature and a fix are a PATCH.
 
