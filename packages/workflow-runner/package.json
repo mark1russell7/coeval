@@ -28,6 +28,7 @@
     ".": "./src/index.ts",
     "./service": "./src/service.ts",
     "./graph": "./src/graph.ts",
+    "./views": "./src/views.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -51,6 +52,10 @@
       "./graph": {
         "types": "./build/graph.d.ts",
         "default": "./build/graph.js"
+      },
+      "./views": {
+        "types": "./build/views.d.ts",
+        "default": "./build/views.js"
       },
       "./package.json": "./package.json"
     }

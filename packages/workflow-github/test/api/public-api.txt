@@ -170,6 +170,10 @@ type BuilderChange = Operation | {
   readonly op: "redo";
 } | {
   readonly op: "load";
+} | {
+  readonly op: "keep";
+  readonly proposal: string;
+  readonly changes: readonly WorkflowChange[];
 };
 
 ### build/builder.d.ts#BuilderDecision
@@ -190,7 +194,7 @@ interface BuilderProposal {
   readonly id: string;
   readonly by?: string;
   readonly note?: string;
-  readonly changes: readonly Operation[];
+  readonly changes: readonly WorkflowChange[];
 }
 
 ### build/builder.d.ts#BuilderRunRequest

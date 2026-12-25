@@ -26,17 +26,18 @@ type BlobSweepReport: build/index.d.ts#BlobSweepReport
 type BlobSweepState: build/index.d.ts#BlobSweepState
 type CallTrace: build/engine.chunk.d.ts#CallTrace
 type CallTraces: build/engine.chunk.d.ts#CallTraces
-type CalledRun: build/graph.d.ts#CalledRun
+type CalledRun: build/graph.chunk.d.ts#CalledRun
 type CloseOptions: build/engine.chunk.d.ts#CloseOptions
 type CloseReport: build/engine.chunk.d.ts#CloseReport
+DEFAULT_LIMITS: build/engine.chunk.d.ts#DEFAULT_LIMITS
 type EndEntry: build/record.chunk.d.ts#EndEntry
-type JobFacts: build/graph.d.ts#JobFacts
+type JobFacts: build/graph.chunk.d.ts#JobFacts
 LEASE_ATTRIBUTES: build/index.d.ts#LEASE_ATTRIBUTES
 LEASE_EVENTS: build/index.d.ts#LEASE_EVENTS
 type LeaseEntry: build/index.d.ts#LeaseEntry
 type LeaseEvent: build/index.d.ts#LeaseEvent
 type Outcome: build/record.chunk.d.ts#Outcome
-type PassRun: build/graph.d.ts#PassRun
+type PassRun: build/graph.chunk.d.ts#PassRun
 type ProcedureCall: build/engine.chunk.d.ts#ProcedureCall
 RECONCILE_ANSWERS: build/engine.chunk.d.ts#RECONCILE_ANSWERS
 RECONCILE_ATTRIBUTES: build/engine.chunk.d.ts#RECONCILE_ATTRIBUTES
@@ -55,22 +56,22 @@ type RetentionRule: build/index.d.ts#RetentionRule
 type RunBlobs: build/index.d.ts#RunBlobs
 type RunBudget: build/engine.chunk.d.ts#RunBudget
 type RunDoubt: build/engine.chunk.d.ts#RunDoubt
-type RunEffect: build/graph.d.ts#RunEffect
+type RunEffect: build/graph.chunk.d.ts#RunEffect
 type RunEntry: build/record.chunk.d.ts#RunEntry
 type RunFacts: build/index.d.ts#RunFacts
-type RunFold: build/graph.d.ts#RunFold
-type RunGraph: build/graph.d.ts#RunGraph
-type RunGraphNode: build/graph.d.ts#RunGraphNode
-type RunGroup: build/graph.d.ts#RunGroup
+type RunFold: build/graph.chunk.d.ts#RunFold
+type RunGraph: build/graph.chunk.d.ts#RunGraph
+type RunGraphNode: build/graph.chunk.d.ts#RunGraphNode
+type RunGroup: build/graph.chunk.d.ts#RunGroup
 RunHeld: build/record.chunk.d.ts#RunHeld
 RunMoved: build/record.chunk.d.ts#RunMoved
 type RunOrigin: build/record.chunk.d.ts#RunOrigin
 type RunResult: build/engine.chunk.d.ts#RunResult
 type RunStart: build/record.chunk.d.ts#RunStart
-type RunState: build/graph.d.ts#RunState
+type RunState: build/graph.chunk.d.ts#RunState
 type RunStatus: build/record.chunk.d.ts#RunStatus
 type RunStore: build/record.chunk.d.ts#RunStore
-type RunSummary: build/graph.d.ts#RunSummary
+type RunSummary: build/graph.chunk.d.ts#RunSummary
 RunnerClosed: build/record.chunk.d.ts#RunnerClosed
 type RunnerLimits: build/engine.chunk.d.ts#RunnerLimits
 type RunnerOptions: build/engine.chunk.d.ts#RunnerOptions
@@ -79,7 +80,7 @@ type RunnerWarning: build/engine.chunk.d.ts#RunnerWarning
 STEP_MACHINE: build/index.d.ts#STEP_MACHINE
 type SettleRequest: build/engine.chunk.d.ts#SettleRequest
 type StartRequest: build/engine.chunk.d.ts#StartRequest
-type StepRun: build/graph.d.ts#StepRun
+type StepRun: build/graph.chunk.d.ts#StepRun
 type StepStatus: build/record.chunk.d.ts#StepStatus
 type SweepBytes: build/index.d.ts#SweepBytes
 type SweepKeys: build/index.d.ts#SweepKeys
@@ -101,8 +102,8 @@ blobRecords: build/index.d.ts#blobRecords
 blobsToRelease: build/index.d.ts#blobsToRelease
 doubtsOf: build/engine.chunk.d.ts#doubtsOf
 endOf: build/record.chunk.d.ts#endOf
-foldRunEntry: build/graph.d.ts#foldRunEntry
-foldRunRecord: build/graph.d.ts#foldRunRecord
+foldRunEntry: build/graph.chunk.d.ts#foldRunEntry
+foldRunRecord: build/graph.chunk.d.ts#foldRunRecord
 isOpenRun: build/record.chunk.d.ts#isOpenRun
 isRelease: build/index.d.ts#isRelease
 leaseOf: build/index.d.ts#leaseOf
@@ -110,9 +111,9 @@ memoryStore: build/record.chunk.d.ts#memoryStore
 retentionPlan: build/index.d.ts#retentionPlan
 retentionProblems: build/index.d.ts#retentionProblems
 runFactsOf: build/index.d.ts#runFactsOf
-runFold: build/graph.d.ts#runFold
-runGraph: build/graph.d.ts#runGraph
-runGraphOf: build/graph.d.ts#runGraphOf
+runFold: build/graph.chunk.d.ts#runFold
+runGraph: build/graph.chunk.d.ts#runGraph
+runGraphOf: build/graph.chunk.d.ts#runGraphOf
 sweepBlobs: build/index.d.ts#sweepBlobs
 triggerInputs: build/engine.chunk.d.ts#triggerInputs
 waitEndOf: build/index.d.ts#waitEndOf
@@ -139,22 +140,42 @@ scheduler: build/service.d.ts#scheduler
 
 ## ./graph (build/graph.d.ts): names
 
-CalledRun: build/graph.d.ts#CalledRun
-JobFacts: build/graph.d.ts#JobFacts
-PassRun: build/graph.d.ts#PassRun
-RunEffect: build/graph.d.ts#RunEffect
-RunFold: build/graph.d.ts#RunFold
-RunGraph: build/graph.d.ts#RunGraph
-RunGraphNode: build/graph.d.ts#RunGraphNode
-RunGroup: build/graph.d.ts#RunGroup
-RunState: build/graph.d.ts#RunState
-RunSummary: build/graph.d.ts#RunSummary
-StepRun: build/graph.d.ts#StepRun
-foldRunEntry: build/graph.d.ts#foldRunEntry
-foldRunRecord: build/graph.d.ts#foldRunRecord
-runFold: build/graph.d.ts#runFold
-runGraph: build/graph.d.ts#runGraph
-runGraphOf: build/graph.d.ts#runGraphOf
+CalledRun: build/graph.chunk.d.ts#CalledRun
+JobFacts: build/graph.chunk.d.ts#JobFacts
+PassRun: build/graph.chunk.d.ts#PassRun
+RunEffect: build/graph.chunk.d.ts#RunEffect
+RunFold: build/graph.chunk.d.ts#RunFold
+RunGraph: build/graph.chunk.d.ts#RunGraph
+RunGraphNode: build/graph.chunk.d.ts#RunGraphNode
+RunGroup: build/graph.chunk.d.ts#RunGroup
+RunState: build/graph.chunk.d.ts#RunState
+RunSummary: build/graph.chunk.d.ts#RunSummary
+StepRun: build/graph.chunk.d.ts#StepRun
+foldRunEntry: build/graph.chunk.d.ts#foldRunEntry
+foldRunRecord: build/graph.chunk.d.ts#foldRunRecord
+runFold: build/graph.chunk.d.ts#runFold
+runGraph: build/graph.chunk.d.ts#runGraph
+runGraphOf: build/graph.chunk.d.ts#runGraphOf
+
+## ./views (build/views.d.ts): names
+
+type CalledRunFacts: build/views.d.ts#CalledRunFacts
+RUN_BLOB_SHOWN: build/views.d.ts#RUN_BLOB_SHOWN
+type RunBlob: build/views.d.ts#RunBlob
+type RunCall: build/views.d.ts#RunCall
+type RunCallOptions: build/views.d.ts#RunCallOptions
+type RunHead: build/views.d.ts#RunHead
+type RunParent: build/views.d.ts#RunParent
+type StackRun: build/views.d.ts#StackRun
+callStackOf: build/views.d.ts#callStackOf
+calledRunFacts: build/views.d.ts#calledRunFacts
+callsOfRun: build/views.d.ts#callsOfRun
+callsOutsideGraph: build/views.d.ts#callsOutsideGraph
+runBlobText: build/views.d.ts#runBlobText
+runBlobWords: build/views.d.ts#runBlobWords
+runBlobsOf: build/views.d.ts#runBlobsOf
+runParentOf: build/views.d.ts#runParentOf
+stepOfCall: build/views.d.ts#stepOfCall
 
 ## Declarations
 
@@ -194,6 +215,9 @@ export interface CloseReport {
     readonly calls: readonly string[];
   }[];
 }
+
+### build/engine.chunk.d.ts#DEFAULT_LIMITS
+export declare const DEFAULT_LIMITS: Required<RunnerLimits>;
 
 ### build/engine.chunk.d.ts#ProcedureCall
 export interface ProcedureCall {
@@ -467,7 +491,7 @@ export declare function triggerInputs(doc: unknown, triggerId: string, event: Tr
 ### build/engine.chunk.d.ts#workflowRunner
 export declare function workflowRunner(options: RunnerOptions): WorkflowRunner;
 
-### build/graph.d.ts#CalledRun
+### build/graph.chunk.d.ts#CalledRun
 export interface CalledRun {
   readonly run: string;
   readonly mode: "call" | "start";
@@ -478,7 +502,7 @@ export interface CalledRun {
   readonly ended?: number;
 }
 
-### build/graph.d.ts#JobFacts
+### build/graph.chunk.d.ts#JobFacts
 export interface JobFacts {
   readonly status?: StepStatus;
   readonly ended?: number;
@@ -486,7 +510,7 @@ export interface JobFacts {
   readonly rows?: number;
 }
 
-### build/graph.d.ts#PassRun
+### build/graph.chunk.d.ts#PassRun
 export interface PassRun {
   readonly pass: number;
   readonly state: RunState;
@@ -498,7 +522,7 @@ export interface PassRun {
   readonly due?: number;
 }
 
-### build/graph.d.ts#RunEffect
+### build/graph.chunk.d.ts#RunEffect
 export interface RunEffect {
   readonly at: string;
   readonly procedure?: string;
@@ -513,7 +537,7 @@ export interface RunEffect {
   readonly by?: string;
 }
 
-### build/graph.d.ts#RunFold
+### build/graph.chunk.d.ts#RunFold
 export interface RunFold {
   readonly count: number;
   readonly start?: RunEntry & {
@@ -528,7 +552,7 @@ export interface RunFold {
   readonly groups?: Readonly<Record<string, readonly PassRun[]>>;
 }
 
-### build/graph.d.ts#RunGraph
+### build/graph.chunk.d.ts#RunGraph
 export interface RunGraph {
   readonly run: RunSummary;
   readonly nodes: readonly RunGraphNode[];
@@ -538,7 +562,7 @@ export interface RunGraph {
   readonly entries: number;
 }
 
-### build/graph.d.ts#RunGraphNode
+### build/graph.chunk.d.ts#RunGraphNode
 export interface RunGraphNode extends WorkflowNode {
   readonly state: RunState;
   readonly status?: StepStatus;
@@ -550,7 +574,7 @@ export interface RunGraphNode extends WorkflowNode {
   readonly passes?: readonly PassRun[];
 }
 
-### build/graph.d.ts#RunGroup
+### build/graph.chunk.d.ts#RunGroup
 export interface RunGroup {
   readonly id: string;
   readonly name?: string;
@@ -559,10 +583,10 @@ export interface RunGroup {
   readonly passes: readonly PassRun[];
 }
 
-### build/graph.d.ts#RunState
+### build/graph.chunk.d.ts#RunState
 export type RunState = "waiting" | "running" | "done" | "failed" | "skipped";
 
-### build/graph.d.ts#RunSummary
+### build/graph.chunk.d.ts#RunSummary
 export interface RunSummary {
   readonly id?: string;
   readonly state: RunState;
@@ -574,7 +598,7 @@ export interface RunSummary {
   readonly inputs?: unknown;
 }
 
-### build/graph.d.ts#StepRun
+### build/graph.chunk.d.ts#StepRun
 export interface StepRun {
   readonly instance: string;
   readonly job: string;
@@ -594,19 +618,19 @@ export interface StepRun {
   readonly groupPass?: number;
 }
 
-### build/graph.d.ts#foldRunEntry
+### build/graph.chunk.d.ts#foldRunEntry
 export declare function foldRunEntry(fold: RunFold, entry: RunEntry): RunFold;
 
-### build/graph.d.ts#foldRunRecord
+### build/graph.chunk.d.ts#foldRunRecord
 export declare function foldRunRecord(fold: RunFold, entries: readonly RunEntry[]): RunFold;
 
-### build/graph.d.ts#runFold
+### build/graph.chunk.d.ts#runFold
 export declare function runFold(): RunFold;
 
-### build/graph.d.ts#runGraph
+### build/graph.chunk.d.ts#runGraph
 export declare function runGraph(entries: readonly RunEntry[]): RunGraph;
 
-### build/graph.d.ts#runGraphOf
+### build/graph.chunk.d.ts#runGraphOf
 export declare function runGraphOf(fold: RunFold): RunGraph;
 
 ### build/index.d.ts#BLOB_FIELDS
@@ -1123,3 +1147,93 @@ export declare function scheduleEvent(schedule: WorkflowSchedule, due: number, m
 
 ### build/service.d.ts#scheduler
 export declare function scheduler<C = Cron>(options: SchedulerOptions<C>): Scheduler;
+
+### build/views.d.ts#CalledRunFacts
+interface CalledRunFacts {
+  readonly name: string;
+  readonly state: RunState;
+}
+
+### build/views.d.ts#RUN_BLOB_SHOWN
+export declare const RUN_BLOB_SHOWN: number;
+
+### build/views.d.ts#RunBlob
+interface RunBlob {
+  readonly id: string;
+  readonly bytes: number;
+  readonly places: readonly string[];
+}
+
+### build/views.d.ts#RunCall
+interface RunCall {
+  readonly key: string;
+  readonly step: string;
+  readonly procedure: string;
+  readonly run?: string;
+  readonly workflow: string;
+  readonly status?: string;
+  readonly mode?: "start";
+}
+
+### build/views.d.ts#RunCallOptions
+interface RunCallOptions {
+  readonly called?: (procedure: string, payload: unknown) => string | undefined;
+}
+
+### build/views.d.ts#RunHead
+interface RunHead {
+  readonly id: string;
+  readonly workflow?: unknown;
+  readonly status?: unknown;
+  readonly trigger?: unknown;
+  readonly triggerId?: unknown;
+  readonly parent?: unknown;
+}
+
+### build/views.d.ts#RunParent
+interface RunParent {
+  readonly run: string;
+  readonly key: string;
+  readonly step?: string;
+  readonly trace?: string;
+}
+
+### build/views.d.ts#StackRun
+interface StackRun {
+  readonly run: string;
+  readonly workflow: string;
+  readonly step?: string;
+  readonly known: boolean;
+}
+
+### build/views.d.ts#callStackOf
+export declare function callStackOf(entries: readonly RunEntry[], heads: readonly RunHead[]): readonly StackRun[];
+
+### build/views.d.ts#calledRunFacts
+export declare function calledRunFacts(heads: readonly RunHead[]): Readonly<Record<string, CalledRunFacts>>;
+
+### build/views.d.ts#callsOfRun
+export declare function callsOfRun(entries: readonly RunEntry[], heads: readonly RunHead[], options?: RunCallOptions): readonly RunCall[];
+
+### build/views.d.ts#callsOutsideGraph
+export declare function callsOutsideGraph(entries: readonly RunEntry[], heads: readonly RunHead[], options?: RunCallOptions): readonly RunCall[];
+
+### build/views.d.ts#runBlobText
+export declare function runBlobText(value: unknown, limit?: number): {
+  readonly text: string;
+  readonly more: number;
+};
+
+### build/views.d.ts#runBlobWords
+export declare function runBlobWords(blob: RunBlob): string;
+
+### build/views.d.ts#runBlobsOf
+export declare function runBlobsOf(entries: readonly unknown[]): RunBlob[];
+
+### build/views.d.ts#runParentOf
+export declare function runParentOf(start: Extract<RunEntry, {
+  type: "start";
+}>, read: (run: string) => readonly RunEntry[], trace?: string): RunParent | undefined;
+
+### build/views.d.ts#stepOfCall
+export declare function stepOfCall(entries: readonly RunEntry[], key: string): string | undefined;

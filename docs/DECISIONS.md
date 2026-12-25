@@ -10060,3 +10060,21 @@ The first limits came from five local reads, and the first read in CI changed tw
 **A bad change.** `changeWords` gave a value that is not a change to the algebra. A decide on an old base then failed with an exception. Such a value has words of its own from this version, and the decide gives the problem `misfit`.
 
 **SemVer.** `@mark1russell7/coeval` gets one new export, two new optional parameters and one optional field. Before 1.0.0, a feature is a PATCH.
+
+## D397: The page of a run reads its calls and its files with functions of the runner (2026-12-25)
+
+**The question.** The record of a run has the calls to other workflows and the large results. A host that shows a run wrote its own reader of these entries. A change of the record then breaks a page with no sign in the tests of the runner. Where does this code belong?
+
+**The decision.** The entry `/views` of `@mark1russell7/workflow-runner` has the readers. `callsOfRun`, `callsOutsideGraph`, `callStackOf`, `calledRunFacts` and `runParentOf` read the calls. `runBlobsOf`, `runBlobWords` and `runBlobText` read the large results.
+
+**The host rule.** The names of the workflow procedures are different in each host. The option `called` takes a procedure with its inputs, and it gives the name of the workflow. With no option, an entry `child` in the record is the sign of a call.
+
+**Why the key.** The trigger of a called run has the idempotency key of the call. Two calls of one step at one time thus stay apart, and a second try of a call gives the same run.
+
+**Alternatives.** The functions in the entry `/graph`. Rejected: a page that shows only a list then loads the code of the graph too.
+
+**The limits.** A run record that does not read gives a parent with no step. A caller with no document has the first characters of its run id as its name.
+
+**The proof.** `run-calls.test.ts` runs three workflows that call each other with the real runner, and it reads the records. `views.test.ts` fails when the entry gets an import of the engine or of Node.js.
+
+**SemVer.** One new entry, and `DEFAULT_LIMITS` is a new export. Before 1.0.0, a feature is a PATCH.

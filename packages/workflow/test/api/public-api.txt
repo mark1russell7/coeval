@@ -59,6 +59,7 @@ TRIES_WARNING: build/index.d.ts#TRIES_WARNING
 type ValueField: build/index.d.ts#ValueField
 type ValueType: build/index.d.ts#ValueType
 type VexModule: build/index.d.ts#VexModule
+WORKFLOW_CHANGE_OPERATIONS: build/index.d.ts#WORKFLOW_CHANGE_OPERATIONS
 WORKFLOW_FORMAT: build/index.d.ts#WORKFLOW_FORMAT
 WORKFLOW_LANGUAGE: build/index.d.ts#WORKFLOW_LANGUAGE
 WORKFLOW_OPS: build/index.d.ts#WORKFLOW_OPS
@@ -66,7 +67,8 @@ WORKFLOW_VERSION: build/index.d.ts#WORKFLOW_VERSION
 WORKFLOW_WORLD: build/index.d.ts#WORKFLOW_WORLD
 type WorkflowCallCycle: build/index.d.ts#WorkflowCallCycle
 type WorkflowCallOptions: build/index.d.ts#WorkflowCallOptions
-type WorkflowChangesOptions: build/index.d.ts#WorkflowChangesOptions
+type WorkflowChange: build/index.d.ts#WorkflowChange
+type WorkflowChangePlace: build/index.d.ts#WorkflowChangePlace
 type WorkflowCheckOptions: build/index.d.ts#WorkflowCheckOptions
 type WorkflowDependent: build/index.d.ts#WorkflowDependent
 type WorkflowEdge: build/index.d.ts#WorkflowEdge
@@ -89,6 +91,7 @@ addJob: build/index.d.ts#addJob
 addStep: build/index.d.ts#addStep
 applyOperation: build/index.d.ts#applyOperation
 applyOperations: build/index.d.ts#applyOperations
+applyWorkflowChanges: build/index.d.ts#applyWorkflowChanges
 callPath: build/index.d.ts#callPath
 callableEntries: build/index.d.ts#callableEntries
 catalogDiff: build/index.d.ts#catalogDiff
@@ -96,6 +99,7 @@ catalogHash: build/index.d.ts#catalogHash
 catalogOfManifest: build/index.d.ts#catalogOfManifest
 catalogsOf: build/index.d.ts#catalogsOf
 checkWorkflow: build/index.d.ts#checkWorkflow
+diffWorkflow: build/index.d.ts#diffWorkflow
 emptyValueOf: build/index.d.ts#emptyValueOf
 expandMatrix: build/index.d.ts#expandMatrix
 fieldsOfSchema: build/index.d.ts#fieldsOfSchema
@@ -107,8 +111,10 @@ groupOfJobs: build/index.d.ts#groupOfJobs
 groupsOf: build/index.d.ts#groupsOf
 inputProblems: build/index.d.ts#inputProblems
 inputTargets: build/index.d.ts#inputTargets
+inverseOf: build/index.d.ts#inverseOf
 isPresenceTest: build/index.d.ts#isPresenceTest
 isSecretRef: build/index.d.ts#isSecretRef
+isWorkflowChange: build/index.d.ts#isWorkflowChange
 jobOutputs: build/index.d.ts#jobOutputs
 knownInputs: build/index.d.ts#knownInputs
 moveStep: build/index.d.ts#moveStep
@@ -125,6 +131,7 @@ recursionDepthOf: build/index.d.ts#recursionDepthOf
 refChoices: build/index.d.ts#refChoices
 removeJob: build/index.d.ts#removeJob
 renameJob: build/index.d.ts#renameJob
+sameValue: build/index.d.ts#sameValue
 schedulesOf: build/index.d.ts#schedulesOf
 scopeAt: build/index.d.ts#scopeAt
 setIn: build/index.d.ts#setIn
@@ -145,6 +152,8 @@ typeOfSchema: build/index.d.ts#typeOfSchema
 vexFormulas: build/index.d.ts#vexFormulas
 withCatalogs: build/index.d.ts#withCatalogs
 workflowCallCycles: build/index.d.ts#workflowCallCycles
+workflowChangePlace: build/index.d.ts#workflowChangePlace
+workflowChangeText: build/index.d.ts#workflowChangeText
 workflowChanges: build/index.d.ts#workflowChanges
 workflowDependents: build/index.d.ts#workflowDependents
 workflowGraph: build/index.d.ts#workflowGraph
@@ -271,7 +280,7 @@ type FormulaRead = {
 } | {
   readonly ok: false;
   readonly reason: string;
-  readonly place?: readonly Key$2[];
+  readonly place?: readonly Key$3[];
 };
 
 ### build/index.d.ts#InputCheck
@@ -282,7 +291,7 @@ interface InputCheck {
 
 ### build/index.d.ts#InputProblem
 interface InputProblem {
-  readonly at: readonly Key$2[];
+  readonly at: readonly Key$3[];
   readonly keyword: string;
   readonly message: string;
 }
@@ -299,7 +308,7 @@ interface InputTarget {
 interface JobOutput {
   readonly job: string;
   readonly name: string;
-  readonly at: readonly Key[];
+  readonly at: readonly Key$1[];
   readonly source?: string;
   readonly type?: ValueType;
 }
@@ -656,6 +665,9 @@ interface VexModule<Expr, Domain, Space> {
   };
 }
 
+### build/index.d.ts#WORKFLOW_CHANGE_OPERATIONS
+export declare const WORKFLOW_CHANGE_OPERATIONS: OperationTable;
+
 ### build/index.d.ts#WORKFLOW_FORMAT
 export declare const WORKFLOW_FORMAT = "workflow/1";
 
@@ -683,10 +695,38 @@ interface WorkflowCallOptions {
   readonly unlimited?: boolean;
 }
 
-### build/index.d.ts#WorkflowChangesOptions
-interface WorkflowChangesOptions {
-  readonly table?: OperationTable;
-  readonly context?: OperationContext;
+### build/index.d.ts#WorkflowChange
+type WorkflowChange = {
+  readonly op: "set";
+  readonly at: readonly Key[];
+  readonly value?: unknown;
+  readonly before?: unknown;
+} | {
+  readonly op: "removeJob";
+  readonly job: string;
+  readonly before: unknown;
+} | {
+  readonly op: "addStep";
+  readonly job: string;
+  readonly after: readonly string[];
+  readonly step: unknown;
+} | {
+  readonly op: "editStep";
+  readonly job: string;
+  readonly id: string;
+  readonly step: unknown;
+  readonly before: unknown;
+} | {
+  readonly op: "removeStep";
+  readonly job: string;
+  readonly id: string;
+  readonly before: unknown;
+};
+
+### build/index.d.ts#WorkflowChangePlace
+interface WorkflowChangePlace {
+  readonly job?: string;
+  readonly step?: string;
 }
 
 ### build/index.d.ts#WorkflowCheckOptions
@@ -747,7 +787,7 @@ interface WorkflowGroup {
 interface WorkflowIssue {
   readonly level: "error" | "warning";
   readonly code: string;
-  readonly at: readonly Key$2[];
+  readonly at: readonly Key$3[];
   readonly message: string;
 }
 
@@ -758,7 +798,7 @@ interface WorkflowNode {
   readonly job?: string;
   readonly group?: string;
   readonly label: string;
-  readonly at: readonly Key$2[];
+  readonly at: readonly Key$3[];
 }
 
 ### build/index.d.ts#WorkflowOfSet
@@ -856,6 +896,9 @@ export declare function applyOperation(doc: unknown, operation: Operation, conte
 ### build/index.d.ts#applyOperations
 export declare function applyOperations(doc: unknown, operations: readonly Operation[], context?: OperationContext, table?: OperationTable): OperationsResult;
 
+### build/index.d.ts#applyWorkflowChanges
+export declare function applyWorkflowChanges(doc: unknown, changes: readonly WorkflowChange[]): Result$1<unknown, readonly string[]>;
+
 ### build/index.d.ts#callPath
 export declare function callPath(doc: unknown): string;
 
@@ -877,6 +920,9 @@ export declare function catalogsOf(doc: unknown): CatalogHashes | undefined;
 ### build/index.d.ts#checkWorkflow
 export declare function checkWorkflow(doc: unknown, options?: WorkflowCheckOptions): readonly WorkflowIssue[];
 
+### build/index.d.ts#diffWorkflow
+export declare function diffWorkflow(before: unknown, after: unknown): readonly WorkflowChange[];
+
 ### build/index.d.ts#emptyValueOf
 export declare function emptyValueOf(field: CatalogField): unknown;
 
@@ -893,7 +939,7 @@ export declare function formulaLanguage(...engines: readonly FormulaEngine[]): L
 export declare function freeId(taken: Iterable<string>, base: string): string;
 
 ### build/index.d.ts#getIn
-export declare function getIn(doc: unknown, at: readonly Key$1[]): unknown;
+export declare function getIn(doc: unknown, at: readonly Key$2[]): unknown;
 
 ### build/index.d.ts#grantsUnknown
 export declare function grantsUnknown(catalog: Catalog): readonly CatalogEntry[];
@@ -905,12 +951,15 @@ export declare function groupOfJobs(doc: unknown): ReadonlyMap<string, WorkflowG
 export declare function groupsOf(doc: unknown): readonly WorkflowGroup[];
 
 ### build/index.d.ts#inputProblems
-export declare function inputProblems(info: ProcedureInfo | undefined, inputs: unknown, computed?: readonly (readonly Key$2[])[]): InputCheck;
+export declare function inputProblems(info: ProcedureInfo | undefined, inputs: unknown, computed?: readonly (readonly Key$3[])[]): InputCheck;
 
 ### build/index.d.ts#inputTargets
 export declare function inputTargets(inputs: unknown, input: string, read?: (value: unknown) => {
   readonly value: unknown;
 } | undefined, fallback?: string): readonly InputTarget[];
+
+### build/index.d.ts#inverseOf
+export declare function inverseOf(before: unknown, changes: readonly WorkflowChange[]): Result$1<readonly WorkflowChange[], readonly string[]>;
 
 ### build/index.d.ts#isPresenceTest
 export declare function isPresenceTest(doc: unknown): boolean;
@@ -918,13 +967,16 @@ export declare function isPresenceTest(doc: unknown): boolean;
 ### build/index.d.ts#isSecretRef
 export declare function isSecretRef(value: unknown): value is SecretRef;
 
+### build/index.d.ts#isWorkflowChange
+export declare function isWorkflowChange(value: unknown): value is WorkflowChange;
+
 ### build/index.d.ts#jobOutputs
 export declare function jobOutputs(doc: unknown, outputOf?: OutputTypeOf): readonly JobOutput[];
 
 ### build/index.d.ts#knownInputs
 export declare function knownInputs(value: unknown): {
   readonly value: unknown;
-  readonly computed: readonly (readonly Key$2[])[];
+  readonly computed: readonly (readonly Key$3[])[];
 };
 
 ### build/index.d.ts#moveStep
@@ -937,7 +989,7 @@ export declare function newGeneralWorkflow(catalog: Catalog): unknown;
 export declare function nextFires<C>(home: CronHome<C>, text: string, zone: string | undefined, after: number, count: number): NextFires;
 
 ### build/index.d.ts#outputChoices
-export declare function outputChoices(doc: unknown, at: readonly Key$1[], catalog?: Catalog): OutputChoice[];
+export declare function outputChoices(doc: unknown, at: readonly Key$2[], catalog?: Catalog): OutputChoice[];
 
 ### build/index.d.ts#outputOfStep
 export declare function outputOfStep(step: unknown, output: ValueType | undefined): ValueType | undefined;
@@ -963,13 +1015,16 @@ export declare function proceduresOfCatalog(catalog: Catalog): Readonly<Record<s
 export declare function recursionDepthOf(doc: unknown): number | undefined;
 
 ### build/index.d.ts#refChoices
-export declare function refChoices(doc: unknown, at: readonly Key$1[], host?: readonly RefChoice[], catalog?: Catalog): RefChoice[];
+export declare function refChoices(doc: unknown, at: readonly Key$2[], host?: readonly RefChoice[], catalog?: Catalog): RefChoice[];
 
 ### build/index.d.ts#removeJob
 export declare function removeJob(doc: unknown, id: string): unknown;
 
 ### build/index.d.ts#renameJob
 export declare function renameJob(doc: unknown, from: string, to: string): EditResult;
+
+### build/index.d.ts#sameValue
+export declare const sameValue: (a: unknown, b: unknown) => boolean;
 
 ### build/index.d.ts#schedulesOf
 export declare function schedulesOf<C>(doc: unknown, home: CronHome<C>): {
@@ -978,10 +1033,10 @@ export declare function schedulesOf<C>(doc: unknown, home: CronHome<C>): {
 };
 
 ### build/index.d.ts#scopeAt
-export declare function scopeAt(doc: unknown, at: readonly Key$2[]): WorkflowScope | undefined;
+export declare function scopeAt(doc: unknown, at: readonly Key$3[]): WorkflowScope | undefined;
 
 ### build/index.d.ts#setIn
-export declare function setIn(doc: unknown, at: readonly Key$1[], value: unknown): unknown;
+export declare function setIn(doc: unknown, at: readonly Key$2[], value: unknown): unknown;
 
 ### build/index.d.ts#setNeed
 export declare function setNeed(doc: unknown, job: string, need: string, on: boolean): EditResult;
@@ -999,10 +1054,10 @@ export declare function startsHash(starts: Starts): string;
 export declare function startsOf(doc: unknown): Starts;
 
 ### build/index.d.ts#takeOutput
-export declare function takeOutput(doc: unknown, at: readonly Key$1[], picked: OutputChoice): EditResult;
+export declare function takeOutput(doc: unknown, at: readonly Key$2[], picked: OutputChoice): EditResult;
 
 ### build/index.d.ts#takeWorkflowValue
-export declare function takeWorkflowValue(doc: unknown, at: readonly Key$1[], picked: WorkflowValueChoice): EditResult;
+export declare function takeWorkflowValue(doc: unknown, at: readonly Key$2[], picked: WorkflowValueChoice): EditResult;
 
 ### build/index.d.ts#triggerIdOf
 export declare function triggerIdOf(trigger: unknown, index: number): string;
@@ -1034,8 +1089,14 @@ export declare function withCatalogs(doc: unknown, hashes: CatalogHashes): unkno
 ### build/index.d.ts#workflowCallCycles
 export declare function workflowCallCycles(workflows: Iterable<WorkflowOfSet>, options?: WorkflowCallOptions): readonly WorkflowCallCycle[];
 
+### build/index.d.ts#workflowChangePlace
+export declare function workflowChangePlace(change: WorkflowChange): WorkflowChangePlace;
+
+### build/index.d.ts#workflowChangeText
+export declare function workflowChangeText(change: WorkflowChange): string;
+
 ### build/index.d.ts#workflowChanges
-export declare function workflowChanges(options?: WorkflowChangesOptions): ChangeAlgebra<unknown, Operation, string>;
+export declare function workflowChanges(workspace?: string): ChangeAlgebra<unknown, WorkflowChange, string>;
 
 ### build/index.d.ts#workflowDependents
 export declare function workflowDependents(workflows: Iterable<WorkflowOfSet>, id: string, options?: WorkflowCallOptions): readonly WorkflowDependent[];
@@ -1050,7 +1111,7 @@ export declare function workflowMachine(...more: readonly Language[]): Machine;
 export declare function workflowMachineWith(profile: FormulaProfile, ...more: readonly Language[]): Machine;
 
 ### build/index.d.ts#workflowValueChoices
-export declare function workflowValueChoices(doc: unknown, at: readonly Key$1[], catalog: Catalog, options?: WorkflowValueOptions): WorkflowValueChoice[];
+export declare function workflowValueChoices(doc: unknown, at: readonly Key$2[], catalog: Catalog, options?: WorkflowValueOptions): WorkflowValueChoice[];
 
 ### build/index.d.ts#workspaceDefaultOf
 export declare function workspaceDefaultOf(workspaces: ProcedureInfo["workspaces"], input: string, caller: string): string | undefined;
