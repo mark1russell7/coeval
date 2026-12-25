@@ -743,6 +743,7 @@ VersionStep: build/versions.d.ts#VersionStep
 canRedo: build/versions.d.ts#canRedo
 canUndo: build/versions.d.ts#canUndo
 changeWords: build/versions.d.ts#changeWords
+changesThatMeet: build/versions.d.ts#changesThatMeet
 checkpointDrift: build/versions.d.ts#checkpointDrift
 checkpointId: build/versions.d.ts#checkpointId
 checkpointProblems: build/versions.d.ts#checkpointProblems
@@ -4954,6 +4955,7 @@ export interface Rebase {
   readonly base: number;
   readonly head: number;
   readonly words: readonly string[];
+  readonly meets?: readonly number[] | undefined;
 }
 
 ### build/versions.d.ts#ReplayProblem
@@ -5011,6 +5013,9 @@ export declare function canUndo<D>(history: EditHistory<D>): boolean;
 ### build/versions.d.ts#changeWords
 export declare function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, before: D, changes: readonly C[]): readonly string[];
 
+### build/versions.d.ts#changesThatMeet
+export declare function changesThatMeet<D, C, P>(algebra: ChangeAlgebra<D, C, P>, base: D, head: D, changes: readonly C[]): readonly number[];
+
 ### build/versions.d.ts#checkpointDrift
 export declare function checkpointDrift<D, C, P>(algebra: ChangeAlgebra<D, C, P>, versions: readonly VersionStep<C>[], checkpoint: DocAt<D>, checkpoints?: readonly DocAt<D>[]): Result<readonly C[], ReplayProblem<P>>;
 
@@ -5024,7 +5029,7 @@ export declare function checkpointProblems<D, C, P, K extends string = "subject"
 export declare function conflictOf(read: number, head: number): VersionConflict | undefined;
 
 ### build/versions.d.ts#decide
-export declare function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>>;
+export declare function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: DecideProposal<C>, keep: Iterable<number>, baseDoc?: D): Result<Decision<D, C>, DecideProblem<P>>;
 
 ### build/versions.d.ts#decideProblemText
 export declare function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, problem: DecideProblem<P>): string;
@@ -5068,7 +5073,7 @@ export declare function readProposal<C, K extends string = "subject">(data: unkn
 export declare function readVersion<C, K extends string = "subject">(data: unknown, options?: DocCheckOptions<K>): Result<VersionDoc<C, K>, readonly FieldProblem[]>;
 
 ### build/versions.d.ts#rebaseOf
-export declare function rebaseOf<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: Pick<DecideProposal<C>, "base" | "changes">): Rebase | undefined;
+export declare function rebaseOf<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: Pick<DecideProposal<C>, "base" | "changes">, baseDoc?: D): Rebase | undefined;
 
 ### build/versions.d.ts#recordEdit
 export declare function recordEdit<D>(history: EditHistory<D>, next: D, options?: EditOptions): EditHistory<D>;

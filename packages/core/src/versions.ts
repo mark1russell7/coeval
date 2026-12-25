@@ -229,13 +229,18 @@ export function checkpointDrift<D, C, P>(
   return read.tag === "ok" ? ok(algebra.diff(replay.value, read.value)) : err({ kind: "checkpoint", version: checkpoint.version, problems: read.error });
 }
 
+/** The words of a value in a list of changes that does not have the form of a change. */
+const NO_CHANGE = "a value that is not a change";
+
 /**
  * This function gives the words of each change of a list, for a person. Each change gets the document before it:
- * `before`, then each change before it. A change that does not fit leaves the document as it is.
+ * `before`, then each change before it. A change that does not fit leaves the document as it is. A list comes from a
+ * store or from a program, thus a value that is not a change also gets words. The algebra does not read that value.
  */
 export function changeWords<D, C, P>(algebra: ChangeAlgebra<D, C, P>, before: D, changes: readonly C[]): readonly string[] {
   let doc = before;
   return changes.map((change) => {
+    if (algebra.isChange?.(change) === false) return NO_CHANGE;
     const words = algebra.changeText(change, doc);
     const next = algebra.apply(doc, [change]);
     if (next.tag === "ok") doc = next.value;
@@ -259,15 +264,51 @@ export interface Rebase {
   readonly head: number;
   /** The words of each change of the proposal, against the head document. */
   readonly words: readonly string[];
+  /**
+   * The positions of the changes that meet a later edit of the same part of the document, in order. The mark has this
+   * list only when the host gives the document of the base version.
+   */
+  readonly meets?: readonly number[] | undefined;
+}
+
+/**
+ * This function gives the positions of the changes that meet a later edit. `base` is the document that the changes were
+ * made against, and `head` is the document with the later edits.
+ *
+ * A change and the later edits are free of each other when their order has no effect on the document (D396). Each other
+ * change meets an edit: it does not fit the head, it goes over an edit, or an edit goes over it. A change that needs a
+ * change which meets an edit also meets it. When both sides give a part the same value, they do not meet.
+ *
+ * An algebra with changes by position can also mark a change that is free: an insert moves the later positions. Thus a
+ * mark tells a person to look, and a change with no mark is free.
+ */
+export function changesThatMeet<D, C, P>(algebra: ChangeAlgebra<D, C, P>, base: D, head: D, changes: readonly C[]): readonly number[] {
+  const later = algebra.diff(base, head);
+  if (later.length === 0) return [];
+  const meets: number[] = [];
+  // The base with the free changes so far, and the head with the same changes.
+  let [before, after] = [base, head];
+  changes.forEach((change, at) => {
+    const mine = algebra.isChange?.(change) === false ? undefined : algebra.apply(before, [change]);
+    const [first, last] = mine?.tag === "ok" ? [algebra.apply(mine.value, later), algebra.apply(after, [change])] : [];
+    if (mine?.tag === "ok" && first?.tag === "ok" && last?.tag === "ok" && algebra.diff(first.value, last.value).length === 0) [before, after] = [mine.value, last.value];
+    else meets.push(at);
+  });
+  return meets;
 }
 
 /**
  * This function tells if the head moved after the base of a proposal. It gives the words of each change against the head
  * document, or `undefined` when the base is the head version. A host shows these words before the person decides.
+ *
+ * With `baseDoc`, the document of the base version, the mark also names each change that meets a later edit
+ * (`changesThatMeet`). A host gets this document from `replayAt`.
  */
-export function rebaseOf<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: Pick<DecideProposal<C>, "base" | "changes">): Rebase | undefined {
-  if (proposal.base === head.version) return undefined;
-  return { base: proposal.base, head: head.version, words: changeWords(algebra, head.doc, proposal.changes) };
+export function rebaseOf<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: Pick<DecideProposal<C>, "base" | "changes">, baseDoc?: D): Rebase | undefined {
+  const { base, changes } = proposal;
+  if (base === head.version) return undefined;
+  const words = changeWords(algebra, head.doc, changes);
+  return { base, head: head.version, words, ...(baseDoc === undefined ? {} : { meets: changesThatMeet(algebra, baseDoc, head.doc, changes) }) };
 }
 
 /** The result of a decide. */
@@ -314,8 +355,10 @@ export function decideProblemText<D, C, P>(algebra: ChangeAlgebra<D, C, P>, prob
  * The kept changes apply to the head document, not to the base version of the proposal. When the head moved after the
  * base, the result has the mark `rebased`. The new document can then differ from the document that the proposal showed.
  * A decide that keeps no change, or whose changes change nothing, makes no version.
+ *
+ * With `baseDoc`, the document of the base version, the mark also names each change that meets a later edit.
  */
-export function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: DecideProposal<C>, keep: Iterable<number>): Result<Decision<D, C>, DecideProblem<P>> {
+export function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>, proposal: DecideProposal<C>, keep: Iterable<number>, baseDoc?: D): Result<Decision<D, C>, DecideProblem<P>> {
   if (proposal.decided !== undefined) return err({ kind: "decided" });
   const { base } = proposal;
   if (!Number.isSafeInteger(base) || base < 1 || base > head.version) return err({ kind: "base", base, head: head.version });
@@ -325,7 +368,7 @@ export function decide<D, C, P>(algebra: ChangeAlgebra<D, C, P>, head: DocAt<D>,
   if (wrong.length > 0) return err({ kind: "position", positions: wrong, count });
   const kept = proposal.changes.filter((_change, n) => positions.has(n));
   const decisions = proposal.changes.map((_change, n): ProposalDecision => (positions.has(n) ? "kept" : "dropped"));
-  const rebased = rebaseOf(algebra, head, proposal);
+  const rebased = rebaseOf(algebra, head, proposal, baseDoc);
   const mark = rebased === undefined ? {} : { rebased };
   if (kept.length === 0) return ok({ doc: head.doc, kept, decisions, changes: [], ...mark });
   const applied = algebra.apply(head.doc, kept);

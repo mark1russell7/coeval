@@ -1,7 +1,7 @@
 /*
- * The speed gates of the entry `/query` (K307, K362, D391, D394).
+ * The speed gates of the entry `/query` (K307, K323, K362, D391, D394, D398).
  *
- *   node packages/core/bench/query.ts                              the three gates
+ *   node packages/core/bench/query.ts                              the four gates
  *   node packages/core/bench/query.ts child <arm> <index of rung>  one arm of one rung, for the fresh runner
  *
  * The evaluator of `query/1` is the reference of the language, thus speed is not its goal. But a page evaluates a query in
@@ -15,9 +15,11 @@
  * The third gate reads the SQLite form. The arm `hand` gives SQLite the text that a person writes for the same query. The
  * arm `sqlite` compiles the document, gives SQLite that text and reads the rows. Both arms read one database in memory.
  *
+ * The fourth gate reads a kept query with a join, and `incremental.ts` has its two arms.
+ *
  * The two arms of a rung are in one run on one machine and give the same rows. Thus a limit is a ratio, and it does not
  * depend on the machine. The job `query` of the workflow `bench.yml` starts this file. `QUERY_SLOW` repeats the work of
- * the arms `query`, `live` and `sqlite`, for a read that the gate goes red.
+ * the arms `query`, `live`, `sqlite` and `plan`, for a read that the gate goes red.
  */
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -29,7 +31,8 @@ import { evaluateQuery, type QueryRow, type QueryTableData } from "../src/query-
 import { filters } from "../src/query-filters.test-support.ts";
 import { liveQuery } from "../src/query-live.ts";
 import { compileSqlite, readSqliteRows, sqliteCellOf, type SqliteNames } from "../src/query-sqlite.ts";
-import { GATE_ROUNDS, limitGate, type LimitRung, measureArm } from "./limit-gate.ts";
+import { incrementalGate } from "./incremental.ts";
+import { GATE_ROUNDS, limitGate, type LimitRung, measureArm, repeated, SLOW } from "./limit-gate.ts";
 
 type Rows = readonly Readonly<Record<string, QueryCell | null>>[];
 
@@ -253,7 +256,7 @@ export const SQLITE_RUNGS: readonly QueryRung[] = [
   { name: "a join of 10,000 rows in SQLite", query: "join", rows: 10_000, limit: 2.5 },
 ];
 
-/** This function starts the three gates. The result is `true` when each rung is within its limit. */
+/** This function starts the four gates. The result is `true` when each rung is within its limit. */
 export async function queryGates(rounds: number, run: string, flags: readonly string[] = []): Promise<boolean> {
   const file = import.meta.url;
   const query = await limitGate(
@@ -274,33 +277,24 @@ export async function queryGates(rounds: number, run: string, flags: readonly st
     run,
     flags,
   );
-  return query && live && sqlite;
-}
-
-/** This function repeats a work, as a change that makes it slower does. The environment variable `QUERY_SLOW` gives the count. */
-export function repeated<T>(work: () => T, times: number): () => T {
-  if (!Number.isInteger(times) || times < 1) throw new RangeError("QUERY_SLOW must be a whole number of 1 or more.");
-  return () => {
-    for (let count = 1; count < times; count += 1) work();
-    return work();
-  };
+  const kept = await incrementalGate(rounds, run);
+  return query && live && sqlite && kept;
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   if (process.argv[2] === "child") {
     const [arm, index] = [process.argv[3], Number(process.argv[4])];
-    const slow = Number(process.env["QUERY_SLOW"] || "1");
     const [query, live, sqlite] = [QUERY_RUNGS[index], LIVE_RUNGS[index], SQLITE_RUNGS[index]];
-    if ((arm === "plain" || arm === "query") && query !== undefined) measureArm(repeated(queryOf(arm, query), arm === "query" ? slow : 1));
+    if ((arm === "plain" || arm === "query") && query !== undefined) measureArm(repeated(queryOf(arm, query), arm === "query" ? SLOW : 1));
     else if ((arm === "full" || arm === "live") && live !== undefined) {
       const change = liveOf(arm, live);
       let calls = 0;
       // Each cost is above the cost of each other order, thus each change moves a shown row. The last call has a fixed cost, thus the two arms give the same rows.
       const done = (): Rows => change(1000 + ((calls += 1) % 5));
-      const work = repeated(done, arm === "live" ? slow : 1);
+      const work = repeated(done, arm === "live" ? SLOW : 1);
       measureArm(work, () => change(1005));
     } else if ((arm === "hand" || arm === "sqlite") && sqlite !== undefined) {
-      const work = repeated(sqliteOf(arm, sqlite), arm === "sqlite" ? slow : 1);
+      const work = repeated(sqliteOf(arm, sqlite), arm === "sqlite" ? SLOW : 1);
       measureArm(work, () => sortedRows(work()));
     } else throw new Error("Give the arm plain, query, full, live, hand or sqlite, and the index of a rung.");
   } else if (!(await queryGates(GATE_ROUNDS, process.env["BENCH_RUN"] ?? "1"))) process.exitCode = 1;

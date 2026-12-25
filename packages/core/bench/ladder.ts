@@ -236,8 +236,9 @@ function fixed(value: number, digits = 3): number {
 }
 
 /*
- * GAP (mark1russell7/rigor#35): rigor-bench has no verdict of a slope claim and no A/A check of a ladder run. Thus
- * `verdict`, `memoryVerdict` and `counts` stay here.
+ * `verdict`, `memoryVerdict` and `counts` stay here, although rigor-bench has `slopeVerdict` (mark1russell7/rigor#35).
+ * That function reads the rungs of each round, and a run file of the ladder keeps only the slopes. It also has a third
+ * outcome, `cannot decide`. The gate and the margins of this script read two outcomes (D164, D343).
  */
 
 /** This function gives the verdict of an interval: linear when it meets the band of `BAND` and its upper end is under `UPPER`. */

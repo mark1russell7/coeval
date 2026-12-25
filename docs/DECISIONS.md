@@ -10015,8 +10015,91 @@ The first limits came from five local reads, and the first read in CI changed tw
 
 **What each size shows.** At 10 rows, the compile takes the largest part of the time. Thus a slow compile is beyond the limit there. At 10,000 rows, SQLite takes the largest part. Thus a text that makes SQLite do more work is beyond the limit there.
 
-**The limits.** Each limit is approximately 2.5 times the ratio of a local read. The first read in CI confirms or changes them.
+**The limits.** Each limit is approximately 2.5 times the ratio of a local read. The first read in CI confirmed them: each rung is within its limit, and four times its ratio is beyond the limit.
 
 **The proof.** `query.test.ts` checks that the compiled text, the text by hand and the evaluator give the same rows on each rung. That check does not read the order of the rows. The text by hand of a filter and of a join has no `ORDER BY`. The input `slow_query` also repeats the work of the arm `sqlite`.
+
+**SemVer.** The package does not change its code or its API. PATCH: a bench change only.
+
+## D395: The changes of an agent are a proposal in the builder (2026-12-25)
+
+**The question.** An agent can change a workflow with the operations of D256. A person must see each change first, and keep it or drop it. Which form does a change have, and which code applies the kept changes?
+
+**The decision.** The entry `/versions` has the decide (D257). A document type needs only a change algebra. `workflowChanges` of `@mark1russell7/workflow` is that algebra for a workflow. A change is data, and it has one of five forms: `set`, `removeJob`, `addStep`, `editStep` and `removeStep`.
+
+- A change of a step names the step by its id, not by its position. Thus a dropped change moves no step that another change names.
+- A new step names the steps before it. It finds its place also when a person drops its neighbour.
+- Each change holds the value before it. The apply refuses a change when the document has another value there. Thus a proposal does not write over a later edit of a person.
+- `inverseOf` gives the changes that undo a list of changes.
+- `workflowChangeText` gives the words of a change, with the fields of a step that differ. `workflowChangePlace` gives its job and its step, for a diagram.
+
+**The builder.** The prop `proposal` has an id, a sender, a note and the changes. A card shows the words of each change with a check box. The kept changes are one step of undo. `onEdit` gets them as one edit with the operation `keep`, and `onDecide` gets one decision for each change. The workflow does not change before the decision, and the save of the builder writes it.
+
+**Alternatives.** An operation of the table as a change was the first design. It names a step by its position, and it has no value before the change. A stale proposal then changes the wrong step with no sign. The operations stay the form of an edit that applies at once.
+
+**The limits.** The words of a change can be true and the change can still make a problem. For example, a person drops a new job and keeps a need of it. The check of the builder shows that problem after the decision. An undo changes the workflow, and it does not open the proposal again. The order of the keys of a record is not a change.
+
+**The proof.** `changes.test.ts` holds the laws on random documents: the diff gives the second document, and the inverse gives the first one. It also drops random changes, and each kept change is in its step. `proposal.test.tsx` fails when a dropped change is in the saved workflow, and when a kept change writes over a later edit.
+
+**SemVer.** `@mark1russell7/workflow` gets new exports. `@mark1russell7/workflow-github` gets two new optional props. Before 1.0.0, a feature is a PATCH.
+
+## D396: The mark of an old base names the changes that meet a later edit (2026-12-25)
+
+**The question.** The mark `rebased` tells that the head moved after the base of a proposal (D270). Most changes of such a proposal touch no part that moved. How does a person find the changes that do?
+
+**The decision.** `changesThatMeet` gives their positions. `rebaseOf` and `decide` take the document of the base version as a new optional parameter. With it, the mark has the list `meets`.
+
+**The rule.** The later edits are the diff from the base to the head. A change is free of them when the order has no effect. The change and then the edits then give the same document as the edits and then the change. Each other change meets an edit, and so does a change that needs such a change.
+
+**Why the order.** The rule needs only the functions that each change algebra has. The three algebras of the tests get it with no new code, and so does each stored proposal.
+
+**Alternatives.** A function of the algebra that gives the paths of a change. Rejected. Each document type then writes it, and an error in it hides a conflict.
+
+**The limits.** Two sides that give a part the same value do not meet. A list with changes by position can also mark a free change, because an insert moves the later positions. Thus the mark tells a person to look. A change with no mark is always free (VER.MEET). A host that gives no base document gets no list.
+
+**A bad change.** `changeWords` gave a value that is not a change to the algebra. A decide on an old base then failed with an exception. Such a value has words of its own from this version, and the decide gives the problem `misfit`.
+
+**SemVer.** `@mark1russell7/coeval` gets one new export, two new optional parameters and one optional field. Before 1.0.0, a feature is a PATCH.
+
+## D397: The page of a run reads its calls and its files with functions of the runner (2026-12-25)
+
+**The question.** The record of a run has the calls to other workflows and the large results. A host that shows a run wrote its own reader of these entries. A change of the record then breaks a page with no sign in the tests of the runner. Where does this code belong?
+
+**The decision.** The entry `/views` of `@mark1russell7/workflow-runner` has the readers. `callsOfRun`, `callsOutsideGraph`, `callStackOf`, `calledRunFacts` and `runParentOf` read the calls. `runBlobsOf`, `runBlobWords` and `runBlobText` read the large results.
+
+**The host rule.** The names of the workflow procedures are different in each host. The option `called` takes a procedure with its inputs, and it gives the name of the workflow. With no option, an entry `child` in the record is the sign of a call.
+
+**Why the key.** The trigger of a called run has the idempotency key of the call. Two calls of one step at one time thus stay apart, and a second try of a call gives the same run.
+
+**Alternatives.** The functions in the entry `/graph`. Rejected: a page that shows only a list then loads the code of the graph too.
+
+**The limits.** A run record that does not read gives a parent with no step. A caller with no document has the first characters of its run id as its name.
+
+**The proof.** `run-calls.test.ts` runs three workflows that call each other with the real runner, and it reads the records. `views.test.ts` fails when the entry gets an import of the engine or of Node.js.
+
+**SemVer.** One new entry, and `DEFAULT_LIMITS` is a new export. Before 1.0.0, a feature is a PATCH.
+
+## D398: The gate of a kept query has the limits of its reads in CI (2026-12-25)
+
+**The question.** D370 gives a speed gate to a kept query with a join. Its limits came from one local run, and it asks for a check by the first runs in CI. Do they find a loss of speed?
+
+**The reads.** Ten reads in CI gave these ratios of one change to a full evaluation. They come from the two jobs of five runs.
+
+| Rung | Lowest | Median | Highest | Old limit | New limit |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 rows | 0.0142 | 0.0201 | 0.0374 | 0.25 | 0.06 |
+| 100,000 rows | 0.00021 | 0.00024 | 0.00027 | 0.01 | 0.0006 |
+
+The old limits did not find a loss. A plan that is twelve times as slow passed the small rung. A plan that is forty times as slow passed the large one.
+
+**The decision.** The new limits are 2.5 to 3 times the median, the rule of D391. A plan that is four times as slow as the median is beyond the two limits. The reads of the small rung differ by a factor of 2.6. Thus only the large rung also finds that loss in the fastest read.
+
+**The job.** The gate moves from the job `bench` to the job `query`. The job `bench` measured it two times in each run, and its time is near its limit. The input `slow_query` repeats the work of the arm `plan` too. Thus one dispatch shows that the four gates of the query language go red.
+
+**Alternatives.** A new input of the workflow for this gate. Rejected: the input `slow_query` has the same meaning.
+
+**The limits.** The gate keeps the flags of V8 that the reads had (`FLAGS`). The other gates of the job `query` have no such flags, so their ratios stay as they are.
+
+**The proof.** `incremental.test.ts` holds the ten reads. It fails for the old limits, for a gate that `query.ts` does not start, and for a plan that reads all the rows.
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.

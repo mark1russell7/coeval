@@ -19,6 +19,7 @@ export {
   type TriggerInputs,
   type WorkflowOfCall,
   type WorkflowRunner,
+  DEFAULT_LIMITS,
   triggerInputs,
   workflowRunner,
 } from "./engine.ts";

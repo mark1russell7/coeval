@@ -64,6 +64,19 @@ export { addJob, addStep, callableEntries, freeId, getIn, moveStep, outputChoice
 export type { EditResult, OutputChoice, OutputEdit, RefChoice, WorkflowValueChoice, WorkflowValueOptions } from "./edit.ts";
 export { type JobOutput, type OutputTypeOf, jobOutputs, outputTypesOfCatalog } from "./values.ts";
 export { OPERATIONS, applyOperation, applyOperations } from "./operations.ts";
+export {
+  type WorkflowChange,
+  type WorkflowChangePlace,
+  WORKFLOW_CHANGE_OPERATIONS,
+  applyWorkflowChanges,
+  diffWorkflow,
+  inverseOf,
+  isWorkflowChange,
+  sameValue,
+  workflowChangePlace,
+  workflowChangeText,
+  workflowChanges,
+} from "./changes.ts";
 export type { Operation, OperationContext, OperationId, OperationResult, OperationSpec, OperationTable, OperationsResult } from "./operations.ts";
 export { type ObjectSchema, type WorkflowProcedure, type WorkflowProcedureOptions, type WorkflowProcedureResult, procedureOfWorkflow } from "./procedure.ts";
 export { type WorkflowCallCycle, type WorkflowCallOptions, type WorkflowDependent, type WorkflowOfSet, workflowCallCycles, workflowDependents } from "./calls.ts";

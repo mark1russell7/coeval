@@ -28,6 +28,7 @@
     ".": "./src/index.ts",
     "./service": "./src/service.ts",
     "./graph": "./src/graph.ts",
+    "./views": "./src/views.ts",
     "./package.json": "./package.json"
   },
   "files": [
@@ -52,6 +53,10 @@
         "types": "./build/graph.d.ts",
         "default": "./build/graph.js"
       },
+      "./views": {
+        "types": "./build/views.d.ts",
+        "default": "./build/views.js"
+      },
       "./package.json": "./package.json"
     }
   },
@@ -62,6 +67,7 @@
     "@mark1russell7/coeval": "workspace:*",
     "@mark1russell7/optional": "^1.7.0",
     "@mark1russell7/otel-ts": "^0.19.0",
+    "@mark1russell7/quantity": "^0.5.4",
     "@mark1russell7/rigor-generators": "^0.2.10",
     "@mark1russell7/service": "^0.15.1",
     "@mark1russell7/workflow": "workspace:*",

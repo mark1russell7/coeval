@@ -340,11 +340,12 @@ The entry `@mark1russell7/coeval/versions` keeps the versions of a document and 
 - `decide` applies the kept changes to the head document. A decide that keeps no change makes no version.
 - A proposal can have an old base. The result then has the mark `rebased`, with the words of the changes against the head document (D270).
 - `rebaseOf` gives this mark before the decide. Show its words to the person who decides.
+- Give `rebaseOf` and `decide` the document of the base version as the last parameter. The mark then has `meets`: the positions of the changes that meet a later edit (D396).
 - `conflictOf` gives `CONFLICT` when a write read an old version.
 - An edit history gives undo and redo of an open document, and tells if it has changes after the last save.
 
 ```ts
-import { type ChangeAlgebra, decide, replayAt } from "@mark1russell7/coeval/versions";
+import { type ChangeAlgebra, decide, rebaseOf, replayAt } from "@mark1russell7/coeval/versions";
 import { err, ok } from "@mark1russell7/optional";
 
 type Doc = Readonly<Record<string, number>>;
@@ -366,6 +367,8 @@ decide(numbers, { version: 1, doc: { a: 1 } }, { base: 1, changes }, [1]);
 // => ok: the document { a: 1, b: 3 }, the decisions ["dropped", "kept"], and the changes of one new version
 decide(numbers, { version: 2, doc: { a: 5 } }, { base: 1, changes }, [1]);
 // => ok, with rebased: { base: 1, head: 2, words: ["set a to 2", "set b to 3"] }
+rebaseOf(numbers, { version: 2, doc: { a: 5 } }, { base: 1, changes }, { a: 1 });
+// => { base: 1, head: 2, words: ["set a to 2", "set b to 3"], meets: [0] }
 ```
 
 | Name | What it is |
@@ -383,6 +386,7 @@ decide(numbers, { version: 2, doc: { a: 5 } }, { base: 1, changes }, [1]);
 | `decide`, `Decision`, `DecideProposal`, `DecideProblem`, `decideProblemText` | The kept changes on the head document, or the problem |
 | `DocAt` | A document and its version number |
 | `rebaseOf`, `Rebase` | The mark of a proposal on an old base: the base, the head and the words of each change against the head document |
+| `changesThatMeet` | The positions of the changes that meet a later edit of the same part of the document |
 | `conflictOf`, `VersionConflict` | The conflict rule of a write |
 | `versionProblems`, `proposalProblems`, `readVersion`, `readProposal`, `FieldProblem` | The checks of the two documents, with a JSON Pointer to each bad field |
 | `EditHistory`, `historyOf`, `recordEdit`, `EditOptions`, `EDIT_HISTORY_LIMIT` | The edit history of an open document. Edits of one group in a time window are one step of undo |

@@ -1,7 +1,7 @@
 import { firstArm, type PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
-import { type LimitRung, limitReads } from "./limit-gate.ts";
-import { LIVE_RUNGS, QUERY_RUNGS, SQLITE_RUNGS, liveOf, queryOf, repeated, sortedRows, sqliteOf } from "./query.ts";
+import { type LimitRung, limitReads, repeated } from "./limit-gate.ts";
+import { LIVE_RUNGS, QUERY_RUNGS, SQLITE_RUNGS, liveOf, queryOf, sortedRows, sqliteOf } from "./query.ts";
 import { workflowText } from "./workflow-text.ts";
 
 /** The paired times of each rung: 8 rounds of one ratio, with a noise of 1 percent. */
@@ -16,6 +16,7 @@ const outcomes = (rungs: readonly LimitRung[], slower: number): string[] =>
 const CI_RATIOS: Readonly<Record<string, readonly number[]>> = {
   query: [388.2, 196.2, 188.4, 32.8, 43.1, 81.2, 30.1, 91.6, 123.4],
   live: [0.1534, 0.01427, 0.001987],
+  sqlite: [6.89, 1.308, 1.117, 3.76, 1.27, 1.085, 4.15, 1.173, 0.982],
 };
 
 describe("the speed gates of the query language (K307, K362, D394)", () => {
@@ -55,7 +56,7 @@ describe("the speed gates of the query language (K307, K362, D394)", () => {
     expect(new Set(outcomes(rungs, 4))).toEqual(new Set(["beyond"]));
   });
 
-  it.each([["query", QUERY_RUNGS], ["live", LIVE_RUNGS]])("the gate %s passes the ratios of CI, and four times such a ratio is beyond each limit", (name, rungs) => {
+  it.each([["query", QUERY_RUNGS], ["live", LIVE_RUNGS], ["sqlite", SQLITE_RUNGS]])("the gate %s passes the ratios of CI, and four times such a ratio is beyond each limit", (name, rungs) => {
     const ratios = new Map(rungs.map((rung, at) => [rung.name, CI_RATIOS[name]?.[at] ?? Number.NaN]));
     const read = (slower: number): string[] =>
       limitReads(records(rungs, (rung) => (ratios.get(rung.name) ?? Number.NaN) * slower), records(rungs, () => 1), rungs).map((one) => `${one.outcome}: ${one.case}`);

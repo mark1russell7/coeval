@@ -845,7 +845,8 @@ const ASK_AGAIN = { base: 1000, factor: 2 } as const;
 /** The mark of a question to the reconcile port with no answer in its time. */
 const LATE: unique symbol = Symbol("late");
 
-const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, reconcileGrace: 5000, releaseWait: 60_000, repeatPasses: 100, recordBytes: 100_000_000 };
+/** The limits of a runner that states none. A reader of the records takes the lease time from here. */
+export const DEFAULT_LIMITS: Required<RunnerLimits> = { matrix: 256, tries: 10, outcomeBytes: 1_000_000, jobs: 8, lease: 60_000, callDepth: 8, starts: 120, startWindow: 600_000, share: 0.5, loops: 8, origin: 64, reconcile: 30_000, reconcileGrace: 5000, releaseWait: 60_000, repeatPasses: 100, recordBytes: 100_000_000 };
 
 /** The most bytes of the value `carry` of one pass of a repeated step, as JSON text (D254). */
 const CARRY_BYTES = 10_000;

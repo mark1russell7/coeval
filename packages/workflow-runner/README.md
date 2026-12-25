@@ -279,3 +279,22 @@ const live = runGraphOf(fold);
 - A step of a job with a matrix has one run for each row. It runs until each row ends, and it shows the worst status of its rows.
 - Each run of a step holds its calls: the procedure, the try, the inputs after the redaction, and the outcome. It also holds the output of the step.
 - The entry `/graph` has no import of the engine, so a browser page can use it.
+
+## The calls and the files of a run
+
+The entry `/views` has pure functions for a page of one run. It has no import of the engine, so a browser page can use it. A host that keeps a document for each run gives the documents as `RunHead` values.
+
+```ts
+import { callStackOf, callsOfRun, runBlobsOf, runParentOf } from "@mark1russell7/workflow-runner/views";
+
+const parent = runParentOf(start, readRun); // the run and the step that called this run
+const calls = callsOfRun(entries, heads); // each call to a workflow, with the run that it started
+const stack = callStackOf(entries, heads); // the callers of this run, the first one first
+const blobs = runBlobsOf(entries); // the large results that the record keeps outside its entries
+```
+
+- The idempotency key of the call joins a call and its run. A second try gives one call.
+- The option `called` tells which procedures start a workflow. With no option, only a call with an entry `child` counts.
+- A run with no document stays in the stack with `known: false`. Such a call has no `run`.
+- `callsOutsideGraph` leaves out the calls that the run graph shows with a run.
+- `DEFAULT_LIMITS.lease` of the root entry is the default lease time, for a page that shows a wait.

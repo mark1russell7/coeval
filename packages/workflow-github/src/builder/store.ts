@@ -1,6 +1,7 @@
+import type { ProposalDecision } from "@mark1russell7/coeval/versions";
 import { getIn } from "@mark1russell7/workflow";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
-import type { Operation } from "@mark1russell7/workflow";
+import type { Operation, WorkflowChange } from "@mark1russell7/workflow";
 import type { NextFiresPort } from "./NextStarts.tsx";
 import type { StarterBlank } from "../starters.ts";
 
@@ -84,6 +85,8 @@ export const BUILDER_SPANS = {
   replace: "workflow.builder.replace",
   /** One span for each save and each remove of a starter of the workspace. */
   starter: "workflow.builder.starter",
+  /** One span for each decision of a person about a proposal. */
+  proposal: "workflow.builder.proposal",
 } as const;
 
 /** A request of the builder to run the open workflow. The host runs it, with the grants of the workspace. */
@@ -110,18 +113,46 @@ export interface BuilderRunResult {
 export type BuilderView = "simple" | "full";
 
 /**
- * The change of one edit of the builder: an operation of the table of operations (`op` and its input), `undo`, `redo`
- * or `load` of another workflow. The change is data, so a host can keep it, send it or replay it.
+ * The change of one edit of the builder: an operation of the table of operations (`op` and its input), `undo`, `redo`,
+ * `load` of another workflow, or `keep`. The change is data, so a host can keep it, send it or replay it. A `keep` has
+ * the changes of a proposal that the person kept, and `applyWorkflowChanges` of `@mark1russell7/workflow` applies them.
  */
-export type BuilderChange = Operation | { readonly op: "undo" } | { readonly op: "redo" } | { readonly op: "load" };
+export type BuilderChange = Operation | { readonly op: "undo" } | { readonly op: "redo" } | { readonly op: "load" } | { readonly op: "keep"; readonly proposal: string; readonly changes: readonly WorkflowChange[] };
 
 /** The change of an edit that loads another workflow. It is not an operation of the table, so the builder code reads it from here. */
 export const LOAD_CHANGE: BuilderChange = { op: "load" };
+
+/** This function gives the change of an edit that keeps changes of a proposal. It is not an operation of the table. */
+export const keepChange = (proposal: string, changes: readonly WorkflowChange[]): BuilderChange => ({ op: "keep", proposal, changes });
 
 /** One edit of the builder: the change and the document after it. */
 export interface BuilderEdit {
   readonly change: BuilderChange;
   /** The workflow document after the change. */
+  readonly doc: unknown;
+}
+
+/**
+ * A proposal for the open workflow, for example from an agent. The function `diffWorkflow` of `@mark1russell7/workflow`
+ * gives the changes between two documents.
+ */
+export interface BuilderProposal {
+  /** The id of the proposal. The builder shows a proposal again only with a new id. */
+  readonly id: string;
+  /** The name of the sender, for the title of the card. */
+  readonly by?: string;
+  /** The words of the sender for the person. */
+  readonly note?: string;
+  readonly changes: readonly WorkflowChange[];
+}
+
+/** The decision of a person about a proposal. The open workflow has the kept changes, and a save writes it. */
+export interface BuilderDecision {
+  /** The id of the proposal. */
+  readonly id: string;
+  /** One decision for each change, in the order of the proposal. */
+  readonly decisions: readonly ProposalDecision[];
+  /** The workflow document after the kept changes. */
   readonly doc: unknown;
 }
 
@@ -164,6 +195,13 @@ export interface WorkflowBuilderProps {
   readonly workflowId?: string;
   /** This function gets each edit: the change and the new document. It gets no call for the first document. */
   readonly onEdit?: (edit: BuilderEdit) => void;
+  /**
+   * A proposal for the open workflow. The builder shows each change with a check box, and the person keeps or drops it.
+   * The kept changes are one step of undo. A proposal goes away when the person opens another workflow.
+   */
+  readonly proposal?: BuilderProposal;
+  /** This function gets the decision of the person about the proposal. `onEdit` gets the kept changes before it, as one edit. */
+  readonly onDecide?: (decision: BuilderDecision) => void;
   /**
    * The run port of the host. Without it, the button Run is off, and the simple view tells why. The host runs the
    * document with the grants of the workspace, and gives each entry of the record to `onEntry`.

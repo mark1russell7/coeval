@@ -21,6 +21,7 @@ import {
   type Operation,
   type OperationResult,
   procedureKeysOf,
+  workflowChanges,
   proceduresOfCatalog,
   withCatalogs,
   startsHash,
@@ -81,12 +82,14 @@ import { NextStarts, homeNextFires, type NextFiresPort } from "./NextStarts.tsx"
 import { WORKFLOW_SAMPLES } from "./samples.ts";
 import { blankPlaces, STARTERS, startersByTask } from "../starters.ts";
 import { type OpenStarter, starterDoc, starterMode } from "./starters.ts";
+import { ProposalCard, decideOn } from "./ProposalCard.tsx";
 import { StarterFormCard, WorkspaceStarterGroup, useWorkspaceStarters } from "./WorkspaceStarters.tsx";
 import { type StarterForm, starterOf } from "./workspace-starters.ts";
 import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type SimpleBlock, blockOutputs, hiddenParts, jobIds, newBlockStep, outputText, simpleBlocks } from "./simple.ts";
 import {
   BUILDER_SPANS,
   LOAD_CHANGE,
+  keepChange,
   type BuilderEdit,
   type BuilderRunRequest,
   type BuilderRunResult,
@@ -2450,7 +2453,7 @@ function startDoc(id: string, catalog: Catalog = SAMPLE_CATALOG): { readonly doc
  * as blocks. A general workflow calls the procedures of a catalog. A GitHub workflow uses actions and scripts. The
  * check, the diagram of the jobs, the document and the YAML follow each change.
  */
-export default function WorkflowBuilder({ store, starters, workspace, starts: hostStarts, manifest, manifestUrl, hosts, nextFires = homeNextFires, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, workflowId, onEdit }: WorkflowBuilderProps = {}): JSX.Element {
+export default function WorkflowBuilder({ store, starters, workspace, starts: hostStarts, manifest, manifestUrl, hosts, nextFires = homeNextFires, view: firstView = "full", run, tracer, workspaces, onWorkspace, doc: firstDoc, workflowId, onEdit, proposal, onDecide }: WorkflowBuilderProps = {}): JSX.Element {
   const [start, setStart] = useState("new");
   // The view: the simple column of blocks or the full form. The two views edit one document, thus a switch loses no field.
   const [view, setView] = useState<BuilderView>(firstView);
@@ -2605,6 +2608,34 @@ export default function WorkflowBuilder({ store, starters, workspace, starts: ho
       return again.ok ? recordEdit(current, again.doc, { group, at }) : current;
     });
     return result;
+  };
+  // A proposal is for the workflow that is open when it arrives. A load of another workflow closes it, and so does a decision.
+  const algebra = useMemo(() => workflowChanges(workspace), [workspace]);
+  const [proposed, setProposed] = useState({ id: proposal?.id, version, open: true });
+  if (proposed.id !== proposal?.id) setProposed({ id: proposal?.id, version, open: true });
+  /** This function applies the kept changes of the proposal as one edit, and gives the decision to the host. The span has counts only. */
+  const decideProposal = (keep: readonly number[]): void => {
+    if (proposal === undefined) return;
+    const span = startSpan(tracer, BUILDER_SPANS.proposal, { "workflow.builder.proposal.changes": proposal.changes.length, "workflow.builder.proposal.kept": keep.length });
+    const read = decideOn(algebra, doc, proposal.changes, keep);
+    endSpan(span, read.ok ? undefined : "The kept changes do not fit the open workflow.");
+    if (!read.ok) {
+      say(read.why);
+      return;
+    }
+    const { decision } = read;
+    if (decision.changes.length > 0) {
+      told({ change: keepChange(proposal.id, decision.kept), doc: decision.doc });
+      setHistory((current) => recordEdit(current, decision.doc));
+    }
+    setProposed((last) => ({ ...last, open: false }));
+    setSelected(undefined);
+    try {
+      onDecide?.({ id: proposal.id, decisions: decision.decisions, doc: decision.doc });
+    } catch {
+      // A host that throws does not stop a decision.
+    }
+    say(keep.length === 0 ? "The proposal is dropped. The workflow did not change." : `${String(keep.length)} of ${String(proposal.changes.length)} changes are in the workflow. Undo removes them.`, "done");
   };
   /** This function gives back the document before the last edit (undo), or after the last undo (redo). Each one gets a span. */
   const travel = (kind: "undo" | "redo"): void => {
@@ -3004,6 +3035,7 @@ export default function WorkflowBuilder({ store, starters, workspace, starts: ho
             ))}
           </ul>
         ) : null}
+        {proposal !== undefined && proposed.open && proposed.version === version ? <ProposalCard key={proposal.id} proposal={proposal} doc={doc} algebra={algebra} onDecide={decideProposal} /> : null}
         <p className="wfb-message" role="status" data-tone={message.tone}>
           {message.text}
         </p>
