@@ -36,7 +36,7 @@
     "@mark1russell7/collections": "^0.12.6",
     "@mark1russell7/optional": "^1.7.0",
     "@mark1russell7/rigor-generators": "^0.2.10",
-    "@mark1russell7/text": "^0.0.45"
+    "@mark1russell7/text": "^0.0.51"
   },
   "license": "MIT",
   "repository": {
