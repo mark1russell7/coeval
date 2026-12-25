@@ -1,7 +1,7 @@
 import type { ProposalDecision } from "@mark1russell7/coeval/versions";
 import { getIn } from "@mark1russell7/workflow";
 import type { RunEntry } from "@mark1russell7/workflow-runner";
-import type { Operation } from "@mark1russell7/workflow";
+import type { Operation, WorkflowChange } from "@mark1russell7/workflow";
 import type { NextFiresPort } from "./NextStarts.tsx";
 import type { StarterBlank } from "../starters.ts";
 
@@ -113,13 +113,17 @@ export interface BuilderRunResult {
 export type BuilderView = "simple" | "full";
 
 /**
- * The change of one edit of the builder: an operation of the table of operations (`op` and its input), `undo`, `redo`
- * or `load` of another workflow. The change is data, so a host can keep it, send it or replay it.
+ * The change of one edit of the builder: an operation of the table of operations (`op` and its input), `undo`, `redo`,
+ * `load` of another workflow, or `keep`. The change is data, so a host can keep it, send it or replay it. A `keep` has
+ * the changes of a proposal that the person kept, and `applyWorkflowChanges` of `@mark1russell7/workflow` applies them.
  */
-export type BuilderChange = Operation | { readonly op: "undo" } | { readonly op: "redo" } | { readonly op: "load" };
+export type BuilderChange = Operation | { readonly op: "undo" } | { readonly op: "redo" } | { readonly op: "load" } | { readonly op: "keep"; readonly proposal: string; readonly changes: readonly WorkflowChange[] };
 
 /** The change of an edit that loads another workflow. It is not an operation of the table, so the builder code reads it from here. */
 export const LOAD_CHANGE: BuilderChange = { op: "load" };
+
+/** This function gives the change of an edit that keeps changes of a proposal. It is not an operation of the table. */
+export const keepChange = (proposal: string, changes: readonly WorkflowChange[]): BuilderChange => ({ op: "keep", proposal, changes });
 
 /** One edit of the builder: the change and the document after it. */
 export interface BuilderEdit {
@@ -129,8 +133,8 @@ export interface BuilderEdit {
 }
 
 /**
- * A proposal for the open workflow, for example from an agent. Each change is an operation of the builder. The function
- * `workflowChanges` of `@mark1russell7/workflow` gives the changes between two documents.
+ * A proposal for the open workflow, for example from an agent. The function `diffWorkflow` of `@mark1russell7/workflow`
+ * gives the changes between two documents.
  */
 export interface BuilderProposal {
   /** The id of the proposal. The builder shows a proposal again only with a new id. */
@@ -139,7 +143,7 @@ export interface BuilderProposal {
   readonly by?: string;
   /** The words of the sender for the person. */
   readonly note?: string;
-  readonly changes: readonly Operation[];
+  readonly changes: readonly WorkflowChange[];
 }
 
 /** The decision of a person about a proposal. The open workflow has the kept changes, and a save writes it. */
@@ -196,7 +200,7 @@ export interface WorkflowBuilderProps {
    * The kept changes are one step of undo. A proposal goes away when the person opens another workflow.
    */
   readonly proposal?: BuilderProposal;
-  /** This function gets the decision of the person about the proposal. `onEdit` gets each kept change before it. */
+  /** This function gets the decision of the person about the proposal. `onEdit` gets the kept changes before it, as one edit. */
   readonly onDecide?: (decision: BuilderDecision) => void;
   /**
    * The run port of the host. Without it, the button Run is off, and the simple view tells why. The host runs the

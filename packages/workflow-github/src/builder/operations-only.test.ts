@@ -23,7 +23,7 @@ describe("the builder changes a document only through the operations", () => {
       `if (workspace !== undefined && mode === "general") setHistory(mapHistory(history, (one) => inWorkspace(one, workspace)));`,
       "setHistory(historyOf(next));",
       "setHistory((current) => {",
-      // The decide applies the kept changes, and each one is an operation of the table.
+      // The decide applies the kept changes of a proposal, and each one is a typed change of the workflow home.
       "setHistory((current) => recordEdit(current, decision.doc));",
       `setHistory((current) => (kind === "undo" ? undo(current) : redo(current)));`,
       "setHistory((current) => markSaved(current, body));",

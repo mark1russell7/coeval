@@ -89,6 +89,7 @@ import { BLOCK_WORDS, type BlockKind, type BlockOutput, NEW_BLOCK_KINDS, type Si
 import {
   BUILDER_SPANS,
   LOAD_CHANGE,
+  keepChange,
   type BuilderEdit,
   type BuilderRunRequest,
   type BuilderRunResult,
@@ -2609,7 +2610,7 @@ export default function WorkflowBuilder({ store, starters, workspace, starts: ho
     return result;
   };
   // A proposal is for the workflow that is open when it arrives. A load of another workflow closes it, and so does a decision.
-  const algebra = useMemo(() => workflowChanges({ table: GITHUB_OPERATIONS, context: { catalog } }), [catalog]);
+  const algebra = useMemo(() => workflowChanges(workspace), [workspace]);
   const [proposed, setProposed] = useState({ id: proposal?.id, version, open: true });
   if (proposed.id !== proposal?.id) setProposed({ id: proposal?.id, version, open: true });
   /** This function applies the kept changes of the proposal as one edit, and gives the decision to the host. The span has counts only. */
@@ -2623,13 +2624,10 @@ export default function WorkflowBuilder({ store, starters, workspace, starts: ho
       return;
     }
     const { decision } = read;
-    let next = doc;
-    for (const change of decision.kept) {
-      const step = applyOperation(next, change, { catalog }, GITHUB_OPERATIONS);
-      if (step.ok) next = step.doc;
-      told({ change, doc: next });
+    if (decision.changes.length > 0) {
+      told({ change: keepChange(proposal.id, decision.kept), doc: decision.doc });
+      setHistory((current) => recordEdit(current, decision.doc));
     }
-    setHistory((current) => recordEdit(current, decision.doc));
     setProposed((last) => ({ ...last, open: false }));
     setSelected(undefined);
     try {

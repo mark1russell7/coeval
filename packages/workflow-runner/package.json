@@ -62,6 +62,7 @@
     "@mark1russell7/coeval": "workspace:*",
     "@mark1russell7/optional": "^1.7.0",
     "@mark1russell7/otel-ts": "^0.19.0",
+    "@mark1russell7/quantity": "^0.5.4",
     "@mark1russell7/rigor-generators": "^0.2.10",
     "@mark1russell7/service": "^0.15.1",
     "@mark1russell7/workflow": "workspace:*",

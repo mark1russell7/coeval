@@ -2,7 +2,7 @@ import { type Board, type BoardChange, type BoardProblem, type BoardShape, board
 import { err, ok, type Result } from "@mark1russell7/optional";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { type ChangeAlgebra, changeWords, decide, decideProblemText, rebaseOf } from "./versions.ts";
+import { type ChangeAlgebra, changeWords, changesThatMeet, decide, decideProblemText, rebaseOf } from "./versions.ts";
 import { docArb, records } from "./versions.test-support.ts";
 import { floorOf, scaled, seedAt } from "./corpus.test-support.ts";
 
@@ -119,6 +119,14 @@ describe("a proposal on an old base", () => {
     expect(decision.tag === "ok" && decision.value).toMatchObject({ doc: { a: 7 }, changes: [], rebased: { base: 2, head: 3, words: ["change a to 1", "add b = 2"] } });
   });
 
+  it("gives words for a value that is not a change, and a decide with it on an old base gives a problem", () => {
+    const strict: typeof lists = { ...lists, isChange: (value) => typeof (value as { index?: unknown } | null)?.index === "number", apply: (doc, all) => (all.some((one) => one === null) ? err(["is not a change"]) : lists.apply(doc, all)) };
+    const changes = [null as unknown as ItemChange, { op: "insert" as const, index: 0, item: "z" }];
+    expect(changeWords(strict, ["a"], changes)).toEqual(["a value that is not a change", "insert z"]);
+    expect(decide(strict, { version: 2, doc: ["a"] }, { base: 1, changes }, [0, 1], ["b"])).toEqual(err({ kind: "misfit", problems: ["is not a change"] }));
+    expect(changesThatMeet(strict, ["b"], ["a"], changes)).toContain(0);
+  });
+
   it("refuses a proposal whose base is not a version up to the head", () => {
     const changes = records.diff({}, { a: 1 });
     for (const base of [3, 0, 1.5, Number.NaN]) {
@@ -126,5 +134,67 @@ describe("a proposal on an old base", () => {
       expect(decision).toEqual(err({ kind: "base", base, head: 2 }));
       if (decision.tag === "err") expect(decideProblemText(records, decision.error)).toBe(`the base ${base} is not a version from 1 to the head version 2`);
     }
+  });
+});
+
+/** The keys of a record that an algebra by key changes. This rule by hand is the ground truth of `changesThatMeet`. */
+const keyOf = (change: unknown): string => String((change as { readonly key?: unknown }).key);
+
+describe("the changes that meet a later edit", () => {
+  it("[VER.MEET] names a change by key only when a later edit has the same key, and gives another value or removes the key before it", () => {
+    let met = 0;
+    let free = 0;
+    fc.assert(
+      fc.property(docArb, docArb, docArb, (base, target, head) => {
+        const changes = records.diff(base, target);
+        const later = new Map(records.diff(base, head).map((change) => [keyOf(change), change]));
+        const expected = changes.flatMap((change, at) => (later.has(keyOf(change)) && (change.op === "remove" || target[keyOf(change)] !== head[keyOf(change)]) ? [at] : []));
+        expect(changesThatMeet(records, base, head, changes)).toEqual(expected);
+        met += expected.length;
+        free += changes.length - expected.length;
+      }),
+      { seed: seedAt(20261225), numRuns: scaled(400) },
+    );
+    expect(met).toBeGreaterThan(floorOf(50));
+    expect(free).toBeGreaterThan(floorOf(50));
+  });
+
+  it("[VER.MEET] a change with no mark keeps its effect and each later edit, for changes by position and for a board", () => {
+    const law = <D, C, P>(algebra: ChangeAlgebra<D, C, P>, docs: fc.Arbitrary<D>): void =>
+      fc.assert(
+        fc.property(docs, docs, docs, (base, target, head) => {
+          const changes = algebra.diff(base, target);
+          const meets = changesThatMeet(algebra, base, head, changes);
+          const clear = changes.filter((_change, at) => !meets.includes(at));
+          const [mine, onHead] = [algebra.apply(base, clear), algebra.apply(head, clear)];
+          const after = mine.tag === "ok" ? algebra.apply(mine.value, algebra.diff(base, head)) : mine;
+          if (after.tag === "err" || onHead.tag === "err") throw new Error("A change with no mark does not fit.");
+          expect(algebra.diff(after.value, onHead.value)).toEqual([]);
+        }),
+        { seed: seedAt(20261226), numRuns: scaled(400) },
+      );
+    law(lists, listArb);
+    law<Board, BoardChange, BoardProblem>(boardChanges, boardArb);
+  });
+
+  it("marks the change that puts an old value back, and not its neighbour", () => {
+    const base: Board = { ...emptyBoard("Plan"), shapes: [box("s1", 0, "one"), box("s2", 0, "one")] };
+    const head: Board = { ...base, shapes: [box("s1", 300, "one"), box("s2", 0, "one")] };
+    const changes = boardChanges.diff(base, { ...base, shapes: [box("s1", 0, "two"), box("s2", 0, "two")] });
+    expect(changes).toHaveLength(2);
+    const mark = rebaseOf(boardChanges, { version: 2, doc: head }, { base: 1, changes }, base);
+    expect(mark?.meets?.map((at) => changeWords(boardChanges, head, changes)[at])).toEqual(["moved a box"]);
+    const decision = decide(boardChanges, { version: 2, doc: head }, { base: 1, changes }, [1], base);
+    expect(decision.tag === "ok" && decision.value.rebased).toEqual(mark);
+    // With no document of the base version, the mark has no list. A host must not read that as "no change meets an edit".
+    expect(rebaseOf(boardChanges, { version: 2, doc: head }, { base: 1, changes })).not.toHaveProperty("meets");
+  });
+
+  it("marks a change that needs a marked change, and no change when both sides make the same edit", () => {
+    expect(changesThatMeet(lists, ["a"], ["a", "b"], lists.diff(["a"], ["a", "c"]))).toEqual([0]);
+    expect(changesThatMeet(records, { a: 1 }, { a: 2 }, records.diff({ a: 1 }, { a: 2 }))).toEqual([]);
+    const grow: readonly ItemChange[] = [{ op: "insert", index: 1, item: "b" }, { op: "insert", index: 2, item: "c" }];
+    expect(changesThatMeet(lists, ["a"], [], grow)).toEqual([0, 1]);
+    expect(changesThatMeet(lists, ["a"], ["a"], grow)).toEqual([]);
   });
 });

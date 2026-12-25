@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { type Operation, setIn, workflowChanges } from "@mark1russell7/workflow";
+import { type WorkflowChange, applyWorkflowChanges, diffWorkflow, setIn } from "@mark1russell7/workflow";
 import { type BuilderDecision, type BuilderEdit, type BuilderSpan, type MountedBuilder, type SavedWorkflow, type WorkflowBuilderProps, type WorkflowStore, mountBuilder } from "./index.tsx";
 
 // The proposal of an agent in the builder: the card, the kept and the dropped changes, the save, the undo and the span.
@@ -15,7 +15,8 @@ const DOC = {
 };
 /** The document of the agent: another name, another title of the second step and a new last step. */
 const AGENT = setIn(setIn(setIn(DOC, ["value", "name"], "Tell each person"), [...STEPS, 1, "value", "do", "value", "title"], "Second"), [...STEPS, 2], step("third", "Three"));
-const CHANGES = workflowChanges().diff(DOC, AGENT);
+const CHANGES = diffWorkflow(DOC, AGENT);
+const isName = (change: WorkflowChange): boolean => change.op === "set" && change.value === "Tell each person";
 const PROPOSAL = { id: "p1", by: "The agent", note: "A clear name and a third notice.", changes: CHANGES };
 
 interface Seen { readonly name: string; readonly attributes: unknown; status?: unknown }
@@ -72,9 +73,9 @@ describe("the proposal of an agent in the builder", () => {
     expect(host.textContent).toContain("The agent proposes 3 changes");
     expect(host.textContent).toContain(PROPOSAL.note);
     const words = boxes(host).map((box) => labelOf(host, box));
-    expect(words).toContain("Change “name” of the workflow from \"Tell the team\" to \"Tell each person\"");
-    expect(words).toContain("Change the input “title” of the step “second” of the job “main” from \"Two\" to \"Second\"");
-    expect(words.filter((text) => text.startsWith("Add the step “third” to the job “main”"))).toHaveLength(1);
+    expect(words).toContain("The field name changes from “Tell the team” to “Tell each person”");
+    expect(words).toContain("The step second of the job main changes: the input title from “Two” to “Second”");
+    expect(words).toContain("The step third is new in the job main");
     await click(host, "Save");
     expect(saved).toHaveLength(1);
     expect(valueOf(saved[0]?.doc)).toMatchObject(DOC.value);
@@ -83,17 +84,18 @@ describe("the proposal of an agent in the builder", () => {
 
   it("saves the kept changes, and no dropped change is in the saved workflow", async () => {
     const { host, decisions, edits, saved } = await mount();
-    await drop(host, "“name” of the workflow");
+    await drop(host, "The field name");
     await click(host, "Keep 2 changes, drop 1");
     expect(boxes(host)).toEqual([]);
     await click(host, "Save");
     const kept = setIn(AGENT, ["value", "name"], "Tell the team");
     expect(valueOf(saved.at(-1)?.doc)).toMatchObject(valueOf(kept) as object);
     expect(JSON.stringify(saved)).not.toContain("Tell each person");
-    expect(decisions).toEqual([{ id: "p1", decisions: CHANGES.map((change) => (change["value"] === "Tell each person" ? "dropped" : "kept")), doc: kept }]);
-    // The host gets each kept change as an edit of the builder, thus a replay gives the same document.
-    expect(edits.map((edit) => edit.change)).toEqual(CHANGES.filter((change) => change["value"] !== "Tell each person"));
-    expect(edits.at(-1)?.doc).toEqual(kept);
+    expect(decisions).toEqual([{ id: "p1", decisions: CHANGES.map((change) => (isName(change) ? "dropped" : "kept")), doc: kept }]);
+    // The host gets the kept changes as one edit of the builder, thus a replay gives the same document.
+    const changes = CHANGES.filter((change) => !isName(change));
+    expect(edits).toEqual([{ change: { op: "keep", proposal: "p1", changes }, doc: kept }]);
+    expect(applyWorkflowChanges(DOC, changes)).toMatchObject({ tag: "ok", value: kept });
   });
 
   it("removes the kept changes with one undo, and the span has counts only", async () => {
@@ -120,14 +122,26 @@ describe("the proposal of an agent in the builder", () => {
   });
 
   it("refuses kept changes that do not fit, and a change that is no operation", async () => {
-    const { host, mounted, props } = await mount({ proposal: { id: "p1", changes: [{ op: "removeJob", job: "none" }, ...CHANGES] } });
-    expect(host.textContent).toContain("The workflow has no job none.");
+    const { host, mounted, props } = await mount({ proposal: { id: "p1", changes: [{ op: "removeStep", job: "main", id: "none", before: {} }, ...CHANGES] } });
+    expect(host.textContent).toContain("The job main has no step none.");
     expect(button(host, "Keep 4 changes")?.disabled).toBe(true);
-    await drop(host, "Remove the job “none”");
+    await drop(host, "The step none");
     expect(button(host, "Keep 3 changes, drop 1")?.disabled).toBe(false);
-    await act(async () => mounted.update({ ...props, proposal: { id: "p3", changes: [null as unknown as Operation, { op: "constructor" }] } }));
-    expect(host.textContent).toContain("a change that is not an operation of the builder");
+    await act(async () => mounted.update({ ...props, proposal: { id: "p3", changes: [null as unknown as WorkflowChange, { op: "constructor" } as unknown as WorkflowChange] } }));
+    expect(host.textContent).toContain("a value that is not a change of a workflow");
     expect(button(host, "Keep 0 changes")?.disabled).toBe(true);
+  });
+
+  it("does not write over a later edit of the person", async () => {
+    // The person changed the title of the second step after the agent read the workflow.
+    const later = setIn(DOC, [...STEPS, 1, "value", "do", "value", "title"], "Mine");
+    const { host, edits } = await mount({ doc: later });
+    expect(host.textContent).toContain("The step second of the job main is not as it was at the time of the proposal.");
+    expect(button(host, "Keep 3 changes")?.disabled).toBe(true);
+    await drop(host, "The step second");
+    await click(host, "Keep 2 changes, drop 1");
+    expect(JSON.stringify(edits.at(-1)?.doc)).toContain('"title":"Mine"');
+    expect(JSON.stringify(edits.at(-1)?.doc)).not.toContain('"Second"');
   });
 
   it("closes the proposal when the person opens another workflow", async () => {

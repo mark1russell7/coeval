@@ -1,14 +1,14 @@
 /** The proposal of an agent in the builder: the changes against the open workflow. A person keeps or drops each one (D395). */
 import { useId, useMemo, useState, type JSX } from "react";
 import { type ChangeAlgebra, type Decision, changeWords, decide, decideProblemText } from "@mark1russell7/coeval/versions";
-import type { Operation } from "@mark1russell7/workflow";
+import type { WorkflowChange } from "@mark1russell7/workflow";
 import type { BuilderProposal } from "./store.ts";
 
 /** The result of the decide for the open workflow: the decision, or the reason that the kept changes do not fit. */
-export type ProposalRead = { readonly ok: true; readonly decision: Decision<unknown, Operation> } | { readonly ok: false; readonly why: string };
+export type ProposalRead = { readonly ok: true; readonly decision: Decision<unknown, WorkflowChange> } | { readonly ok: false; readonly why: string };
 
 /** This function applies the kept changes to the open workflow. The changes at the other positions are dropped. */
-export function decideOn(algebra: ChangeAlgebra<unknown, Operation, string>, doc: unknown, changes: readonly Operation[], keep: Iterable<number>): ProposalRead {
+export function decideOn(algebra: ChangeAlgebra<unknown, WorkflowChange, string>, doc: unknown, changes: readonly WorkflowChange[], keep: Iterable<number>): ProposalRead {
   // The open workflow is the head and the base: the card shows the words of each change against it.
   const result = decide(algebra, { version: 1, doc }, { base: 1, changes }, keep);
   return result.tag === "ok" ? { ok: true, decision: result.value } : { ok: false, why: decideProblemText(algebra, result.error) };
@@ -20,7 +20,7 @@ const countText = (count: number, one: string): string => `${String(count)} ${on
 export function ProposalCard({ proposal, doc, algebra, onDecide }: {
   readonly proposal: BuilderProposal;
   readonly doc: unknown;
-  readonly algebra: ChangeAlgebra<unknown, Operation, string>;
+  readonly algebra: ChangeAlgebra<unknown, WorkflowChange, string>;
   readonly onDecide: (keep: readonly number[]) => void;
 }): JSX.Element {
   const heading = useId();
@@ -53,7 +53,7 @@ export function ProposalCard({ proposal, doc, algebra, onDecide }: {
           ))}
         </ul>
       ) : (
-        <p className="wfb-note" role="status">The proposal has a change that is not an operation of the builder. You can only drop it.</p>
+        <p className="wfb-note" role="status">The proposal has a value that is not a change of a workflow. You can only drop it.</p>
       )}
       {read.ok ? null : <p className="wfb-note" role="status">{`Not possible: ${read.why}.`}</p>}
       <span className="wfb-undo">

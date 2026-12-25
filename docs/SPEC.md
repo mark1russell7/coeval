@@ -956,6 +956,7 @@ The entry `/versions` keeps the versions of a document and the proposals against
 | VER.KEEP-NONE | A decide that keeps no change gives the head document and an empty list of changes. It makes no version. |
 | VER.FIRST | The first changes of a document, applied to the empty document, give that document again. |
 | VER.STALE | A decide of a proposal whose base is older than the head has the mark `rebased`, or gives a problem. A result with no mark is the same document as the apply of the kept changes to the base (D270). |
+| VER.MEET | A change that `changesThatMeet` does not name is free of the later edits. The kept free changes on the head give the same document as the later edits on the base with these changes. A change by key that gives another value than a later edit of the same key is in the list (D396). |
 | VER.CHECKPOINT | A replay that starts at a checkpoint gives the same document as the full replay. It applies only the versions after the checkpoint (D271). |
 | VER.CHECKPOINT-DRIFT | The drift of a checkpoint is an empty list when its document is the replay at its version. Else it is the diff from the replay to its document. A bad document gives the problem `checkpoint`. |
 

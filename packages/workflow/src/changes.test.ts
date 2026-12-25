@@ -1,127 +1,164 @@
+// The laws of the change algebra of a workflow document: the diff, the inverse and the drop of a change.
 import { decide, rebaseOf } from "@mark1russell7/coeval/versions";
+import { canonicalJson, seedsFrom } from "@mark1russell7/rigor-generators";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { OPERATIONS, type Operation, SAMPLE_WORKFLOW, getIn, setIn, workflowChanges } from "./index.ts";
+import { type WorkflowChange, applyWorkflowChanges, diffWorkflow, inverseOf, isWorkflowChange, workflowChangePlace, workflowChangeText, workflowChanges } from "./index.ts";
 
-const algebra = workflowChanges();
-const JOB = ["value", "jobs", "build", "value"] as const;
-const words = (before: unknown, after: unknown): readonly string[] => algebra.diff(before, after).map((change) => algebra.changeText(change, before));
+/** The seed of the laws: `COEVAL_SEED`, or a fixed seed. Thus each local run makes the same documents, and each night makes new ones. */
+const [SEED = 87] = seedsFrom(process.env["COEVAL_SEED"], [87]);
+const OPTIONS = { seed: SEED, numRuns: 500 };
 
-/** A workflow with random jobs, needs, triggers and steps. A step has one input, a condition or no more fields. */
-const stepArb = fc.record({ id: fc.constantFrom("a", "b", "c", "d", "e"), proc: fc.constantFrom("git", "npm"), input: fc.option(fc.oneof(fc.integer({ min: 0, max: 3 }), fc.constant({ type: "ref", value: ["names", "inputs", "x"] })), { nil: undefined }) });
-const stepsArb = fc.uniqueArray(stepArb, { selector: (step) => step.id, maxLength: 5 }).map((steps) =>
-  steps.map(({ id, proc, input }) => ({ type: "step", value: { id, do: { type: ["procedure", proc], value: input === undefined ? {} : { input } } } })),
+const step = (id: string, value: unknown = 1): unknown => ({ type: "step", value: { id, do: { type: ["procedure", "echo"], value: { value } } } });
+const job = (steps: readonly unknown[], more: Record<string, unknown> = {}): unknown => ({ type: "job", value: { ...more, steps } });
+const flow = (jobs: Record<string, unknown>, more: Record<string, unknown> = {}): unknown => ({ type: "workflow", value: { workspace: "alpha", ...more, jobs } });
+
+const done = (doc: unknown, changes: readonly WorkflowChange[]): unknown => {
+  const result = applyWorkflowChanges(doc, changes);
+  if (result.tag === "err") throw new Error(result.error.join(" "));
+  return result.value;
+};
+
+const id = fc.constantFrom("a", "b", "c", "d", "e");
+const value = fc.oneof(fc.integer({ min: 0, max: 3 }), fc.constantFrom("x", "y", null), fc.record({ type: fc.constant("ref"), value: fc.array(id, { maxLength: 2 }) }));
+const steps = fc.oneof(
+  fc.uniqueArray(fc.record({ id, value }), { maxLength: 5, selector: (one) => one.id }).map((list) => list.map((one) => step(one.id, one.value))),
+  fc.array(value, { maxLength: 3 }),
 );
-const jobArb = fc.record({ steps: stepsArb, name: fc.option(fc.constantFrom("One", "Two"), { nil: undefined }), needs: fc.option(fc.subarray(["j", "k", "l"], { minLength: 1 }), { nil: undefined }) });
-const docArb = fc
-  .record({ name: fc.constantFrom("W", "V"), triggers: fc.array(fc.constantFrom("push", "manual").map((kind) => ({ type: ["trigger", kind], value: {} })), { maxLength: 3 }), jobs: fc.dictionary(fc.constantFrom("j", "k", "l"), jobArb, { maxKeys: 3 }) })
-  .map(({ name, triggers, jobs }) => ({ type: "workflow", value: { name, triggers, jobs: Object.fromEntries(Object.entries(jobs).map(([id, value]) => [id, { type: "job", value }])) } }))
-  .map((doc) => JSON.parse(JSON.stringify(doc)) as unknown);
+const jobs = fc.dictionary(
+  id,
+  fc.oneof(
+    { weight: 6, arbitrary: fc.record({ steps, needs: fc.uniqueArray(id, { maxLength: 2 }), title: value }, { requiredKeys: ["steps"] }).map(({ steps: list, ...more }) => job(list, more)) },
+    { weight: 1, arbitrary: value },
+  ),
+  { maxKeys: 4 },
+);
+const docs = fc.record({ jobs, name: value, triggers: fc.array(value, { maxLength: 2 }) }, { requiredKeys: ["jobs"] }).map(({ jobs: all, ...more }) => flow(all, more));
 
-const stepsOf = (doc: unknown, job: string): readonly unknown[] => (getIn(doc, ["value", "jobs", job, "value", "steps"]) as unknown[] | undefined) ?? [];
-const idsOf = (doc: unknown, job: string): readonly unknown[] => stepsOf(doc, job).map((step) => getIn(step, ["value", "id"]));
-
-describe("the changes of a workflow document", () => {
-  it("applies the changes of a diff and gives the second document, for random documents", () => {
+describe("the laws of the changes of a workflow", () => {
+  it("the diff of two documents gives the second one, also after a write to a file", () => {
     fc.assert(
-      fc.property(docArb, docArb, (before, after) => {
-        const changes = algebra.diff(before, after);
-        expect(changes.every((change) => algebra.isChange?.(change))).toBe(true);
-        // A change is JSON data: a host stores it and sends it.
-        const result = algebra.apply(before, JSON.parse(JSON.stringify(changes)) as Operation[]);
-        expect(result).toMatchObject({ tag: "ok" });
-        if (result.tag === "ok") expect(result.value).toEqual(after);
-        expect(algebra.diff(after, after)).toEqual([]);
+      fc.property(docs, docs, (before, after) => {
+        const changes = JSON.parse(JSON.stringify(diffWorkflow(before, after))) as WorkflowChange[];
+        expect(changes.every(isWorkflowChange)).toBe(true);
+        expect(canonicalJson(done(before, changes))).toBe(canonicalJson(after));
       }),
+      OPTIONS,
     );
   });
 
-  it("keeps the target of each step change when a person drops any other change", () => {
+  it("the inverse of the changes gives the first document again", () => {
     fc.assert(
-      fc.property(stepsArb, stepsArb, fc.infiniteStream(fc.boolean()), (old, next, picks) => {
-        const docOf = (steps: unknown): unknown => ({ type: "workflow", value: { jobs: { j: { type: "job", value: { steps } } } } });
-        const [before, after] = [docOf(old), docOf(next)];
-        const changes = algebra.diff(before, after);
+      fc.property(docs, docs, (before, after) => {
+        const changes = diffWorkflow(before, after);
+        const inverse = inverseOf(before, changes);
+        expect(inverse.tag === "ok" && canonicalJson(done(done(before, changes), inverse.value))).toBe(canonicalJson(before));
+      }),
+      OPTIONS,
+    );
+  });
+
+  it("each document has no change from itself", () => {
+    fc.assert(fc.property(docs, (doc) => { expect(diffWorkflow(doc, structuredClone(doc))).toEqual([]); }), OPTIONS);
+  });
+});
+
+describe("a dropped change", () => {
+  it("leaves each kept change of the steps in place, for random steps and random decisions", () => {
+    fc.assert(
+      fc.property(fc.uniqueArray(id, { maxLength: 5 }), fc.uniqueArray(fc.tuple(id, value), { maxLength: 5, selector: ([one]) => one }), fc.infiniteStream(fc.boolean()), (old, next, picks) => {
+        const [from, to] = [flow({ j: job(old.map((one) => step(one))) }), flow({ j: job(next.map(([one, now]) => step(one, now))) })];
+        const changes = diffWorkflow(from, to);
+        // A new order of the steps is one change of the whole list.
+        fc.pre(changes.every((change) => change.op !== "set"));
         const keep = changes.flatMap((_change, at) => (picks.next().value === true ? [at] : []));
-        const kept = keep.map((at) => changes[at] as Operation);
-        const result = decide(algebra, { version: 1, doc: before }, { base: 1, changes }, keep);
+        const result = decide(workflowChanges("alpha"), { version: 1, doc: from }, { base: 1, changes }, keep);
         if (result.tag === "err") throw new Error(JSON.stringify(result.error));
-        if (changes.some((change) => (change["at"] as unknown[] | undefined)?.length === 5)) return;
-        const removed = kept.filter((change) => change.op === "removeStep").map((change) => idsOf(before, "j")[change["index"] as number]);
-        const added = kept.filter((change) => change.op === "addStep").map((change) => getIn(change["step"], ["value", "id"]));
-        expect(new Set(idsOf(result.value.doc, "j"))).toEqual(new Set([...idsOf(before, "j").filter((id) => !removed.includes(id)), ...added]));
-        // A kept change of a field is in its step, and a dropped one is not.
-        const target = (at: readonly (string | number)[]): unknown => stepsOf(before, "j")[at[5] as number];
-        for (const [at, change] of changes.entries()) {
-          if (change.op !== "set") continue;
-          const path = change["at"] as (string | number)[];
-          const id = getIn(target(path), ["value", "id"]);
-          const now = getIn(stepsOf(result.value.doc, "j").find((step) => getIn(step, ["value", "id"]) === id), path.slice(6));
-          expect(now).toEqual(keep.includes(at) ? change["value"] : getIn(target(path), path.slice(6)));
+        const expected = new Map<string, unknown>(old.map((one) => [one, step(one)]));
+        for (const at of keep) {
+          const change = changes[at] as Exclude<WorkflowChange, { op: "set" | "removeJob" }>;
+          if (change.op === "removeStep") expected.delete(change.id);
+          else expected.set((change.step as { value: { id: string } }).value.id, change.step);
         }
+        const list = (result.value.doc as { value: { jobs: { j: { value: { steps: readonly { value: { id: string } }[] } } } } }).value.jobs.j.value.steps;
+        expect(new Map(list.map((one) => [one.value.id, one]))).toEqual(expected);
+        expect(result.value.decisions).toEqual(changes.map((_change, at) => (keep.includes(at) ? "kept" : "dropped")));
       }),
+      OPTIONS,
     );
   });
 
-  it("keeps a dropped change out of the document", () => {
-    const named = setIn(SAMPLE_WORKFLOW, ["value", "name"], "Ship it");
-    const after = setIn(named, [...JOB, "steps", 0, "value", "do", "value", "branch"], "next");
-    const changes = algebra.diff(SAMPLE_WORKFLOW, after);
-    expect(changes).toHaveLength(2);
-    const result = decide(algebra, { version: 1, doc: SAMPLE_WORKFLOW }, { base: 1, changes }, [changes.findIndex((change) => change["value"] === "next")]);
-    if (result.tag === "err") throw new Error(JSON.stringify(result.error));
-    expect(result.value.doc).toEqual(setIn(SAMPLE_WORKFLOW, [...JOB, "steps", 0, "value", "do", "value", "branch"], "next"));
-    expect(getIn(result.value.doc, ["value", "name"])).toBe("Build and release");
+  const before = flow({ build: job([step("get"), step("make"), step("send")]), old: job([step("one")]) }, { name: "Build" });
+
+  it("leaves the place of the other new steps and the other edits", () => {
+    const after = flow({ build: job([step("first"), step("get"), step("test"), step("lint"), step("make", 2)]), old: job([step("one")]) }, { name: "Build" });
+    const changes = diffWorkflow(before, after);
+    expect(changes.map(workflowChangeText)).toEqual([
+      "The step make of the job build changes: the input value from 1 to 2",
+      "The step first is new in the job build",
+      "The step test is new in the job build",
+      "The step lint is new in the job build",
+      "The step send of the job build goes",
+    ]);
+    // With no `test`, the step `lint` comes after `get`. The edit of `make` finds its step by its id, although a new step moved it.
+    const kept = changes.filter((change) => workflowChangePlace(change).step !== "test");
+    expect(done(before, kept)).toEqual(flow({ build: job([step("first"), step("get"), step("lint"), step("make", 2)]), old: job([step("one")]) }, { name: "Build" }));
+    expect(done(before, kept.toReversed())).toEqual(done(before, kept));
   });
 
-  it("gives one change for a value of an input, a new order of steps, a removed job and a new trigger", () => {
-    const steps = getIn(SAMPLE_WORKFLOW, [...JOB, "steps"]) as unknown[];
-    const ref = [...JOB, "steps", 1, "value", "do", "value", "cwd"];
-    expect(algebra.diff(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, ref, { type: "ref", value: ["names", "inputs", "x"] }))).toEqual([{ op: "set", at: ref, value: { type: "ref", value: ["names", "inputs", "x"] } }]);
-    expect(algebra.diff(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, [...JOB, "steps"], [...steps].reverse()))).toEqual([{ op: "set", at: [...JOB, "steps"], value: [...steps].reverse() }]);
-    const trigger = { type: ["trigger", "manual"], value: { id: "again" } };
-    const triggers = getIn(SAMPLE_WORKFLOW, ["value", "triggers"]) as unknown[];
-    expect(algebra.diff(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, ["value", "triggers"], [...triggers, trigger]))).toEqual([{ op: "addTrigger", trigger }]);
-    const removed = algebra.apply(SAMPLE_WORKFLOW, [{ op: "removeJob", job: "build" }]);
-    if (removed.tag === "err") throw new Error(removed.error.join());
-    // The need of the other job goes with the job, thus it is not a change of its own.
-    expect(algebra.diff(SAMPLE_WORKFLOW, removed.value)).toEqual([{ op: "removeJob", job: "build" }]);
+  it("does not write over a later edit of a person", () => {
+    const changes = diffWorkflow(before, flow({ build: job([step("get", 5), step("make"), step("send")]), old: job([step("one")]) }, { name: "Build" }));
+    const now = flow({ build: job([step("get", 7), step("make"), step("send")]), old: job([step("one")]) }, { name: "Build" });
+    expect(applyWorkflowChanges(now, changes)).toEqual({ tag: "err", error: ["The step get of the job build is not as it was at the time of the proposal."] });
   });
 
-  it("gives words that name the step, the job, the old value and the new value", () => {
-    const branch = [...JOB, "steps", 0, "value", "do", "value", "branch"];
-    expect(words(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, branch, "next"))).toEqual(["Change the input “branch” of the step “Get the source” of the job “build” from \"main\" to \"next\""]);
-    expect(words(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, branch, undefined))).toEqual(["Remove the input “branch” of the step “Get the source” of the job “build”, now \"main\""]);
-    expect(words(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, ["value", "name"], "x".repeat(200)))[0]).toMatch(/^Change “name” of the workflow from "Build and release" to "x{78}…$/);
-    expect(words(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, [...JOB, "name"], "Make"))).toEqual(["Change “name” of the job “build” from \"Build\" to \"Make\""]);
-    expect(words(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, [...JOB, "steps", 1], undefined))).toEqual(["Remove the step “Test” of the job “build”"]);
+  it("does not make a part of a new job that a person dropped", () => {
+    expect(applyWorkflowChanges(before, [{ op: "set", at: ["value", "jobs", "gone", "value", "title"], value: "x" }])).toEqual({ tag: "err", error: ["The workflow has no job gone."] });
+    expect(applyWorkflowChanges(before, [{ op: "addStep", job: "gone", after: [], step: step("x") }])).toMatchObject({ tag: "err" });
+  });
+});
+
+describe("the words and the places of the changes", () => {
+  it("names the job, the field and the values", () => {
+    const before = flow({ a: job([step("one")], { needs: ["b"] }), b: job([]) }, { name: "Old", keep: 1 });
+    const after = flow({ a: job([step("one")], { title: "A" }), c: job([step("x"), step("y")]) }, { name: "New", summary: "Text" });
+    const changes = diffWorkflow(before, after);
+    expect(changes.map(workflowChangeText)).toEqual([
+      "The field name changes from “Old” to “New”",
+      "The field summary is new: “Text”",
+      "The field keep goes. It was 1",
+      "The job c is new, with 2 steps",
+      "The field title of the job a is new: “A”",
+      "The field needs of the job a goes. It was [\"b\"]",
+      "The job b goes, with each need of it",
+    ]);
+    expect(changes.map(workflowChangePlace)).toEqual([{}, {}, {}, { job: "c" }, { job: "a" }, { job: "a" }, { job: "b" }]);
   });
 
-  it("gives words for each operation of the table, and the summary for an operation of a host", () => {
-    const table = { ...OPERATIONS, mine: { summary: "This operation is of a host.", input: {}, apply: (doc: unknown) => ({ ok: true as const, doc }) } };
-    const own = workflowChanges({ table });
-    const inputs: Readonly<Record<string, Readonly<Record<string, unknown>>>> = { set: { at: ["value", "name"], value: "N" }, setNeed: { job: "release", need: "build", on: true }, moveStep: { job: "build", from: 1, to: 0 }, removeStep: { job: "build", index: 1 } };
-    for (const op of Object.keys(table)) {
-      const text = own.changeText({ op, job: "build", from: "build", to: "b", name: "N", workspace: "w", label: "l", output: "o", procedure: "p", ...inputs[op] }, SAMPLE_WORKFLOW);
-      expect(text, op).toMatch(op === "mine" ? /^mine: This operation is of a host\.$/ : /^(?:[A-Z][a-z]+ )/);
-      expect(text, op).not.toContain("undefined");
-    }
+  it("names the fields that change in a step, and counts the fields after the third one", () => {
+    const text = (before: unknown, after: unknown): string => workflowChangeText({ op: "editStep", job: "a", id: "x", before, step: after });
+    const make = (fields: Record<string, unknown>, input: Record<string, unknown>, type: readonly string[] = ["procedure", "echo"]): unknown => ({ type: "step", value: { id: "x", ...fields, do: { type, value: input } } });
+    expect(text(make({}, { a: 1 }), make({ if: { type: "ref", value: ["b"] } }, {}, ["procedure", "log"]))).toBe(
+      'The step x of the job a changes: the procedure from ["procedure","echo"] to ["procedure","log"], the input a goes, it was 1, the field if is new, {"type":"ref","value":["b"]}',
+    );
+    expect(text(make({}, { p: { q: 1 } }), make({}, { p: { q: 2 } }))).toBe("The step x of the job a changes: the input p.q from 1 to 2");
+    expect(text(make({}, {}), make({}, { a: 1, b: 2, c: 3, d: 4, e: 5 }))).toMatch(/the input c is new, 3, and 2 more fields$/);
   });
 
-  it("refuses a change that is not an operation, a change that does not fit and data that is no workflow", () => {
-    const head = { version: 1, doc: SAMPLE_WORKFLOW };
-    for (const bad of [null, {}, { op: "toString" }, { op: 3 }]) {
-      expect(algebra.isChange?.(bad)).toBe(false);
-      expect(decide(algebra, head, { base: 1, changes: [bad as unknown as Operation] }, [0])).toMatchObject({ tag: "err", error: { kind: "misfit" } });
-    }
-    expect(decide(algebra, head, { base: 1, changes: [{ op: "removeJob", job: "none" }] }, [0])).toMatchObject({ tag: "err", error: { kind: "misfit", problems: ["The workflow has no job none."] } });
-    expect(decide(algebra, head, { base: 1, changes: [{ op: "set", at: ["type"], value: "other" }] }, [0])).toMatchObject({ tag: "err", error: { problems: ["The data is not a workflow document."] } });
-    expect(algebra.read(algebra.empty())).toMatchObject({ tag: "ok" });
+  it("refuses a value that is no change, and tells the words against a later edit", () => {
+    const head = { version: 2, doc: flow({}, { name: "Mine" }) };
+    const changes = diffWorkflow(flow({}, { name: "Old" }), flow({}, { name: "New" }));
+    expect(decide(workflowChanges(), head, { base: 1, changes: [{ op: "constructor" } as unknown as WorkflowChange] }, [0])).toMatchObject({ tag: "err", error: { problems: ["The list has a value that is not a change of a workflow."] } });
+    expect(decide(workflowChanges(), head, { base: 1, changes }, [0])).toMatchObject({ tag: "err", error: { problems: ["The field name is not as it was at the time of the proposal."] } });
+    expect(rebaseOf(workflowChanges(), head, { base: 1, changes })?.words).toEqual(["The field name changes from “Old” to “New”"]);
+    expect(workflowChanges().empty()).toEqual({ type: "workflow", value: {} });
   });
 
-  it("tells the words against the head document when the workflow has later edits", () => {
-    const changes = algebra.diff(SAMPLE_WORKFLOW, setIn(SAMPLE_WORKFLOW, ["value", "name"], "Ship it"));
-    const head = { version: 2, doc: setIn(SAMPLE_WORKFLOW, ["value", "name"], "Mine") };
-    expect(rebaseOf(algebra, head, { base: 1, changes })?.words).toEqual(["Change “name” of the workflow from \"Mine\" to \"Ship it\""]);
+  it("gives the algebra of a workspace: the empty workflow, and a read that refuses another document", () => {
+    const algebra = workflowChanges("alpha");
+    expect(algebra.empty()).toEqual({ type: "workflow", value: { workspace: "alpha" } });
+    expect(algebra.read({ type: "view", value: {} }).tag).toBe("err");
+    expect(done(algebra.empty(), algebra.diff(algebra.empty(), flow({ a: job([step("one")]) })))).toEqual(flow({ a: job([step("one")]) }));
+    expect([{ op: "set", at: [] }, { op: "move" }, { op: "addStep", job: "a", step: {} }, 1].some(isWorkflowChange)).toBe(false);
   });
 });

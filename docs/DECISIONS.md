@@ -10021,21 +10021,42 @@ The first limits came from five local reads, and the first read in CI changed tw
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
 
-## D395: The changes of an agent are a proposal in the builder (2026-12-24)
+## D395: The changes of an agent are a proposal in the builder (2026-12-25)
 
-**The question.** An agent can change a workflow with the operations of D256. A person must see each change first, and keep it or drop it. Which code applies the kept changes?
+**The question.** An agent can change a workflow with the operations of D256. A person must see each change first, and keep it or drop it. Which form does a change have, and which code applies the kept changes?
 
-**The decision.** The entry `/versions` has the decide (D257). A document type needs only a change algebra. `workflowChanges` of `@mark1russell7/workflow` is that algebra, and a change is an operation of the table. Thus the builder, a program and an agent have one form of a change.
+**The decision.** The entry `/versions` has the decide (D257). A document type needs only a change algebra. `workflowChanges` of `@mark1russell7/workflow` is that algebra for a workflow. A change is data, and it has one of five forms: `set`, `removeJob`, `addStep`, `editStep` and `removeStep`.
 
-- The builder has the prop `proposal`: an id, a sender, a note and the changes. A card shows the words of each change with a check box.
-- The kept changes are one step of undo. `onEdit` gets each kept change, and `onDecide` gets one decision for each change.
-- The workflow does not change before the decision. The save of the builder writes the workflow.
-- Kept changes that do not fit give the reason, and the button of the decision is off.
+- A change of a step names the step by its id, not by its position. Thus a dropped change moves no step that another change names.
+- A new step names the steps before it. It finds its place also when a person drops its neighbour.
+- Each change holds the value before it. The apply refuses a change when the document has another value there. Thus a proposal does not write over a later edit of a person.
+- `inverseOf` gives the changes that undo a list of changes.
+- `workflowChangeText` gives the words of a change, with the fields of a step that differ. `workflowChangePlace` gives its job and its step, for a diagram.
 
-**The changes of a diff.** Each change stands alone. The changes of the steps go from the last step to the first one, thus a dropped change moves no step that another change names. A value of an input is one change. A new order of the steps is one change of the whole list.
+**The builder.** The prop `proposal` has an id, a sender, a note and the changes. A card shows the words of each change with a check box. The kept changes are one step of undo. `onEdit` gets them as one edit with the operation `keep`, and `onDecide` gets one decision for each change. The workflow does not change before the decision, and the save of the builder writes it.
+
+**Alternatives.** An operation of the table as a change was the first design. It names a step by its position, and it has no value before the change. A stale proposal then changes the wrong step with no sign. The operations stay the form of an edit that applies at once.
 
 **The limits.** The words of a change can be true and the change can still make a problem. For example, a person drops a new job and keeps a need of it. The check of the builder shows that problem after the decision. An undo changes the workflow, and it does not open the proposal again. The order of the keys of a record is not a change.
 
-**The proof.** `changes.test.ts` applies the diff of random documents and gets the second document. It also drops random changes, and each kept change is in its step. `proposal.test.tsx` fails when a dropped change is in the saved workflow, and when the card stays after another workflow opens.
+**The proof.** `changes.test.ts` holds the laws on random documents: the diff gives the second document, and the inverse gives the first one. It also drops random changes, and each kept change is in its step. `proposal.test.tsx` fails when a dropped change is in the saved workflow, and when a kept change writes over a later edit.
 
-**SemVer.** `@mark1russell7/workflow` gets a new export. `@mark1russell7/workflow-github` gets two new optional props. Before 1.0.0, a feature is a PATCH.
+**SemVer.** `@mark1russell7/workflow` gets new exports. `@mark1russell7/workflow-github` gets two new optional props. Before 1.0.0, a feature is a PATCH.
+
+## D396: The mark of an old base names the changes that meet a later edit (2026-12-25)
+
+**The question.** The mark `rebased` tells that the head moved after the base of a proposal (D270). Most changes of such a proposal touch no part that moved. How does a person find the changes that do?
+
+**The decision.** `changesThatMeet` gives their positions. `rebaseOf` and `decide` take the document of the base version as a new optional parameter. With it, the mark has the list `meets`.
+
+**The rule.** The later edits are the diff from the base to the head. A change is free of them when the order has no effect. The change and then the edits then give the same document as the edits and then the change. Each other change meets an edit, and so does a change that needs such a change.
+
+**Why the order.** The rule needs only the functions that each change algebra has. The three algebras of the tests get it with no new code, and so does each stored proposal.
+
+**Alternatives.** A function of the algebra that gives the paths of a change. Rejected. Each document type then writes it, and an error in it hides a conflict.
+
+**The limits.** Two sides that give a part the same value do not meet. A list with changes by position can also mark a free change, because an insert moves the later positions. Thus the mark tells a person to look. A change with no mark is always free (VER.MEET). A host that gives no base document gets no list.
+
+**A bad change.** `changeWords` gave a value that is not a change to the algebra. A decide on an old base then failed with an exception. Such a value has words of its own from this version, and the decide gives the problem `misfit`.
+
+**SemVer.** `@mark1russell7/coeval` gets one new export, two new optional parameters and one optional field. Before 1.0.0, a feature is a PATCH.

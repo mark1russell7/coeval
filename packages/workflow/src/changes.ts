@@ -1,199 +1,289 @@
 /**
- * The change algebra of a workflow document. A change is an operation of the table of operations, thus a builder, a
- * program and an agent make the same changes. The entry `/versions` of `@mark1russell7/coeval` uses the algebra for the
- * versions of a workflow and for a proposal. A person keeps or drops each change of a proposal, and `decide` applies the
- * kept ones.
+ * The change algebra of a workflow document: typed changes with an apply, an inverse and a diff (D395).
+ *
+ * - Each change is an operation of a table, as in `operations.ts`. The operations `set` and `removeJob` are those of the
+ *   core. This module adds the operations of a step by its id, because an index changes when a person drops a change.
+ * - The entry `/versions` of `@mark1russell7/coeval` takes `workflowChanges(workspace)` as its algebra. Thus the versions
+ *   and the proposals of a workflow use the one core.
+ * - Each change holds the value before it (`before`). An apply refuses a change when the document has another value at its
+ *   place. Thus a kept change does not write over an edit that came after the proposal.
+ * - A change stands alone where the document lets it. A new step names each step before it, so it finds its place also
+ *   without a dropped neighbour.
+ * - The laws (`changes.test.ts`): `apply(a, diff(a, b))` gives `b`, and `apply(apply(a, cs), inverseOf(a, cs))` gives `a`.
+ *   Two documents are equal when their canonical JSON is equal. The order of the keys of an object does not count.
  */
-
-import { isRecord } from "@mark1russell7/coeval";
 import type { ChangeAlgebra } from "@mark1russell7/coeval/versions";
-import { err, ok } from "@mark1russell7/optional";
-import { getIn, removeJob } from "./edit.ts";
-import { OPERATIONS, type Operation, type OperationContext, type OperationTable, applyOperations } from "./operations.ts";
+import { err, ok, type Result } from "@mark1russell7/optional";
+import { fieldOf, isRecord, recordOf, textOf } from "@mark1russell7/optional/read";
+import { canonicalJson } from "@mark1russell7/rigor-generators";
+import { countOf } from "@mark1russell7/text";
+import { truncate } from "@mark1russell7/text/length";
+import { getIn, setIn } from "./edit.ts";
+import { OPERATIONS, type OperationResult, type OperationTable, applyOperations } from "./operations.ts";
 
 type Key = string | number;
-type Rec = Readonly<Record<string, unknown>>;
-
-/** The options of `workflowChanges`. */
-export interface WorkflowChangesOptions {
-  /** The table of the operations. The default is the table of the core. A host adds the operations of its own steps. */
-  readonly table?: OperationTable;
-  /** The facts that some operations read, for example the catalog of procedures. */
-  readonly context?: OperationContext;
-}
-
-const recordOr = (value: unknown): Rec => (isRecord(value) ? (value as Rec) : {});
-const keysOf = (a: Rec, b: Rec): readonly string[] => [...new Set([...Object.keys(a), ...Object.keys(b)])];
-
-/** This function tells if two JSON values are equal. The order of the keys has no meaning, and a key with the value `undefined` is a missing key. */
-function sameJson(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, at) => sameJson(item, b[at]));
-  if (!isRecord(a) || !isRecord(b)) return false;
-  return keysOf(a as Rec, b as Rec).every((key) => sameJson((a as Rec)[key], (b as Rec)[key]));
-}
-
-/** The operation that writes a value at a path. With no value, the operation removes the key. */
-const setAt = (at: readonly Key[], value: unknown): Operation => (value === undefined ? { op: "set", at } : { op: "set", at, value });
-
-const isStepList = (at: readonly Key[]): boolean => at.length === 5 && at[1] === "jobs" && at[4] === "steps";
-/** The envelopes that have parts of their own: the workflow, a job, a step and the call of a step. Each other envelope is one value, for example a reference. */
-const isPartEnvelope = (at: readonly Key[]): boolean => at.length === 0 || (at[1] === "jobs" && (at.length === 3 || (at[4] === "steps" && (at.length === 6 || (at.length === 8 && at[7] === "do")))));
-
-/** The ids of the steps of a list. The answer is `undefined` when a step has no id, or when two steps have the same id. */
-function stepIds(steps: unknown): readonly string[] | undefined {
-  if (!Array.isArray(steps)) return undefined;
-  const ids = steps.map((step) => getIn(step, ["value", "id"]));
-  return ids.every((id): id is string => typeof id === "string") && new Set(ids).size === ids.length ? ids : undefined;
-}
 
 /**
- * This function gives the changes of the steps of a job, from the last step to the first one. Thus a change moves no step
- * that a later change of the list names. A person can drop a change, and each other change still finds its step.
- */
-function stepChanges(at: readonly Key[], before: readonly unknown[], after: readonly unknown[]): readonly Operation[] {
-  const job = at[2] as string;
-  const [old, next] = [stepIds(before), stepIds(after)];
-  // A new order of the kept steps is one change of the whole list: a list of moves has places that depend on each other.
-  if (old === undefined || next === undefined || !sameJson(old.filter((id) => next.includes(id)), next.filter((id) => old.includes(id)))) return [setAt(at, after)];
-  const changes: Operation[] = [];
-  // The steps of `after` from the place `end` on have their changes.
-  let end = after.length;
-  const add = (from: number, index: number): void => {
-    while (end > from) changes.push({ op: "addStep", job, step: after[(end -= 1)], index });
-  };
-  for (let index = before.length - 1; index >= 0; index -= 1) {
-    const to = next.indexOf(old[index] as string);
-    if (to < 0) changes.push({ op: "removeStep", job, index });
-    else {
-      add(to + 1, index + 1);
-      changes.push(...fieldChanges([...at, index], before[index], after[to]));
-      end = to;
-    }
-  }
-  add(0, 0);
-  return changes;
-}
-
-/** This function gives the changes of one value of the document. It goes into the parts of the workflow, and a value of an input is one change. */
-function fieldChanges(at: readonly Key[], before: unknown, after: unknown): readonly Operation[] {
-  if (sameJson(before, after)) return [];
-  if (isStepList(at) && Array.isArray(before) && Array.isArray(after)) return stepChanges(at, before, after);
-  if (!isRecord(before) || !isRecord(after)) return [setAt(at, after)];
-  const [a, b] = [before as Rec, after as Rec];
-  const parts = isPartEnvelope(at) ? at.length === 0 || sameJson(a["type"], b["type"]) : a["type"] === undefined && b["type"] === undefined;
-  return parts ? keysOf(a, b).flatMap((key) => fieldChanges([...at, key], a[key], b[key])) : [setAt(at, after)];
-}
-
-/** This function gives the changes from one workflow document to another. */
-function diff(before: unknown, after: unknown): readonly Operation[] {
-  const jobs = recordOr(getIn(after, ["value", "jobs"]));
-  const gone = Object.keys(recordOr(getIn(before, ["value", "jobs"]))).filter((id) => jobs[id] === undefined);
-  // A removed job also goes from the needs and the groups, thus the other changes start from the document with no such job.
-  const rest = gone.reduce(removeJob, before);
-  const changes: Operation[] = gone.map((job) => ({ op: "removeJob", job }));
-  const triggers = ["value", "triggers"];
-  const [old, next] = [getIn(rest, triggers), getIn(after, triggers)];
-  const added = Array.isArray(old) && Array.isArray(next) && next.length > old.length && sameJson(old, next.slice(0, old.length)) && next.every(isRecord) ? next.slice(old.length) : [];
-  for (const change of fieldChanges([], rest, after)) {
-    if (added.length > 0 && sameJson(change["at"], triggers)) changes.push(...added.map((trigger) => ({ op: "addTrigger", trigger })));
-    else changes.push(change);
-  }
-  return changes;
-}
-
-/** The largest number of characters of a value in the words of a change. */
-const MOST_WORDS = 80;
-
-/** This function gives a value as short JSON text for a person. */
-function valueText(value: unknown): string {
-  const text = [...(JSON.stringify(value) ?? "nothing")];
-  return text.length > MOST_WORDS ? `${text.slice(0, MOST_WORDS - 1).join("")}…` : text.join("");
-}
-
-/** This function gives the name of a step for a person: its name, its id or its place. */
-function stepText(step: unknown, index: unknown): string {
-  const name = [getIn(step, ["value", "name"]), getIn(step, ["value", "id"])].find((one) => typeof one === "string" && one !== "");
-  return typeof name === "string" ? `the step “${name}”` : `step ${typeof index === "number" ? String(index + 1) : "?"}`;
-}
-
-/** This function gives the words of a place of the document: the field, then its step and its job. */
-function placeText(at: readonly Key[], doc: unknown): string {
-  const inJob = at[0] === "value" && at[1] === "jobs" && at.length > 2;
-  if (!inJob) return `“${at.slice(at[0] === "value" && at.length > 1 ? 1 : 0).join(".")}” of the workflow`;
-  const job = `the job “${String(at[2])}”`;
-  if (at.length === 3) return job;
-  if (at[4] !== "steps" || at.length < 6) return `“${at.slice(at[3] === "value" && at.length > 4 ? 4 : 3).join(".")}” of ${job}`;
-  const step = `${stepText(getIn(doc, at.slice(0, 6)), at[5])} of ${job}`;
-  if (at.length === 6) return step;
-  const field = at.slice(at[6] === "value" && at.length > 7 ? 7 : 6);
-  if (field[0] !== "do" || field.length < 3) return field[0] === "do" ? `the call of ${step}` : `“${field.join(".")}” of ${step}`;
-  return `the input “${field.slice(2).join(".")}” of ${step}`;
-}
-
-/** This function gives the words of one operation. It reads the names and the old value from the document before the operation. */
-function changeText(change: Operation, before: unknown, table: OperationTable): string {
-  const text = (name: string): string => `“${String(change[name])}”`;
-  const jobAt = ["value", "jobs", String(change["job"]), "value", "steps"];
-  const stepAt = (index: unknown): string => stepText(typeof index === "number" ? getIn(before, [...jobAt, index]) : undefined, index);
-  switch (change.op) {
-    case "set": {
-      const at = Array.isArray(change["at"]) ? (change["at"] as Key[]) : [];
-      const [place, old, value] = [placeText(at, before), getIn(before, at), change["value"]];
-      if (value === undefined) return `Remove ${place}, now ${valueText(old)}`;
-      return old === undefined ? `Set ${place} to ${valueText(value)}` : `Change ${place} from ${valueText(old)} to ${valueText(value)}`;
-    }
-    case "setName":
-      return change["name"] === undefined ? "Remove the name of the workflow" : `Name the workflow ${text("name")}`;
-    case "setWorkspace":
-      return `Move the workflow to the workspace ${text("workspace")}`;
-    case "addTrigger":
-      return `Add the trigger ${valueText(change["trigger"])}`;
-    case "addJob":
-      return `Add a job${change["base"] === undefined ? "" : ` with the id ${text("base")}`}${change["job"] === undefined ? "" : `: ${valueText(change["job"])}`}`;
-    case "removeJob":
-      return `Remove the job ${text("job")} and each need of it`;
-    case "renameJob":
-      return `Rename the job ${text("from")} to ${text("to")}`;
-    case "setNeed":
-      return change["on"] === true ? `The job ${text("job")} waits for the job ${text("need")}` : `The job ${text("job")} does not wait for the job ${text("need")}`;
-    case "addStep":
-      return `Add ${stepText(change["step"], change["index"])} to the job ${text("job")}: ${valueText(getIn(change["step"], ["value", "do"]) ?? change["step"])}`;
-    case "addProcedureStep":
-      return `Add a step to the job ${text("job")} that calls ${text("procedure")}`;
-    case "moveStep":
-      return `Move ${stepAt(change["from"])} of the job ${text("job")} to place ${typeof change["to"] === "number" ? String(change["to"] + 1) : "?"}`;
-    case "removeStep":
-      return `Remove ${stepAt(change["index"])} of the job ${text("job")}`;
-    case "takeOutput":
-    case "takeWorkflowValue":
-      return `Set ${placeText(Array.isArray(change["at"]) ? (change["at"] as Key[]) : [], before)} to the value ${change.op === "takeOutput" ? text("label") : `${text("output")} of ${text("procedure")}`}`;
-    default:
-      return `${change.op}: ${Object.hasOwn(table, change.op) ? (table[change.op]?.summary ?? "") : "an unknown operation"}`;
-  }
-}
-
-/**
- * This function gives the change algebra of a workflow document, for `decide`, `replayAt` and the other functions of the
- * entry `/versions`. Each change of a `diff` stands alone: when a person drops one, each other change keeps its target.
+ * A change of a workflow document. A missing `value` takes the field out, and a missing `before` tells that the field did not exist.
  *
- * @param options - The table of the operations and the facts that they read.
+ * - `set`: the value at a path of the document. A new job is a `set` of its place.
+ * - `removeJob`: a job goes, and each need of it goes also.
+ * - `addStep`: a new step comes after the first step of `after` that the job has, or at the start. `after` starts with the nearest step.
+ * - `editStep` and `removeStep`: the step with the id `id` changes or goes.
+ */
+export type WorkflowChange =
+  | { readonly op: "set"; readonly at: readonly Key[]; readonly value?: unknown; readonly before?: unknown }
+  | { readonly op: "removeJob"; readonly job: string; readonly before: unknown }
+  | { readonly op: "addStep"; readonly job: string; readonly after: readonly string[]; readonly step: unknown }
+  | { readonly op: "editStep"; readonly job: string; readonly id: string; readonly step: unknown; readonly before: unknown }
+  | { readonly op: "removeStep"; readonly job: string; readonly id: string; readonly before: unknown };
+
+/** The place of a change on the diagram: its job, and its step when the change is of one step. A change of the workflow itself has no job. */
+export interface WorkflowChangePlace {
+  readonly job?: string;
+  readonly step?: string;
+}
+
+/** This function tells if two values of a document are equal. The order of the keys does not count, and a missing value is not `null`. */
+export const sameValue = (a: unknown, b: unknown): boolean => (a === undefined || b === undefined ? a === b : canonicalJson(a) === canonicalJson(b));
+
+const listIn = (doc: unknown, at: readonly Key[]): readonly unknown[] => {
+  const value = getIn(doc, at);
+  return Array.isArray(value) ? value : [];
+};
+const stepsAt = (job: string): readonly Key[] => ["value", "jobs", job, "value", "steps"];
+/** This function gives the id of a step document. */
+const stepId = (step: unknown): string | undefined => textOf(fieldOf(step, "value"), "id");
+const refused = (why: string): OperationResult => ({ ok: false, why });
+
+/** This function gives the words of a place of the document for a person. */
+function placeWords(at: readonly Key[]): string {
+  if (at[0] !== "value") return `the field ${at.join(".")}`;
+  if (at[1] === "jobs" && at.length === 3) return `the job ${String(at[2])}`;
+  if (at[1] === "jobs" && at[3] === "value" && at.length > 4) return `the field ${at.slice(4).join(".")} of the job ${String(at[2])}`;
+  if (at[1] === "jobs" && at.length > 3) return `the field ${at.slice(3).join(".")} of the job ${String(at[2])}`;
+  return at.length === 1 ? "the workflow" : `the field ${at.slice(1).join(".")}`;
+}
+
+/** This function refuses a change whose place has another value than at the time of the change. */
+const guard = (now: unknown, before: unknown, what: string, go: () => OperationResult): OperationResult => (sameValue(now, before) ? go() : refused(`${capital(what)} is not as it was at the time of the proposal.`));
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** This function does an operation on the one step with the id `id` of a job. */
+function onStep(doc: unknown, input: Readonly<Record<string, unknown>>, go: (at: readonly Key[], index: number) => OperationResult): OperationResult {
+  const [job, id] = [String(input["job"]), String(input["id"])];
+  const steps = listIn(doc, stepsAt(job));
+  const index = steps.findIndex((step) => stepId(step) === id);
+  if (index < 0) return refused(`The job ${job} has no step ${id}.`);
+  return guard(steps[index], input["before"], `the step ${id} of the job ${job}`, () => go([...stepsAt(job), index], index));
+}
+
+const ANY = { type: "object" } as const;
+
+/** The operations of the changes. The operations `set` and `removeJob` are those of the core, after the check of the value before the change. */
+export const WORKFLOW_CHANGE_OPERATIONS: OperationTable = {
+  set: {
+    ...OPERATIONS.set,
+    apply: (doc, input, context) => {
+      const at = Array.isArray(input["at"]) ? (input["at"] as readonly Key[]) : [];
+      const job = at[1] === "jobs" && at.length > 3 ? String(at[2]) : undefined;
+      if (job !== undefined && getIn(doc, ["value", "jobs", job]) === undefined) return refused(`The workflow has no job ${job}.`);
+      return guard(getIn(doc, at), input["before"], placeWords(at), () => OPERATIONS.set.apply(doc, input, context));
+    },
+  },
+  removeJob: {
+    ...OPERATIONS.removeJob,
+    apply: (doc, input, context) => {
+      const job = String(input["job"]);
+      return guard(getIn(doc, ["value", "jobs", job]), input["before"], `the job ${job}`, () => OPERATIONS.removeJob.apply(doc, input, context));
+    },
+  },
+  addStep: {
+    summary: "This operation adds a step after the first step of `after` that the job has, or at the start of the job.",
+    input: ANY,
+    apply: (doc, input) => {
+      const job = String(input["job"]);
+      if (getIn(doc, ["value", "jobs", job]) === undefined) return refused(`The workflow has no job ${job}.`);
+      const steps = listIn(doc, stepsAt(job));
+      const ids = steps.map(stepId);
+      const id = stepId(input["step"]);
+      if (id === undefined || ids.includes(id)) return refused(`The job ${job} has the step ${String(id)} already.`);
+      const after = Array.isArray(input["after"]) ? (input["after"] as readonly string[]) : [];
+      const near = after.find((one) => ids.includes(one));
+      const at = near === undefined ? 0 : ids.indexOf(near) + 1;
+      return { ok: true, doc: setIn(doc, stepsAt(job), [...steps.slice(0, at), input["step"], ...steps.slice(at)]) };
+    },
+  },
+  editStep: {
+    summary: "This operation gives the step with the id `id` a new document.",
+    input: ANY,
+    apply: (doc, input) => onStep(doc, input, (at) => ({ ok: true, doc: setIn(doc, at, input["step"]) })),
+  },
+  removeStep: {
+    summary: "This operation removes the step with the id `id`.",
+    input: ANY,
+    apply: (doc, input) => onStep(doc, input, (at) => ({ ok: true, doc: setIn(doc, at, undefined) })),
+  },
+};
+
+/** This function gives a `set` at a path. A missing value has no key, so the change is the same after a write to a file. */
+const setChange = (at: readonly Key[], before: unknown, value: unknown): WorkflowChange => ({ op: "set", at, ...(value === undefined ? {} : { value }), ...(before === undefined ? {} : { before }) });
+
+/** This function gives a `set` for each key of two records that differs, without the keys of `skip`. */
+function fieldChanges(at: readonly Key[], before: Readonly<Record<string, unknown>>, after: Readonly<Record<string, unknown>>, skip: readonly string[] = []): WorkflowChange[] {
+  const keys = [...new Set([...Object.keys(after), ...Object.keys(before)])].filter((key) => !skip.includes(key));
+  return keys.flatMap((key) => (sameValue(before[key], after[key]) ? [] : [setChange([...at, key], before[key], after[key])]));
+}
+
+/** This function gives the ids of the steps of a list, or undefined when a step has no id of its own. */
+function idsOf(steps: unknown): readonly string[] | undefined {
+  if (!Array.isArray(steps)) return undefined;
+  const ids = steps.map(stepId);
+  return ids.every((id) => id !== undefined) && new Set(ids).size === ids.length ? (ids as string[]) : undefined;
+}
+
+/** This function gives the changes of the steps of a job. Steps with no ids, and steps in another order, give one change of the whole list. */
+function stepChanges(job: string, before: unknown, after: unknown): WorkflowChange[] {
+  if (sameValue(before, after)) return [];
+  const [old, next] = [idsOf(before), idsOf(after)];
+  const whole = [setChange(stepsAt(job), before, after)];
+  if (old === undefined || next === undefined) return whole;
+  const [stay, stayed] = [old.filter((id) => next.includes(id)), next.filter((id) => old.includes(id))];
+  if (stay.join("\n") !== stayed.join("\n")) return whole;
+  const [from, to] = [before as readonly unknown[], after as readonly unknown[]];
+  return [
+    ...stay.flatMap((id): WorkflowChange[] => {
+      const [was, is] = [from[old.indexOf(id)], to[next.indexOf(id)]];
+      return sameValue(was, is) ? [] : [{ op: "editStep", job, id, step: is, before: was }];
+    }),
+    ...next.flatMap((id, index): WorkflowChange[] => (old.includes(id) ? [] : [{ op: "addStep", job, after: next.slice(0, index).reverse(), step: to[index] }])),
+    ...old.flatMap((id, index): WorkflowChange[] => (next.includes(id) ? [] : [{ op: "removeStep", job, id, before: from[index] }])),
+  ];
+}
+
+/** This function gives the changes of one job that both documents have. */
+function jobChanges(job: string, before: unknown, after: unknown): WorkflowChange[] {
+  const [was, is] = [recordOf(before, "value"), recordOf(after, "value")];
+  const at = ["value", "jobs", job];
+  if (!isRecord(before) || !isRecord(after) || was === undefined || is === undefined) return [setChange(at, before, after)];
+  return [...fieldChanges(at, before, after, ["value"]), ...fieldChanges([...at, "value"], was, is, ["steps"]), ...stepChanges(job, was["steps"], is["steps"])];
+}
+
+/** This function applies changes in order, or gives the reason of the first change that does not fit. */
+export function applyWorkflowChanges(doc: unknown, changes: readonly WorkflowChange[]): Result<unknown, readonly string[]> {
+  const result = applyOperations(doc, changes, {}, WORKFLOW_CHANGE_OPERATIONS);
+  return result.ok ? ok(result.doc) : err([result.why]);
+}
+
+/**
+ * This function gives the changes from `before` to `after`: the fields first, then the new jobs, the changed jobs and the jobs that go.
+ * Small changes do not always give `after`, for example with a need of a job that does not exist. Then the function gives one change of the whole value.
+ */
+export function diffWorkflow(before: unknown, after: unknown): readonly WorkflowChange[] {
+  const [from, to] = [isRecord(before) ? before : {}, isRecord(after) ? after : {}];
+  const [was, is] = [recordOf(from, "value") ?? {}, recordOf(to, "value") ?? {}];
+  const [old, next] = [recordOf(was, "jobs") ?? {}, recordOf(is, "jobs") ?? {}];
+  const changes: WorkflowChange[] = [
+    ...fieldChanges([], from, to, ["value"]),
+    ...fieldChanges(["value"], was, is, ["jobs"]),
+    ...Object.keys(next).flatMap((job) => (Object.hasOwn(old, job) ? [] : [setChange(["value", "jobs", job], undefined, next[job])])),
+    ...Object.keys(next).flatMap((job) => (Object.hasOwn(old, job) && !sameValue(old[job], next[job]) ? jobChanges(job, old[job], next[job]) : [])),
+    ...Object.keys(old).flatMap((job): WorkflowChange[] => (Object.hasOwn(next, job) ? [] : [{ op: "removeJob", job, before: old[job] }])),
+  ];
+  const made = applyWorkflowChanges(before, changes);
+  if (made.tag === "ok" && sameValue(made.value, after)) return changes;
+  return [...fieldChanges([], from, to, ["value"]), setChange(["value"], from["value"], to["value"])];
+}
+
+/** This function gives the changes that undo `changes` on the document `before`, or the reason when they do not fit it. */
+export function inverseOf(before: unknown, changes: readonly WorkflowChange[]): Result<readonly WorkflowChange[], readonly string[]> {
+  const after = applyWorkflowChanges(before, changes);
+  return after.tag === "ok" ? ok(diffWorkflow(after.value, before)) : after;
+}
+
+/** This function tells if a value from a file has the form of a change. */
+export function isWorkflowChange(value: unknown): value is WorkflowChange {
+  if (!isRecord(value)) return false;
+  const [job, id] = [textOf(value, "job") !== undefined, textOf(value, "id") !== undefined];
+  if (value["op"] === "set") return Array.isArray(value["at"]) && value["at"].length > 0 && value["at"].every((key) => typeof key === "string" || Number.isInteger(key));
+  if (value["op"] === "removeJob") return job && Object.hasOwn(value, "before");
+  if (value["op"] === "addStep") return job && isRecord(value["step"]) && Array.isArray(value["after"]) && value["after"].every((one) => typeof one === "string");
+  if (value["op"] === "editStep") return job && id && isRecord(value["step"]) && isRecord(value["before"]);
+  return value["op"] === "removeStep" && job && id && isRecord(value["before"]);
+}
+
+/** The most letters of a value in the words of a change, with the mark of a cut. */
+const VALUE_WORDS = 61;
+
+/** This function gives a short text of a value. */
+function valueWords(value: unknown): string {
+  const text = typeof value === "string" ? `“${value}”` : JSON.stringify(value);
+  return truncate(text, VALUE_WORDS);
+}
+
+/** The most fields of a step in the words of one change. */
+const FIELDS_SHOWN = 3;
+
+/** This function gives the path of each field of two values that differs. It goes into records, and a list or a value with a type is one field. */
+function changedFields(before: unknown, after: unknown, at: readonly string[] = []): readonly (readonly string[])[] {
+  if (sameValue(before, after)) return [];
+  const parts = at.length < 2 || (at.length < 4 && at[0] === "value" && at[1] === "do");
+  const open = (value: unknown): value is Readonly<Record<string, unknown>> => isRecord(value) && (parts || value["type"] === undefined);
+  if (!open(before) || !open(after)) return [at];
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((key) => changedFields(before[key], after[key], [...at, key]));
+}
+
+/** This function gives the words of the fields that change in a step, for example `the input title from “Two” to “Second”`. */
+function stepEditWords(before: unknown, after: unknown): string {
+  const fields = changedFields(before, after);
+  const words = fields.slice(0, FIELDS_SHOWN).map((at) => {
+    const [was, is] = [getIn(before, at), getIn(after, at)];
+    const inner = at[0] === "value" ? at.slice(1) : at;
+    const name = inner[0] !== "do" ? `the field ${inner.join(".")}` : inner[1] === "value" && inner.length > 2 ? `the input ${inner.slice(2).join(".")}` : "the procedure";
+    if (was === undefined) return `${name} is new, ${valueWords(is)}`;
+    return is === undefined ? `${name} goes, it was ${valueWords(was)}` : `${name} from ${valueWords(was)} to ${valueWords(is)}`;
+  });
+  return [...words, ...(fields.length > FIELDS_SHOWN ? [`and ${countOf(fields.length - FIELDS_SHOWN, "more field")}`] : [])].join(", ");
+}
+
+/** This function gives the words of a change for a person. */
+export function workflowChangeText(change: WorkflowChange): string {
+  if (change.op === "removeJob") return `The job ${change.job} goes, with each need of it`;
+  if (change.op === "removeStep") return `The step ${change.id} of the job ${change.job} goes`;
+  if (change.op === "editStep") return `The step ${change.id} of the job ${change.job} changes: ${stepEditWords(change.before, change.step)}`;
+  if (change.op === "addStep") return `The step ${stepId(change.step) ?? ""} is new in the job ${change.job}`;
+  const what = placeWords(change.at);
+  const isJob = change.at[1] === "jobs" && change.at.length === 3;
+  if (isJob && change.before === undefined) return `${capital(what)} is new, with ${countOf(listIn(change.value, ["value", "steps"]).length, "step")}`;
+  if (isJob || change.at.length === 1) return `${capital(what)} changes`;
+  if (change.before === undefined) return `${capital(what)} is new: ${valueWords(change.value)}`;
+  if (change.value === undefined) return `${capital(what)} goes. It was ${valueWords(change.before)}`;
+  return `${capital(what)} changes from ${valueWords(change.before)} to ${valueWords(change.value)}`;
+}
+
+/** This function gives the place of a change on the diagram. */
+export function workflowChangePlace(change: WorkflowChange): WorkflowChangePlace {
+  if (change.op === "set") return change.at[1] === "jobs" && change.at.length > 2 ? { job: String(change.at[2]) } : {};
+  if (change.op === "removeJob") return { job: change.job };
+  const step = change.op === "addStep" ? stepId(change.step) : change.id;
+  return { job: change.job, ...(step === undefined ? {} : { step }) };
+}
+
+/**
+ * This function gives the change algebra of the workflows, for `decide`, `replayAt` and the other functions of the entry
+ * `/versions` of `@mark1russell7/coeval`.
+ *
+ * @param workspace - The workspace of the empty document. Without it, the empty document names no workspace.
  * @returns The algebra. Its problems are texts for a person.
  */
-export function workflowChanges(options: WorkflowChangesOptions = {}): ChangeAlgebra<unknown, Operation, string> {
-  const { table = OPERATIONS, context = {} } = options;
-  const isChange = (value: unknown): boolean => isRecord(value) && typeof (value as Rec)["op"] === "string" && Object.hasOwn(table, (value as Rec)["op"] as string);
+export function workflowChanges(workspace?: string): ChangeAlgebra<unknown, WorkflowChange, string> {
   return {
-    empty: () => ({ type: "workflow", value: {} }),
-    diff,
-    apply: (doc, changes) => {
-      if (!changes.every(isChange)) return err(["The list has a change that is not an operation of the table."]);
-      const result = applyOperations(doc, changes, context, table);
-      return result.ok ? ok(result.doc) : err([result.why]);
-    },
-    read: (data) => (getIn(data, ["type"]) === "workflow" && isRecord(getIn(data, ["value"])) ? ok(data) : err(["The data is not a workflow document."])),
-    changeText: (change, before) => changeText(change, before, table),
+    empty: () => ({ type: "workflow", value: workspace === undefined ? {} : { workspace } }),
+    diff: diffWorkflow,
+    apply: (doc, changes) => (changes.every(isWorkflowChange) ? applyWorkflowChanges(doc, changes) : err(["The list has a value that is not a change of a workflow."])),
+    read: (data) => (isRecord(data) && data["type"] === "workflow" && recordOf(data, "value") !== undefined ? ok(data) : err(["The value is not a workflow document."])),
+    changeText: workflowChangeText,
     problemText: (problem) => problem,
-    isChange,
+    isChange: isWorkflowChange,
   };
 }
