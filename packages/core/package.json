@@ -46,7 +46,7 @@
   "devDependencies": {
     "@mark1russell7/algebra": "^0.9.18",
     "@mark1russell7/board": "^0.2.0",
-    "@mark1russell7/cue": "^2.1.1",
+    "@mark1russell7/cue": "^7.0.0",
     "@mark1russell7/quantity": "^0.5.4",
     "@mark1russell7/rigor-bench": "^0.3.34",
     "@mark1russell7/rigor-testkit": "^0.2.14",

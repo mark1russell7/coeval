@@ -32,7 +32,7 @@
   "devDependencies": {
     "@mark1russell7/board": "^0.2.0",
     "@mark1russell7/conventions": "^0.70.0",
-    "@mark1russell7/cue": "^2.1.1",
+    "@mark1russell7/cue": "^7.0.0",
     "@mark1russell7/highways": "^0.20.0",
     "@mark1russell7/rigor-generators": "^0.2.10",
     "@mark1russell7/rigor-testkit": "^0.2.14",

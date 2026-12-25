@@ -202,8 +202,8 @@ importers:
         specifier: ^0.70.0
         version: 0.70.1
       '@mark1russell7/cue':
-        specifier: ^2.1.1
-        version: 2.1.8
+        specifier: ^7.0.0
+        version: 7.0.0
       '@mark1russell7/rigor-mutation':
         specifier: ^0.2.28
         version: 0.2.34
@@ -251,8 +251,8 @@ importers:
         specifier: ^0.2.0
         version: 0.2.2(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
       '@mark1russell7/cue':
-        specifier: ^2.1.1
-        version: 2.1.8
+        specifier: ^7.0.0
+        version: 7.0.0
       '@mark1russell7/quantity':
         specifier: ^0.5.4
         version: 0.5.4(zod@4.6.7)
@@ -345,8 +345,8 @@ importers:
         version: 19.3.1(react@19.3.1)
     devDependencies:
       '@mark1russell7/cue':
-        specifier: ^2.1.1
-        version: 2.1.8
+        specifier: ^7.0.0
+        version: 7.0.0
       '@types/node':
         specifier: ^26.6.4
         version: 26.6.12
@@ -384,8 +384,8 @@ importers:
         specifier: ^0.70.0
         version: 0.70.1
       '@mark1russell7/cue':
-        specifier: ^2.1.1
-        version: 2.1.8
+        specifier: ^7.0.0
+        version: 7.0.0
       '@mark1russell7/rigor-generators':
         specifier: ^0.2.10
         version: 0.2.10
@@ -430,8 +430,8 @@ importers:
         version: 0.0.51
     devDependencies:
       '@mark1russell7/cue':
-        specifier: ^2.1.1
-        version: 2.1.8
+        specifier: ^7.0.0
+        version: 7.0.0
       '@mark1russell7/vex':
         specifier: 0.20.3
         version: 0.20.3(zod@4.6.7)
@@ -479,8 +479,8 @@ importers:
         specifier: ^0.70.0
         version: 0.70.1
       '@mark1russell7/cue':
-        specifier: ^2.1.1
-        version: 2.1.8
+        specifier: ^7.0.0
+        version: 7.0.0
       '@mark1russell7/highways':
         specifier: ^0.20.0
         version: 0.20.0(@opentelemetry/core@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/resources@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/semantic-conventions@1.45.0)(zod@4.6.7)
@@ -576,8 +576,8 @@ importers:
         specifier: ^0.1.0
         version: 0.1.0(@opentelemetry/api@1.10.0)(ws@8.23.4)(zod@4.6.7)
       '@mark1russell7/cue':
-        specifier: ^2.1.1
-        version: 2.1.8
+        specifier: ^7.0.0
+        version: 7.0.0
       '@mark1russell7/rigor-testkit':
         specifier: ^0.2.14
         version: 0.2.17(@opentelemetry/api@1.10.0)(@opentelemetry/sdk-logs@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-metrics@3.2.0(@opentelemetry/api@1.10.0))(@opentelemetry/sdk-trace@3.2.0(@opentelemetry/api@1.10.0))(fast-check@4.11.1)(vitest@5.1.2)
@@ -1745,8 +1745,8 @@ packages:
     engines: {node: '>=22'}
     hasBin: true
 
-  '@mark1russell7/cue@2.1.8':
-    resolution: {integrity: sha512-faMot0gtHuIiAF8oAOlb9zGN2Aggks3oyqqu5zWZ4UycMoXAr5xElol8S7TH1fgSYImP+PyZND/6G+jrU3p6iQ==}
+  '@mark1russell7/cue@7.0.0':
+    resolution: {integrity: sha512-p2FkMMj4ca/SYSn3Hlu+o+G9U4JAbDdm2gxtktqXiqqky0xAzpvjw22Pqc3KGE/lNait5KkRBCmSbyf9kMUhxw==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -5622,7 +5622,9 @@ snapshots:
       acorn: 8.19.2
       yaml: 2.9.1
 
-  '@mark1russell7/cue@2.1.8': {}
+  '@mark1russell7/cue@7.0.0':
+    dependencies:
+      '@mark1russell7/text': 0.0.51
 
   '@mark1russell7/files@0.0.13': {}
 
