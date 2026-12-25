@@ -1,5 +1,17 @@
 # @mark1russell7/workflow-github
 
+## 0.1.42
+
+### Patch Changes
+
+- 076d5f9: The builder shows the changes of an agent as a proposal, and a person keeps or drops each change. The new functions `diffWorkflow`, `applyWorkflowChanges`, `inverseOf` and `workflowChanges` are the change algebra of a workflow. A kept change does not write over a later edit. PATCH: before 1.0.0, a feature is a PATCH.
+- Updated dependencies [076d5f9]
+- Updated dependencies [076d5f9]
+- Updated dependencies [076d5f9]
+  - @mark1russell7/coeval@0.42.3
+  - @mark1russell7/workflow@0.4.8
+  - @mark1russell7/workflow-runner@0.9.3
+
 ## 0.1.41
 
 ### Patch Changes
