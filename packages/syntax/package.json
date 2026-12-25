@@ -35,7 +35,7 @@
   "devDependencies": {
     "@mark1russell7/coeval": "workspace:*",
     "@mark1russell7/conventions": "^0.70.0",
-    "@mark1russell7/cue": "^2.1.1",
+    "@mark1russell7/cue": "^7.0.0",
     "@mark1russell7/rigor-generators": "^0.2.10",
     "@mark1russell7/workflow-github": "workspace:*",
     "@types/node": "^26.6.4",
