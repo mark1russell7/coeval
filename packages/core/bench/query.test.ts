@@ -1,7 +1,7 @@
 import { firstArm, type PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
-import { type LimitRung, limitReads } from "./limit-gate.ts";
-import { LIVE_RUNGS, QUERY_RUNGS, SQLITE_RUNGS, liveOf, queryOf, repeated, sortedRows, sqliteOf } from "./query.ts";
+import { type LimitRung, limitReads, repeated } from "./limit-gate.ts";
+import { LIVE_RUNGS, QUERY_RUNGS, SQLITE_RUNGS, liveOf, queryOf, sortedRows, sqliteOf } from "./query.ts";
 import { workflowText } from "./workflow-text.ts";
 
 /** The paired times of each rung: 8 rounds of one ratio, with a noise of 1 percent. */

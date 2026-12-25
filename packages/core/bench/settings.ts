@@ -11,3 +11,10 @@ export const WARMUP = Number(process.env["BENCH_WARMUP"] ?? 3);
 
 /** The samples of each case in one process that count (`BENCH_SAMPLES`). */
 export const SAMPLES = Number(process.env["BENCH_SAMPLES"] ?? 5);
+
+/**
+ * The flags of V8 for each process. `--predictable` compiles and collects on the main thread only, and
+ * `--predictable-gc-schedule` grows the heap by fixed steps. Without them, one case of identical code took from 270 ns
+ * to 760 ns in different processes.
+ */
+export const FLAGS = ["--predictable", "--predictable-gc-schedule"] as const;

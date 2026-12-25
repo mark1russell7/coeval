@@ -62,24 +62,18 @@ import { freshRun, type FreshArm, type FreshRecord } from "@mark1russell7/rigor-
 import { median } from "@mark1russell7/rigor-statistics";
 import type { Measured } from "./cases.ts";
 import { checkpointGate } from "./checkpoints.ts";
-import { incrementalGate } from "./incremental.ts";
 import { GATE_ROUNDS } from "./limit-gate.ts";
 import { limitsOf } from "./limits.ts";
 import { REGION_ROUNDS, regionGate } from "./regions.ts";
 import { ACCEPTED, armHash, caseVerdict, fallbackMark, resultHash, verdictRule, type BenchCase, type BenchMode, type BenchRun } from "./merge.ts";
 import { positionsGate } from "./positions.ts";
 import { tuneGate } from "./tune.ts";
-import { SAMPLES, TARGET_MS, WARMUP } from "./settings.ts";
+import { FLAGS, SAMPLES, TARGET_MS, WARMUP } from "./settings.ts";
+
+export { FLAGS };
 
 /** The rounds. A local smoke test can make them small, for example `BENCH_ROUNDS=1 BENCH_SAMPLES=1`. */
 const ROUNDS = Number(process.env["BENCH_ROUNDS"] ?? 12);
-
-/**
- * The flags of V8 for each process. `--predictable` compiles and collects on the main thread only, and
- * `--predictable-gc-schedule` grows the heap by fixed steps. Without them, one case of identical code took from 270 ns
- * to 760 ns in different processes.
- */
-export const FLAGS = ["--predictable", "--predictable-gc-schedule"] as const;
 
 /**
  * The cases that run together in one process, in order (D98). The mode run `mode.ts` reads this list for its arm GROUP.
@@ -314,8 +308,6 @@ async function main(): Promise<void> {
   if (!(await checkpointGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
   // The gate of the regions compares two plans of the head only (D316).
   if (!(await regionGate(REGION_ROUNDS, run, FLAGS))) process.exitCode = 1;
-  // The gate of a kept query compares the change of one row with the full evaluation (K323, D370).
-  if (!(await incrementalGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
   // The gate of one plan at many positions also compares two arms of the head (K17, D309).
   if (!(await positionsGate(GATE_ROUNDS, run, FLAGS))) process.exitCode = 1;
   // The gate of a plan that tunes itself compares two arms of the head too (K16, D310).

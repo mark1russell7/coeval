@@ -10078,3 +10078,28 @@ The first limits came from five local reads, and the first read in CI changed tw
 **The proof.** `run-calls.test.ts` runs three workflows that call each other with the real runner, and it reads the records. `views.test.ts` fails when the entry gets an import of the engine or of Node.js.
 
 **SemVer.** One new entry, and `DEFAULT_LIMITS` is a new export. Before 1.0.0, a feature is a PATCH.
+
+## D398: The gate of a kept query has the limits of its reads in CI (2026-12-25)
+
+**The question.** D370 gives a speed gate to a kept query with a join. Its limits came from one local run, and it asks for a check by the first runs in CI. Do they find a loss of speed?
+
+**The reads.** Ten reads in CI gave these ratios of one change to a full evaluation. They come from the two jobs of five runs.
+
+| Rung | Lowest | Median | Highest | Old limit | New limit |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 rows | 0.0142 | 0.0201 | 0.0374 | 0.25 | 0.06 |
+| 100,000 rows | 0.00021 | 0.00024 | 0.00027 | 0.01 | 0.0006 |
+
+The old limits did not find a loss. A plan that is twelve times as slow passed the small rung. A plan that is forty times as slow passed the large one.
+
+**The decision.** The new limits are 2.5 to 3 times the median, the rule of D391. A plan that is four times as slow as the median is beyond the two limits. The reads of the small rung differ by a factor of 2.6. Thus only the large rung also finds that loss in the fastest read.
+
+**The job.** The gate moves from the job `bench` to the job `query`. The job `bench` measured it two times in each run, and its time is near its limit. The input `slow_query` repeats the work of the arm `plan` too. Thus one dispatch shows that the four gates of the query language go red.
+
+**Alternatives.** A new input of the workflow for this gate. Rejected: the input `slow_query` has the same meaning.
+
+**The limits.** The gate keeps the flags of V8 that the reads had (`FLAGS`). The other gates of the job `query` have no such flags, so their ratios stay as they are.
+
+**The proof.** `incremental.test.ts` holds the ten reads. It fails for the old limits, for a gate that `query.ts` does not start, and for a plan that reads all the rows.
+
+**SemVer.** The package does not change its code or its API. PATCH: a bench change only.

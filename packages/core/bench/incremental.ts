@@ -1,5 +1,5 @@
 /*
- * The speed gate of a kept query with a join (K323, D370), at 1,000 and 100,000 rows.
+ * The speed gate of a kept query with a join (K323, D370, D398), at 1,000 and 100,000 rows.
  *
  *   node packages/core/bench/incremental.ts                              the gate
  *   node packages/core/bench/incremental.ts child <arm> <index of rung>  one arm of one rung, for the fresh runner
@@ -9,28 +9,31 @@
  * two arms are in one run on one machine, thus the claim does not depend on the machine. The A/A pair (full, full)
  * gives the noise.
  *
- * `paths.ts` starts the gate after its table, in each job of the workflow `bench.yml`. A block or a no read fails the job.
+ * `query.ts` starts the gate, in the job `query` of the workflow `bench.yml`. A block or a no read fails the job.
+ * `QUERY_SLOW` repeats the work of the arm `plan`, for a read that the gate goes red (D398).
  */
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { timeArm } from "@mark1russell7/rigor-bench";
 // These imports do not use `query.ts`. That entry also loads the text forms and SQLite, and the gate does not measure them.
 import type { QueryDocument, QueryResult } from "../src/query-document.ts";
 import { evaluateQuery, type QueryRow, type QueryTableData } from "../src/query-evaluate.ts";
 import { filters } from "../src/query-filters.test-support.ts";
 import { startIncremental } from "../src/query-incremental.ts";
-import { GATE_ROUNDS, limitGate, type LimitRung } from "./limit-gate.ts";
-import { SAMPLES, TARGET_MS } from "./settings.ts";
+import { GATE_ROUNDS, limitGate, type LimitRung, measureArm, repeated, SLOW } from "./limit-gate.ts";
+import { FLAGS } from "./settings.ts";
 
 /** One rung of the gate: the count of rows, and the limit of the ratio `plan / full`. */
 export interface Rung extends LimitRung {
   readonly rows: number;
 }
 
-/** The rungs. The time of a change does not grow with the rows, so the larger rung has the lower limit. */
+/**
+ * The rungs. The time of a change does not grow with the rows, so the larger rung has the lower limit. Each limit is
+ * approximately 2.5 to 3 times the median ratio of ten reads in CI. The test of this file holds those reads.
+ */
 export const RUNGS: readonly Rung[] = [
-  { name: "1,000 rows", rows: 1000, limit: 0.25 },
-  { name: "100,000 rows", rows: 100_000, limit: 0.01 },
+  { name: "1,000 rows", rows: 1000, limit: 0.06 },
+  { name: "100,000 rows", rows: 100_000, limit: 0.0006 },
 ];
 
 export type ArmName = "full" | "plan";
@@ -81,7 +84,7 @@ export function changeOf(arm: ArmName, rung: Rung): (cost: number) => QueryResul
 }
 
 /** This function runs the gate. The result is `true` when each rung is within its limit. */
-export function incrementalGate(rounds: number, run: string, flags: readonly string[] = []): Promise<boolean> {
+export function incrementalGate(rounds: number, run: string, flags: readonly string[] = FLAGS): Promise<boolean> {
   const intro = "One changed row in a kept query with a join against the full evaluation (K323, D370)";
   return limitGate({ file: import.meta.url, base: "full", candidate: "plan", rungs: RUNGS, id: "incremental-query", title: "Incremental query gate", intro }, rounds, run, flags);
 }
@@ -92,7 +95,6 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathS
     if ((arm !== "full" && arm !== "plan") || rung === undefined) throw new Error("Give the arm full or plan, and the index of a rung.");
     const change = changeOf(arm, rung);
     let calls = 0;
-    const time = timeArm(() => change((calls += 1) % 5), { samples: SAMPLES, targetMs: TARGET_MS, warmMs: 100 });
-    process.stdout.write(`${JSON.stringify({ ms: time.ms, hash: JSON.stringify(change(9)) })}\n`);
+    measureArm(repeated(() => change((calls += 1) % 5), arm === "plan" ? SLOW : 1), () => change(9));
   } else if (!(await incrementalGate(GATE_ROUNDS, process.env["BENCH_RUN"] ?? "1"))) process.exitCode = 1;
 }

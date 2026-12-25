@@ -57,7 +57,6 @@ jobs:
         packages/core/bench/paths.ts
         packages/core/bench/settings.ts
         packages/core/bench/checkpoints.ts
-        packages/core/bench/incremental.ts
         packages/core/bench/limit-gate.ts
         packages/core/bench/positions.ts
         packages/core/bench/regions.ts
