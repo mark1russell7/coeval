@@ -525,7 +525,7 @@ importers:
         version: 21.0.4
       ireko:
         specifier: ^0.3.3
-        version: 0.3.3(react@19.3.1)
+        version: 0.3.4(react@19.3.1)
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -3358,8 +3358,8 @@ packages:
   inherits@2.0.4:
     resolution: {integrity: sha512-k/vGaX4/Yla3WzyMCvTQOXYeIHvqOKtnqBduzTHpzpQZzAskKMhZ2K+EnBiSM9zGSoIFeMpXKxa4dYeZIQqewQ==}
 
-  ireko@0.3.3:
-    resolution: {integrity: sha512-Dn3q93g0js9/K3OoZ2Xu2MU6vli5YtBcFQ1QBfy13c4EAlSvV8fBRetp4QQCUfBGRwuTF+e5ydSc58xIwbzKPA==}
+  ireko@0.3.4:
+    resolution: {integrity: sha512-j/ifbAOgIQDZvRGw6fREsYF/5rOyLlLV5E8YEDLqa+CPFQ3OyhW5KyE5dVRvzjNQTm9L8D/2Sw22BP9AQwvfjg==}
     engines: {node: '>=22.12'}
     peerDependencies:
       '@xyflow/react': ^12.0.0
@@ -7044,7 +7044,7 @@ snapshots:
 
   inherits@2.0.4: {}
 
-  ireko@0.3.3(react@19.3.1):
+  ireko@0.3.4(react@19.3.1):
     optionalDependencies:
       react: 19.3.1
 
