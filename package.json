@@ -38,6 +38,10 @@
         "baseline": 0,
         "reason": "No source file calls console. A new call fails the check at once."
       },
+      "site-check-in-ci": {
+        "gate": "${{ github.event.pull_request.draft && 'The fast checks of a draft' || 'CI OK' }}",
+        "reason": "The job CI OK has a different name on a draft, because a draft has no site check (D399). The rule reads the full text of the name."
+      },
       "gate-trigger": {
         "allow": [
           "chain-memory.yml"

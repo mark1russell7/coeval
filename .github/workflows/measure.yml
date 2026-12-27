@@ -1,18 +1,18 @@
-# The measures that derive the limits of the unit tests (K200, D95): the same test on 5 runners.
+# The measures that derive the limits of the unit tests (K200, D95): the same test 5 times, each in its own process.
 # A limit is the worst value of the runs plus the spread of the values. A seeded count is the same in each run, thus a test pins it.
-# Each job prints its values in its log and in its summary. A local machine is shared, thus the measures run here.
+# Each run prints its values in the log of the job and in the summary. A local machine is shared, thus the measures run here.
 # The jobs "ladder" measure the slope of the walks of STATIC.LINEAR (K208, D97). The job "ladder-verdict" pools them.
 # The job "ladder-flip" reads walks with the slopes 2, 1.3 and 1 on one runner. It holds the code of the verdict and the exit code.
 # The job "ladder-plain" calls a workflow that holds the size that the gate prints. It runs on each change of the code of the gate (K227, D164).
-# The jobs "mode" compare each bench case alone with the same case in the order of cases.ts (K210, D98).
-# Each part measures 8 cases on its runner in 341 processes, approximately 2 minutes by the times of run 41430307699.
-# The job "mode-verdict" pools the parts.
+# The job "mode" compares each bench case alone with the same case in the order of cases.ts (K210, D98).
+# Each of its 2 parts measures 8 cases in 341 processes, approximately 2 minutes by the times of run 41430307699.
+# The last step of the job pools the parts.
 name: Measure
 
 on:
   # Each pull request starts this workflow, so its summary check is always there. The job "changes" has one filter for
   # each gate, and a gate with no changed file does not run (CI.md of the template, "A gate with paths").
-  # The filter "core" starts the job "measure", and the filter "mode" starts the jobs "mode". The filter "ladder" starts
+  # The filter "core" starts the job "measure", and the filter "mode" starts the job "mode". The filter "ladder" starts
   # the jobs "ladder", because a change of the kernel can change the slope of a walk (D164).
   # On a draft, each job is skipped and the summary check has another name. Thus "Measure OK" is not there, and no
   # merge comes before the gates.
@@ -32,7 +32,8 @@ defaults:
     shell: bash
 
 jobs:
-  # The four filters are in one job, because each further job waits in the queue again. The test gate-filter.test.ts
+  # The four filters are in one job, because each further job waits in the queue again. A list has the source files of a
+  # gate. The step "raise" reads the lock file, the manifest and this workflow for each gate. The test gate-filter.test.ts
   # calculates the files that each gate loads, and it compares them with these lists.
   changes:
     # A draft starts no gate. The type ready_for_review starts them, and each later push starts them again.
@@ -43,10 +44,10 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      mode: ${{ steps.mode.outputs.match }}
-      ladder: ${{ steps.ladder.outputs.match }}
-      plain: ${{ steps.plain.outputs.match }}
-      core: ${{ steps.core.outputs.match }}
+      mode: ${{ steps.mode.outputs.match == 'true' || steps.raise.outputs.mode == 'true' }}
+      ladder: ${{ steps.ladder.outputs.match == 'true' || steps.raise.outputs.ladder == 'true' }}
+      plain: ${{ steps.plain.outputs.match == 'true' || steps.raise.outputs.plain == 'true' }}
+      core: ${{ steps.core.outputs.match == 'true' || steps.raise.outputs.core == 'true' }}
     env:
       # A change of the kernel alone does not start the mode run (D98).
       MODE_PATHS: |
@@ -62,10 +63,8 @@ jobs:
         packages/core/bench/regions.ts
         packages/core/bench/tune.ts
         packages/core/bench/limits.json
-        .github/workflows/measure.yml
-        pnpm-lock.yaml
-        packages/core/package.json
         packages/core/tsconfig.json
+        packages/core/bench/build-options.json
         pnpm-workspace.yaml
       LADDER_PATHS: |
         packages/core/src/**
@@ -78,17 +77,13 @@ jobs:
         packages/core/bench/ladder.ts
         packages/core/bench/margin.ts
         packages/core/bench/memory.ts
-        pnpm-lock.yaml
-        packages/core/package.json
         packages/core/tsconfig.json
+        packages/core/bench/build-options.json
         pnpm-workspace.yaml
-        .github/workflows/measure.yml
       PLAIN_PATHS: |
         packages/core/bench/ladder.ts
         packages/core/bench/margin.ts
         packages/core/bench/memory.ts
-        .github/workflows/ladder-plain.yml
-        .github/workflows/measure.yml
       # The job "checks" of ci.yml does not apply the limit of PLAN.LEAN. Thus the job "measure" is its gate (K211, D104).
       CORE_PATHS: |
         packages/core/src/**
@@ -104,12 +99,38 @@ jobs:
         packages/core/vitest.config.ts
         packages/core/vitest.rules.ts
         packages/core/vitest.share.ts
-        packages/core/package.json
         packages/core/tsconfig.json
-        pnpm-lock.yaml
+        packages/core/bench/build-options.json
         pnpm-workspace.yaml
-        .github/workflows/measure.yml
     steps:
+      # A raise of a version changes the lock file, the manifest or a pin. gate-raise.ts tells which gates have a new input.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      # Node strips the types of gate-raise.ts, so the job needs no install.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: 26
+          package-manager-cache: false
+      # The entry /lockfile of package-id reads the lock file. A fault of the install gives no reader, and then each
+      # change of the lock file starts the gates.
+      - id: lock
+        if: github.event_name == 'pull_request'
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- pnpm-lock.yaml; then exit 0; fi
+          if npm install --prefix "$RUNNER_TEMP/lock" --no-save --no-audit --no-fund --ignore-scripts @mark1russell7/package-id@0.1.4; then
+            echo "reader=$RUNNER_TEMP/lock/node_modules/@mark1russell7/package-id/build/lockfile.js" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The install of the reader of the lock file failed, so the change of the lock file starts each gate."
+          fi
+      - id: raise
+        if: github.event_name == 'pull_request'
+        env:
+          LOCK_READER: ${{ steps.lock.outputs.reader }}
+        run: node packages/core/bench/gate-raise.ts >> "$GITHUB_OUTPUT"
       - id: mode
         uses: mark1russell7/template/.github/actions/changes@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
         with:
@@ -127,7 +148,7 @@ jobs:
         with:
           paths: ${{ env.CORE_PATHS }}
       # The action reads the files of a pull request from the API, so this step gives its rules a list of files.
-      # A list with no lock file reads false, so each line of the check can fail (K232, D166).
+      # A list with no line for the build settings reads false, so each line of the check can fail (K232, D166).
       - name: The filters on fixtures (K232, D166)
         run: |
           rules=("${RUNNER_WORKSPACE%/*}"/_actions/mark1russell7/template/*/.github/actions/changes/match.jq)
@@ -138,36 +159,23 @@ jobs:
             if [ "$got" != "$4" ]; then echo "::error::The filter reads $got for $1, not $4."; exit 1; fi
           }
           for paths in "$MODE_PATHS" "$LADDER_PATHS" "$CORE_PATHS"; do
-            check "the lock file" "$paths" pnpm-lock.yaml true
+            check "the build settings" "$paths" packages/core/tsconfig.json true
             check "a docs file" "$paths" docs/ROADMAP.md false
-            check "the lock file with no lock line" "$(printf '%s\n' "$paths" | grep -v '^pnpm-lock.yaml$')" pnpm-lock.yaml false
+            check "the build settings with no line for them" "$(printf '%s\n' "$paths" | grep -v '^packages/core/tsconfig.json$')" packages/core/tsconfig.json false
           done
           for paths in "$LADDER_PATHS" "$CORE_PATHS"; do
             check "a file of the kernel" "$paths" packages/core/src/static.ts true
             check "a file that the kernel does not load" "$paths" packages/core/src/query-sql.ts false
           done
 
+  # One job starts the 7 runs, each in its own process, because the setup of a job takes longer than a run.
   measure:
     needs: changes
     if: needs.changes.outputs.core == 'true'
-    name: measure (run ${{ matrix.run }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        run: [1, 2, 3, 4, 5]
-        # The flip tests of this gate (K227, D162, K229). The 5 jobs above are the copy with no fault.
-        # The row "flip" adds 20 bytes to the value that the limit reads. The row "retain" makes each plan keep an array
-        # of 1 KB, a true retained cost that the reading of the data spaces sees (D170).
-        include:
-          - run: flip
-            fault: true
-            inject: "20"
-          - run: retain
-            fault: true
-            retain: "1024"
+    timeout-minutes: 15
+    env:
+      COEVAL_MEASURE: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The pnpm version comes from "packageManager" in package.json
@@ -177,33 +185,40 @@ jobs:
           node-version: 26
           cache: pnpm
       - uses: mark1russell7/template/.github/actions/pnpm-install@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
-      - name: PLAN.LEAN and WORLD.LAWS
-        id: plan
-        # Only the flip row continues, and its next step decides. The outcome of this step stays failure.
-        continue-on-error: ${{ matrix.fault == true }}
+      - name: PLAN.LEAN and WORLD.LAWS, in 5 runs
         working-directory: packages/core
-        # The default shell has no pipefail, and the pipe into tee then hid each failed test of this step (K228).
-        shell: bash
-        env:
-          COEVAL_MEASURE: "1"
-          COEVAL_MEASURE_INJECT: ${{ matrix.inject }}
-          COEVAL_MEASURE_RETAIN: ${{ matrix.retain }}
         run: |
           # K229 reads the values of PLAN.LEAN against these facts of the runner, and the logs do not name all of them.
           echo "Runner: cpu=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | xargs) image=$ImageVersion kernel=$(uname -r) node=$(node -v) thp=$(cat /sys/kernel/mm/transparent_hugepage/enabled)"
-          pnpm exec vitest run src/plan.test.ts src/merge.test.ts -t "PLAN.LEAN|WORLD.LAWS" 2>&1 | tee out.txt
-          grep -o 'MEASURE {.*}' out.txt | sed 's/^MEASURE //' > measures.jsonl
-          cat measures.jsonl
-          { echo "### Run ${{ matrix.run }}"; echo '```'; cat measures.jsonl; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-      # A step that stays green with the fault is a gate that does not hold. Another failure of the step is no flip.
-      - name: The fault turned the step red, by the limit of PLAN.LEAN
-        if: ${{ matrix.fault == true }}
+          bad=0
+          for run in 1 2 3 4 5; do
+            echo "Run $run"
+            # The shell has pipefail, so the pipe into tee does not hide a failed test (K228).
+            pnpm exec vitest run src/plan.test.ts src/merge.test.ts -t "PLAN.LEAN|WORLD.LAWS" 2>&1 | tee "out-$run.txt" || { echo "::error::Run $run of 5 failed."; bad=1; }
+            grep -o 'MEASURE {.*}' "out-$run.txt" | sed 's/^MEASURE //' > "measures-$run.jsonl" || { echo "::error::Run $run of 5 has no MEASURE line."; bad=1; }
+            cat "measures-$run.jsonl"
+            { echo "### Run $run"; echo '```'; cat "measures-$run.jsonl"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$bad"
+      # The flip tests of this gate (K227, D162, K229). The 5 runs above are the copy with no fault.
+      # The run "flip" adds 20 bytes to the value that the limit reads. The run "retain" makes each plan keep an array
+      # of 1 KB, a true retained cost that the reading of the data spaces sees (D170).
+      # A run that stays green with the fault is a gate that does not hold. Another failure of the run is no flip.
+      - name: Each fault turns a run red, by the limit of PLAN.LEAN
+        if: ${{ !cancelled() }}
         working-directory: packages/core
-        env:
-          OUTCOME: ${{ steps.plan.outcome }}
         run: |
-          test "$OUTCOME" = failure
-          grep -q 'bytes of data for each plan' out.txt
+          bad=0
+          for row in "flip 20 0" "retain 0 1024"; do
+            read -r name inject retain <<< "$row"
+            if [ "$inject" = 0 ]; then inject=""; fi
+            if [ "$retain" = 0 ]; then retain=""; fi
+            code=0
+            COEVAL_MEASURE_INJECT="$inject" COEVAL_MEASURE_RETAIN="$retain" pnpm exec vitest run src/plan.test.ts src/merge.test.ts -t "PLAN.LEAN|WORLD.LAWS" 2>&1 | tee "out-$name.txt" || code=$?
+            if [ "$code" = 0 ]; then echo "::error::The run $name stays green with its fault."; bad=1; fi
+            grep -q 'bytes of data for each plan' "out-$name.txt" || { echo "::error::The run $name did not fail by the limit of PLAN.LEAN."; bad=1; }
+          done
+          exit "$bad"
 
   ladder:
     needs: changes
@@ -359,17 +374,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 90
 
+  # The two parts start one after the other in one job, and the same job pools them.
   mode:
     needs: changes
     if: needs.changes.outputs.mode == 'true'
-    name: mode (part ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        part: [1, 2]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The pnpm version comes from "packageManager" in package.json
@@ -381,45 +391,29 @@ jobs:
       - uses: mark1russell7/template/.github/actions/pnpm-install@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
       - name: Each case alone and in order
         env:
-          MODE_PART: ${{ matrix.part }}
           MODE_PARTS: "2"
-          MODE_JSON: ${{ runner.temp }}/mode-${{ matrix.part }}.json
-        run: pnpm exec tsx packages/core/bench/mode.ts packages/core/src/index.ts
+        run: |
+          bad=0
+          mkdir "$RUNNER_TEMP/mode"
+          for part in 1 2; do
+            MODE_PART="$part" MODE_JSON="$RUNNER_TEMP/mode/mode-$part.json" pnpm exec tsx packages/core/bench/mode.ts packages/core/src/index.ts || { echo "::error::Part $part of 2 failed."; bad=1; }
+          done
+          exit "$bad"
+      - name: Pool the parts
+        if: ${{ !cancelled() }}
+        run: node packages/core/bench/mode.ts merge "$RUNNER_TEMP"/mode/mode-*.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: mode-part-${{ matrix.part }}
-          path: ${{ runner.temp }}/mode-${{ matrix.part }}.json
+          name: mode-parts
+          path: ${{ runner.temp }}/mode
           if-no-files-found: warn
           retention-days: 90
-
-  mode-verdict:
-    needs: [changes, mode]
-    if: ${{ !cancelled() && needs.changes.outputs.mode == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The script imports the bench core @mark1russell7/rigor-bench (D114), thus the job installs the packages.
-      # The pnpm version comes from "packageManager" in package.json
-      - uses: mark1russell7/template/.github/actions/setup-pnpm@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: pnpm
-      - uses: mark1russell7/template/.github/actions/pnpm-install@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: mode-part-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/mode
-      - name: Pool the parts
-        run: node packages/core/bench/mode.ts merge "$RUNNER_TEMP"/mode/mode-*.json
 
   measure-ok:
     name: ${{ github.event.pull_request.draft && 'The gates wait for ready' || 'Measure OK' }}
     if: ${{ !cancelled() && !github.event.pull_request.draft }}
-    needs: [changes, measure, ladder, ladder-verdict, ladder-flip, ladder-plain, mode, mode-verdict]
+    needs: [changes, measure, ladder, ladder-verdict, ladder-flip, ladder-plain, mode]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {}
@@ -433,8 +427,7 @@ jobs:
           needs: >-
             {"mode-changes": {"result": ${{ toJSON(needs.changes.result) }},
             "outputs": {"match": ${{ toJSON(needs.changes.outputs.mode) }}}},
-            "mode": ${{ toJSON(needs.mode) }},
-            "mode-verdict": ${{ toJSON(needs.mode-verdict) }}}
+            "mode": ${{ toJSON(needs.mode) }}}
       # The next steps also run when an earlier step failed, thus the summary shows each verdict.
       - name: The jobs of the filter "ladder"
         if: ${{ !cancelled() }}
