@@ -87,6 +87,15 @@ describe("the gates that a raise starts", () => {
     expect(started(change({ [path]: swap(bench, "runs-on: ubuntu-latest", "runs-on: ubuntu-22.04") }, { [path]: bench }))).toEqual(["speed"]);
   });
 
+  // The gate "core" reads each new pin. An action that only another gate uses then has no read before the merge.
+  // The tests of the template examine the three actions of the template that are not in the list.
+  it("uses each action of the timed gates in the short gate", () => {
+    const jobs = [["measure.yml", ["ladder", "ladder-verdict", "ladder-flip", "mode"]], ["bench.yml", []], ["ladder-plain.yml", []]] as const;
+    const uses = (text: string): string[] => [...text.matchAll(/\buses: (\S+?)@/g)].map(([, name]) => name!).filter((name) => !/\/(?:changes|gate-summary|gate-record)$/.test(name));
+    const short = uses(gateText(measure, ["measure"], true));
+    expect(jobs.flatMap(([file, ids]) => uses(gateText(workflowText(file), ids, true))).filter((name) => !short.includes(name))).toEqual([]);
+  });
+
   it("starts the gate of a changed job, each gate of the workflow for its settings, and none for a comment", () => {
     const older = (from: string | RegExp, to: string): string[] => started(change({ [MEASURE]: swap(measure, from, to) }, { [MEASURE]: measure }));
     expect(older('MODE_PARTS: "2"', 'MODE_PARTS: "3"')).toEqual(["mode"]);
@@ -111,14 +120,39 @@ describe("the gates that a raise starts", () => {
   };
   const lock = (before: readonly string[], after: readonly string[]): RaiseChange => change({ [LOCKFILE]: JSON.stringify(before) }, { [LOCKFILE]: JSON.stringify(after) });
 
+  /** Each package of each gate, with one version, and a package that no gate loads. */
+  const PACKAGES = [...new Set(Object.values(RAISE_GATES).flatMap(({ packages }) => packages)), "fast-check"].map((name) => `${name}@1.0.0`);
+  const raised = (name: string): string[] => PACKAGES.map((key) => (key === `${name}@1.0.0` ? `${name}@1.0.1` : key));
+
   it("starts the gates that load a new version, and none for a package that no gate loads", () => {
-    expect(started(lock(["esbuild@1.0.0", "vitest@1.0.0"], ["esbuild@1.0.1", "vitest@1.0.0"]), reader)).toEqual(["speed", "mode"]);
-    expect(started(lock(["esbuild@1.0.0", "vitest@1.0.0"], ["esbuild@1.0.0", "vitest@1.0.1"]), reader)).toEqual(["core"]);
-    expect(started(lock(["esbuild@1.0.0", "fast-check@1.0.0"], ["esbuild@1.0.0", "fast-check@1.0.1"]), reader)).toEqual([]);
+    expect(started(lock(PACKAGES, raised("esbuild")), reader)).toEqual(["speed", "mode"]);
+    expect(started(lock(PACKAGES, raised("vitest")), reader)).toEqual(["core"]);
+    expect(started(lock(PACKAGES, raised("fast-check")), reader)).toEqual([]);
   });
 
   it("starts each gate with packages when no reader is there", () => {
     expect(started(lock(["fast-check@1.0.0"], ["fast-check@1.0.1"]))).toEqual(["speed", "ladder", "mode", "core"]);
+  });
+
+  it("starts each gate with packages when the reader fails, or when the lock file does not name a package of the gate", () => {
+    const broken: LockReader = { ...reader, parsePnpmLock: () => { throw new Error("not a lock file"); } };
+    const none = ["fast-check@1.0.0"];
+    const all = ["speed", "ladder", "mode", "core"];
+    expect(started(lock(PACKAGES, PACKAGES), reader)).toEqual([]);
+    expect(started(lock(PACKAGES, PACKAGES), broken)).toEqual(all);
+    expect(started(lock(PACKAGES, none), reader)).toEqual(all);
+    // The keys of another form, for example a package URL, name no package of the gate
+    expect(started(lock(PACKAGES.map((key) => `pkg:npm/${key}`), PACKAGES.map((key) => `pkg:npm/${key}`)), reader)).toEqual(all);
+    expect(started(lock(PACKAGES, PACKAGES), {} as LockReader)).toEqual(all);
+  });
+
+  // The packages of a real key have the form of pnpm: the name, "@", the version and the peers in parentheses.
+  it("finds each package of each gate in the importers of the real lock file", () => {
+    const importers = readFileSync(join(PACKAGE, "..", "..", LOCKFILE), "utf8").split(/^importers:$/m).at(-1)!.split(/^packages:$/m)[0]!;
+    const sections = importers.split(/^ {2}(?=\S)/m).filter((text) => /^(?:\.|packages\/core):\n/.test(text));
+    const names = sections.flatMap((text) => [...text.matchAll(/^ {6}'?([^\s':]+)'?:$/gm)].map(([, name]) => name));
+    expect(sections).toHaveLength(2);
+    expect(Object.values(RAISE_GATES).flatMap(({ packages }) => packages).filter((name) => !names.includes(name))).toEqual([]);
   });
 
   it("starts no gate for another file", () => {

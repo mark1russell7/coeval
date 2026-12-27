@@ -8,8 +8,8 @@
 # A slower case under a hold (D117) turns "Speed OK" red, unless a record in bench/accepted accepts it (K239, D173).
 # A slower case on equal arms stays report only, thus a green "Speed OK" does not say that the code is not slower.
 # A crash, a short run or a missing arm turns it red (K235, D167).
-# The lock file is on the filter, so a dependency update shows that the bench still runs. Both arms run with one
-# install, so such a run does not read a slowdown from a dependency (K232, D166). Each arm builds with the esbuild of
+# A change of the lock file starts the bench only when a package that the bench loads moves (gate-raise.ts, D399). Both arms
+# run with one install, so such a run does not read a slowdown from a dependency (K232, D166). Each arm builds with the esbuild of
 # its own lock file, so a new version of esbuild gives a time read (K233, D172). The root package.json is not on the
 # filter: it holds the pnpm version, and that version changes nothing that the arms run unless the lock file moves.
 name: Speed

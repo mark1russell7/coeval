@@ -10134,7 +10134,7 @@ The values after the change are a calculation from the change of each request.
 
 **Alternatives.** The shared action `select` of the template. Rejected: each change of a workflow selects everything there. A list of the packages in the workflow. Rejected: no test holds it.
 
-**The limits.** A fault of the install of the reader gives a warning, and then each change of the lock file starts each gate with packages. The 5 runs of `measure` see one processor and not five. K229 found that the bytes of `data` do not differ between them.
+**The limits.** A fault of the reader starts each gate with packages. The same is true when the lock file does not name a package of a gate. The 5 runs of `measure` see one processor and not five. K229 found that the bytes of `data` do not differ between them.
 
 **The proof.** `gate-raise.test.ts` compares the packages of each gate with the import graph, and the options of the build with `tsc`. It fails with the workflows before this change.
 

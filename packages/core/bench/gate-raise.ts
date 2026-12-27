@@ -18,7 +18,8 @@
  * The script compares HEAD with its first parent, thus the base of the merge commit of a pull request. It prints a line
  * `<gate>=<true or false>` for `$GITHUB_OUTPUT`, and the reasons go to the error output. The environment variable
  * `LOCK_READER` names the file of the entry `/lockfile` of `@mark1russell7/package-id`. Without a reader, each change of
- * the lock file starts each gate that has packages.
+ * the lock file starts each gate that has packages. It does the same when the reader fails, and when a lock file does
+ * not name a package of a gate. A fault of the reader thus never reads as "no change".
  */
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -94,7 +95,11 @@ export interface RaiseChange {
 /** This function gives the lock file with one more importer, `gate`, that has only the packages of a gate. */
 function withGate(lock: Lock, packages: readonly string[]): Lock {
   const keys = IMPORTERS.flatMap((path) => lock.importers.get(path)?.packages ?? []);
-  const loaded = packages.flatMap((name) => keys.find((key) => key.startsWith(`${name}@`)) ?? []);
+  const loaded = packages.map((name) => {
+    const found = keys.find((key) => key.startsWith(`${name}@`));
+    if (found === undefined) throw new Error(`no importer has the package ${name}`);
+    return found;
+  });
   return { ...lock, importers: new Map([...lock.importers, ["gate", { path: "gate", packages: loaded, links: [], fingerprint: loaded.join(" ") }]]) };
 }
 
@@ -102,8 +107,13 @@ function withGate(lock: Lock, packages: readonly string[]): Lock {
 function lockReason({ packages }: RaiseGate, { paths, before, after }: RaiseChange, reader: LockReader | undefined): string | undefined {
   if (packages.length === 0 || !paths.includes(LOCKFILE)) return undefined;
   if (reader === undefined) return `${LOCKFILE}, with no reader of the lock file`;
-  const [old, now] = [before(LOCKFILE), after(LOCKFILE)].map((text) => withGate(reader.parsePnpmLock(text), packages)) as [Lock, Lock];
-  const change = reader.closureChange(old, now, ["gate"]);
+  let change: LockChange;
+  try {
+    const [old, now] = [before(LOCKFILE), after(LOCKFILE)].map((text) => withGate(reader.parsePnpmLock(text), packages)) as [Lock, Lock];
+    change = reader.closureChange(old, now, ["gate"]);
+  } catch (error) {
+    return `${LOCKFILE}, and the reader gives no result: ${error instanceof Error ? error.message : String(error)}`;
+  }
   const names = [...change.settings.map((name) => `the setting ${name}`), ...change.packages.map(({ purl, kind }) => `${purl} (${kind})`), ...change.importers.map(() => "a package of the gate")];
   return names.length === 0 ? undefined : `${LOCKFILE}: ${names.slice(0, 3).join(", ")}`;
 }
@@ -153,6 +163,17 @@ export function raiseReason(gate: RaiseGate, change: RaiseChange, reader?: LockR
   return lockReason(gate, change, reader);
 }
 
+/** This function loads the reader of the lock file. A file that is not there gives undefined and a warning. */
+async function readerOf(file: string | undefined): Promise<LockReader | undefined> {
+  if (file === undefined || file === "") return undefined;
+  try {
+    return (await import(pathToFileURL(file).href)) as LockReader;
+  } catch (error) {
+    process.stderr.write(`::warning::The reader of the lock file did not load, so the change of the lock file starts each gate. ${error instanceof Error ? error.message : String(error)}\n`);
+    return undefined;
+  }
+}
+
 /** This function reads the change between two commits from git. A file that a commit does not have gives an empty text. */
 function changeOf(base: string, head: string): RaiseChange {
   const git = (...args: string[]): string => execFileSync("git", args, { encoding: "utf8", maxBuffer: 2 ** 28 });
@@ -162,8 +183,7 @@ function changeOf(base: string, head: string): RaiseChange {
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   const [base = "HEAD^1", head = "HEAD"] = process.argv.slice(2);
-  const file = process.env["LOCK_READER"];
-  const reader = file === undefined || file === "" ? undefined : ((await import(pathToFileURL(file).href)) as LockReader);
+  const reader = await readerOf(process.env["LOCK_READER"]);
   const change = changeOf(base, head);
   for (const [name, gate] of Object.entries(RAISE_GATES)) {
     const reason = raiseReason(gate, change, reader);
