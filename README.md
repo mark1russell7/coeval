@@ -30,17 +30,19 @@ The kernel is on npm as `@mark1russell7/coeval`. Its API is not stable before ve
 
 ## What the gates read
 
-`Speed OK` reads the pooled verdict of two jobs. A slower case has one of three results:
+`Speed OK` reads the verdicts of two jobs. A case is slower only when two different CPU models read it as slower (D404). When the two jobs have one CPU model, the gate asks for one more job on another model, with two more jobs at most. A run with one CPU model has no read. The workflow starts the asked jobs after a person applies the patch in `notes`.
+
+A slower case has one of three results:
 
 - On different arms, the case holds the merge, and `Speed OK` is red (D173).
 - A record in `packages/core/bench/accepted` accepts the cost of a case on one head. `Speed OK` is then green, and it names the record.
 - On equal arms, the reading is noise of the method. `Speed OK` is green, and it says "slower, report only" (D166).
 
-A green `Speed OK` does not say that no case is slower. Many cases read `cannot decide`, and `Speed OK` then says "no decision" with their number. When no case has a read, it gives a warning. The line `Speed gate (D163)` answers the stricter question "not slower by more than the margin". This line is report only, and the variable `GATE_MODE` of `bench.yml` changes that (D327).
+A green `Speed OK` does not say that no case is slower. Many cases have no read, and `Speed OK` then says "no decision" with their number. When no case has a read, it gives a warning. The line `Speed gate (D163)` answers the stricter question "not slower by more than the margin". This line is report only, and the variable `GATE_MODE` of `bench.yml` changes that (D327).
 
 The margins and the noise caps come from 6 jobs of 3 runs (`packages/core/bench/limits.json`). The noise cap of a family is 3 to 18 times its margin. Thus a noisy job still gives a verdict.
 
-Pairs of jobs with equal built code show how often `Speed OK` is wrong. In 204 such pairs, the hold gave 1 false block, and the upper end of the 95 % interval is 2.7 %. The same pairs, with a factor on the recorded times of one arm, show the power. The hold finds a factor of one margin in all cases in 98 % of the pairs. This count has no program that is really slower. One margin is 1.5 %, and it is 2.2 % for the family `tree`. A slowdown in one case alone needs three margins (D400).
+Pairs of jobs with equal built code show how often `Speed OK` is wrong. In 204 such pairs, the hold gave no false block, and the upper end of the 95 % interval is 1.9 %. The same pairs, with a cost on the recorded times of one arm, show the power. The hold finds a cost of 1.2 % in all cases in 80 % of the pairs. A cost in one case alone must be 3.6 %. These counts include the asked jobs, and they have no program that is really slower (D404).
 
 A crash, a short run, a missing arm or a case with different results turns `Speed OK` red, with the reason in its log. The job `verdict` writes its state, and an empty state is red.
 

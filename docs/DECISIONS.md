@@ -10234,3 +10234,57 @@ Thus the function has 3 n parameters, and each pass calls it three times as ofte
 **The proof.** `margin.test.ts` reads the slopes and the A/A ratios of the scheduled run of 2026-12-22, from `ladder-record.json`. With no change, the exit code is 0. A planted loss that leaves half a spread to the edge gives 4. A loss over the edge gives 3, and so does the seeded slope of 1.25. The set of the run 51081110135 gives 4, and it gives 0 with quiet pairs. With no floor, four tests fail. With 2 n parameters, two tests of `ladder.test.ts` fail.
 
 **SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.
+
+## D404: The Speed gate reads a case as slower only when two CPU models read it as slower (2026-12-28)
+
+**The question.** The Speed runs 52322741091 and 52325969429 measured the same two arms. The first run had two jobs on AMD EPYC 7763. It read "the same formula, with a list of reads" as slower by 6.5 % and 4.8 %, and the check was red. The second run had AMD EPYC 9V45 and Intel Xeon 6975P-C. It read the same case at +1.0 % and -1.2 %, and that case did not hold the change. Must a cost that one CPU model shows hold a change?
+
+**The decision.**
+
+- A model reads a case as slower only when each job on that model reads it as slower. A case is slower only when two different models read it so.
+- A case is the same or faster when all jobs on two models or more say so. Else the case has no read. Thus one CPU model gives no case a read, and the check then gives a warning, "no case read".
+- When the two jobs have one model, the gate asks for one more job, with two more jobs at most. GitHub does not let a job choose its CPU model. Thus an asked job reads the model of its runner before the install. It measures only on a new model.
+- An asked job with a repeated model writes a record with no times, and the gate can ask one more time.
+- The rule is the pure function `modelsVerdict` of `bench/models.ts`. It replaces the pool of two jobs on one model (D114) and the rule of a mixed pair (D183) in the hold. The gate "not slower" (D163) and the Holm read (D176) stay report only and do not change.
+
+**The two runs under the new rule.** The fixture `two-models.json` has the times of the four jobs.
+
+| Run | Rule before | Rule after, no records | Rule after, with the committed records |
+| --- | --- | --- | --- |
+| 52322741091 | held: 2 cases slower | no case read, and the gate asks for one more job | no case read, green |
+| 52325969429 | held: 1 case slower | held: 1 case slower, 15 with no read | accepted, green |
+
+- The case of the question has no read in each of the two runs. The first run names it as slower on one model only.
+- 15 of the 16 cases have the same verdict in the two runs. The case "a reference through an envelope" has not. In the second run, its two models read it as slower: +3.4 % and +1.0 %. That read obeys the rule, thus this decision does not change a limit to remove it.
+- Thus the answers of the two runs differ without the record of that case. With the record, the check is green for each run.
+- With a job of the second run as the asked job of the first run, no case is slower.
+
+**The power.** `power.ts` reads the 204 pairs with equal built code of the series (D400), at 12 rounds. A cost is a factor on the times of the head arm.
+
+| Rule | False blocks, no cost | 5 % in one case | 5 % in all cases | Cost found in 80 % of the runs: one case | All cases |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 2 of 204 | 91.7 % | 204 of 204 | 3.2 % | 1.1 % |
+| After | 0 of 204 | 89.5 % | 203 of 204 | 3.6 % | 1.2 % |
+| After, with no asked jobs | 0 of 204 | 72.4 % | 164 of 204 | no cost to 20 % | 4.3 % |
+
+- 40 of the 204 pairs have one model. With the order of the jobs in the records, 30 pairs need one more job and 9 pairs need two. One pair has no second model after two jobs.
+- Thus a run needs 0.25 more jobs as a mean. An asked job with a repeated model stops before the install.
+
+**The workflow.** The file `notes/workflow-changes.patch` adds the job `more` to `bench.yml`, and the file `models.ts` to the filters of `bench.yml` and `measure.yml`. A person with the right to change workflows applies it together with this change. Until then no asked job starts, and the third row of the table applies: a pair on one model holds nothing.
+
+**Alternatives.**
+
+- The pool of the jobs of one model gives one read for each model. It finds 5 % in one case in 90.5 % of the pairs. Rejected, because one more job with no cost can make that pool slower. The rule then has no proof that such a job cannot make a fault.
+- Two models, and also a cost above the margin on each. Rejected: this moves a limit to remove one read of one run.
+- More jobs from the start. Rejected, because 164 of 204 pairs have two models with no more job.
+
+**The limits.**
+
+- A cost that only one CPU model shows does not hold a change. The line "Slower on one model only" of the verdict names each such case.
+- Two false reads on two models can still hold a change. The upper end of the rate is 1.9 %, from 0 of 204 pairs.
+- The asked jobs of the power table are the next jobs of other runs. No record has a real asked job.
+- `series.json` states 1 false block for the rule before, and `power.json` states 2. The units are the same. The code of today reads the units 43843566071/1 and 43858165971/1 as slower. `series.json` keeps its counts, and with 2 blocks the upper end is 3.5 %.
+
+**The proof.** `models.test.ts` has two laws as property tests, also on the times of the CI records. The order of the jobs changes nothing. One more job with no cost does not make a fault. `speed-read.test.ts` starts the two real scripts on the two runs. A cost of 5 % on each of two models makes the check exit with 1. With one model as sufficient, 21 tests fail. With three models as necessary, 15 tests fail.
+
+**SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.
