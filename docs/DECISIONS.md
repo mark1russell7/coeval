@@ -10117,7 +10117,8 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 
 **The floor.** The spread of a walk is at least the noise that its A/A pairs give.
 
-- An A/A pair has two equal documents, thus its true ratio is 1. The median log ratio of each run is noise. Each value counts with both signs, because the order of the two documents has no meaning. Thus an offset that all runs share is noise too.
+- An A/A pair has two equal documents, thus its true ratio is 1. The median log ratio of each run is noise. Each value counts with both signs, because the order of the two documents has no meaning. Thus an offset that all runs share is noise too. It shows an effect of the order or of the memory, and each rung can have the same effect (D383).
+- A round with no bytes in one arm gives no ratio, and it does not count. A run with no ratio at all does not pass.
 - One rung has that noise divided by the root of 2. The least squares line gives the noise of the slope from the noise of a rung.
 - `noiseFloor` of `@mark1russell7/rigor-statistics` gives the larger of the two spreads. The least margin stays at 1 spread, and no bound changes.
 - The floor changes no verdict of a walk. A slope over an edge still gives the exit code 3.
@@ -10126,13 +10127,16 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 
 **The wide function.** D386 gave it 2 n parameters. The records of CI since then show a new offset for each CPU model, at the bottom of the band. The band ends at 0.948 and 1.052.
 
-| CPU model | 8 n, two sets | 2 n, seven sets | 3 n, one set |
-| --- | --- | --- | --- |
-| AMD EPYC 7763 | 1.025 to 1.027 | 0.955 to 0.979 | 0.991, 0.994 |
-| AMD EPYC 9V45 | 1.071 to 1.081 | 0.965 to 0.988 | 1.024 |
-| AMD EPYC 9V74 | no read | 0.970 to 0.981 | 1.004, 1.008 |
-| Intel Xeon 8573C | 1.006 | 1.009 to 1.022 | no read |
-| Intel Xeon 6975P-C | 1.009 | 1.015 to 1.022 | no read |
+| CPU model | 8 n, six sets | 2 n, seven sets | 3 n, one set | 3 n, estimate |
+| --- | --- | --- | --- | --- |
+| AMD EPYC 7763 | 1.024 to 1.028 | 0.955 to 0.979 | 0.991, 0.994 | 0.991 |
+| AMD EPYC 9V45 | 1.063 to 1.081 | 0.965 to 0.988 | 1.024 | 1.019 |
+| AMD EPYC 9V74 | 1.035 to 1.044 | 0.970 to 0.981 | 1.004, 1.008 | 1.000 |
+| Intel Xeon 8573C | 1.006 to 1.015 | 1.009 to 1.022 | no read | 1.009 |
+| Intel Xeon 6975P-C | 1.009 to 1.015 | 1.015 to 1.022 | no read | 1.018 |
+| Intel Xeon 6973P-C | 1.021 | 1.019 | no read | 1.032 |
+
+The estimate comes from the cost of a name at 500 to 16,000 names, in the sets with 2 n and 8 n. One speed factor for each model joins the two groups of sets. On the three AMD models, the estimate is 0.008 or less from each read.
 
 - With 2 n, the seven sets passed. But 3.2 % of 3000 drawn sets of five of their runs have a thin margin, and most of these come from this walk. None of the drawn sets blocks.
 - With 3 n, the set has a margin of 4.1 spreads (run 51311985024). The largest margin of a set with 2 n is 2.6 spreads.
@@ -10146,8 +10150,8 @@ Thus the function has 3 n parameters, and each pass calls it three times as ofte
 - The A/A noise added to the spread of the runs. Rejected, because the spread of the runs already contains the noise of each run.
 - More rounds for `typeCheck of steps`. Not necessary: D215 made its interval 0.006 wide.
 
-**The limits.** The floor reads the same relative noise at each rung, and only one rung has an A/A pair. No Intel model has a read with 3 n in CI. The drawn sets come from 33 runs, thus the 3.2 % is a rough number.
+**The limits.** The floor reads the same relative noise at each rung, and only one rung has an A/A pair. No Intel model has a read with 3 n in CI, only the estimate. Each change of `ladder.ts` starts the five runners of `ladder-plain`, thus the request of this decision gives one more set. The drawn sets come from 33 runs, thus the 3.2 % is a rough number.
 
-**The proof.** `margin.test.ts` reads the slopes and the A/A ratios of the scheduled run of 2026-12-22, from `ladder-record.json`. With no change, the exit code is 0. A planted loss that leaves half a spread to the edge gives 4. A loss over the edge gives 3, and so does the seeded slope of 1.25. With no floor, two tests fail. With 2 n parameters, two tests of `ladder.test.ts` fail.
+**The proof.** `margin.test.ts` reads the slopes and the A/A ratios of the scheduled run of 2026-12-22, from `ladder-record.json`. With no change, the exit code is 0. A planted loss that leaves half a spread to the edge gives 4. A loss over the edge gives 3, and so does the seeded slope of 1.25. The set of the run 51081110135 gives 4, and it gives 0 with quiet pairs. With no floor, four tests fail. With 2 n parameters, two tests of `ladder.test.ts` fail.
 
 **SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.

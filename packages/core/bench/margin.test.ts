@@ -54,13 +54,21 @@ describe("the A/A floor of the spread (D402)", () => {
     expect(slopeNoise(QUIET)).toBe(0);
   });
 
+  it("keeps a verdict when a round gives no ratio, and does not pass a run with no ratio", () => {
+    // The bytes of an arm less the empty measure can be 0 or less. JSON writes a NaN as null.
+    const gap = [0, -1, Number.NaN, null as unknown as number, 1];
+    expect(slopeNoise({ ratios: [gap, [1]], sizes: SIZES })).toBe(0);
+    const none = marginWith({ low: 1, high: 1.01 }, [[1], [1.01]], EDGES, { ratios: [[0, Number.NaN], [1]], sizes: SIZES });
+    expect([none.spreads, isThin(none), marginText(none)]).toEqual([0, true, "0.052 to the band top, 0.0 spreads of the A/A pairs"]);
+  });
+
   it("makes a margin thin when the runs agree by chance and their A/A pairs do not", () => {
     const interval = { low: 1.04, high: 1.046 };
     const runs = [[1.043], [1.0431], [1.0432]];
     const noisy = { ratios: [[1.05], [0.95], [1.04]], sizes: SIZES };
     expect(isThin(marginWith(interval, runs, EDGES, QUIET))).toBe(false);
     const read = marginWith(interval, runs, EDGES, noisy);
-    expect([read.edge, isThin(read), read.spread]).toEqual(["band top", true, slopeNoise(noisy)]);
+    expect([read.edge, isThin(read), read.spread, read.from]).toEqual(["band top", true, slopeNoise(noisy), "A/A pairs"]);
     // The floor changes no distance, thus a walk over an edge stays a block.
     expect(marginWith({ low: 1.06, high: 1.07 }, runs, EDGES, noisy).distance).toBeCloseTo(-0.008, 12);
     // One run has no spread, with or without its A/A pairs.
@@ -119,15 +127,25 @@ describe("the gate of the ladder", () => {
   });
 });
 
-/** The scheduled run of `ladder-plain` of 2026-12-22: the slopes and the A/A ratios of five runners. */
-interface Recorded {
-  readonly runs: readonly { readonly walks: readonly { readonly name: string; readonly slopes: readonly number[]; readonly aa: readonly number[]; readonly faultSlopes: readonly number[]; readonly faultAa: readonly number[] }[] }[];
+/** The records of one walk on one runner. */
+interface RecordedWalk {
+  readonly name: string;
+  readonly slopes: readonly number[];
+  readonly aa: readonly number[];
+  readonly faultSlopes: readonly number[];
+  readonly faultAa: readonly number[];
 }
 
-describe("the gate of the ladder on a scheduled run of CI (D402)", () => {
+/** Two sets of `ladder-plain`, each with the slopes and the A/A ratios of five runners. */
+interface Recorded {
+  readonly scheduled: { readonly runs: readonly { readonly walks: readonly RecordedWalk[] }[] };
+  readonly noisy: { readonly runs: readonly Pick<RecordedWalk, "slopes" | "aa">[] };
+}
+
+describe("the gate of the ladder on the records of CI (D402)", () => {
   const record = JSON.parse(readFileSync(new URL("ladder-record.json", import.meta.url), "utf8")) as Recorded;
   /** The records of one walk, one item for each runner. */
-  const walk = (name: string) => record.runs.map((run) => run.walks.find((item) => item.name === name) as Recorded["runs"][number]["walks"][number]);
+  const walk = (name: string) => record.scheduled.runs.map((run) => run.walks.find((item) => item.name === name) as RecordedWalk);
 
   it.each(["typeCheck of steps", "typeCheck of binders"])("passes %s, gives 4 for a planted loss that reaches the last spread, and 3 for a slope over the edge", { timeout: 60_000 }, (name) => {
     const runs = walk(name);
@@ -143,5 +161,13 @@ describe("the gate of the ladder on a scheduled run of CI (D402)", () => {
     // The seeded slope of 1.25 of the same runners.
     const fault = merge(runs.map((item) => item.faultSlopes), undefined, runs.map((item) => item.faultAa));
     expect([fault.code, /steps is not linear/.test(fault.out)]).toEqual([3, true]);
+  });
+
+  it("does not pass a set whose equal documents read 8 % to 26 % apart", { timeout: 60_000 }, () => {
+    const { runs } = record.noisy;
+    const noisy = merge(runs.map((run) => run.slopes), undefined, runs.map((run) => run.aa));
+    expect([noisy.code, /Gate .*: pass\./.test(noisy.out), /too thin.*0\.9 spreads of the A\/A pairs/.test(noisy.out)]).toEqual([4, true, true]);
+    // The slopes alone look stable: with quiet pairs the same set passes.
+    expect(merge(runs.map((run) => run.slopes)).code).toBe(0);
   });
 });

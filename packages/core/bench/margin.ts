@@ -31,6 +31,8 @@ export interface Margin {
   readonly spread: number;
   /** The distance in spreads. It is NaN with fewer than two runs. */
   readonly spreads: number;
+  /** The source of the spread: the medians of the runs, or the A/A pairs when their noise is larger (D402). */
+  readonly from: "runs" | "A/A pairs";
 }
 
 /** The A/A pairs of the counted runs. */
@@ -59,11 +61,16 @@ function inSpreads(distance: number, spread: number): number {
  * all runs share. One rung has that noise divided by the root of 2. The least squares line divides the noise of a rung by
  * the root of the sum of the squares of the log sizes around their mean. This reads the same noise at each rung.
  *
+ * A round with no bytes in one arm gives no ratio, thus its value does not count. A run with no ratio at all has no
+ * known noise. The noise is then infinite, thus the walk does not pass with that run.
+ *
  * @param pairs - The A/A pairs of two or more runs.
  * @returns The standard deviation of the slope that the A/A noise alone gives.
  */
 export function slopeNoise(pairs: AaPairs): number {
-  const offsets = pairs.ratios.map((ratios) => median(ratios.map(Math.log)));
+  const known = pairs.ratios.map((ratios) => ratios.filter((ratio) => Number.isFinite(ratio) && ratio > 0));
+  if (known.some((ratios) => ratios.length === 0)) return Number.POSITIVE_INFINITY;
+  const offsets = known.map((ratios) => median(ratios.map(Math.log)));
   const rung = noiseFloor([...offsets, ...offsets.map((value) => -value)], { k: 1, minimum: 4 }) / Math.SQRT2;
   const logs = pairs.sizes.map(Math.log);
   const center = mean(logs);
@@ -85,11 +92,14 @@ export function marginOf(
   edges: Edges | { readonly upper: number },
   pairs: AaPairs,
 ): Margin {
-  const spread = runs.length < 2 ? Number.NaN : noiseFloor(runs.map((slopes) => median(slopes)), { k: 1, minimum: 2, margin: slopeNoise(pairs) });
+  const ofRuns = runs.length < 2 ? Number.NaN : noiseFloor(runs.map((slopes) => median(slopes)), { k: 1, minimum: 2 });
+  const ofPairs = runs.length < 2 ? Number.NaN : slopeNoise(pairs);
+  const from = ofPairs > ofRuns ? "A/A pairs" : "runs";
+  const spread = from === "runs" ? ofRuns : ofPairs;
   const all: Pick<Margin, "edge" | "distance">[] = [{ edge: "upper bound", distance: edges.upper - interval.high }];
   if ("bandTop" in edges) all.push({ edge: "band top", distance: edges.bandTop - interval.low }, { edge: "band bottom", distance: interval.high - edges.bandBottom });
   const nearest = all.reduce((best, item) => (item.distance < best.distance ? item : best));
-  return { ...nearest, spread, spreads: inSpreads(nearest.distance, spread) };
+  return { ...nearest, spread, spreads: inSpreads(nearest.distance, spread), from };
 }
 
 /** This function tells if a margin is too thin: the next set of runs can give a block by chance. No spread gives no read. */
@@ -101,5 +111,6 @@ export function isThin(margin: Margin): boolean {
 export function marginText(margin: Margin): string {
   const distance = `${margin.distance.toFixed(3)} to the ${margin.edge}`;
   if (Number.isNaN(margin.spreads)) return `${distance}, no spread`;
-  return `${distance}, ${Number.isFinite(margin.spreads) ? `${margin.spreads.toFixed(1)} spreads` : "no variation"}`;
+  const spreads = Number.isFinite(margin.spreads) ? `${margin.spreads.toFixed(1)} spreads` : "no variation";
+  return `${distance}, ${spreads}${margin.from === "A/A pairs" ? " of the A/A pairs" : ""}`;
 }

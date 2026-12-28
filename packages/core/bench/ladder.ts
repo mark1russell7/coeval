@@ -771,7 +771,7 @@ function counts(run: LadderRun): boolean {
 
 /** This function gives the record of a margin for the line `MEASURE`. JSON has no NaN and no infinity, thus they give no number. */
 function marginRecord(margin: Margin): Record<string, unknown> {
-  return { edge: margin.edge, distance: fixed(margin.distance), ...(Number.isFinite(margin.spreads) ? { spread: fixed(margin.spread, 4), spreads: fixed(margin.spreads, 1) } : {}) };
+  return { edge: margin.edge, distance: fixed(margin.distance), ...(Number.isFinite(margin.spreads) ? { ...(Number.isFinite(margin.spread) ? { spread: fixed(margin.spread, 4) } : {}), spreads: fixed(margin.spreads, 1), from: margin.from } : {}) };
 }
 
 /** This function gives the name of a run: its CI run id and attempt, and its place in the matrix. */
