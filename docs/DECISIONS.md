@@ -10103,3 +10103,169 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 **The proof.** `incremental.test.ts` holds the ten reads. It fails for the old limits, for a gate that `query.ts` does not start, and for a plan that reads all the rows.
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
+
+## D400: The limits of the Speed gate come from the bench core, and the series states the smallest slowdown (2026-12-28)
+
+**The question.** K225 asks for a Speed gate that can fail on speed. D327 gave the first counts, with units that are not independent and with no slowdown above 2 margins. The bench also kept a formula of its own for the limits of each family. Which rule turns `Speed OK` red, how often is it wrong, and what is the smallest slowdown that it finds?
+
+**The decision.**
+
+- The rule that turns `Speed OK` red stays the hold (D117): `pooledVerdict` and `holdGate` of `@mark1russell7/rigor-bench`. It stays at 12 rounds, the fewest rounds that meet the bars.
+- The limits of each family come from `aaLimits` of the bench core. The local formula of `limits.ts` is gone. The option `cut` has no limit, thus each job stays and `limits.json` does not change.
+- The series counts the runs too. The 37 units of one control run share one commit and one hour, thus the bar holds for the units and for the runs.
+- The series reads eight sizes of the slowdown, from 0 to 4 margins. It also reads 6, 8 and 10 rounds.
+
+**The counts.** The records are 204 pairs of jobs with equal built code, from 168 Speed runs. The interval is the Wilson interval at 95 %.
+
+| Rule at 12 rounds | False blocks | Upper end | Runs with a false block | Upper end | 1 margin in all cases | 2 margins | 4 margins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hold (D117) | 1 of 204 | 2.7 % | 1 of 168 | 3.3 % | 200 of 204 | 203 of 204 | 204 of 204 |
+| Gate (D163) | 0 of 204 | 1.8 % | 0 of 168 | 2.2 % | 0 of 204 | 35 of 204 | 192 of 204 |
+
+**Fewer rounds.** The hold does not meet the bar of false blocks below 12 rounds, when each run counts one time.
+
+| Rounds | False blocks | Upper end | Runs with a false block | Upper end | 1 margin in all cases |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 6 of 204 | 6.3 % | 6 of 168 | 7.6 % | 159 of 204 |
+| 8 | 3 of 204 | 4.2 % | 3 of 168 | 5.1 % | 190 of 204 |
+| 10 | 4 of 204 | 4.9 % | 4 of 168 | 6.0 % | 192 of 204 |
+
+**The smallest slowdown.** The hold finds a slowdown of 1 margin in all cases in 98 % of the units. One margin is 1.5 %, and it is 2.2 % for the family `tree`. At half a margin it finds 97 of 204 units.
+
+One slowed case alone needs 3 margins at 12 rounds: 4.6 %, or 6.8 % for `tree`. The hold then finds 92 % of the slowed cases. It needs 2 margins at 24 rounds and 1.5 margins at 48 rounds.
+
+**The flip test.** `speed-read.test.ts` starts the two real scripts on two CI records with equal code and all 16 cases (`flip.json`). The hold has one rule for two jobs on one CPU model and another rule for two models (D183). One record is on one model, and the other record is on two models.
+
+`series.ts` selects the records, and no person does. At 1 margin, a typical unit has the median count of slower cases of its kind. The median is 15 of 16 cases on one model, and 5 of 16 on two models. With this slowdown in the times of the head arm, the check exits with 1. With no slowdown, it exits with 0.
+
+**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`. One step of `verdict`, for the further pairs of a dispatch, still has it. The file `notes/workflow-changes.patch` removes that line, and a unit whose read fails then makes the step red. A test reads the workflow with the patch. The workflow that CI starts keeps the setting until the patch is in. The person who lands workflow changes applies the patch and deletes it.
+
+**Alternatives.** The gate "not slower" as the rule that blocks. Rejected at 12 rounds: it finds nothing at 1 margin and 17 % at 2 margins. The default `cut` of `aaLimits`. Rejected: it drops two jobs from the caps of the families `reference` and `plan`, thus it changes verdicts.
+
+**The limits.**
+
+- The hold blocks only when the two arms have different built code (D166). On equal code, the same read is a false block of this table and it stays green.
+- The slowdown is a factor on the measured times. No program ran slower for this table.
+- In 56 of 204 units with no slowdown, the hold reads no case. The check then gives a warning and stays green.
+- D327 counted 2 false blocks in 157 units. The same units give 1 in this count. Only the version of the bench core changed between the two counts, from 0.3.32 to 0.3.38. With 2 in 204 units, the upper end is 3.5 %.
+- With one count for each pair of jobs only, 8 and 10 rounds also meet the bar. The rule of the runs makes 12 the fewest.
+- The counts at 24 and 48 rounds come from one control run, thus they meet no bar.
+
+**The proof.** `series.test.ts` reads the bars from `series.json`, and `limits.test.ts` derives `limits.json` again.
+
+**SemVer.** No export of a package changes.
+
+## D401: A generator writes the module of a domain with its content id (2026-12-28)
+
+**The question.** D346 lets two copies of one domain merge by a content id, but no code of this repository makes an id. An author who writes the id by hand forgets it at the next change. Where does the id come from, and which laws does the merge then keep?
+
+**The decision.** A `DomainDefinition` is a domain as data. Its test and its codec are texts of source code, and its members are JSON.
+
+- `domainContentId` gives the id: the format name `domain/1` and the SHA-256 hash of the canonical JSON of the definition. The hash comes from `@mark1russell7/rigor-generators`.
+- `domainModule` gives the text of an ES module with no import. The module exports `name` and `domain`, and `domain.id` is the content id.
+- When only one of two equal domains has an id, the merge keeps the domain with the id. Before, it kept the earlier one.
+
+**Why the merge changes.** The parts A, B and C have the same functions. A has the id `a`, B has no id, and C has the id `c`. The merge of A and B, then C, was a conflict. The merge of B and C first was not a conflict, because B hid the id `c`. With the change, the two groupings give the same conflict.
+
+**The laws.** Property tests on fast-check merge the installed copies of generated modules. The merge is equal in both orders, equal in each grouping, and the same with itself. "Equal" is about the data of each domain, because two copies have different function objects.
+
+**Alternatives.** An id from `Function.prototype.toString` at the merge. Rejected: a bundler changes that text, and the text does not show the values that a function reads from its module. A type error for a domain with no id. Rejected: it breaks each language of today.
+
+**The limits.**
+
+- The id covers the text of the sources, not the code that a source reads from another place. A source thus reads only the globals of each host.
+- A module runs its sources as code. A definition comes only from an author that the reader trusts.
+- The members are JSON, and the canonical JSON writes `-0` as `0`. The generator refuses such a member with a `TypeError`. A codec can write it as other data.
+- A copy with no id merges only with the functions that it has. Then the grouping can change the result, because the merge keeps one copy. An id on each part removes the limit, and a test shows it.
+- The two functions are pure, so they have no span and no metric. Their procedures are K369.
+
+**The proof.** `domain-modules.test.ts` writes two copies of one module in two folders, imports the two files and merges them. A changed copy gives a conflict that names the two ids.
+
+**SemVer.** Two new functions and one new type. MINOR: the merge finds a conflict that it did not find before, between two different ids. Before 1.0.0, such a change is a MINOR.
+
+## D402: The margin of the ladder has a floor from its A/A pairs, and the wide function has 3 n parameters (2026-12-28)
+
+**The question.** The weekly gate `ladder-plain` must not fail on the noise of a runner, and a noisy run must not pass. D343 reads the margin of each walk in spreads of five runs. Five runs can agree by chance, and then the margin is too large. D343 names this limit.
+
+**The reads.** The run files of 62 sets of runs from 2026-12-01 to 2026-12-27 went through the mode `merge` again.
+
+- 6 sets are older than D215. In them, `typeCheck of steps` blocked one time and had a thin margin five times. In single rounds, its two equal documents were up to 58 % apart.
+- 56 sets have D215. In them, `typeCheck of steps` did not fail. Its interval is 0.006 wide in the median and 0.010 at most, and its margin is 2.4 spreads or more.
+- 12 of the 56 sets failed. In 11 of them the cause is `prepare wide fn`, and 2 of these are blocks. In one set no run counted.
+- The slope of 1.25 blocked in each of the 62 sets, with each reason that the job asks for.
+
+**The floor.** The spread of a walk is at least the noise that its A/A pairs give.
+
+- An A/A pair has two equal documents, thus its true ratio is 1. The median log ratio of each run is noise. Each value counts with both signs, because the order of the two documents has no meaning. Thus an offset that all runs share is noise too. It shows an effect of the order or of the memory, and each rung can have the same effect (D383).
+- A round with no bytes in one arm gives no ratio, and it does not count. A run with no ratio at all does not pass.
+- One rung has that noise divided by the root of 2. The least squares line gives the noise of the slope from the noise of a rung.
+- `noiseFloor` of `@mark1russell7/rigor-statistics` gives the larger of the two spreads. The least margin stays at 1 spread, and no bound changes.
+- The floor changes no verdict of a walk. A slope over an edge still gives the exit code 3.
+
+**What the floor finds.** It changes the answer of one of the 56 sets. In the run 51081110135, the two equal documents of `encodeValue shared` were 8 % to 26 % apart on each of the five runners. The slopes of the runs agreed, thus the old margin was 2.7 spreads, and the set passed. The new margin is 0.9 spreads, and the exit code is 4. That run is older than the cure of its cause (D383).
+
+**The wide function.** D386 gave it 2 n parameters. The records of CI since then show a new offset for each CPU model, at the bottom of the band. The band ends at 0.948 and 1.052.
+
+| CPU model | 8 n, six sets | 2 n, seven sets | 3 n, one set | 3 n, estimate |
+| --- | --- | --- | --- | --- |
+| AMD EPYC 7763 | 1.024 to 1.028 | 0.955 to 0.979 | 0.991, 0.994 | 0.991 |
+| AMD EPYC 9V45 | 1.063 to 1.081 | 0.965 to 0.988 | 1.024 | 1.019 |
+| AMD EPYC 9V74 | 1.035 to 1.044 | 0.970 to 0.981 | 1.004, 1.008 | 1.000 |
+| Intel Xeon 8573C | 1.006 to 1.015 | 1.009 to 1.022 | no read | 1.009 |
+| Intel Xeon 6975P-C | 1.009 to 1.015 | 1.015 to 1.022 | no read | 1.018 |
+| Intel Xeon 6973P-C | 1.021 | 1.019 | no read | 1.032 |
+
+The estimate comes from the cost of a name at 500 to 16,000 names, in the sets with 2 n and 8 n. One speed factor for each model joins the two groups of sets. On the three AMD models, the estimate is 0.008 or less from each read.
+
+- With 2 n, the seven sets passed. But 3.2 % of 3000 drawn sets of five of their runs have a thin margin, and most of these come from this walk. None of the drawn sets blocks.
+- With 3 n, the set has a margin of 4.1 spreads (run 51311985024). The largest margin of a set with 2 n is 2.6 spreads.
+- With 3 n and the slope 1.25, the same five runners read 1.175 to 1.202. The band ends at 1.052, thus the walk blocks.
+
+Thus the function has 3 n parameters, and each pass calls it three times as often as another walk.
+
+**Alternatives.**
+
+- A larger least margin, or a wider band. Rejected, because a limit then moves with no cause.
+- The A/A noise added to the spread of the runs. Rejected, because the spread of the runs already contains the noise of each run.
+- More rounds for `typeCheck of steps`. Not necessary: D215 made its interval 0.006 wide.
+
+**The limits.** The floor reads the same relative noise at each rung, and only one rung has an A/A pair. No Intel model has a read with 3 n in CI, only the estimate. Each change of `ladder.ts` starts the five runners of `ladder-plain`, thus the request of this decision gives one more set. The drawn sets come from 33 runs, thus the 3.2 % is a rough number.
+
+**The proof.** `margin.test.ts` reads the slopes and the A/A ratios of the scheduled run of 2026-12-22, from `ladder-record.json`. With no change, the exit code is 0. A planted loss that leaves half a spread to the edge gives 4. A loss over the edge gives 3, and so does the seeded slope of 1.25. The set of the run 51081110135 gives 4, and it gives 0 with quiet pairs. With no floor, four tests fail. With 2 n parameters, two tests of `ladder.test.ts` fail.
+
+**SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.
+
+## D403: The version of `api-report` has the check of the version bump (2026-12-28)
+
+**The question.** The shared CI starts `api-report semver --base <commit>` on each pull request. This step gives the warning "An unknown option: --base", and the warning becomes an error on 2027-01-15. What is the cause?
+
+**The cause.** The option is correct and it stays. The installed version 0.5.40 has no command `semver`, which came with version 0.7.0. The step first asks for the help text of the command. Version 0.5.40 answers with its general help and the exit code 0. Thus the step does not see that the command is absent.
+
+**The decision.** The range of `api-report` is `^0.7.3`. No workflow changes.
+
+**The reports.** From version 0.6.0, a report names each declaration by its export path and not by its file. The five reports have this new form. The API of the packages does not change.
+
+**The proof.** The step of the shared CI ran on made-up requests with a changed clock:
+
+| Version | Day | Request | Result |
+| --- | --- | --- | --- |
+| 0.5.40 | 2027-01-14 | A line in the README | Warning |
+| 0.5.40 | 2027-01-16 | A line in the README | Error |
+| 0.7.3 | 2027-01-16 | A line in the README | Pass |
+| 0.7.3 | 2027-01-16 | A removed export, with no changeset or with a PATCH | Error |
+| 0.7.3 | 2027-01-16 | A removed export with a MINOR | Pass |
+| 0.7.3 | 2027-01-16 | A new export with a PATCH | Pass |
+
+`api-check.test.ts` starts the installed tool on such requests, with its clock on 2027-01-16. It also reads the help text of the command `semver`. It fails with version 0.5.40.
+
+The test does not start the step of the shared CI, which has a test in its own repository.
+
+**The limits.**
+
+- The change of the form reads as a change of each export. Thus the request with this decision gets the warning one time, and after 2027-01-15 it gets an error.
+- The check counts each changeset of the folder. A MINOR of an earlier request that waits for its release thus also covers a new break. The table is for a package with no such changeset.
+- The check puts all the declarations of a package in one module. The kernel has different declarations with one name, for example `Part`. Its module does not compile, so each changed export of the kernel counts as a break.
+- An optional member with a PATCH thus gets an error, and a MINOR passes. The repair belongs in `api-report` (K370).
+- In each of the other four packages, one changed interface gave the correct answer. `workflow-github` has seven names with two different declarations, and the check reads only the first of the two.
+
+**SemVer.** No package changes its code or its API. No version bump.
