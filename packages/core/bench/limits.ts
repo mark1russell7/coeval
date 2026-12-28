@@ -5,22 +5,21 @@
  * them. `refresh.ts` writes it from the downloaded records of the Speed workflow. This file reads it, and it gives the
  * options of `timeVerdict` for each case. The verdict logic stays in `@mark1russell7/rigor-bench`.
  *
- * The formula of each family F, on a log scale. Each job j gives two values over the cases of F:
+ * The function `aaLimits` of the bench core gives the limits of each family F (D117, D400), on a log scale:
  *
- *   median(j) = the largest |median of the log ratios of the A/A rounds| of a case of F in the job j
- *   spread(j) = the largest A/A spread `aaSpread` (level 0.9, over the rounds) of a case of F in the job j
+ *   margin(F)   = max(ln(1.015), M + (M - m)), with M and m the largest and the smallest worst A/A median of a job
+ *   noiseCap(F) = S + (S - s), with S and s the largest and the smallest worst A/A spread of a job
  *
- *   margin(F)   = max(ln(1.015), M + (M - m)), with M and m the largest and the smallest median(j) of the jobs
- *   noiseCap(F) = S + (S - s), with S and s the largest and the smallest spread(j) of the jobs
- *
- * This is the rule of the gate limits: the worst of 5 or more CI jobs plus their spread (max - min), with no factor.
+ * The worst value of a job is its largest value over the cases of F. This is the rule of the gate limits: the worst of
+ * 5 or more CI jobs plus their spread (max - min), with no factor.
  * The unit is a job, not a workflow run (D326). An A/A pair compares two processes of one runner. Each job has its own
  * runner, its own install and its own build. Two jobs of one run share only the commit and the hour (D179). The record
  * has 6 jobs of 3 runs.
- * Each limit goes up to the next 0.0001. The fallback limits use the same formula over all cases of all families.
+ * Each limit goes up to the next 0.0001. The fallback limits use the same rule over all cases of all families.
+ * The option `cut` keeps each job, also a noisy one. The default cut removes two of the 6 jobs, thus it changes the caps.
  */
 import { readFileSync } from "node:fs";
-import type { VerdictOptions } from "@mark1russell7/rigor-bench";
+import { aaLimits, type GroupLimits, type VerdictOptions } from "@mark1russell7/rigor-bench";
 
 /** The families of the cases of `cases.ts`. Each family holds similar cases with a similar A/A noise. */
 export const FAMILIES = {
@@ -88,45 +87,33 @@ export function familyOf(name: string): Family | undefined {
   return (Object.keys(FAMILIES) as Family[]).find((family) => (FAMILIES[family] as readonly string[]).includes(name));
 }
 
-/** This function rounds a limit up to the next 0.0001, thus the jobs of the limit stay inside it. */
-function up(value: number): number {
-  return Math.ceil(value * 10_000 - 1e-9) / 10_000;
-}
-
-/** This function gives the worst value of each job: the largest value of a case in the job. */
-export function worstOfJobs(cases: readonly (readonly JobStat[])[], value: (stat: JobStat) => number): number[] {
-  const jobs = Math.max(0, ...cases.map((list) => list.length));
-  return Array.from({ length: jobs }, (_, job) => Math.max(...cases.flatMap((list) => (list[job] === undefined ? [] : [value(list[job])]))));
+/** This function gives the limits of a group of cases in the form of the record. */
+function limitsOfGroup(group: GroupLimits, source: Limits["source"]): Limits {
+  return { margin: group.margin.limit, noiseCap: group.noiseCap.limit, jobs: group.jobs.length, source };
 }
 
 /**
- * This function gives the limits of the cases of a family: the formula at the start of this file. Each list of
- * `cases` holds the statistics of one case, one item for each job.
+ * This function gives the limits of each family and the fallback limits from the A/A statistics of each case, with
+ * `aaLimits` of the bench core. A family whose cases have fewer than `MINIMUM_JOBS` jobs gets the fallback limits. The
+ * function refuses fewer jobs in all.
  */
-export function limitsOfStats(cases: readonly (readonly JobStat[])[], source: Limits["source"]): Limits {
-  const medians = worstOfJobs(cases, ([median]) => Math.abs(median));
-  const spreads = worstOfJobs(cases, ([, spread]) => spread);
-  if (medians.length === 0) throw new RangeError("The limits need the A/A statistics of one job or more.");
-  const [bigMedian, smallMedian] = [Math.max(...medians), Math.min(...medians)];
-  const [bigSpread, smallSpread] = [Math.max(...spreads), Math.min(...spreads)];
-  const margin = up(Math.max(MARGIN_FLOOR, bigMedian + (bigMedian - smallMedian)));
-  return { margin, noiseCap: up(bigSpread + (bigSpread - smallSpread)), jobs: medians.length, source };
-}
-
-/**
- * This function gives the limits of each family and the fallback limits from the A/A statistics of each case. A family
- * whose cases have fewer than `MINIMUM_JOBS` jobs gets the fallback limits. The function refuses fewer jobs in all.
- */
-export function deriveLimits(record: Pick<LimitsRecord, "runs" | "stats">): Pick<LimitsRecord, "limits" | "fallback"> {
-  const jobsOf = (names: readonly string[]): number => Math.max(0, ...names.map((name) => record.stats[name]?.length ?? 0));
-  const jobs = jobsOf(Object.keys(record.stats));
-  if (jobs < MINIMUM_JOBS) throw new RangeError(`The limits need the A/A records of ${String(MINIMUM_JOBS)} or more CI jobs, not ${String(jobs)}.`);
-  const fallback = limitsOfStats(Object.values(record.stats), "fallback");
+export function deriveLimits(record: Pick<LimitsRecord, "stats">): Pick<LimitsRecord, "limits" | "fallback"> {
+  const names = Object.keys(record.stats);
+  const count = Math.max(0, ...names.map((name) => record.stats[name]?.length ?? 0));
+  if (count < MINIMUM_JOBS) throw new RangeError(`The limits need the A/A records of ${String(MINIMUM_JOBS)} or more CI jobs, not ${String(count)}.`);
+  const jobs = Array.from({ length: count }, (_, job) => ({
+    job: String(job + 1),
+    cases: names.flatMap((name) => {
+      const stat = record.stats[name]?.[job];
+      return stat === undefined ? [] : [{ case: name, median: stat[0], spread: stat[1], rounds: 1 }];
+    }),
+  }));
+  const found = aaLimits(jobs, { family: familyOf, minimum: MINIMUM_JOBS, marginFloor: MARGIN_FLOOR, cut: Number.POSITIVE_INFINITY });
+  const fallback = limitsOfGroup(found.fallback, "fallback");
   const limits = Object.fromEntries(
     (Object.keys(FAMILIES) as Family[]).map((family) => {
-      const names = FAMILIES[family] as readonly string[];
-      const count = jobsOf(names);
-      return [family, count < MINIMUM_JOBS ? fallback : limitsOfStats(names.map((name) => record.stats[name] ?? []), "family")];
+      const own = found.families[family];
+      return [family, own?.source === "family" ? limitsOfGroup(own, "family") : fallback];
     }),
   ) as Record<Family, Limits>;
   return { limits, fallback };
