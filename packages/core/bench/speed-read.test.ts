@@ -122,7 +122,7 @@ describe("the check goes red on the smallest slowdown that the series states (K2
   const fixtures = JSON.parse(readFileSync(FLIP_FILE, "utf8")) as FlipFixture[];
   const smallest = readBars((JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series).rows).find((bar) => bar.rule === "hold" && bar.rounds === 12)?.unitPower ?? Number.NaN;
 
-  /** This function starts the verdict and the check on the record of a unit, with a slower head arm. */
+  /** This function starts the verdict and the check on the record of a unit, with a slower head arm. A CI job takes 5 to 7 s for the 16 cases. */
   function speedOk(kind: keyof typeof FLIP_UNITS, multiple: number): { state: string; status: number | null; text: string; models: number } {
     const fixture = fixtures.find((item) => item.unit === FLIP_UNITS[kind].unit) as FlipFixture;
     const name = `flip-${kind.replace(" ", "-")}-${String(multiple)}`;
@@ -141,13 +141,13 @@ describe("the check goes red on the smallest slowdown that the series states (K2
     expect(read).toMatchObject({ state: "held", status: 1, models });
     // The count is the median of the units. A smaller count shows a rule that lost power, before the check stays green.
     expect(read.text).toContain(`${String(FLIP_UNITS[kind].slower)} slower`);
-  });
+  }, 30000);
 
   it.each(["one model", "two models"] as const)("passes the same record with no slowdown, on %s of a processor", (kind) => {
     const read = speedOk(kind, 0);
     expect(read).toMatchObject({ state: "no decision", status: 0 });
     expect(read.text).toContain("0 slower");
-  });
+  }, 30000);
 
   it("has no step in the workflow that hides its failure, with the patch that waits", () => {
     expect(workflowText("bench.yml")).not.toContain("continue-on-error");
