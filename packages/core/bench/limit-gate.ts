@@ -2,7 +2,8 @@
  * A speed gate of two arms of the head (K320, K17, K16). Each rung has a limit of the ratio `candidate / base`. The two arms
  * are in one run on one machine, thus the claim does not depend on the machine. The A/A pair (base, base) gives the
  * noise. `checkpoints.ts`, `positions.ts` and `tune.ts` use it, and `paths.ts` starts them after its table. `query.ts` and
- * `incremental.ts` also use it, and `query.ts` starts them in a job of its own.
+ * `incremental.ts` also use it, and `query.ts` starts them in a job of its own. `regions.ts` has a measure of its own, and it
+ * ends its gate with `closeGate`.
  * Each run also writes the record of the gate: the ratio and the limit of each rung.
  */
 import { fileURLToPath } from "node:url";

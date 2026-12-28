@@ -87,6 +87,12 @@ describe("the gate record of the regions", () => {
     expect([held, record.outcome]).toEqual([false, "block"]);
   });
 
+  it("ends the measured gate in the same function", () => {
+    const text = readFileSync(new URL("./regions.ts", import.meta.url), "utf8");
+    expect(text).toContain("return closeGate(REGION_GATE, reads);");
+    expect(text).not.toContain("writeGateLine");
+  });
+
   it("keeps a no read when no part has times", () => {
     const { held, record } = close([], []);
     expect([held, record.outcome]).toEqual([false, "no read"]);
