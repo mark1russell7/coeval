@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
 import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
+import { FLIP_FILE, flipRuns, readBars, SERIES_FILE, type FlipFixture, type Series, type TypicalUnit } from "./series.ts";
 import { gateError } from "./speed-read.ts";
 import { workflowText } from "./workflow-text.ts";
 
@@ -114,6 +115,48 @@ describe("the mode of the gate tells if it turns the check red (K225, D327)", ()
 
   it("is report only in the workflow until the owner of the gate changes it", () => {
     expect(workflowText("bench.yml")).toMatch(/^ {10}GATE_MODE: report$/m);
+  });
+});
+
+describe("the check goes red on the smallest slowdown that the series states (K225, D400)", () => {
+  const fixtures = JSON.parse(readFileSync(FLIP_FILE, "utf8")) as FlipFixture[];
+  const { typical, rows } = JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series;
+  const smallest = readBars(rows).find((bar) => bar.rule === "hold" && bar.rounds === 12)?.unitPower ?? Number.NaN;
+
+  /** This function starts the verdict and the check on the record of a unit, with a slower head arm. A CI job takes 5 to 7 s for the 16 cases. */
+  function speedOk({ unit, mixed }: TypicalUnit, multiple: number): { state: string; status: number | null; text: string; models: number } {
+    const fixture = fixtures.find((item) => item.unit === unit) as FlipFixture;
+    const name = `flip-${mixed ? "two" : "one"}-${String(multiple)}`;
+    const files = flipRuns(fixture, multiple).map((run) => {
+      const file = join(dir, `${name}-${run.run}.json`);
+      writeFileSync(file, JSON.stringify(run));
+      return file;
+    });
+    const read = verdict(name, files[0] ?? "", files[1] ?? "");
+    return { state: read.state, models: new Set(fixture.jobs.map((job) => job.cpu)).size, ...check(read.state, read.reason, read.gate, read.gateOutcome, read.gateAnnotation) };
+  }
+
+  it("has a typical unit for each rule of the hold: two jobs on one CPU model, and two jobs on two", () => {
+    expect(typical.map(({ mixed, slower }) => [mixed, slower])).toEqual([[false, 15], [true, 5]]);
+    expect(smallest).toBe(1);
+  });
+
+  it.each(typical)("holds the change with the slowdown in, and the check exits with 1: unit $unit, two CPU models $mixed", (item) => {
+    const read = speedOk(item, smallest);
+    expect(read).toMatchObject({ state: "held", status: 1, models: item.mixed ? 2 : 1 });
+    // The count is the median of the units. A smaller count shows a rule that lost power, before the check stays green.
+    expect(read.text).toContain(`${String(item.slower)} slower`);
+  }, 30000);
+
+  it.each(typical)("passes the same record with no slowdown: unit $unit, two CPU models $mixed", (item) => {
+    const read = speedOk(item, 0);
+    expect(read).toMatchObject({ state: "no decision", status: 0 });
+    expect(read.text).toContain("0 slower");
+  }, 30000);
+
+  // The file bench.yml has the setting until a person applies the patch. This test reads the patch, not the workflow that CI starts.
+  it("has a patch that waits, and the patch takes the last continue-on-error out of the workflow", () => {
+    expect(workflowText("bench.yml")).not.toContain("continue-on-error");
   });
 });
 

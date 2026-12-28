@@ -71,6 +71,7 @@ type DocParts: build/index.d.ts#DocParts
 type DocVisit: build/schedule.chunk.d.ts#DocVisit
 type Domain: build/evaluate.chunk.d.ts#Domain
 type DomainCodec: build/evaluate.chunk.d.ts#DomainCodec
+type DomainDefinition: build/index.d.ts#DomainDefinition
 type DomainExtension: build/index.d.ts#DomainExtension
 type Durable: build/schedule.chunk.d.ts#Durable
 type DurableCounts: build/schedule.chunk.d.ts#DurableCounts
@@ -341,6 +342,8 @@ derefStep: build/evaluate.chunk.d.ts#derefStep
 describe: build/evaluate.chunk.d.ts#describe
 docEquals: build/evaluate.chunk.d.ts#docEquals
 documentKey: build/evaluate.chunk.d.ts#documentKey
+domainContentId: build/index.d.ts#domainContentId
+domainModule: build/index.d.ts#domainModule
 durable: build/schedule.chunk.d.ts#durable
 edgesOf: build/schedule.chunk.d.ts#edgesOf
 effectConflicts: build/index.d.ts#effectConflicts
@@ -2210,6 +2213,22 @@ type DocParts = {
   readonly reason: string;
 };
 
+### build/index.d.ts#DomainDefinition
+interface DomainDefinition {
+  readonly name: string;
+  readonly summary?: string | undefined;
+  readonly is: string;
+  readonly codec?: {
+    readonly encode: string;
+    readonly decode: string;
+  } | undefined;
+  readonly under?: readonly string[] | undefined;
+  readonly steps?: Readonly<Record<string, ValueType>> | undefined;
+  readonly covers?: readonly (readonly string[])[] | undefined;
+  readonly values?: readonly Json[] | undefined;
+  readonly samples?: readonly Json[] | undefined;
+}
+
 ### build/index.d.ts#DomainExtension
 interface DomainExtension {
   readonly under?: readonly string[];
@@ -2934,6 +2953,12 @@ export declare function decodeValue(machine: Pick<Machine, "domains">, doc: unkn
 
 ### build/index.d.ts#defineLanguage
 export declare function defineLanguage(definition: LanguageDefinition): Language;
+
+### build/index.d.ts#domainContentId
+export declare function domainContentId(definition: DomainDefinition): string;
+
+### build/index.d.ts#domainModule
+export declare function domainModule(definition: DomainDefinition): string;
 
 ### build/index.d.ts#effectConflicts
 export declare function effectConflicts(machine: Machine, doc: unknown, options?: EffectsOptions): readonly EffectConflict[];
