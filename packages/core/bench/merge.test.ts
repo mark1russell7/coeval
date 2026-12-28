@@ -1,6 +1,6 @@
 import type { PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
-import { familyLines, gateCases, gateLines, gateRead, mixedLine, mixedPair, outcomeOf, roundsAsCases, verdictOf, type BenchCase, type BenchRun } from "./merge.ts";
+import { caseRead, describeRun, familyLines, gateCases, gateLines, gateRead, modelsLine, outcomeOf, roundsAsCases, type BenchCase, type BenchRun, type Verdict } from "./merge.ts";
 
 /** A small fixed spread of the ratios of the rounds: from -0.4 % to +0.4 %. */
 const jitter = (round: number): number => 1 + 0.002 * ((round % 5) - 2);
@@ -29,38 +29,49 @@ describe("the verdict of the bench core for each case (K212, D114)", () => {
     expect(outcomeOf({ name: "x", baseNs: 1, headNs: 1, change: 0, noise: 0 })).toBe("cannot decide");
   });
 
-  it("pools the rounds of two runs, and a run with the opposite direction makes the verdict cannot decide", () => {
-    expect(verdictOf(benchCase(1.1), benchCase(1.1, 12))).toBe("slower");
-    expect(verdictOf(benchCase(1.003), benchCase(1.002, 12))).toBe("same");
-    expect(verdictOf(benchCase(1.1), benchCase(0.95, 12))).toBe("cannot decide");
-  });
-
-  it("keeps the verdicts of different results and of one run", () => {
-    expect(verdictOf({ ...benchCase(1), different: "1 and 2" }, benchCase(1, 12))).toBe("different results");
-    expect(verdictOf(benchCase(1), undefined)).toBe("one run only");
+  it("gives no verdict to a case with different results or with one run", () => {
+    expect(verdictOf(["A", { ...benchCase(1), different: "1 and 2" }], ["B", benchCase(1, 12)])).toBe("different results");
+    expect(verdictOf(["A", benchCase(1)])).toBe("one run only");
+    expect(caseRead("x", [benchRun("1", benchCase(1)), undefined]).verdict).toBe("one run only");
+    expect(caseRead("y", [benchRun("1", benchCase(1)), benchRun("2", benchCase(1, 12))]).verdict).toBe("one run only");
   });
 });
 
-describe("a mixed CPU pair gives the verdict of each job, and no read when the jobs do not agree (K225, D183)", () => {
-  it("keeps a verdict that both jobs give", () => {
-    expect(verdictOf(benchCase(1.1), benchCase(1.1, 12), ["1", "2"], true)).toBe("slower");
-    expect(verdictOf(benchCase(1.003), benchCase(1.002, 12), ["1", "2"], true)).toBe("same");
-    expect(verdictOf(benchCase(0.9), benchCase(0.9, 12), ["1", "2"], true)).toBe("faster");
+/** This function gives the verdict of the case `x` over jobs, each with its CPU model. */
+function verdictOf(...jobs: readonly (readonly [cpu: string, item: BenchCase])[]): Verdict {
+  return caseRead("x", jobs.map(([cpu, item], index) => ({ ...benchRun(String(index + 1), item), cpu }))).verdict;
+}
+
+describe("the verdict of a case comes from the jobs on two CPU models (K225, D183, D404)", () => {
+  it("keeps a verdict that two models give", () => {
+    expect(verdictOf(["A", benchCase(1.1)], ["B", benchCase(1.1, 12)])).toBe("slower");
+    expect(verdictOf(["A", benchCase(1.003)], ["B", benchCase(1.002, 12)])).toBe("same");
+    expect(verdictOf(["A", benchCase(0.9)], ["B", benchCase(0.9, 12)])).toBe("faster");
   });
 
   it("gives no read when the jobs do not agree, or when a job cannot decide", () => {
-    expect(verdictOf(benchCase(1.1), benchCase(1.003, 12), ["1", "2"], true)).toBe("no read");
-    expect(verdictOf(benchCase(1.1), benchCase(0.9, 12), ["1", "2"], true)).toBe("no read");
-    expect(verdictOf(benchCase(1.1), { name: "x", baseNs: 1, headNs: 1, change: 0, noise: 0 }, ["1", "2"], true)).toBe("no read");
+    expect(verdictOf(["A", benchCase(1.1)], ["B", benchCase(1.003, 12)])).toBe("no read");
+    expect(verdictOf(["A", benchCase(1.1)], ["B", benchCase(0.9, 12)])).toBe("no read");
+    expect(verdictOf(["A", benchCase(1.1)], ["B", { name: "x", baseNs: 1, headNs: 1, change: 0, noise: 0 }])).toBe("no read");
   });
 
-  it("names the pair only when the CPU models differ", () => {
+  it("gives no read to a cost that one model shows, and reads it as slower after an asked job on a second model shows it", () => {
+    const two = [["A", benchCase(1.1)], ["A", benchCase(1.1, 12)]] as const;
+    expect(verdictOf(...two)).toBe("no read");
+    expect(verdictOf(...two, ["B", benchCase(1.1, 24)])).toBe("slower");
+    expect(verdictOf(...two, ["B", benchCase(1.003, 24)])).toBe("no read");
+  });
+
+  it("names the models, the cases that one model alone reads as slower, and the cases with no read", () => {
     const run = (cpu: string): BenchRun => ({ run: "1", cpu, node: "26", rounds: 12, cases: [] });
-    expect(mixedPair([run("a"), run("b")])).toBe("a + b");
-    expect(mixedPair([run("a"), run("a")])).toBeUndefined();
-    expect(mixedPair([run("a"), undefined])).toBeUndefined();
-    expect(mixedLine("a + b", ["x", "y"])).toBe("Mixed CPU pair (D183): a + b. A case takes the verdict of the two jobs only when they agree. 2 no read: x, y.");
-    expect(mixedLine("a + b", [])).toBe("Mixed CPU pair (D183): a + b. A case takes the verdict of the two jobs only when they agree. 0 no read.");
+    const rule = "A case is slower only when two models read it as slower.";
+    expect(modelsLine([run("A"), run("B")], [], [], 3)).toBe(`CPU models (D404): A + B. ${rule} Slower on one model only: 0. No read: 0.`);
+    expect(modelsLine([run("A"), run("B")], ["x, y"], ["x, y", "z"], 3)).toBe(`CPU models (D404): A + B. ${rule} Slower on one model only: 1 (x, y). No read: 2 (x, y; z).`);
+    expect(modelsLine([run("A"), run("A")], [], ["x", "z"], 2)).toBe(`CPU models (D404): A. 2 jobs on A: the gate asks for one more job on another model. ${rule} Slower on one model only: 0. No read: 2 (each case).`);
+  });
+
+  it("describes an asked job that did not measure", () => {
+    expect(describeRun({ run: "3", cpu: "A", node: "26", rounds: 0, repeat: true, cases: [] }, 2)).toBe("Run 3: A. The gate asked for this job, and it had this CPU model before. Thus the job did not measure (D404).");
   });
 });
 
@@ -132,7 +143,7 @@ describe("the family read of the cases is report only (K225, D176)", () => {
     const runs = [runOf("1", { a: 1.1, b: 1, c: 1.003 }), runOf("2", { a: 1.1, b: 1, c: 1.002 }, 12)];
     const lines = familyLines(runs, ["a", "b", "c"]);
     expect(lines[0]).toMatch(/^Family read \(report only\): 3 cases\. Slower: 1, with Holm 1, with each job 1, with each job and Holm 1\. /);
-    expect(["a", "b", "c"].map((name) => verdictOf(runs[0]?.cases.find((item) => item.name === name), runs[1]?.cases.find((item) => item.name === name)))).toEqual(["slower", "same", "same"]);
+    expect(["a", "b", "c"].map((name) => caseRead(name, runs.map((run, index) => ({ ...run, cpu: String(index) }))).verdict)).toEqual(["slower", "same", "same"]);
     expect(lines.some((line) => line.startsWith("3 of 3 cases have no p"))).toBe(false);
   });
 

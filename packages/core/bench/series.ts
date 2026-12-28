@@ -7,6 +7,8 @@
  * each pair of jobs as one unit (D179), and only a pair whose arms are equal: a slower reading there is a false block.
  * Two rules read each unit: the hold of the pooled verdict (D117, D183) and the gate "not slower" (D163).
  *
+ * The hold of the series is the rule before D404. The script `power.ts` compares it with the rule over two CPU models.
+ *
  * The power comes from the same records. The script multiplies the times of the head arm by `exp(k * margin)`, the factor
  * of the seeded run of D180. The seeded run waits in proportion to the measured time, so its factor scales the noise too.
  *
@@ -17,10 +19,11 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { TimeOutcome } from "@mark1russell7/rigor-bench";
 import { median, wilson } from "@mark1russell7/rigor-statistics";
 import { FAMILIES, limitsOf, limitsRecord, type Family } from "./limits.ts";
 import { fromFixture, toFixture, type FixtureRound } from "./refresh.ts";
-import { equalArms, gateRead, mixedPair, verdictOf, type BenchCase, type BenchRun } from "./merge.ts";
+import { equalArms, gateRead, outcomeOf, pooledCase, type BenchCase, type BenchRun } from "./merge.ts";
 
 /** The multiples of the family margin that the series seeds (D180). The multiple 0 is the A/A read. */
 export const MULTIPLES = [0, 0.5, 1, 1.5, 2, 2.5, 3, 4] as const;
@@ -46,6 +49,32 @@ export interface UnitRead {
   readonly hold: { readonly slower: number; readonly unread: number };
   /** The cases that the gate reads as slower, and the cases with no read. */
   readonly gate: { readonly slower: number; readonly unread: number };
+}
+
+/** The verdict of one case over a pair of jobs, with the rule before D404. */
+export type PairVerdict = TimeOutcome | "different results" | "one run only" | "no read";
+
+/**
+ * This function gives the verdict of the rule before D404: the outcome of `pooledCase`. On a mixed CPU pair, a pool
+ * puts the rounds of two CPU models in one bootstrap (D183). Thus each job gives its own verdict, and the case takes it
+ * only when the two jobs agree. Else the case has no read.
+ */
+export function pairVerdict(first: BenchCase | undefined, second: BenchCase | undefined, names: readonly [string, string] = ["1", "2"], mixed = false): PairVerdict {
+  if (first?.different !== undefined || second?.different !== undefined) return "different results";
+  if (first === undefined || second === undefined) return "one run only";
+  if (mixed) {
+    const one = outcomeOf(first);
+    const two = outcomeOf(second);
+    return one === two && one !== "cannot decide" ? one : "no read";
+  }
+  return pooledCase([{ run: names[0], item: first }, { run: names[1], item: second }])?.outcome ?? "cannot decide";
+}
+
+/** This function gives the CPU pair of two runs as "A + B" when their CPU models differ (D183). Else it gives undefined. */
+export function mixedPair(runs: readonly (BenchRun | undefined)[]): string | undefined {
+  const cpus = runs.map((run) => run?.cpu);
+  if (cpus.length !== 2 || cpus.includes(undefined) || cpus[0] === cpus[1]) return undefined;
+  return cpus.join(" + ");
 }
 
 /** The name of a rule that can hold a merge. */
@@ -79,11 +108,11 @@ export function seeded(run: BenchRun, rounds: number, multiple: number): BenchRu
   return { ...run, rounds, cases };
 }
 
-/** This function reads one unit with the two rules, as `merge.ts` reads the two jobs of a pull request. */
+/** This function reads one unit with the two rules. */
 export function readUnit(unit: string, pair: readonly [BenchRun, BenchRun], rounds: number, multiple: number): UnitRead {
   const runs = [seeded(pair[0], rounds, multiple), seeded(pair[1], rounds, multiple)] as const;
   const mixed = mixedPair(runs) !== undefined;
-  const verdicts = runs[0].cases.map((item) => verdictOf(item, runs[1].cases.find((other) => other.name === item.name), [runs[0].run, runs[1].run], mixed));
+  const verdicts = runs[0].cases.map((item) => pairVerdict(item, runs[1].cases.find((other) => other.name === item.name), [runs[0].run, runs[1].run], mixed));
   const gate = gateRead(runs).cases;
   return {
     unit,
@@ -245,7 +274,7 @@ export interface FlipFixture {
 export const FLIP_FILE: string = fileURLToPath(new URL("./flip.json", import.meta.url));
 
 /** This function gives the fixture of a unit. */
-function flipOf(unit: string, pair: readonly [BenchRun, BenchRun]): FlipFixture {
+export function flipOf(unit: string, pair: readonly [BenchRun, BenchRun]): FlipFixture {
   const jobs = pair.map((run) => {
     const cut = seeded(run, 12, 0);
     return { cpu: run.cpu, node: run.node, cases: cut.cases.map((item) => ({ name: item.name, head: toFixture(item.head ?? []), aa: toFixture(item.aa ?? []) })) };
