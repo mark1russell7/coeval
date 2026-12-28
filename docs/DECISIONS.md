@@ -10234,3 +10234,38 @@ Thus the function has 3 n parameters, and each pass calls it three times as ofte
 **The proof.** `margin.test.ts` reads the slopes and the A/A ratios of the scheduled run of 2026-12-22, from `ladder-record.json`. With no change, the exit code is 0. A planted loss that leaves half a spread to the edge gives 4. A loss over the edge gives 3, and so does the seeded slope of 1.25. The set of the run 51081110135 gives 4, and it gives 0 with quiet pairs. With no floor, four tests fail. With 2 n parameters, two tests of `ladder.test.ts` fail.
 
 **SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.
+
+## D403: The version of `api-report` has the check of the version bump (2026-12-28)
+
+**The question.** The shared CI starts `api-report semver --base <commit>` on each pull request. This step gives the warning "An unknown option: --base", and the warning becomes an error on 2027-01-15. What is the cause?
+
+**The cause.** The option is correct and it stays. The installed version 0.5.40 has no command `semver`, which came with version 0.7.0. The step first asks for the help text of the command. Version 0.5.40 answers with its general help and the exit code 0. Thus the step does not see that the command is absent.
+
+**The decision.** The range of `api-report` is `^0.7.3`. No workflow changes.
+
+**The reports.** From version 0.6.0, a report names each declaration by its export path and not by its file. The five reports have this new form. The API of the packages does not change.
+
+**The proof.** The step of the shared CI ran on made-up requests with a changed clock:
+
+| Version | Day | Request | Result |
+| --- | --- | --- | --- |
+| 0.5.40 | 2027-01-14 | A line in the README | Warning |
+| 0.5.40 | 2027-01-16 | A line in the README | Error |
+| 0.7.3 | 2027-01-16 | A line in the README | Pass |
+| 0.7.3 | 2027-01-16 | A removed export, with no changeset or with a PATCH | Error |
+| 0.7.3 | 2027-01-16 | A removed export with a MINOR | Pass |
+| 0.7.3 | 2027-01-16 | A new export with a PATCH | Pass |
+
+`api-check.test.ts` starts the installed tool on such requests, with its clock on 2027-01-16. It also reads the help text of the command `semver`. It fails with version 0.5.40.
+
+The test does not start the step of the shared CI, which has a test in its own repository.
+
+**The limits.**
+
+- The change of the form reads as a change of each export. Thus the request with this decision gets the warning one time, and after 2027-01-15 it gets an error.
+- The check counts each changeset of the folder. A MINOR of an earlier request that waits for its release thus also covers a new break. The table is for a package with no such changeset.
+- The check puts all the declarations of a package in one module. The kernel has different declarations with one name, for example `Part`. Its module does not compile, so each changed export of the kernel counts as a break.
+- An optional member with a PATCH thus gets an error, and a MINOR passes. The repair belongs in `api-report` (K370).
+- In each of the other four packages, one changed interface gave the correct answer. `workflow-github` has seven names with two different declarations, and the check reads only the first of the two.
+
+**SemVer.** No package changes its code or its API. No version bump.
