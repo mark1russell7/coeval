@@ -1,0 +1,16 @@
+[
+  {
+    "case": "the same formula, with a list of reads",
+    "head": "33f15e74df17",
+    "cost": "+6.5 % (noise +1.0 %) and +4.8 % (noise -0.6 %), slower in each job: Speed run 52322741091. The case takes about 270 to 290 ns, thus the cost is about 13 to 16 ns for each evaluation.",
+    "reason": "No code of this change runs on the path: the change adds the module of the content id of a domain and moves one test of the merge into a function. In the same run, a reference with a step document is faster by 7.1 % and 6.5 % (about 14 ns). The other 14 cases have less than 3 %. An additional export can change the inline decisions of V8, but no trace was made, thus the cause is not measured.",
+    "owner": "strategist session (K225)"
+  },
+  {
+    "case": "resolve without hops, five steps",
+    "head": "33f15e74df17",
+    "cost": "+0.4 % (noise -1.4 %) and +0.5 % (noise -0.1 %), slower in each job: Speed run 52322741091. The case takes about 76 ns, thus the cost is less than 1 ns.",
+    "reason": "The cost is less than the margin of 1.5 % of the family, and no code of this change runs on the path. The cause is not measured.",
+    "owner": "strategist session (K225)"
+  }
+]
