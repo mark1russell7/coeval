@@ -1,5 +1,13 @@
 # @mark1russell7/workflow-runner
 
+## 0.9.4
+
+### Patch Changes
+
+- Updated dependencies [ffbcd1a]
+  - @mark1russell7/coeval@0.43.0
+  - @mark1russell7/workflow@0.4.9
+
 ## 0.9.3
 
 ### Patch Changes
