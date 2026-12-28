@@ -40,6 +40,8 @@ A green `Speed OK` does not say that no case is slower. Many cases read `cannot 
 
 The margins and the noise caps come from 6 jobs of 3 runs (`packages/core/bench/limits.json`). The noise cap of a family is 3 to 18 times its margin. Thus a noisy job still gives a verdict.
 
+Pairs of jobs with equal built code show how often `Speed OK` is wrong. In 204 such pairs, the hold gave 1 false block, and the upper end of the 95 % interval is 2.7 %. The same pairs, with a factor on the recorded times of one arm, show the power. The hold finds a factor of one margin in all cases in 98 % of the pairs. This count has no program that is really slower. One margin is 1.5 %, and it is 2.2 % for the family `tree`. A slowdown in one case alone needs three margins (D400).
+
 A crash, a short run, a missing arm or a case with different results turns `Speed OK` red, with the reason in its log. The job `verdict` writes its state, and an empty state is red.
 
 Until K235 merged, a failure of the job `bench` or `verdict` left `Speed OK` green. So a past green `Speed OK` does not show that the bench ran.

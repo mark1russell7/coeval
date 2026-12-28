@@ -149,10 +149,14 @@ function sameDomain(a: Domain, b: Domain): boolean {
   return Object.values(fields).every(Boolean);
 }
 
+/** This function tells if a domain has a content id. An empty text is no id. */
+function hasId(domain: Domain): domain is Domain & { readonly id: string } {
+  return typeof domain.id === "string" && domain.id !== "";
+}
+
 /** This function gives the content ids of two domains, or `undefined` when one of them has no id. */
 function idsOf(a: Domain, b: Domain): readonly [string, string] | undefined {
-  const isId = (id: unknown): id is string => typeof id === "string" && id !== "";
-  return isId(a.id) && isId(b.id) ? [a.id, b.id] : undefined;
+  return hasId(a) && hasId(b) ? [a.id, b.id] : undefined;
 }
 
 /** This function gives the reason of a conflict of two domains. Two content ids are in it (TYPE.CONTENT-ID). */
@@ -161,6 +165,14 @@ function domainClash(a: Domain, b: Domain): string {
   if (ids === undefined) return "Two parts give two different domains for this base type.";
   if (ids[0] === ids[1]) return `Two parts extend the domain with the content id ${ids[0]} in two different ways.`;
   return `Two parts give two different domains for this base type, with the content ids ${ids[0]} and ${ids[1]}.`;
+}
+
+/**
+ * This function gives the domain that stays when two domains are the same. A domain with a content id wins over a domain
+ * with none. Thus a domain with no id between two parts does not hide an id from the parts after it (TYPE.CONTENT-ID).
+ */
+function domainOfBoth(earlier: Domain, later: Domain): Domain {
+  return !hasId(earlier) && hasId(later) ? later : earlier;
 }
 
 /** What `extendDomain` adds to a domain: more parents, the types of more steps, and more covers. */
@@ -268,7 +280,8 @@ class Merger {
 
 /**
  * This function merges one entry of a table into the table. A new entry joins the table. A path in `replaces` gives
- * the later entry. Two entries that are the same give one entry. Each other pair is a conflict.
+ * the later entry. Two entries that are the same give one entry: the earlier one, or the one that `stay` gives. Each other pair
+ * is a conflict.
  */
 function mergeLeaf<T>(
   m: Merger,
@@ -280,6 +293,7 @@ function mergeLeaf<T>(
   replaces: ReadonlySet<string>,
   equal: (a: T, b: T) => boolean,
   reason: string | ((a: T, b: T) => string),
+  stay: (earlier: T, later: T) => T = (first) => first,
 ): void {
   if (later === undefined) return;
   const earlier = own(table, key);
@@ -291,6 +305,9 @@ function mergeLeaf<T>(
     m.replace(path, part);
   } else if (!equal(earlier, later)) {
     m.clash(path, part, typeof reason === "string" ? reason : reason(earlier, later));
+  } else if (stay(earlier, later) !== earlier) {
+    setOwn(table, key, later);
+    m.give(path, part);
   }
 }
 
@@ -649,7 +666,7 @@ export function mergeMachines(...parts: readonly (MachinePart | ((prev: Machine)
     }
     if (part.domains !== undefined) {
       const domains = (draft.domains ??= {});
-      for (const name of Object.keys(part.domains)) mergeLeaf(m, domains, name, part.domains[name], ["domains", name], index, replaces, sameDomain, domainClash);
+      for (const name of Object.keys(part.domains)) mergeLeaf(m, domains, name, part.domains[name], ["domains", name], index, replaces, sameDomain, domainClash, domainOfBoth);
     }
     if (part.known !== undefined && !draft.hooks.some((hook) => hook.known === part.known)) draft.hooks.push({ part: index, known: part.known });
     if (part.facts !== undefined && !draft.factHooks.some((hook) => hook.facts === part.facts)) draft.factHooks.push({ part: index, facts: part.facts });

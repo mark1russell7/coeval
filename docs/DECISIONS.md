@@ -10104,6 +10104,85 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
 
+## D400: The limits of the Speed gate come from the bench core, and the series states the smallest slowdown (2026-12-28)
+
+**The question.** K225 asks for a Speed gate that can fail on speed. D327 gave the first counts, with units that are not independent and with no slowdown above 2 margins. The bench also kept a formula of its own for the limits of each family. Which rule turns `Speed OK` red, how often is it wrong, and what is the smallest slowdown that it finds?
+
+**The decision.**
+
+- The rule that turns `Speed OK` red stays the hold (D117): `pooledVerdict` and `holdGate` of `@mark1russell7/rigor-bench`. It stays at 12 rounds, the fewest rounds that meet the bars.
+- The limits of each family come from `aaLimits` of the bench core. The local formula of `limits.ts` is gone. The option `cut` has no limit, thus each job stays and `limits.json` does not change.
+- The series counts the runs too. The 37 units of one control run share one commit and one hour, thus the bar holds for the units and for the runs.
+- The series reads eight sizes of the slowdown, from 0 to 4 margins. It also reads 6, 8 and 10 rounds.
+
+**The counts.** The records are 204 pairs of jobs with equal built code, from 168 Speed runs. The interval is the Wilson interval at 95 %.
+
+| Rule at 12 rounds | False blocks | Upper end | Runs with a false block | Upper end | 1 margin in all cases | 2 margins | 4 margins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hold (D117) | 1 of 204 | 2.7 % | 1 of 168 | 3.3 % | 200 of 204 | 203 of 204 | 204 of 204 |
+| Gate (D163) | 0 of 204 | 1.8 % | 0 of 168 | 2.2 % | 0 of 204 | 35 of 204 | 192 of 204 |
+
+**Fewer rounds.** The hold does not meet the bar of false blocks below 12 rounds, when each run counts one time.
+
+| Rounds | False blocks | Upper end | Runs with a false block | Upper end | 1 margin in all cases |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 6 of 204 | 6.3 % | 6 of 168 | 7.6 % | 159 of 204 |
+| 8 | 3 of 204 | 4.2 % | 3 of 168 | 5.1 % | 190 of 204 |
+| 10 | 4 of 204 | 4.9 % | 4 of 168 | 6.0 % | 192 of 204 |
+
+**The smallest slowdown.** The hold finds a slowdown of 1 margin in all cases in 98 % of the units. One margin is 1.5 %, and it is 2.2 % for the family `tree`. At half a margin it finds 97 of 204 units.
+
+One slowed case alone needs 3 margins at 12 rounds: 4.6 %, or 6.8 % for `tree`. The hold then finds 92 % of the slowed cases. It needs 2 margins at 24 rounds and 1.5 margins at 48 rounds.
+
+**The flip test.** `speed-read.test.ts` starts the two real scripts on two CI records with equal code and all 16 cases (`flip.json`). The hold has one rule for two jobs on one CPU model and another rule for two models (D183). One record is on one model, and the other record is on two models.
+
+`series.ts` selects the records, and no person does. At 1 margin, a typical unit has the median count of slower cases of its kind. The median is 15 of 16 cases on one model, and 5 of 16 on two models. With this slowdown in the times of the head arm, the check exits with 1. With no slowdown, it exits with 0.
+
+**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`. One step of `verdict`, for the further pairs of a dispatch, still has it. The file `notes/workflow-changes.patch` removes that line, and a unit whose read fails then makes the step red. A test reads the workflow with the patch. The workflow that CI starts keeps the setting until the patch is in. The person who lands workflow changes applies the patch and deletes it.
+
+**Alternatives.** The gate "not slower" as the rule that blocks. Rejected at 12 rounds: it finds nothing at 1 margin and 17 % at 2 margins. The default `cut` of `aaLimits`. Rejected: it drops two jobs from the caps of the families `reference` and `plan`, thus it changes verdicts.
+
+**The limits.**
+
+- The hold blocks only when the two arms have different built code (D166). On equal code, the same read is a false block of this table and it stays green.
+- The slowdown is a factor on the measured times. No program ran slower for this table.
+- In 56 of 204 units with no slowdown, the hold reads no case. The check then gives a warning and stays green.
+- D327 counted 2 false blocks in 157 units. The same units give 1 in this count. Only the version of the bench core changed between the two counts, from 0.3.32 to 0.3.38. With 2 in 204 units, the upper end is 3.5 %.
+- With one count for each pair of jobs only, 8 and 10 rounds also meet the bar. The rule of the runs makes 12 the fewest.
+- The counts at 24 and 48 rounds come from one control run, thus they meet no bar.
+
+**The proof.** `series.test.ts` reads the bars from `series.json`, and `limits.test.ts` derives `limits.json` again.
+
+**SemVer.** No export of a package changes.
+
+## D401: A generator writes the module of a domain with its content id (2026-12-28)
+
+**The question.** D346 lets two copies of one domain merge by a content id, but no code of this repository makes an id. An author who writes the id by hand forgets it at the next change. Where does the id come from, and which laws does the merge then keep?
+
+**The decision.** A `DomainDefinition` is a domain as data. Its test and its codec are texts of source code, and its members are JSON.
+
+- `domainContentId` gives the id: the format name `domain/1` and the SHA-256 hash of the canonical JSON of the definition. The hash comes from `@mark1russell7/rigor-generators`.
+- `domainModule` gives the text of an ES module with no import. The module exports `name` and `domain`, and `domain.id` is the content id.
+- When only one of two equal domains has an id, the merge keeps the domain with the id. Before, it kept the earlier one.
+
+**Why the merge changes.** The parts A, B and C have the same functions. A has the id `a`, B has no id, and C has the id `c`. The merge of A and B, then C, was a conflict. The merge of B and C first was not a conflict, because B hid the id `c`. With the change, the two groupings give the same conflict.
+
+**The laws.** Property tests on fast-check merge the installed copies of generated modules. The merge is equal in both orders, equal in each grouping, and the same with itself. "Equal" is about the data of each domain, because two copies have different function objects.
+
+**Alternatives.** An id from `Function.prototype.toString` at the merge. Rejected: a bundler changes that text, and the text does not show the values that a function reads from its module. A type error for a domain with no id. Rejected: it breaks each language of today.
+
+**The limits.**
+
+- The id covers the text of the sources, not the code that a source reads from another place. A source thus reads only the globals of each host.
+- A module runs its sources as code. A definition comes only from an author that the reader trusts.
+- The members are JSON, and the canonical JSON writes `-0` as `0`. The generator refuses such a member with a `TypeError`. A codec can write it as other data.
+- A copy with no id merges only with the functions that it has. Then the grouping can change the result, because the merge keeps one copy. An id on each part removes the limit, and a test shows it.
+- The two functions are pure, so they have no span and no metric. Their procedures are K369.
+
+**The proof.** `domain-modules.test.ts` writes two copies of one module in two folders, imports the two files and merges them. A changed copy gives a conflict that names the two ids.
+
+**SemVer.** Two new functions and one new type. MINOR: the merge finds a conflict that it did not find before, between two different ids. Before 1.0.0, such a change is a MINOR.
+
 ## D402: The margin of the ladder has a floor from its A/A pairs, and the wide function has 3 n parameters (2026-12-28)
 
 **The question.** The weekly gate `ladder-plain` must not fail on the noise of a runner, and a noisy run must not pass. D343 reads the margin of each walk in spreads of five runs. Five runs can agree by chance, and then the margin is too large. D343 names this limit.

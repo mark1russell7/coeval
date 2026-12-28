@@ -5,7 +5,7 @@
  *   node packages/core/bench/refresh.ts <dir>
  *
  * The script reads the record `bench-<n>.json` of each job of each run in `<dir>`. It gives the A/A statistics of each
- * case in each job: the median of the log ratios of the A/A rounds, and the A/A spread `aaSpread` of the bench core. It
+ * case in each job, as `aaStats` of the bench core gives them: the median and the spread of the log ratios. It
  * writes them and the limits of each family to `limits.json` (the formula is in `limits.ts`).
  *
  * A job counts only when its A/A band holds 1: the 10 % and the 90 % quantiles of the log ratios of all its A/A rounds
@@ -27,10 +27,10 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { aaSpread, type PairedTime, type TimeOutcome } from "@mark1russell7/rigor-bench";
-import { median, quantile } from "@mark1russell7/rigor-statistics";
-import { deriveLimits, FAMILIES, LIMITS_FILE, limitsOf, percentOf, worstOfJobs, type Family, type JobStat, type LimitsRecord } from "./limits.ts";
-import { caseVerdict, pooledCase, roundsAsCases, VERDICT, type BenchCase, type BenchRun } from "./merge.ts";
+import { aaStats, type PairedTime, type TimeOutcome } from "@mark1russell7/rigor-bench";
+import { quantile } from "@mark1russell7/rigor-statistics";
+import { deriveLimits, FAMILIES, LIMITS_FILE, limitsOf, percentOf, type Family, type JobStat, type LimitsRecord } from "./limits.ts";
+import { caseVerdict, pooledCase, VERDICT, type BenchCase, type BenchRun } from "./merge.ts";
 
 /** The run of the false verdict "slower" of K214: PR #226 changed no product code. */
 export const REPLAY_RUN = 41579105529;
@@ -60,12 +60,6 @@ interface Job {
   readonly record: BenchRun;
 }
 
-/** This function gives the A/A statistics of one case in one job, on a log scale. */
-export function jobStat(aa: readonly PairedTime[]): JobStat {
-  const logs = aa.map((record) => Math.log(record.b / record.a));
-  return [median(logs), aaSpread(roundsAsCases(aa))];
-}
-
 /** This function tells if the A/A band of a job holds 1: its 10 % and 90 % quantiles of the A/A log ratios. */
 export function bandHoldsOne(cases: readonly BenchCase[]): boolean {
   const logs = cases.flatMap((item) => (item.aa ?? []).map((record) => Math.log(record.b / record.a)));
@@ -73,7 +67,7 @@ export function bandHoldsOne(cases: readonly BenchCase[]): boolean {
 }
 
 /** This function gives the rounds of a pair for the fixture, with seven significant digits. */
-function rounds(records: readonly PairedTime[]): FixtureRound[] {
+export function toFixture(records: readonly PairedTime[]): FixtureRound[] {
   return records.map((record) => [record.round, record.first, Number((record.b / record.a).toPrecision(7))]);
 }
 
@@ -114,10 +108,10 @@ function main(): void {
   if (noisy.length > 0) throw new Error(`The A/A band of these jobs does not hold 1: ${noisy.map((job) => `${String(job.id)} run ${job.record.run}`).join(", ")}. Start a new run to replace each.`);
   const runs = [...new Set(jobs.map((job) => job.id))].map((id) => ({ id, jobs: jobs.filter((job) => job.id === id).map((job) => job.record.run) }));
   const stats: Record<string, JobStat[]> = {};
-  for (const job of jobs) for (const item of job.record.cases) if (item.aa !== undefined && item.aa.length > 0) (stats[item.name] ??= []).push(jobStat(item.aa));
+  for (const job of jobs) for (const stat of aaStats(job.record.cases.flatMap((item) => item.aa ?? []))) (stats[stat.case] ??= []).push([stat.median, stat.spread]);
   const round6 = (value: number): number => Number(value.toFixed(6));
   const kept = Object.fromEntries(Object.entries(stats).map(([name, list]) => [name, list.map(([m, s]) => [round6(m), round6(s)] as const)]));
-  const record: LimitsRecord = { runs, stats: kept, ...deriveLimits({ runs, stats: kept }) };
+  const record: LimitsRecord = { runs, stats: kept, ...deriveLimits({ stats: kept }) };
   // Each pair of numbers and each list of jobs stays on one line, thus the file stays small.
   const text = JSON.stringify(record, null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, items: string) => `[${items.replace(/\s+/g, " ")}]`);
   writeFileSync(LIMITS_FILE, `${text}\n`);
@@ -125,8 +119,9 @@ function main(): void {
   const shown = (values: readonly number[]): string => values.map((value) => (value * 100).toFixed(2)).join(" ");
   for (const [family, limits] of Object.entries(record.limits)) {
     const cases = (FAMILIES[family as Family] as readonly string[]).map((name) => record.stats[name] ?? []);
-    const medians = worstOfJobs(cases, ([median]) => Math.abs(median));
-    const spreads = worstOfJobs(cases, ([, spread]) => spread);
+    const worst = (value: (stat: JobStat) => number): number[] => jobs.map((_, job) => Math.max(...cases.flatMap((list) => (list[job] === undefined ? [] : [value(list[job])]))));
+    const medians = worst(([median]) => Math.abs(median));
+    const spreads = worst(([, spread]) => spread);
     console.log(`${family}: margin ${percentOf(limits.margin)}, noise cap ${percentOf(limits.noiseCap)} (${limits.source}). Median of each job ${shown(medians)}, spread ${shown(spreads)}, in percents of log.`);
   }
   console.log(`fallback: margin ${percentOf(record.fallback.margin)}, noise cap ${percentOf(record.fallback.noiseCap)}.`);
@@ -186,7 +181,7 @@ function main(): void {
       case: REPLAY_CASE,
       jobs: replay.flatMap((job) => {
         const item = job.record.cases.find((candidate) => candidate.name === REPLAY_CASE);
-        return item?.aa === undefined || item.head === undefined ? [] : [{ job: job.record.run, head: rounds(item.head), aa: rounds(item.aa) }];
+        return item?.aa === undefined || item.head === undefined ? [] : [{ job: job.record.run, head: toFixture(item.head), aa: toFixture(item.aa) }];
       }),
     };
     writeFileSync(REPLAY_FILE, `${JSON.stringify(fixture)}\n`);

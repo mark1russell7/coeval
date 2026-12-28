@@ -14,14 +14,15 @@
  * its compilation.
  *
  * `paths.ts` starts the gate after its table, in each job of the workflow `bench.yml`. A block or a no read fails the job.
+ * The variable `GATE_RECORD_DIR` names the folder of the gate record. Without it, the gate writes no record.
  */
 import { appendFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { gateLine, timeArm, writeGateLine } from "@mark1russell7/rigor-bench";
+import { timeArm } from "@mark1russell7/rigor-bench";
 import { freshRun } from "@mark1russell7/rigor-bench/fresh";
 import { median } from "@mark1russell7/rigor-statistics";
 import { type Context, type Machine, type Plan, type RegionCompiler, context, formulaMachine, jsRegions, prepare } from "../src/index.ts";
-import { limitReads } from "./limit-gate.ts";
+import { closeGate, type GateName, limitReads } from "./limit-gate.ts";
 import { SAMPLES, TARGET_MS } from "./settings.ts";
 
 /** One hot pure part: its document, the names of its evaluations, and the limit of the ratio `regions / closures`. */
@@ -115,6 +116,9 @@ export function resultsOf(arm: ArmName, part: HotPart): string {
   return JSON.stringify(part.names.map((names) => plan.evaluate(context({ names }))));
 }
 
+/** The name of the gate in its record and in the summary of the job. */
+export const REGION_GATE: GateName = { id: "generated-code", title: "Generated code gate" };
+
 /** The suffix of the case of a compilation. */
 const COMPILE = ", its compilation";
 
@@ -156,9 +160,7 @@ export async function regionGate(rounds: number, run: string, flags: readonly st
   console.log(text);
   const summary = process.env["GITHUB_STEP_SUMMARY"];
   if (summary !== undefined && summary !== "") appendFileSync(summary, `${text}\n`);
-  const line = gateLine(reads, { title: "Generated code gate", enforced: true });
-  writeGateLine(line);
-  return line === undefined;
+  return closeGate(REGION_GATE, reads);
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
