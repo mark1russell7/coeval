@@ -10152,3 +10152,31 @@ One slowed case alone needs 3 margins at 12 rounds: 4.6 %, or 6.8 % for `tree`. 
 **The proof.** `series.test.ts` reads the bars from `series.json`, and `limits.test.ts` derives `limits.json` again.
 
 **SemVer.** No export of a package changes.
+
+## D401: A generator writes the module of a domain with its content id (2026-12-28)
+
+**The question.** D346 lets two copies of one domain merge by a content id, but no code of this repository makes an id. An author who writes the id by hand forgets it at the next change. Where does the id come from, and which laws does the merge then keep?
+
+**The decision.** A `DomainDefinition` is a domain as data. Its test and its codec are texts of source code, and its members are JSON.
+
+- `domainContentId` gives the id: the format name `domain/1` and the SHA-256 hash of the canonical JSON of the definition. The hash comes from `@mark1russell7/rigor-generators`.
+- `domainModule` gives the text of an ES module with no import. The module exports `name` and `domain`, and `domain.id` is the content id.
+- When only one of two equal domains has an id, the merge keeps the domain with the id. Before, it kept the earlier one.
+
+**Why the merge changes.** The parts A, B and C have the same functions. A has the id `a`, B has no id, and C has the id `c`. The merge of A and B, then C, was a conflict. The merge of B and C first was not a conflict, because B hid the id `c`. With the change, the two groupings give the same conflict.
+
+**The laws.** Property tests on fast-check merge the installed copies of generated modules. The merge is equal in both orders, equal in each grouping, and the same with itself. "Equal" is about the data of each domain, because two copies have different function objects.
+
+**Alternatives.** An id from `Function.prototype.toString` at the merge. Rejected: a bundler changes that text, and the text does not show the values that a function reads from its module. A type error for a domain with no id. Rejected: it breaks each language of today.
+
+**The limits.**
+
+- The id covers the text of the sources, not the code that a source reads from another place. A source thus reads only the globals of each host.
+- A module runs its sources as code. A definition comes only from an author that the reader trusts.
+- The members are JSON, and the canonical JSON writes `-0` as `0`. The generator refuses such a member with a `TypeError`. A codec can write it as other data.
+- A copy with no id merges only with the functions that it has. Then the grouping can change the result, because the merge keeps one copy. An id on each part removes the limit, and a test shows it.
+- The two functions are pure, so they have no span and no metric. Their procedures are K369.
+
+**The proof.** `domain-modules.test.ts` writes two copies of one module in two folders, imports the two files and merges them. A changed copy gives a conflict that names the two ids.
+
+**SemVer.** Two new functions and one new type. MINOR: the merge finds a conflict that it did not find before, between two different ids. Before 1.0.0, such a change is a MINOR.
