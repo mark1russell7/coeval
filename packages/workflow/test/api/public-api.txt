@@ -393,11 +393,12 @@ interface OutputChoice extends RefChoice {
 }
 
 ### .#OutputEdit
-type OutputEdit = {
+type OutputEdit =
+{
   readonly kind: "need";
   readonly job: string;
   readonly need: string;
-} | {
+} |   {
   readonly kind: "output";
   readonly job: string;
   readonly name: string;

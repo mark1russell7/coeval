@@ -1010,7 +1010,7 @@ export type CapsRule = {
   readonly rule: "only";
   readonly caps: readonly Cap[];
   readonly in?: readonly (readonly Key[])[];
-} | {
+} |   {
   readonly rule: "grant";
   readonly from: readonly Key[];
   readonly in?: readonly (readonly Key[])[];
@@ -4822,17 +4822,18 @@ export interface CheckpointFields<D> extends DocAt<D> {
 }
 
 ### ./versions#DecideProblem
-export type DecideProblem<P> = {
+export type DecideProblem<P> =
+{
   readonly kind: "decided";
-} | {
+} |   {
   readonly kind: "position";
   readonly positions: readonly number[];
   readonly count: number;
-} | {
+} |   {
   readonly kind: "base";
   readonly base: number;
   readonly head: number;
-} | {
+} |   {
   readonly kind: "misfit";
   readonly problems: readonly P[];
 };
@@ -4930,24 +4931,25 @@ export interface Rebase {
 }
 
 ### ./versions#ReplayProblem
-export type ReplayProblem<P> = {
+export type ReplayProblem<P> =
+{
   readonly kind: "range";
   readonly version: number;
-} | {
+} |   {
   readonly kind: "missing";
   readonly version: number;
-} | {
+} |   {
   readonly kind: "twice";
   readonly version: number;
-} | {
+} |   {
   readonly kind: "misfit";
   readonly version: number;
   readonly problems: readonly P[];
-} | {
+} |   {
   readonly kind: "checkpoint";
   readonly version: number;
   readonly problems: readonly P[];
-} | {
+} |   {
   readonly kind: "bad";
   readonly problems: readonly P[];
 };
