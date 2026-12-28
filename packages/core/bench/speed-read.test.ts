@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
 import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
+import { FLIP_FILE, flipRuns, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
 import { gateError } from "./speed-read.ts";
 import { workflowText } from "./workflow-text.ts";
 
@@ -114,6 +115,36 @@ describe("the mode of the gate tells if it turns the check red (K225, D327)", ()
 
   it("is report only in the workflow until the owner of the gate changes it", () => {
     expect(workflowText("bench.yml")).toMatch(/^ {10}GATE_MODE: report$/m);
+  });
+});
+
+describe("the check goes red on the smallest slowdown that the series states (K225, D400)", () => {
+  const fixture = JSON.parse(readFileSync(FLIP_FILE, "utf8")) as FlipFixture;
+  const smallest = readBars((JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series).rows).find((bar) => bar.rule === "hold" && bar.rounds === 12)?.unitPower ?? Number.NaN;
+
+  /** This function starts the verdict and the check on the record, with a slower head arm. */
+  function speedOk(name: string, multiple: number): { state: string; status: number | null; text: string } {
+    const files = flipRuns(fixture, multiple).map((run) => {
+      const file = join(dir, `${name}-${run.run}.json`);
+      writeFileSync(file, JSON.stringify(run));
+      return file;
+    });
+    const read = verdict(name, files[0] ?? "", files[1] ?? "");
+    return { state: read.state, ...check(read.state, read.reason, read.gate, read.gateOutcome, read.gateAnnotation) };
+  }
+
+  it("holds the change with the slowdown in, and the check exits with 1", () => {
+    expect(smallest).toBe(1);
+    const read = speedOk("flip-slow", smallest);
+    expect(read).toMatchObject({ state: "held", status: 1 });
+    // The count is the median of the units. A smaller count shows a rule that lost power, before the check stays green.
+    expect(read.text).toContain("7 slower");
+  });
+
+  it("passes the same record with no slowdown", () => {
+    const read = speedOk("flip-equal", 0);
+    expect(read).toMatchObject({ state: "no decision", status: 0 });
+    expect(read.text).toContain("0 slower");
   });
 });
 

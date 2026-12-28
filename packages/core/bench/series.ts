@@ -12,19 +12,24 @@
  *
  * The script writes each unit after it reads it, and a new start skips the units that the file has. Thus a stopped read
  * goes on. At its end the script writes the counts to `series.json`, and `series.test.ts` reads the bars from them again.
+ * The script also writes `flip.json`, the record of the flip test of `Speed OK`.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { wilson } from "@mark1russell7/rigor-statistics";
-import { limitsOf } from "./limits.ts";
+import { FAMILIES, limitsOf, limitsRecord, type Family } from "./limits.ts";
+import { fromFixture, toFixture, type FixtureRound } from "./refresh.ts";
 import { equalArms, gateRead, mixedPair, verdictOf, type BenchCase, type BenchRun } from "./merge.ts";
 
 /** The multiples of the family margin that the series seeds (D180). The multiple 0 is the A/A read. */
-export const MULTIPLES = [0, 1, 1.5, 2] as const;
+export const MULTIPLES = [0, 0.5, 1, 1.5, 2, 2.5, 3, 4] as const;
 
 /** The rounds that a series reads. A record with more rounds also gives a unit at each smaller count. */
-export const ROUNDS = [12, 24, 48] as const;
+export const ROUNDS = [6, 8, 10, 12, 24, 48] as const;
+
+/** This function gives the multiples of a count of rounds. Below the 12 rounds of a job, the series asks only if fewer rounds meet the bars. */
+export const multiplesOf = (rounds: number): readonly number[] => (rounds < 12 ? [0, 1] : MULTIPLES);
 
 /** The bars of the owner of the gate for a rule that can turn `Speed OK` red (K225). */
 export const BARS = { units: 73, falseBlocks: 0.05, power: 0.9 } as const;
@@ -54,6 +59,9 @@ export interface SeriesRow {
   readonly units: number;
   /** The units with one slower case or more. On a multiple of 0, each of them is a false block. */
   readonly blocked: number;
+  /** The Speed runs of the units, and the runs with one blocked unit or more. The units of one run share a commit and an hour. */
+  readonly runs: number;
+  readonly blockedRuns: number;
   /** The units that read no case at all. */
   readonly blind: number;
   readonly cases: number;
@@ -88,6 +96,11 @@ export function readUnit(unit: string, pair: readonly [BenchRun, BenchRun], roun
   };
 }
 
+/** This function gives the id of the Speed run of a unit. */
+function runOfUnit(unit: string): string {
+  return unit.slice(0, unit.indexOf("/"));
+}
+
 /** This function counts the units of each rule, each count of rounds and each multiple. */
 export function seriesRows(reads: readonly UnitRead[]): SeriesRow[] {
   const sum = (list: readonly number[]): number => list.reduce((total, value) => total + value, 0);
@@ -101,6 +114,8 @@ export function seriesRows(reads: readonly UnitRead[]): SeriesRow[] {
         multiple,
         units: own.length,
         blocked: own.filter((item) => item[rule].slower > 0).length,
+        runs: new Set(own.map((item) => runOfUnit(item.unit))).size,
+        blockedRuns: new Set(own.filter((item) => item[rule].slower > 0).map((item) => runOfUnit(item.unit))).size,
         blind: own.filter((item) => item[rule].unread === item.cases).length,
         cases: sum(own.map((item) => item.cases)),
         slowerCases: sum(own.map((item) => item[rule].slower)),
@@ -118,7 +133,9 @@ export interface BarRead {
   readonly falseBlocks: number;
   /** The upper end of the Wilson interval at 95 % of the rate of false blocks. */
   readonly upper: number;
-  /** Bar 1: enough units, and the upper end at or below the limit. */
+  /** The same upper end with one count for each Speed run. The units of one control run are not independent. */
+  readonly runUpper: number;
+  /** Bar 1: enough units, and the two upper ends at or below the limit. */
   readonly quiet: boolean;
   /** The smallest multiple at which the rule blocks enough of the units with a slowdown in all cases. */
   readonly unitPower: number | undefined;
@@ -133,17 +150,25 @@ export function readBars(rows: readonly SeriesRow[]): BarRead[] {
     .map((row) => {
       const slow = rows.filter((other) => other.rule === row.rule && other.rounds === row.rounds && other.multiple > 0).sort((a, b) => a.multiple - b.multiple);
       const upper = wilson(row.blocked, row.units).high;
+      const runUpper = wilson(row.blockedRuns, row.runs).high;
       return {
         rule: row.rule,
         rounds: row.rounds,
         units: row.units,
         falseBlocks: row.blocked,
         upper,
-        quiet: row.units >= BARS.units && upper <= BARS.falseBlocks,
+        runUpper,
+        quiet: row.units >= BARS.units && upper <= BARS.falseBlocks && runUpper <= BARS.falseBlocks,
         unitPower: slow.find((other) => other.blocked / other.units >= BARS.power)?.multiple,
         casePower: slow.find((other) => other.slowerCases / other.cases >= BARS.power)?.multiple,
       };
     });
+}
+
+/** This function gives the slowdown of a multiple of the margin of each family, as a ratio of times: `exp(multiple * margin)`. */
+export function slowdownOf(multiple: number): Readonly<Record<Family, number>> {
+  const { limits } = limitsRecord();
+  return Object.fromEntries((Object.keys(FAMILIES) as Family[]).map((family) => [family, Math.exp(multiple * limits[family].margin)])) as Record<Family, number>;
 }
 
 /** This function gives the pairs of jobs of a folder of Speed runs whose four arms have one hash. */
@@ -174,10 +199,44 @@ export const SERIES_FILE: string = fileURLToPath(new URL("./series.json", import
 export function seriesOf(reads: readonly UnitRead[]): Series {
   const runs: Record<string, number> = {};
   for (const unit of new Set(reads.map((item) => item.unit))) {
-    const id = unit.slice(0, unit.indexOf("/"));
+    const id = runOfUnit(unit);
     runs[id] = (runs[id] ?? 0) + 1;
   }
   return { runs, rows: seriesRows(reads) };
+}
+
+/**
+ * The unit of the flip test: a real pair of jobs with equal built code, at 12 rounds. With no slowdown the hold reads no slower
+ * case in it. With 1 margin in all cases it reads 7 of 16 cases as slower, which is the median of the units. Of such units,
+ * this one has the smallest id. Thus the record is a typical one, and not one that already read slow.
+ */
+export const FLIP_UNIT = "42485301952/1";
+
+/** The fixture `flip.json`: the two jobs of the unit, with the ratios of each round. */
+export interface FlipFixture {
+  readonly unit: string;
+  readonly jobs: readonly { readonly cpu: string; readonly node: string; readonly cases: readonly { readonly name: string; readonly head: readonly FixtureRound[]; readonly aa: readonly FixtureRound[] }[] }[];
+}
+
+/** The fixture file of the flip test. */
+export const FLIP_FILE: string = fileURLToPath(new URL("./flip.json", import.meta.url));
+
+/** This function gives the fixture of a unit. */
+function flipOf(unit: string, pair: readonly [BenchRun, BenchRun]): FlipFixture {
+  const jobs = pair.map((run) => {
+    const cut = seeded(run, 12, 0);
+    return { cpu: run.cpu, node: run.node, cases: cut.cases.map((item) => ({ name: item.name, head: toFixture(item.head ?? []), aa: toFixture(item.aa ?? []) })) };
+  });
+  return { unit, jobs };
+}
+
+/** This function gives the two runs of the fixture with a slowdown. The arms get two names, as in a pull request that changes the code. */
+export function flipRuns(fixture: FlipFixture, multiple: number): BenchRun[] {
+  return fixture.jobs.map((job, index) => {
+    const run = String(index + 1);
+    const cases = job.cases.map((item): BenchCase => ({ name: item.name, baseNs: 1e6, headNs: 1e6, change: 0, noise: 0, head: fromFixture(item.name, run, item.head), aa: fromFixture(item.name, run, item.aa) }));
+    return seeded({ run, cpu: job.cpu, node: job.node, rounds: 12, arms: { base: "a", head: "b" }, cases }, 12, multiple);
+  });
 }
 
 function main(): void {
@@ -187,8 +246,9 @@ function main(): void {
   const known = new Set(reads.map((item) => `${item.unit} ${String(item.rounds)} ${String(item.multiple)}`));
   for (const { unit, pair } of equalUnits(folder)) {
     const runs = pair();
+    if (unit === FLIP_UNIT) writeFileSync(FLIP_FILE, `${JSON.stringify(flipOf(unit, runs))}\n`);
     const most = Math.min(runs[0].rounds, runs[1].rounds);
-    const open = ROUNDS.filter((rounds) => rounds <= most).flatMap((rounds) => MULTIPLES.map((multiple) => [rounds, multiple] as const));
+    const open = ROUNDS.filter((rounds) => rounds <= most).flatMap((rounds) => multiplesOf(rounds).map((multiple) => [rounds, multiple] as const));
     const next = open.filter(([rounds, multiple]) => !known.has(`${unit} ${String(rounds)} ${String(multiple)}`));
     if (next.length === 0) continue;
     reads.push(...next.map(([rounds, multiple]) => readUnit(unit, runs, rounds, multiple)));
@@ -197,7 +257,8 @@ function main(): void {
   const series = seriesOf(reads);
   const rows = series.rows.map((row) => `  ${JSON.stringify(row)}`).join(",\n");
   writeFileSync(SERIES_FILE, `{\n "runs": ${JSON.stringify(series.runs)},\n "rows": [\n${rows}\n ]\n}\n`);
-  console.table(readBars(series.rows));
+  const percents = (multiple: number | undefined): string => (multiple === undefined ? "" : Object.entries(slowdownOf(multiple)).map(([family, ratio]) => `${family} ${((ratio - 1) * 100).toFixed(1)} %`).join(", "));
+  console.table(readBars(series.rows).map((bar) => ({ ...bar, unitSlowdown: percents(bar.unitPower), caseSlowdown: percents(bar.casePower) })));
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) main();

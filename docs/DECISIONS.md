@@ -10103,3 +10103,52 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 **The proof.** `incremental.test.ts` holds the ten reads. It fails for the old limits, for a gate that `query.ts` does not start, and for a plan that reads all the rows.
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
+
+## D400: The limits of the Speed gate come from the bench core, and the series states the smallest slowdown (2026-12-28)
+
+**The question.** K225 asks for a Speed gate that can fail on speed. D327 gave the first counts, with units that are not independent and with no slowdown above 2 margins. The bench also kept a formula of its own for the limits of each family. Which rule turns `Speed OK` red, how often is it wrong, and what is the smallest slowdown that it finds?
+
+**The decision.**
+
+- The rule that turns `Speed OK` red stays the hold (D117): `pooledVerdict` and `holdGate` of `@mark1russell7/rigor-bench`. It stays at 12 rounds, the fewest rounds that meet the bars.
+- The limits of each family come from `aaLimits` of the bench core. The local formula of `limits.ts` is gone. The option `cut` has no limit, thus each job stays and `limits.json` does not change.
+- The series counts the runs too. The 37 units of one control run share one commit and one hour, thus the bar holds for the units and for the runs.
+- The series reads eight sizes of the slowdown, from 0 to 4 margins. It also reads 6, 8 and 10 rounds.
+
+**The counts.** The records are 204 pairs of jobs with equal built code, from 168 Speed runs. The interval is the Wilson interval at 95 %.
+
+| Rule at 12 rounds | False blocks | Upper end | Runs with a false block | Upper end | 1 margin in all cases | 2 margins | 4 margins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hold (D117) | 1 of 204 | 2.7 % | 1 of 168 | 3.3 % | 200 of 204 | 203 of 204 | 204 of 204 |
+| Gate (D163) | 0 of 204 | 1.8 % | 0 of 168 | 2.2 % | 0 of 204 | 35 of 204 | 192 of 204 |
+
+**Fewer rounds.** The hold does not meet the bar of false blocks below 12 rounds, when each run counts one time.
+
+| Rounds | False blocks | Upper end | Runs with a false block | Upper end | 1 margin in all cases |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 6 of 204 | 6.3 % | 6 of 168 | 7.6 % | 159 of 204 |
+| 8 | 3 of 204 | 4.2 % | 3 of 168 | 5.1 % | 190 of 204 |
+| 10 | 4 of 204 | 4.9 % | 4 of 168 | 6.0 % | 192 of 204 |
+
+**The smallest slowdown.** The hold finds a slowdown of 1 margin in all cases in 98 % of the units. One margin is 1.5 %, and it is 2.2 % for the family `tree`. At half a margin it finds 97 of 204 units.
+
+One slowed case alone needs 3 margins at 12 rounds: 4.6 %, or 6.8 % for `tree`. The hold then finds 92 % of the slowed cases. It needs 2 margins at 24 rounds and 1.5 margins at 48 rounds.
+
+**The flip test.** `speed-read.test.ts` starts the two real scripts on a CI record with equal code and all 16 cases (`flip.json`). The record is a typical one: at 1 margin the hold reads 7 cases as slower, the median of the units. With this slowdown in the times of the head arm, the check exits with 1. With no slowdown, it exits with 0.
+
+**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`. One step of `verdict`, for the further pairs of a dispatch, still has it. The file `notes/bench-no-continue-on-error.patch` removes that line. The person who lands workflow changes applies the patch and deletes it.
+
+**Alternatives.** The gate "not slower" as the rule that blocks. Rejected at 12 rounds: it finds nothing at 1 margin and 17 % at 2 margins. The default `cut` of `aaLimits`. Rejected: it drops two jobs from the caps of the families `reference` and `plan`, thus it changes verdicts.
+
+**The limits.**
+
+- The hold blocks only when the two arms have different built code (D183). On equal code, the same read is a false block of this table and it stays green.
+- The slowdown is a factor on the measured times. No program ran slower for this table.
+- In 56 of 204 units with no slowdown, the hold reads no case. The check then gives a warning and stays green.
+- D327 counted 2 false blocks in 157 units. The same units give 1 in this count. Only the version of the bench core changed between the two counts, from 0.3.32 to 0.3.38. With 2 in 204 units, the upper end is 3.5 %.
+- With one count for each pair of jobs only, 8 and 10 rounds also meet the bar. The rule of the runs makes 12 the fewest.
+- The counts at 24 and 48 rounds come from one control run, thus they meet no bar.
+
+**The proof.** `series.test.ts` reads the bars from `series.json`, and `limits.test.ts` derives `limits.json` again.
+
+**SemVer.** No export of a package changes.
