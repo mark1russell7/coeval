@@ -10209,6 +10209,7 @@ One slowed case alone needs 3 margins at 12 rounds: 4.6 %, or 6.8 % for `tree`. 
 **The limits.**
 
 - The change of the form reads as a change of each export. Thus the request with this decision gets the warning one time, and after 2027-01-15 it gets an error.
+- The check counts each changeset of the folder. A MINOR of an earlier request that waits for its release thus also covers a new break. The table is for a package with no such changeset.
 - The check puts all the declarations of a package in one module. The kernel has different declarations with one name, for example `Part`. Its module does not compile, so each changed export of the kernel counts as a break.
 - An optional member with a PATCH thus gets an error, and a MINOR passes. The repair belongs in `api-report`.
 - In each of the other four packages, one changed interface gave the correct answer. `workflow-github` has seven names with two different declarations, and the check reads only the first of the two.
