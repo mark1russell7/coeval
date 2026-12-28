@@ -10103,3 +10103,35 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 **The proof.** `incremental.test.ts` holds the ten reads. It fails for the old limits, for a gate that `query.ts` does not start, and for a plan that reads all the rows.
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
+
+## D403: The version of `api-report` has the check of the version bump (2026-12-28)
+
+**The question.** The shared CI starts `api-report semver --base <commit>` on each pull request. This step gives the warning "An unknown option: --base", and the warning becomes an error on 2027-01-15. What is the cause?
+
+**The cause.** The option is correct and it stays. The installed version 0.5.40 has no command `semver`, which came with version 0.7.0. The step first asks for the help text of the command. Version 0.5.40 answers with its general help and the exit code 0. Thus the step does not see that the command is absent.
+
+**The decision.** The range of `api-report` is `^0.7.3`. No workflow changes.
+
+**The reports.** From version 0.6.0, a report names each declaration by its export path and not by its file. The five reports have this new form. The API of the packages does not change.
+
+**The proof.** The step of the shared CI ran on made-up requests with a changed clock:
+
+| Version | Day | Request | Result |
+| --- | --- | --- | --- |
+| 0.5.40 | 2027-01-14 | A line in the README | Warning |
+| 0.5.40 | 2027-01-16 | A line in the README | Error |
+| 0.7.3 | 2027-01-16 | A line in the README | Pass |
+| 0.7.3 | 2027-01-16 | A removed export, with no changeset or with a PATCH | Error |
+| 0.7.3 | 2027-01-16 | A removed export with a MINOR | Pass |
+| 0.7.3 | 2027-01-16 | A new export with a PATCH | Pass |
+
+`api-check.test.ts` starts the installed tool on such requests. It fails with version 0.5.40.
+
+**The limits.**
+
+- The change of the form reads as a change of each export. Thus the request with this decision gets the warning one time, and after 2027-01-15 it gets an error.
+- The check puts all the declarations of a package in one module. The kernel has different declarations with one name, for example `Part`. Its module does not compile, so each changed export of the kernel counts as a break.
+- An optional member with a PATCH thus gets an error, and a MINOR passes. The repair belongs in `api-report`.
+- In each of the other four packages, one changed interface gave the correct answer. `workflow-github` has eight names with two different declarations, and the check reads only the first of the two.
+
+**SemVer.** No package changes its code or its API. No version bump.
