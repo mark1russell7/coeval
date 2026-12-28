@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
 import { ACCEPTED_DIR, caseRead, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
-import { FLIP_FILE, flipRuns, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
+import { FLIP_FILE, flipRuns, mixedPair, pairVerdict, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
 import { gateError } from "./speed-read.ts";
 import { costly, relabeled, twoRuns } from "./two-models.test-support.ts";
 import { workflowText } from "./workflow-text.ts";
@@ -198,7 +198,11 @@ describe("the two Speed runs with one pair of arms and two answers (D404)", () =
   });
 
   it("gives no read to the case in dispute in the two runs, and the check gives one answer with the record of the pull request", () => {
-    const reads = [caseRead(LIST, jobs.slice(0, 2)), caseRead(LIST, jobs.slice(2))];
+    const pairs = [jobs.slice(0, 2), jobs.slice(2)];
+    const item = (run: BenchRun | undefined): BenchCase | undefined => run?.cases.find((each) => each.name === LIST);
+    // The rule before D404 gave two answers.
+    expect(pairs.map((pair) => pairVerdict(item(pair[0]), item(pair[1]), ["1", "2"], mixedPair(pair) !== undefined))).toEqual(["slower", "no read"]);
+    const reads = pairs.map((pair) => caseRead(LIST, pair));
     expect(reads.map((read) => read.verdict)).toEqual(["no read", "no read"]);
     expect(reads[0]?.slower).toEqual(["AMD EPYC 7763 64-Core Processor"]);
     expect([speedOk("two-runs-1", jobs.slice(0, 2), ACCEPTED_DIR), speedOk("two-runs-2", jobs.slice(2), ACCEPTED_DIR)].map((read) => [read.state, read.check])).toEqual([["no case read", 0], ["accepted", 0]]);

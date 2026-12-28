@@ -1,7 +1,7 @@
 /*
  * The power of the hold of the Speed gate before and after the rule over two CPU models, from the records of CI (D404).
  *
- *   node packages/core/bench/power.ts <folder>
+ *   node packages/core/bench/power.ts [<folder>]
  *
  * The folder has one folder for each Speed run, as `gh run download <id> -p "bench-run-*" -D <folder>/<id>` writes it.
  * The script reads the pairs of jobs with equal arms that `series.json` names. A slower case there is a false block.
@@ -15,6 +15,9 @@
  *
  * A cost multiplies the times of the head arm. The bootstrap of the bench core has a fixed seed and it reads log ratios.
  * Thus a cost multiplies the two ends of the interval, and one read of a job gives its outcome at each cost.
+ *
+ * The script writes the intervals to `power-units.json` and the counts to `power.json`. The records of CI go away after
+ * 90 days, and the intervals stay. `power.test.ts` calculates the counts from them again. With no folder, the script does the same.
  */
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -154,12 +157,41 @@ export function powerUnit(unit: string, pair: readonly [BenchRun, BenchRun]): Po
 /** The file of the last counts. */
 export const POWER_FILE: string = fileURLToPath(new URL("./power.json", import.meta.url));
 
+/** The file of the intervals of each unit. */
+export const UNITS_FILE: string = fileURLToPath(new URL("./power-units.json", import.meta.url));
+
+/** One interval in `power-units.json`: its low end, its high end, and 0 when it is not valid. */
+type KeptInterval = readonly [low: number, high: number, valid: 0 | 1];
+
+/** The intervals of the units, in the order of the names of the cases. */
+export interface KeptUnits {
+  readonly cases: readonly string[];
+  /** The id of each unit, the CPU model and the intervals of each job, and the intervals of the pool of a pair on one model. */
+  readonly units: readonly { readonly unit: string; readonly jobs: readonly { readonly cpu: string; readonly cases: readonly KeptInterval[] }[]; readonly pool?: readonly KeptInterval[] }[];
+}
+
+/** This function gives the form of the units for the file. Each end of an interval keeps six digits. */
+export function keptUnits(units: readonly PowerUnit[]): KeptUnits {
+  const names = [...new Set(units.flatMap((unit) => unit.jobs.flatMap((job) => Object.keys(job.cases))))];
+  const keep = (cases: PowerJob["cases"]): KeptInterval[] => names.map((name) => { const item = cases[name]; return [Number((item?.low ?? 0).toFixed(6)), Number((item?.high ?? 0).toFixed(6)), item?.valid === true ? 1 : 0]; });
+  return { cases: names, units: units.map(({ unit, jobs, pool }) => ({ unit, jobs: jobs.map(({ cpu, cases }) => ({ cpu, cases: keep(cases) })), ...(pool === undefined ? {} : { pool: keep(pool) }) })) };
+}
+
+/** This function gives the units of the file. */
+export function unitsOf({ cases, units }: KeptUnits): PowerUnit[] {
+  const read = (list: readonly KeptInterval[]): PowerJob["cases"] => Object.fromEntries(list.map(([low, high, valid], index) => [cases[index] ?? "", { low, high, valid: valid === 1 }]));
+  return units.map(({ unit, jobs, pool }) => ({ unit, jobs: jobs.map((job) => ({ cpu: job.cpu, cases: read(job.cases) })), ...(pool === undefined ? {} : { pool: read(pool) }) }));
+}
+
 function main(): void {
   const [folder] = process.argv.slice(2);
-  if (folder === undefined) throw new Error("Give the folder of the downloaded Speed runs.");
-  const { runs } = JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series;
-  const units = equalUnits(folder).filter(({ unit }) => runs[unit.slice(0, unit.indexOf("/"))] !== undefined);
-  const { rows, ...facts } = powerOf(units.map(({ unit, pair }) => powerUnit(unit, pair())));
+  if (folder !== undefined) {
+    const { runs } = JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series;
+    const units = equalUnits(folder).filter(({ unit }) => runs[unit.slice(0, unit.indexOf("/"))] !== undefined);
+    const { cases, units: list } = keptUnits(units.map(({ unit, pair }) => powerUnit(unit, pair())));
+    writeFileSync(UNITS_FILE, `{"cases":${JSON.stringify(cases)},"units":[\n${list.map((item) => JSON.stringify(item)).join(",\n")}\n]}\n`);
+  }
+  const { rows, ...facts } = powerOf(unitsOf(JSON.parse(readFileSync(UNITS_FILE, "utf8")) as KeptUnits));
   writeFileSync(POWER_FILE, `{\n${Object.entries(facts).map(([key, value]) => ` ${JSON.stringify(key)}: ${JSON.stringify(value)},\n`).join("")} "rows": [\n${rows.map((item) => `  ${JSON.stringify(item)}`).join(",\n")}\n ]\n}\n`);
   console.log(JSON.stringify(facts));
   console.table(rows);

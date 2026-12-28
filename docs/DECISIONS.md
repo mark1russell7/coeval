@@ -10259,7 +10259,7 @@ Thus the function has 3 n parameters, and each pass calls it three times as ofte
 - Thus the answers of the two runs differ without the record of that case. With the record, the check is green for each run.
 - With a job of the second run as the asked job of the first run, no case is slower.
 
-**The power.** `power.ts` reads the 204 pairs with equal built code of the series (D400), at 12 rounds. A cost is a factor on the times of the head arm.
+**The power.** `power.ts` reads the 204 pairs with equal built code of the series (D400), at 12 rounds. A cost is a factor on the times of the head arm. `power-units.json` keeps the intervals of the pairs, and a test calculates each count again.
 
 | Rule | False blocks, no cost | 5 % in one case | 5 % in all cases | Cost found in 80 % of the runs: one case | All cases |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -10285,6 +10285,6 @@ Thus the function has 3 n parameters, and each pass calls it three times as ofte
 - The asked jobs of the power table are the next jobs of other runs. No record has a real asked job.
 - `series.json` states 1 false block for the rule before, and `power.json` states 2. The units are the same. The code of today reads the units 43843566071/1 and 43858165971/1 as slower. `series.json` keeps its counts, and with 2 blocks the upper end is 3.5 %.
 
-**The proof.** `models.test.ts` has two laws as property tests, also on the times of the CI records. The order of the jobs changes nothing. One more job with no cost does not make a fault. `speed-read.test.ts` starts the two real scripts on the two runs. A cost of 5 % on each of two models makes the check exit with 1. With one model as sufficient, 21 tests fail. With three models as necessary, 15 tests fail.
+**The proof.** `models.test.ts` has two laws as property tests, also on the times of the CI records. The order of the jobs changes nothing. One more job with no cost does not make a fault. `speed-read.test.ts` starts the two real scripts on the two runs. A cost of 5 % on each of two models makes the check exit with 1. With one model as sufficient, 25 tests of three files fail. With three models as necessary, 15 tests of `speed-read.test.ts` fail.
 
 **SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.

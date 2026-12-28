@@ -124,8 +124,9 @@ describe("the gate asks for one more job while it has one CPU model (D404)", () 
 
   it("starts as a script: it writes the output of the job, and the record of a repeated model", () => {
     const own = ownModel();
-    expect(own).not.toBe("");
-    expect(asked("new", ["A", "A"])).toEqual({ status: 0, output: "measure=true\n", models: ["A", "A"] });
+    // A computer that does not know its CPU model does not measure, and it writes a record with no times.
+    const known = modelsOf([own]).length === 1;
+    expect(asked("new", ["A", "A"])).toEqual({ status: 0, output: `measure=${String(known)}\n`, models: known ? ["A", "A"] : ["A", "A", own] });
     expect(asked("repeat", [own, own])).toEqual({ status: 0, output: "measure=false\n", models: [own, own, own] });
     expect(asked("none", ["A", "B"])).toEqual({ status: 0, output: "measure=false\n", models: ["A", "B"] });
   });

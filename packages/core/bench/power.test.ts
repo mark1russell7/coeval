@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { limitsOf } from "./limits.ts";
 import { caseRead, outcomeOf } from "./merge.ts";
 import type { JobOutcome } from "./models.ts";
-import { askedJobs, finds, outcomeAt, POWER_FILE, powerOf, powerUnit, RULES, type Power, type PowerJob, type PowerUnit } from "./power.ts";
+import { askedJobs, finds, keptUnits, outcomeAt, POWER_FILE, powerOf, powerUnit, RULES, UNITS_FILE, unitsOf, type KeptUnits, type Power, type PowerJob, type PowerUnit } from "./power.ts";
 import { mixedPair, pairVerdict } from "./series.ts";
 import { costly, twoRuns } from "./two-models.test-support.ts";
 
@@ -47,8 +47,12 @@ describe("the power of the hold before and after the rule over two CPU models (D
     expect(RULES.map((rule) => finds(rule, two, [], "x", 0))).toEqual([true, true, true]);
   });
 
+  // The rules of today read the kept intervals of the 204 pairs again. Thus a change of a rule makes this test fail.
   it("keeps the counts that the decision states", () => {
     const power = JSON.parse(readFileSync(POWER_FILE, "utf8")) as Power;
+    const units = unitsOf(JSON.parse(readFileSync(UNITS_FILE, "utf8")) as KeptUnits);
+    expect(unitsOf(keptUnits(units))).toEqual(units);
+    expect(powerOf(units)).toEqual(power);
     const row = (cost: number): number[][] => RULES.map((rule) => { const own = power.rows.find((item) => item.rule === rule && item.cost === cost); return [own?.blocked ?? -1, own?.found ?? -1]; });
     expect([power.units, power.oneModel]).toEqual([204, { units: 40, oneJob: 30, twoJobs: 9, never: 1 }]);
     // The false blocks at no cost, then the units and the cases that each rule finds at a cost of 5 %.
@@ -56,5 +60,5 @@ describe("the power of the hold before and after the rule over two CPU models (D
     expect(row(0.05)).toEqual([[204, 2992], [203, 2921], [164, 2362]]);
     // The smallest cost that a rule finds in 80 % of the units.
     expect(power.smallest).toEqual({ before: { oneCase: 0.032, allCases: 0.011 }, after: { oneCase: 0.036, allCases: 0.012 }, "no asked jobs": { oneCase: null, allCases: 0.043 } });
-  });
+  }, 60000);
 });

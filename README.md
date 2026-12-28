@@ -30,7 +30,9 @@ The kernel is on npm as `@mark1russell7/coeval`. Its API is not stable before ve
 
 ## What the gates read
 
-`Speed OK` reads the verdicts of two jobs. A case is slower only when two different CPU models read it as slower (D404). When the two jobs have one CPU model, the gate asks for one more job on another model, with two more jobs at most. A run with one CPU model has no read. The workflow starts the asked jobs after a person applies the patch in `notes`.
+`Speed OK` reads the verdicts of two jobs. A case is slower only when two different CPU models read it as slower (D404). A run with one CPU model has no read, thus it holds nothing. Approximately one run in five has two jobs on one model.
+
+The patch in `notes` cures that: the workflow then starts one more job on another model, with two more jobs at most. Until a person applies the patch, no such job starts.
 
 A slower case has one of three results:
 
