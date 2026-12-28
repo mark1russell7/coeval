@@ -10136,15 +10136,15 @@ One slowed case alone needs 3 margins at 12 rounds: 4.6 %, or 6.8 % for `tree`. 
 
 **The flip test.** `speed-read.test.ts` starts the two real scripts on two CI records with equal code and all 16 cases (`flip.json`). The hold has one rule for two jobs on one CPU model and another rule for two models (D183). One record is on one model, and the other record is on two models.
 
-Each record is a typical one of its kind. At 1 margin the hold reads 15 slower cases on one model and 7 on two models, the median of the units. With this slowdown in the times of the head arm, the check exits with 1. With no slowdown, it exits with 0.
+`series.ts` selects the records, and no person does. At 1 margin, a typical unit has the median count of slower cases of its kind. The median is 15 of 16 cases on one model, and 5 of 16 on two models. With this slowdown in the times of the head arm, the check exits with 1. With no slowdown, it exits with 0.
 
-**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`. One step of `verdict`, for the further pairs of a dispatch, still has it. The file `notes/workflow-changes.patch` removes that line, and a unit whose read fails then makes the step red. The person who lands workflow changes applies the patch and deletes it.
+**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`. One step of `verdict`, for the further pairs of a dispatch, still has it. The file `notes/workflow-changes.patch` removes that line, and a unit whose read fails then makes the step red. A test reads the workflow with the patch. The workflow that CI starts keeps the setting until the patch is in. The person who lands workflow changes applies the patch and deletes it.
 
 **Alternatives.** The gate "not slower" as the rule that blocks. Rejected at 12 rounds: it finds nothing at 1 margin and 17 % at 2 margins. The default `cut` of `aaLimits`. Rejected: it drops two jobs from the caps of the families `reference` and `plan`, thus it changes verdicts.
 
 **The limits.**
 
-- The hold blocks only when the two arms have different built code (D183). On equal code, the same read is a false block of this table and it stays green.
+- The hold blocks only when the two arms have different built code (D166). On equal code, the same read is a false block of this table and it stays green.
 - The slowdown is a factor on the measured times. No program ran slower for this table.
 - In 56 of 204 units with no slowdown, the hold reads no case. The check then gives a warning and stays green.
 - D327 counted 2 false blocks in 157 units. The same units give 1 in this count. Only the version of the bench core changed between the two counts, from 0.3.32 to 0.3.38. With 2 in 204 units, the upper end is 3.5 %.

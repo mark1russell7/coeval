@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
 import type { BenchCase, BenchRun } from "./merge.ts";
-import { BARS, readBars, readUnit, seeded, SERIES_FILE, seriesOf, slowdownOf, type Series, type UnitRead } from "./series.ts";
+import { BARS, flipsOf, readBars, readUnit, seeded, SERIES_FILE, seriesOf, slowdownOf, typicalUnits, type FlipFixture, type Series, type UnitRead } from "./series.ts";
 
 /** This function gives the rounds of one case, with a small jitter. */
 const pair = (rounds: number, offset: number): PairedTime[] =>
@@ -47,6 +47,21 @@ describe("the series of the Speed gate (K225, D327)", () => {
     expect(one?.upper).toBeLessThanOrEqual(BARS.falseBlocks);
     expect(one?.runUpper).toBeGreaterThan(BARS.falseBlocks);
     expect(bar(units(BARS.units, (index) => `${String(index)}/1`))?.quiet).toBe(true);
+  });
+
+  it("takes the unit with the median count of slower cases and the smallest id as typical, and no unit that reads slow at the start", () => {
+    const unit = (name: string, mixed: boolean, slower: number, atStart = 0): UnitRead[] =>
+      [atStart, slower].map((count, multiple) => ({ unit: name, mixed, rounds: 12, multiple, cases: 16, hold: { slower: count, unread: 0 }, gate: { slower: 0, unread: 0 } }));
+    const reads = [...unit("5/1", false, 9), ...unit("4/1", false, 9), ...unit("3/1", false, 9, 1), ...unit("2/1", false, 16), ...unit("1/1", false, 2), ...unit("6/1", true, 3)];
+    expect(typicalUnits(reads)).toEqual([{ unit: "4/1", mixed: false, slower: 9 }, { unit: "6/1", mixed: true, slower: 3 }]);
+  });
+
+  it("keeps the fixture of a typical unit whose records are gone, and gives an error when there is no fixture", () => {
+    const typical = [{ unit: "7/1", mixed: false, slower: 1 }];
+    const kept: FlipFixture = { unit: "7/1", jobs: [] };
+    expect(flipsOf(typical, [], [kept])).toEqual([kept]);
+    expect(flipsOf(typical, [{ unit: "7/1", pair: () => PAIR }], [kept])[0]?.jobs).toHaveLength(2);
+    expect(() => flipsOf(typical, [], [])).toThrow("The unit 7/1 is typical");
   });
 
   it("gives the slowdown of a multiple as a ratio of times, for each family", () => {

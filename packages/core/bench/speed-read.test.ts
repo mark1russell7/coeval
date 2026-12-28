@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
 import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
-import { FLIP_FILE, FLIP_UNITS, flipRuns, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
+import { FLIP_FILE, flipRuns, readBars, SERIES_FILE, type FlipFixture, type Series, type TypicalUnit } from "./series.ts";
 import { gateError } from "./speed-read.ts";
 import { workflowText } from "./workflow-text.ts";
 
@@ -120,12 +120,13 @@ describe("the mode of the gate tells if it turns the check red (K225, D327)", ()
 
 describe("the check goes red on the smallest slowdown that the series states (K225, D400)", () => {
   const fixtures = JSON.parse(readFileSync(FLIP_FILE, "utf8")) as FlipFixture[];
-  const smallest = readBars((JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series).rows).find((bar) => bar.rule === "hold" && bar.rounds === 12)?.unitPower ?? Number.NaN;
+  const { typical, rows } = JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series;
+  const smallest = readBars(rows).find((bar) => bar.rule === "hold" && bar.rounds === 12)?.unitPower ?? Number.NaN;
 
   /** This function starts the verdict and the check on the record of a unit, with a slower head arm. A CI job takes 5 to 7 s for the 16 cases. */
-  function speedOk(kind: keyof typeof FLIP_UNITS, multiple: number): { state: string; status: number | null; text: string; models: number } {
-    const fixture = fixtures.find((item) => item.unit === FLIP_UNITS[kind].unit) as FlipFixture;
-    const name = `flip-${kind.replace(" ", "-")}-${String(multiple)}`;
+  function speedOk({ unit, mixed }: TypicalUnit, multiple: number): { state: string; status: number | null; text: string; models: number } {
+    const fixture = fixtures.find((item) => item.unit === unit) as FlipFixture;
+    const name = `flip-${mixed ? "two" : "one"}-${String(multiple)}`;
     const files = flipRuns(fixture, multiple).map((run) => {
       const file = join(dir, `${name}-${run.run}.json`);
       writeFileSync(file, JSON.stringify(run));
@@ -135,21 +136,26 @@ describe("the check goes red on the smallest slowdown that the series states (K2
     return { state: read.state, models: new Set(fixture.jobs.map((job) => job.cpu)).size, ...check(read.state, read.reason, read.gate, read.gateOutcome, read.gateAnnotation) };
   }
 
-  it.each([["one model", 1], ["two models", 2]] as const)("holds the change with the slowdown in, on %s of a processor, and the check exits with 1", (kind, models) => {
+  it("has a typical unit for each rule of the hold: two jobs on one CPU model, and two jobs on two", () => {
+    expect(typical.map(({ mixed, slower }) => [mixed, slower])).toEqual([[false, 15], [true, 5]]);
     expect(smallest).toBe(1);
-    const read = speedOk(kind, smallest);
-    expect(read).toMatchObject({ state: "held", status: 1, models });
+  });
+
+  it.each(typical)("holds the change with the slowdown in, and the check exits with 1: unit $unit, two CPU models $mixed", (item) => {
+    const read = speedOk(item, smallest);
+    expect(read).toMatchObject({ state: "held", status: 1, models: item.mixed ? 2 : 1 });
     // The count is the median of the units. A smaller count shows a rule that lost power, before the check stays green.
-    expect(read.text).toContain(`${String(FLIP_UNITS[kind].slower)} slower`);
+    expect(read.text).toContain(`${String(item.slower)} slower`);
   }, 30000);
 
-  it.each(["one model", "two models"] as const)("passes the same record with no slowdown, on %s of a processor", (kind) => {
-    const read = speedOk(kind, 0);
+  it.each(typical)("passes the same record with no slowdown: unit $unit, two CPU models $mixed", (item) => {
+    const read = speedOk(item, 0);
     expect(read).toMatchObject({ state: "no decision", status: 0 });
     expect(read.text).toContain("0 slower");
   }, 30000);
 
-  it("has no step in the workflow that hides its failure, with the patch that waits", () => {
+  // The file bench.yml has the setting until a person applies the patch. This test reads the patch, not the workflow that CI starts.
+  it("has a patch that waits, and the patch takes the last continue-on-error out of the workflow", () => {
     expect(workflowText("bench.yml")).not.toContain("continue-on-error");
   });
 });

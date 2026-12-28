@@ -17,7 +17,7 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { wilson } from "@mark1russell7/rigor-statistics";
+import { median, wilson } from "@mark1russell7/rigor-statistics";
 import { FAMILIES, limitsOf, limitsRecord, type Family } from "./limits.ts";
 import { fromFixture, toFixture, type FixtureRound } from "./refresh.ts";
 import { equalArms, gateRead, mixedPair, verdictOf, type BenchCase, type BenchRun } from "./merge.ts";
@@ -189,7 +189,37 @@ export function equalUnits(folder: string): { readonly unit: string; readonly pa
 export interface Series {
   /** The number of units of each Speed run, by the id of the run. */
   readonly runs: Readonly<Record<string, number>>;
+  /** The typical unit of each kind of pair of jobs. The flip test of `Speed OK` reads their records. */
+  readonly typical: readonly TypicalUnit[];
   readonly rows: readonly SeriesRow[];
+}
+
+/** A typical unit of a kind of pair of jobs, at 12 rounds. */
+export interface TypicalUnit {
+  readonly unit: string;
+  /** The kind: the two jobs are on two CPU models, or on one. */
+  readonly mixed: boolean;
+  /** The cases that the hold reads as slower at a multiple of 1: the median of the units of the kind. */
+  readonly slower: number;
+}
+
+/**
+ * This function gives the typical unit of each kind of pair of jobs, at 12 rounds. The hold has one rule for two jobs on one CPU
+ * model and another rule for two models (D183), thus each rule has a unit.
+ *
+ * At a multiple of 1, a typical unit has the median count of slower cases of its kind. At a multiple of 0 it has no slower case.
+ * Of such units, the one with the smallest id is the typical unit. Thus no person selects the records of the flip test.
+ */
+export function typicalUnits(reads: readonly UnitRead[]): TypicalUnit[] {
+  const own = reads.filter((item) => item.rounds === 12);
+  const equal = new Set(own.filter((item) => item.multiple === 0 && item.hold.slower === 0).map((item) => item.unit));
+  return [false, true].flatMap((mixed) => {
+    const slowed = own.filter((item) => item.multiple === 1 && item.mixed === mixed);
+    if (slowed.length === 0) return [];
+    const slower = Math.floor(median(slowed.map((item) => item.hold.slower)));
+    const [unit] = slowed.filter((item) => item.hold.slower === slower && equal.has(item.unit)).map((item) => item.unit).sort();
+    return unit === undefined ? [] : [{ unit, mixed, slower }];
+  });
 }
 
 /** The file of the last series. */
@@ -202,17 +232,8 @@ export function seriesOf(reads: readonly UnitRead[]): Series {
     const id = runOfUnit(unit);
     runs[id] = (runs[id] ?? 0) + 1;
   }
-  return { runs, rows: seriesRows(reads) };
+  return { runs, typical: typicalUnits(reads), rows: seriesRows(reads) };
 }
-
-/**
- * The units of the flip test: two real pairs of jobs with equal built code, at 12 rounds. The hold has one rule for two jobs on
- * one CPU model and another rule for two models (D183), thus each rule has a unit. With no slowdown the hold reads no slower case.
- *
- * With 1 margin in all cases it reads `slower` of the 16 cases as slower, which is the median of the units of the kind. Of such
- * units, each one has the smallest id. Thus the records are typical, and they do not read slow at the start.
- */
-export const FLIP_UNITS = { "two models": { unit: "42485301952/1", slower: 7 }, "one model": { unit: "42497813376/1", slower: 15 } } as const;
 
 /** A unit of the fixture `flip.json`: its two jobs, with the ratios of each round. */
 export interface FlipFixture {
@@ -232,6 +253,24 @@ function flipOf(unit: string, pair: readonly [BenchRun, BenchRun]): FlipFixture 
   return { unit, jobs };
 }
 
+/**
+ * This function gives the fixture of each typical unit, from the downloaded records or from the fixtures that the file has.
+ *
+ * @param typical - The typical units of the series.
+ * @param units - The units of the folder.
+ * @param kept - The fixtures that `flip.json` has. The records of CI go away after 90 days, and a fixture stays.
+ * @returns One fixture for each typical unit.
+ * @throws {Error} A typical unit has no record in the folder and no fixture. The file then keeps its fixtures.
+ */
+export function flipsOf(typical: readonly TypicalUnit[], units: ReturnType<typeof equalUnits>, kept: readonly FlipFixture[]): FlipFixture[] {
+  return typical.map(({ unit }) => {
+    const pair = units.find((item) => item.unit === unit)?.pair();
+    const fixture = pair === undefined ? kept.find((item) => item.unit === unit) : flipOf(unit, pair);
+    if (fixture === undefined) throw new Error(`The unit ${unit} is typical, and it has no record in the folder and no fixture in flip.json.`);
+    return fixture;
+  });
+}
+
 /** This function gives the two runs of the fixture with a slowdown. The arms get two names, as in a pull request that changes the code. */
 export function flipRuns(fixture: FlipFixture, multiple: number): BenchRun[] {
   return fixture.jobs.map((job, index) => {
@@ -246,10 +285,9 @@ function main(): void {
   if (folder === undefined) throw new Error("Give the folder of the downloaded Speed runs.");
   const reads: UnitRead[] = existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as UnitRead[]) : [];
   const known = new Set(reads.map((item) => `${item.unit} ${String(item.rounds)} ${String(item.multiple)}`));
-  const flips: FlipFixture[] = [];
-  for (const { unit, pair } of equalUnits(folder)) {
+  const units = equalUnits(folder);
+  for (const { unit, pair } of units) {
     const runs = pair();
-    if (Object.values(FLIP_UNITS).some((item) => item.unit === unit)) flips.push(flipOf(unit, runs));
     const most = Math.min(runs[0].rounds, runs[1].rounds);
     const open = ROUNDS.filter((rounds) => rounds <= most).flatMap((rounds) => multiplesOf(rounds).map((multiple) => [rounds, multiple] as const));
     const next = open.filter(([rounds, multiple]) => !known.has(`${unit} ${String(rounds)} ${String(multiple)}`));
@@ -257,10 +295,11 @@ function main(): void {
     reads.push(...next.map(([rounds, multiple]) => readUnit(unit, runs, rounds, multiple)));
     writeFileSync(out, `${JSON.stringify(reads)}\n`);
   }
-  writeFileSync(FLIP_FILE, `${JSON.stringify(flips)}\n`);
   const series = seriesOf(reads);
+  const kept = existsSync(FLIP_FILE) ? (JSON.parse(readFileSync(FLIP_FILE, "utf8")) as FlipFixture[]) : [];
+  writeFileSync(FLIP_FILE, `${JSON.stringify(flipsOf(series.typical, units, kept))}\n`);
   const rows = series.rows.map((row) => `  ${JSON.stringify(row)}`).join(",\n");
-  writeFileSync(SERIES_FILE, `{\n "runs": ${JSON.stringify(series.runs)},\n "rows": [\n${rows}\n ]\n}\n`);
+  writeFileSync(SERIES_FILE, `{\n "runs": ${JSON.stringify(series.runs)},\n "typical": ${JSON.stringify(series.typical)},\n "rows": [\n${rows}\n ]\n}\n`);
   const percents = (multiple: number | undefined): string => (multiple === undefined ? "" : Object.entries(slowdownOf(multiple)).map(([family, ratio]) => `${family} ${((ratio - 1) * 100).toFixed(1)} %`).join(", "));
   console.table(readBars(series.rows).map((bar) => ({ ...bar, unitSlowdown: percents(bar.unitPower), caseSlowdown: percents(bar.casePower) })));
 }
