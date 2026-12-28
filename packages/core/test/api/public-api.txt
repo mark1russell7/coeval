@@ -71,6 +71,7 @@ type DocParts: .#DocParts
 type DocVisit: .#DocVisit
 type Domain: .#Domain
 type DomainCodec: .#DomainCodec
+type DomainDefinition: .#DomainDefinition
 type DomainExtension: .#DomainExtension
 type Durable: .#Durable
 type DurableCounts: .#DurableCounts
@@ -341,6 +342,8 @@ derefStep: .#derefStep
 describe: .#describe
 docEquals: .#docEquals
 documentKey: .#documentKey
+domainContentId: .#domainContentId
+domainModule: .#domainModule
 durable: .#durable
 edgesOf: .#edgesOf
 effectConflicts: .#effectConflicts
@@ -1315,6 +1318,22 @@ export interface Domain {
 export interface DomainCodec {
   readonly encode: (value: unknown) => Json;
   readonly decode: (data: Json) => unknown;
+}
+
+### .#DomainDefinition
+interface DomainDefinition {
+  readonly name: string;
+  readonly summary?: string | undefined;
+  readonly is: string;
+  readonly codec?: {
+    readonly encode: string;
+    readonly decode: string;
+  } | undefined;
+  readonly under?: readonly string[] | undefined;
+  readonly steps?: Readonly<Record<string, ValueType>> | undefined;
+  readonly covers?: readonly (readonly string[])[] | undefined;
+  readonly values?: readonly Json[] | undefined;
+  readonly samples?: readonly Json[] | undefined;
 }
 
 ### .#DomainExtension
@@ -3101,6 +3120,12 @@ export declare function docEquals(a: unknown, b: unknown): boolean;
 
 ### .#documentKey
 export declare function documentKey(doc: unknown): string | undefined;
+
+### .#domainContentId
+export declare function domainContentId(definition: DomainDefinition): string;
+
+### .#domainModule
+export declare function domainModule(definition: DomainDefinition): string;
 
 ### .#durable
 export declare function durable(machine: Machine, options?: DurableOptions): Durable;
