@@ -45,16 +45,29 @@ export function gateCases(reads: readonly RungRead[]): GateRecordCase[] {
   return reads.map((read) => ({ case: read.case, outcome: read.outcome, ...(Number.isFinite(read.ratio) ? { value: read.ratio } : {}), limit: read.limit, unit: "ratio" }));
 }
 
+/** The id of a gate in its record, and its name in the summary of the job. */
+export interface GateName {
+  readonly id: string;
+  readonly title: string;
+}
+
+/**
+ * This function ends a gate: it writes the gate line and the gate record of the reads. The result is `true` when each rung is
+ * within its limit. Each gate of limits ends here, thus no gate can write a line without a record.
+ */
+export function closeGate({ id, title }: GateName, reads: readonly RungRead[]): boolean {
+  const line = gateLine(reads, { title, enforced: true });
+  writeGateLine(line);
+  writeGateRecord(gateRecord({ gate: id, title, enforced: true, at: new Date(), ...gateRunPlace(process.env), cases: gateCases(reads) }));
+  return line === undefined;
+}
+
 /** The parts of a gate. `file` is the URL of the script that measures one arm as `child <arm> <index of rung>`. */
-export interface LimitGate {
+export interface LimitGate extends GateName {
   readonly file: string;
   readonly base: string;
   readonly candidate: string;
   readonly rungs: readonly LimitRung[];
-  /** The name of the gate in its record. */
-  readonly id: string;
-  /** The name of the gate in the summary of the job. */
-  readonly title: string;
   /** The sentence before the lines of the rungs. */
   readonly intro: string;
 }
@@ -76,11 +89,7 @@ export async function limitGate(gate: LimitGate, rounds: number, run: string, fl
   const reads = limitReads(fresh.pairs[candidate] ?? [], fresh.pairs[`${base}~aa`] ?? [], rungs);
   console.log(`${gate.intro}, ${String(rounds)} rounds:`);
   for (const read of reads) console.log(`  ${read.case}: ${read.outcome}, ratio ${read.ratio.toFixed(5)}, limit ${String(read.limit)}.`);
-  const { id, title } = gate;
-  const line = gateLine(reads, { title, enforced: true });
-  writeGateLine(line);
-  writeGateRecord(gateRecord({ gate: id, title, enforced: true, at: new Date(), ...gateRunPlace(process.env), cases: gateCases(reads) }));
-  return line === undefined;
+  return closeGate(gate, reads);
 }
 
 /** The count of times that the arm under test does its work: `QUERY_SLOW`. A read with 4 shows that a gate goes red. */
