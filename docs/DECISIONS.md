@@ -10204,14 +10204,16 @@ One slowed case alone needs 3 margins at 12 rounds: 4.6 %, or 6.8 % for `tree`. 
 | 0.7.3 | 2027-01-16 | A removed export with a MINOR | Pass |
 | 0.7.3 | 2027-01-16 | A new export with a PATCH | Pass |
 
-`api-check.test.ts` starts the installed tool on such requests. It fails with version 0.5.40.
+`api-check.test.ts` starts the installed tool on such requests, with its clock on 2027-01-16. It also reads the help text of the command `semver`. It fails with version 0.5.40.
+
+The test does not start the step of the shared CI, which has a test in its own repository.
 
 **The limits.**
 
 - The change of the form reads as a change of each export. Thus the request with this decision gets the warning one time, and after 2027-01-15 it gets an error.
 - The check counts each changeset of the folder. A MINOR of an earlier request that waits for its release thus also covers a new break. The table is for a package with no such changeset.
 - The check puts all the declarations of a package in one module. The kernel has different declarations with one name, for example `Part`. Its module does not compile, so each changed export of the kernel counts as a break.
-- An optional member with a PATCH thus gets an error, and a MINOR passes. The repair belongs in `api-report`.
+- An optional member with a PATCH thus gets an error, and a MINOR passes. The repair belongs in `api-report` (K370).
 - In each of the other four packages, one changed interface gave the correct answer. `workflow-github` has seven names with two different declarations, and the check reads only the first of the two.
 
 **SemVer.** No package changes its code or its API. No version bump.

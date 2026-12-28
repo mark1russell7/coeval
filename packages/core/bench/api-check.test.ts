@@ -10,6 +10,13 @@ const TOOL = join(ROOT, "node_modules", "@mark1russell7", "api-report");
 /** The time of one test: it starts git and the tool in processes of their own. */
 const TIMEOUT = 30_000;
 
+/** The day after the day on which the shared CI step gives an error in place of a warning. */
+const DAY = "2027-01-16T12:00:00Z";
+/** A module that starts the tool with its clock at `DAY`, thus a rule of the tool that starts by then applies. */
+const CLOCK = `data:text/javascript,${encodeURIComponent(
+  `const Real = Date; globalThis.Date = class extends Real { constructor(...args) { super(...(args.length === 0 ? ["${DAY}"] : args)); } static now() { return Real.parse("${DAY}"); } };`,
+)}`;
+
 const folders: string[] = [];
 afterEach(() => {
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
@@ -20,6 +27,13 @@ function reportOf(names: readonly string[]): string {
   const list = names.map((name) => `${name}: .#${name}\n`).join("");
   const texts = names.map((name) => `### .#${name}\nexport declare const ${name}: number;\n`).join("\n");
   return `# The public API of made-up\n\n## . (build/index.d.ts): names\n\n${list}\n## Declarations\n\n${texts}`;
+}
+
+/** This function starts the installed tool, the one that `pnpm exec api-report` of the CI step starts, with its clock at `DAY`. */
+function toolOf(cwd: string, ...args: string[]): { readonly status: number | null; readonly output: string } {
+  const { bin } = JSON.parse(readFileSync(join(TOOL, "package.json"), "utf8")) as { readonly bin: Readonly<Record<string, string>> };
+  const run = spawnSync(process.execPath, ["--import", CLOCK, join(TOOL, bin["api-report"] ?? ""), ...args], { cwd, encoding: "utf8" });
+  return { status: run.status, output: `${run.stdout}${run.stderr}` };
 }
 
 /** This function starts the call of the shared CI step on a request that changes the exports `one` and `two` of a made-up package. */
@@ -45,13 +59,23 @@ function gateOf(exports: readonly string[], bump?: "patch" | "minor"): { readonl
   if (bump !== undefined) write(".changeset/change.md", `---\n"made-up": ${bump}\n---\n\nA change.\n`);
   git("add", ".");
   git("commit", "-qm", "request");
-  const { bin } = JSON.parse(readFileSync(join(TOOL, "package.json"), "utf8")) as { readonly bin: Readonly<Record<string, string>> };
-  const run = spawnSync(process.execPath, [join(TOOL, bin["api-report"] ?? ""), "semver", "--base", "HEAD^1"], { cwd: root, encoding: "utf8" });
-  return { status: run.status, output: `${run.stdout}${run.stderr}` };
+  return toolOf(root, "semver", "--base", "HEAD^1");
 }
 
 // The shared CI starts `api-report semver --base <commit>`, and each exit code but 0 is an error from 2027-01-15.
 describe("the installed api-report holds the version bump to the change of the API (D403)", () => {
+  // The CI step asks for this help to find out if the tool has the command. Version 0.5.40 gave its general help and the exit code 0.
+  it("has the help text of the command semver", { timeout: TIMEOUT }, () => {
+    const { status, output } = toolOf(ROOT, "semver", "--help");
+    expect(output).toContain("Usage: api-report semver [--base <commit>]");
+    expect(status).toBe(0);
+  });
+
+  it("has the clock of the test", () => {
+    const run = spawnSync(process.execPath, ["--import", CLOCK, "-p", "new Date().toISOString() + Date.now()"], { encoding: "utf8" });
+    expect(run.stdout.trim()).toBe(`2027-01-16T12:00:00.000Z${Date.parse(DAY)}`);
+  });
+
   it("passes a request that does not change the API", { timeout: TIMEOUT }, () => {
     const { status, output } = gateOf(["one", "two"]);
     expect(output).toContain("made-up (packages/one): pass: no change of the API");
