@@ -12,7 +12,7 @@
  *
  * The script writes each unit after it reads it, and a new start skips the units that the file has. Thus a stopped read
  * goes on. At its end the script writes the counts to `series.json`, and `series.test.ts` reads the bars from them again.
- * The script also writes `flip.json`, the record of the flip test of `Speed OK`.
+ * The script also writes `flip.json`, the records of the flip test of `Speed OK`.
  */
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -206,13 +206,15 @@ export function seriesOf(reads: readonly UnitRead[]): Series {
 }
 
 /**
- * The unit of the flip test: a real pair of jobs with equal built code, at 12 rounds. With no slowdown the hold reads no slower
- * case in it. With 1 margin in all cases it reads 7 of 16 cases as slower, which is the median of the units. Of such units,
- * this one has the smallest id. Thus the record is a typical one, and not one that already read slow.
+ * The units of the flip test: two real pairs of jobs with equal built code, at 12 rounds. The hold has one rule for two jobs on
+ * one CPU model and another rule for two models (D183), thus each rule has a unit. With no slowdown the hold reads no slower case.
+ *
+ * With 1 margin in all cases it reads `slower` of the 16 cases as slower, which is the median of the units of the kind. Of such
+ * units, each one has the smallest id. Thus the records are typical, and they do not read slow at the start.
  */
-export const FLIP_UNIT = "42485301952/1";
+export const FLIP_UNITS = { "two models": { unit: "42485301952/1", slower: 7 }, "one model": { unit: "42497813376/1", slower: 15 } } as const;
 
-/** The fixture `flip.json`: the two jobs of the unit, with the ratios of each round. */
+/** A unit of the fixture `flip.json`: its two jobs, with the ratios of each round. */
 export interface FlipFixture {
   readonly unit: string;
   readonly jobs: readonly { readonly cpu: string; readonly node: string; readonly cases: readonly { readonly name: string; readonly head: readonly FixtureRound[]; readonly aa: readonly FixtureRound[] }[] }[];
@@ -244,9 +246,10 @@ function main(): void {
   if (folder === undefined) throw new Error("Give the folder of the downloaded Speed runs.");
   const reads: UnitRead[] = existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as UnitRead[]) : [];
   const known = new Set(reads.map((item) => `${item.unit} ${String(item.rounds)} ${String(item.multiple)}`));
+  const flips: FlipFixture[] = [];
   for (const { unit, pair } of equalUnits(folder)) {
     const runs = pair();
-    if (unit === FLIP_UNIT) writeFileSync(FLIP_FILE, `${JSON.stringify(flipOf(unit, runs))}\n`);
+    if (Object.values(FLIP_UNITS).some((item) => item.unit === unit)) flips.push(flipOf(unit, runs));
     const most = Math.min(runs[0].rounds, runs[1].rounds);
     const open = ROUNDS.filter((rounds) => rounds <= most).flatMap((rounds) => multiplesOf(rounds).map((multiple) => [rounds, multiple] as const));
     const next = open.filter(([rounds, multiple]) => !known.has(`${unit} ${String(rounds)} ${String(multiple)}`));
@@ -254,6 +257,7 @@ function main(): void {
     reads.push(...next.map(([rounds, multiple]) => readUnit(unit, runs, rounds, multiple)));
     writeFileSync(out, `${JSON.stringify(reads)}\n`);
   }
+  writeFileSync(FLIP_FILE, `${JSON.stringify(flips)}\n`);
   const series = seriesOf(reads);
   const rows = series.rows.map((row) => `  ${JSON.stringify(row)}`).join(",\n");
   writeFileSync(SERIES_FILE, `{\n "runs": ${JSON.stringify(series.runs)},\n "rows": [\n${rows}\n ]\n}\n`);

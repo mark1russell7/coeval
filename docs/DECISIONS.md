@@ -10134,9 +10134,11 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 
 One slowed case alone needs 3 margins at 12 rounds: 4.6 %, or 6.8 % for `tree`. The hold then finds 92 % of the slowed cases. It needs 2 margins at 24 rounds and 1.5 margins at 48 rounds.
 
-**The flip test.** `speed-read.test.ts` starts the two real scripts on a CI record with equal code and all 16 cases (`flip.json`). The record is a typical one: at 1 margin the hold reads 7 cases as slower, the median of the units. With this slowdown in the times of the head arm, the check exits with 1. With no slowdown, it exits with 0.
+**The flip test.** `speed-read.test.ts` starts the two real scripts on two CI records with equal code and all 16 cases (`flip.json`). The hold has one rule for two jobs on one CPU model and another rule for two models (D183). One record is on one model, and the other record is on two models.
 
-**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`. One step of `verdict`, for the further pairs of a dispatch, still has it. The file `notes/bench-no-continue-on-error.patch` removes that line. The person who lands workflow changes applies the patch and deletes it.
+Each record is a typical one of its kind. At 1 margin the hold reads 15 slower cases on one model and 7 on two models, the median of the units. With this slowdown in the times of the head arm, the check exits with 1. With no slowdown, it exits with 0.
+
+**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`. One step of `verdict`, for the further pairs of a dispatch, still has it. The file `notes/workflow-changes.patch` removes that line, and a unit whose read fails then makes the step red. The person who lands workflow changes applies the patch and deletes it.
 
 **Alternatives.** The gate "not slower" as the rule that blocks. Rejected at 12 rounds: it finds nothing at 1 margin and 17 % at 2 margins. The default `cut` of `aaLimits`. Rejected: it drops two jobs from the caps of the families `reference` and `plan`, thus it changes verdicts.
 

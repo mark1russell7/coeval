@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
 import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
-import { FLIP_FILE, flipRuns, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
+import { FLIP_FILE, FLIP_UNITS, flipRuns, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
 import { gateError } from "./speed-read.ts";
 import { workflowText } from "./workflow-text.ts";
 
@@ -119,32 +119,38 @@ describe("the mode of the gate tells if it turns the check red (K225, D327)", ()
 });
 
 describe("the check goes red on the smallest slowdown that the series states (K225, D400)", () => {
-  const fixture = JSON.parse(readFileSync(FLIP_FILE, "utf8")) as FlipFixture;
+  const fixtures = JSON.parse(readFileSync(FLIP_FILE, "utf8")) as FlipFixture[];
   const smallest = readBars((JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series).rows).find((bar) => bar.rule === "hold" && bar.rounds === 12)?.unitPower ?? Number.NaN;
 
-  /** This function starts the verdict and the check on the record, with a slower head arm. */
-  function speedOk(name: string, multiple: number): { state: string; status: number | null; text: string } {
+  /** This function starts the verdict and the check on the record of a unit, with a slower head arm. */
+  function speedOk(kind: keyof typeof FLIP_UNITS, multiple: number): { state: string; status: number | null; text: string; models: number } {
+    const fixture = fixtures.find((item) => item.unit === FLIP_UNITS[kind].unit) as FlipFixture;
+    const name = `flip-${kind.replace(" ", "-")}-${String(multiple)}`;
     const files = flipRuns(fixture, multiple).map((run) => {
       const file = join(dir, `${name}-${run.run}.json`);
       writeFileSync(file, JSON.stringify(run));
       return file;
     });
     const read = verdict(name, files[0] ?? "", files[1] ?? "");
-    return { state: read.state, ...check(read.state, read.reason, read.gate, read.gateOutcome, read.gateAnnotation) };
+    return { state: read.state, models: new Set(fixture.jobs.map((job) => job.cpu)).size, ...check(read.state, read.reason, read.gate, read.gateOutcome, read.gateAnnotation) };
   }
 
-  it("holds the change with the slowdown in, and the check exits with 1", () => {
+  it.each([["one model", 1], ["two models", 2]] as const)("holds the change with the slowdown in, on %s of a processor, and the check exits with 1", (kind, models) => {
     expect(smallest).toBe(1);
-    const read = speedOk("flip-slow", smallest);
-    expect(read).toMatchObject({ state: "held", status: 1 });
+    const read = speedOk(kind, smallest);
+    expect(read).toMatchObject({ state: "held", status: 1, models });
     // The count is the median of the units. A smaller count shows a rule that lost power, before the check stays green.
-    expect(read.text).toContain("7 slower");
+    expect(read.text).toContain(`${String(FLIP_UNITS[kind].slower)} slower`);
   });
 
-  it("passes the same record with no slowdown", () => {
-    const read = speedOk("flip-equal", 0);
+  it.each(["one model", "two models"] as const)("passes the same record with no slowdown, on %s of a processor", (kind) => {
+    const read = speedOk(kind, 0);
     expect(read).toMatchObject({ state: "no decision", status: 0 });
     expect(read.text).toContain("0 slower");
+  });
+
+  it("has no step in the workflow that hides its failure, with the patch that waits", () => {
+    expect(workflowText("bench.yml")).not.toContain("continue-on-error");
   });
 });
 
