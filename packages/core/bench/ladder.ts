@@ -21,10 +21,11 @@
  *
  * Four walks read a wide document of n parts at one level (K267, D278): `prepare` of a function with n parameters, of an
  * operator with n terms and of a `let` with n bindings, and `check` of a panel with n children. A parameter costs less than
- * a term or a binding, thus the function has 2 n parameters, and each pass calls it four times as often (D386). With n
+ * a term or a binding, thus the function has 3 n parameters, and each pass calls it three times as often (D402). With n
  * parameters, the constant part of `prepare` had the cost of 83 parameters, and the linear walk read a slope of 0.86 to
  * 0.89. With 8 n parameters, each hash table of the names grew from 40 KB to 320 KB along the rungs. The larger tables do
- * not fit the fast caches of each CPU, thus the walk read 1.00 on one model and 1.08 on another. A child and a binding cost more than a level of
+ * not fit the fast caches of each CPU, thus the walk read 1.00 on one model and 1.08 on another (D386). With 2 n parameters, the constant part
+ * showed again: one model read 0.955 to 0.979, and the band ends at 0.948. A child and a binding cost more than a level of
  * the chain, thus the panel has n / 4 children and the `let` has n / 4 bindings (D209). With n of them, these two walks took
  * a third of the ladder, and the job of the plain gate passed its limit of 15 minutes on a slow runner.
  *
@@ -33,7 +34,7 @@
  * front in each second round. Each arm then had the same two neighbors in each pass, and the time of an arm
  * depends on the arms around it. Thus the two documents of the A/A arm did not read the same time, on a quiet machine too.
  * The time of a rung in a round is the median of its passes. Each sample walks 8N levels: 8 calls at N, 4 at 2N, 2 at 4N and 1 at 8N.
- * The wide function makes four times these calls, thus each of its samples also reads 64 N parameters (D386).
+ * The wide function makes three times these calls, thus each of its samples reads 72 N parameters (D402).
  *
  * The A/A arm is a second document of 4N levels, made in the same way, and measured in the same passes. Its ratio to
  * the first document of 4N levels is the noise of one rung. It must be near 1. One full collection by `gc()` follows
@@ -75,7 +76,8 @@
  *
  * The mode `merge` also prints the margin of each walk to the nearest edge of its verdict, in spreads of its runs (D343).
  * With `LADDER_BLOCK=1`, a walk that passes with a margin under 1 spread gives the exit code 4. Thus a gate that passes
- * or blocks by chance shows before it blocks. One counted run has no spread, so it has no such read.
+ * or blocks by chance shows before it blocks. One counted run has no spread, so it has no such read. The spread is at least
+ * the noise that the A/A pairs of the same runs give (D402).
  *
  * With `LADDER_TRACE=1`, the script records each collection of V8 that starts in a timed pass (K302). The observer of
  * Node gives the collections after the rounds, and the start of each collection puts it in one pass. The run file then
@@ -184,10 +186,10 @@ interface TraceLog {
 
 /** The levels of the first rung, when the command line gives none. */
 export const BASE = 250;
-/** The parameters of the wide function for each level of a rung (D386). The largest hash table of the names then has 91 KB. */
-export const FN_WIDTH = 2;
-/** The calls of the wide function for each call of another walk. Each pass then reads 64 N parameters. */
-export const FN_CALLS = 8 / FN_WIDTH;
+/** The parameters of the wide function for each level of a rung (D386, D402): 750 at the first rung and 6000 at the last. */
+export const FN_WIDTH = 3;
+/** The calls of the wide function for each call of another walk. Each pass then reads 72 N parameters. */
+export const FN_CALLS = 3;
 /** The steps of the rungs, as multiples of N. */
 export const STEPS = [1, 2, 4, 8] as const;
 /** The rung with a second document: the A/A arm. */
@@ -783,6 +785,7 @@ function merge(files: readonly string[]): void {
   const all = files.map((file) => JSON.parse(readFileSync(file, "utf8")) as LadderRun);
   const runs = all.filter(counts);
   const names = all[0]?.walks.map((walk) => walk.name) ?? [];
+  const sizes = all[0]?.levels ?? [];
   const lines = [
     `### Ladder verdict of ${runs.length} counted runs of ${all.length}`,
     "",
@@ -829,7 +832,7 @@ function merge(files: readonly string[]): void {
     const medians = of.map((walk) => median(walk.slopes));
     const { mean, half } = runsInterval(medians);
     if (pooled.verdict !== "linear") blocks.push(`${name} is ${pooled.verdict}: ${pooled.low.toFixed(3)} to ${pooled.high.toFixed(3)}.`);
-    const margin = marginOf(pooled, of.map((walk) => walk.slopes), { bandTop: 1 + BAND, bandBottom: 1 - BAND, upper: UPPER });
+    const margin = marginOf(pooled, of.map((walk) => walk.slopes), { bandTop: 1 + BAND, bandBottom: 1 - BAND, upper: UPPER }, { ratios: of.map((walk) => walk.aa), sizes });
     const marginCell = readMargin(`The time of ${name}`, pooled.verdict === "linear", margin);
     sights.push(`${name} ${seenTime(pooled.low, pooled.high).toFixed(2)} on time`);
     measures.push({ walk: name, seen: seenTime(pooled.low, pooled.high), margin: marginRecord(margin), ...pooled, runs: medians.map((value) => fixed(value)), mean: fixed(mean), half: fixed(half) });
@@ -851,7 +854,7 @@ function merge(files: readonly string[]): void {
     const { mean, half } = runsInterval(medians);
     const rungs = (all[0]?.levels ?? []).map((_, d) => median(of.map((walk) => walk.bytes[d] as number)));
     if (pooled.verdict !== "at most linear") blocks.push(`The memory of ${name} is ${pooled.verdict}: the upper end is ${pooled.high.toFixed(3)}.`);
-    const margin = marginOf(pooled, of.map((walk) => walk.byteSlopes), { upper: UPPER });
+    const margin = marginOf(pooled, of.map((walk) => walk.byteSlopes), { upper: UPPER }, { ratios: of.map((walk) => walk.byteAa), sizes });
     const marginCell = readMargin(`The memory of ${name}`, pooled.verdict === "at most linear", margin);
     sights.push(`${name} ${seenMemory(pooled.low, pooled.high).toFixed(2)} on memory`);
     const record = measures[index] as Record<string, unknown>;
