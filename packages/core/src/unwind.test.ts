@@ -202,12 +202,12 @@ describe("a stop of a run", () => {
         reactions += 1;
         return Reflect.apply(real.value, this, args);
       };
-      Reflect.defineProperty(Promise.prototype, "then", { ...real, value: counted });
+      if (!Reflect.defineProperty(Promise.prototype, "then", { ...real, value: counted })) throw new Error("The method then does not get the count.");
       let result: unknown;
       try {
         result = await runIn(tier, machineOf([]), doc, { perform });
       } finally {
-        Reflect.defineProperty(Promise.prototype, "then", real);
+        if (!Reflect.defineProperty(Promise.prototype, "then", real)) throw new Error("The method then does not get its old value.");
       }
       expect(result, tier).toEqual({ ok: true, value: ["fast", ...Array.from({ length: slow }, () => "slow")] });
       expect(reactions, tier).toBeLessThan(10 * (slow + steps));
