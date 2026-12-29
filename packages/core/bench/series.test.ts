@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
 import type { BenchCase, BenchRun } from "./merge.ts";
-import { BARS, flipsOf, readBars, readUnit, seeded, SERIES_FILE, seriesOf, slowdownOf, typicalUnits, type FlipFixture, type Series, type UnitRead } from "./series.ts";
+import { BARS, flipsOf, mixedPair, pairVerdict, readBars, readUnit, seeded, SERIES_FILE, seriesOf, slowdownOf, typicalUnits, type FlipFixture, type Series, type UnitRead } from "./series.ts";
 
 /** This function gives the rounds of one case, with a small jitter. */
 const pair = (rounds: number, offset: number): PairedTime[] =>
@@ -15,6 +15,32 @@ function runOf(run: string, offset: number, rounds = 24): BenchRun {
 }
 
 const PAIR = [runOf("1", 0), runOf("2", 24)] as const;
+
+/** This function gives the case of 12 rounds whose head arm takes `ratio` times the time of the base. */
+function slowed(ratio: number, offset: number): BenchCase {
+  const [item] = runOf("1", offset, 12).cases;
+  if (item === undefined) throw new Error("The run has no case.");
+  return { ...item, head: pair(12, offset).map((record) => ({ ...record, b: record.b * ratio })) };
+}
+
+describe("the rule before D404, which the series reads (D114, D183)", () => {
+  it("pools the rounds of two jobs on one CPU model, and jobs with opposite directions cannot decide", () => {
+    expect(pairVerdict(slowed(1.1, 0), slowed(1.1, 12))).toBe("slower");
+    expect(pairVerdict(slowed(1.003, 0), slowed(1.002, 12))).toBe("same");
+    expect(pairVerdict(slowed(1.1, 0), slowed(0.95, 12))).toBe("cannot decide");
+    expect(pairVerdict({ ...slowed(1, 0), different: "1 and 2" }, slowed(1, 12))).toBe("different results");
+    expect(pairVerdict(slowed(1, 0), undefined)).toBe("one run only");
+  });
+
+  it("takes the verdict of the two jobs of a mixed pair only when they agree", () => {
+    const mixed = (first: number, second: number): string => pairVerdict(slowed(first, 0), slowed(second, 12), ["1", "2"], true);
+    expect([mixed(1.1, 1.1), mixed(1.003, 1.002), mixed(0.9, 0.9), mixed(1.1, 1.003), mixed(1.1, 0.9)]).toEqual(["slower", "same", "faster", "no read", "no read"]);
+    const [one] = PAIR;
+    expect(mixedPair([{ ...one, cpu: "a" }, { ...one, cpu: "b" }])).toBe("a + b");
+    expect(mixedPair([one, one])).toBeUndefined();
+    expect(mixedPair([one, undefined])).toBeUndefined();
+  });
+});
 
 describe("the series of the Speed gate (K225, D327)", () => {
   it("cuts the rounds and slows only the head arm", () => {

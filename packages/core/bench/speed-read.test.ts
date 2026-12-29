@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
-import { ACCEPTED_DIR, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
-import { FLIP_FILE, flipRuns, readBars, SERIES_FILE, type FlipFixture, type Series, type TypicalUnit } from "./series.ts";
+import { ACCEPTED_DIR, caseRead, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
+import { FLIP_FILE, flipRuns, mixedPair, pairVerdict, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
 import { gateError } from "./speed-read.ts";
+import { costly, relabeled, twoRuns } from "./two-models.test-support.ts";
 import { workflowText } from "./workflow-text.ts";
 
 const SCRIPT = fileURLToPath(new URL("./speed-read.ts", import.meta.url));
@@ -28,10 +29,17 @@ function benchCase(name: string, ratio: number, offset: number): BenchCase {
   return { name, baseNs: 1e6, headNs: ratio * 1e6, change: (ratio - 1) * 100, noise: 0, head: pair(name, ratio, offset), aa: pair(name, 1, offset) };
 }
 
-/** This function writes a run file, and gives its path. */
+/** This function writes a run, and gives the path of its file. */
+function fileOf(name: string, run: BenchRun): string {
+  const file = join(dir, `${name}-${run.run}.json`);
+  writeFileSync(file, JSON.stringify(run));
+  return file;
+}
+
+/** This function writes a run file, and gives its path. The CPU model has the last character of the name: two files give two models (D404). */
 function runFile(name: string, cases: readonly BenchCase[], arms: { readonly base: string; readonly head: string } = { base: "a", head: "a" }): string {
   const file = join(dir, `${name}.json`);
-  const run: BenchRun = { run: name, cpu: "a CPU", node: "v26", rounds: 12, arms, cases };
+  const run: BenchRun = { run: name, cpu: `CPU ${name.at(-1) ?? ""}`, node: "v26", rounds: 12, arms, cases };
   writeFileSync(file, JSON.stringify(run));
   return file;
 }
@@ -44,11 +52,11 @@ function acceptedDir(name: string, records: unknown): string {
   return folder;
 }
 
-/** This function starts the real script of the verdict, and gives its exit status and the outputs that it writes. */
-function verdict(name: string, first: string, second: string, accepted: string = acceptedDir(name, undefined)): { status: number | null; output: string; state: string; reason: string; gate: string; gateAnnotation: string; gateOutcome: string } {
+/** This function starts the real script of the verdict, and gives its exit status and the outputs that it writes. `more` has the files of the asked jobs. */
+function verdict(name: string, first: string, second: string, accepted: string = acceptedDir(name, undefined), more: readonly string[] = []): { status: number | null; output: string; state: string; reason: string; gate: string; gateAnnotation: string; gateOutcome: string } {
   const output = join(dir, `${name}.output`);
   writeFileSync(output, "");
-  const child = spawnSync(process.execPath, [MERGE, first, second], { encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: "", BENCH_ACCEPTED: accepted } });
+  const child = spawnSync(process.execPath, [MERGE, first, second, ...more], { encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: "", BENCH_ACCEPTED: accepted } });
   const text = readFileSync(output, "utf8");
   const field = (key: string): string => new RegExp(`^${key}=(.*)$`, "m").exec(text)?.[1] ?? "";
   return { status: child.status, output: text, state: field("state"), reason: field("reason"), gate: field("gate"), gateAnnotation: field("gate_annotation"), gateOutcome: field("gate_outcome") };
@@ -123,34 +131,42 @@ describe("the check goes red on the smallest slowdown that the series states (K2
   const { typical, rows } = JSON.parse(readFileSync(SERIES_FILE, "utf8")) as Series;
   const smallest = readBars(rows).find((bar) => bar.rule === "hold" && bar.rounds === 12)?.unitPower ?? Number.NaN;
 
-  /** This function starts the verdict and the check on the record of a unit, with a slower head arm. A CI job takes 5 to 7 s for the 16 cases. */
-  function speedOk({ unit, mixed }: TypicalUnit, multiple: number): { state: string; status: number | null; text: string; models: number } {
-    const fixture = fixtures.find((item) => item.unit === unit) as FlipFixture;
-    const name = `flip-${mixed ? "two" : "one"}-${String(multiple)}`;
-    const files = flipRuns(fixture, multiple).map((run) => {
-      const file = join(dir, `${name}-${run.run}.json`);
-      writeFileSync(file, JSON.stringify(run));
-      return file;
-    });
-    const read = verdict(name, files[0] ?? "", files[1] ?? "");
-    return { state: read.state, models: new Set(fixture.jobs.map((job) => job.cpu)).size, ...check(read.state, read.reason, read.gate, read.gateOutcome, read.gateAnnotation) };
+  /** The jobs of the typical unit on one CPU model, or of the typical unit on two, with a slower head arm. */
+  const jobsOf = (mixed: boolean, multiple: number): BenchRun[] => flipRuns(fixtures.find((item) => item.unit === typical.find((unit) => unit.mixed === mixed)?.unit) as FlipFixture, multiple);
+
+  /** This function starts the verdict and the check on the records of jobs. A CI job takes 5 to 7 s for the 16 cases. */
+  function speedOk(name: string, runs: readonly BenchRun[]): { state: string; status: number | null; text: string } {
+    const [first = "", second = "", ...more] = runs.map((run) => fileOf(name, run));
+    const read = verdict(name, first, second, undefined, more);
+    return { state: read.state, ...check(read.state, read.reason, read.gate, read.gateOutcome, read.gateAnnotation) };
   }
 
-  it("has a typical unit for each rule of the hold: two jobs on one CPU model, and two jobs on two", () => {
+  it("has a typical unit for two jobs on one CPU model, and for two jobs on two", () => {
     expect(typical.map(({ mixed, slower }) => [mixed, slower])).toEqual([[false, 15], [true, 5]]);
     expect(smallest).toBe(1);
   });
 
-  it.each(typical)("holds the change with the slowdown in, and the check exits with 1: unit $unit, two CPU models $mixed", (item) => {
-    const read = speedOk(item, smallest);
-    expect(read).toMatchObject({ state: "held", status: 1, models: item.mixed ? 2 : 1 });
+  it("holds the change on two CPU models with the slowdown in, and the check exits with 1", () => {
+    const read = speedOk("flip-two", jobsOf(true, smallest));
+    expect(read).toMatchObject({ state: "held", status: 1 });
     // The count is the median of the units. A smaller count shows a rule that lost power, before the check stays green.
-    expect(read.text).toContain(`${String(item.slower)} slower`);
+    expect(read.text).toContain("5 slower");
   }, 30000);
 
-  it.each(typical)("passes the same record with no slowdown: unit $unit, two CPU models $mixed", (item) => {
-    const read = speedOk(item, 0);
-    expect(read).toMatchObject({ state: "no decision", status: 0 });
+  // The rule before D404 held these two jobs with 15 slower cases. Now the third job is the job that the gate asks for.
+  it("holds the change on one CPU model only after an asked job on a second model", () => {
+    const jobs = jobsOf(false, smallest);
+    const alone = speedOk("flip-one", jobs);
+    expect(alone).toMatchObject({ state: "no case read", status: 0 });
+    expect(alone.text).toContain("the gate needs one more job on another model.");
+    const asked = relabeled(jobsOf(true, smallest)[0] as BenchRun, 3);
+    expect(jobs.map((job) => job.cpu)).not.toContain(asked.cpu);
+    expect(speedOk("flip-asked", [...jobs, asked])).toMatchObject({ state: "held", status: 1 });
+  }, 60000);
+
+  it.each([[false, "no case read"], [true, "no decision"]])("passes the same record with no slowdown: two CPU models %j", (mixed, state) => {
+    const read = speedOk(`flip-none-${String(mixed)}`, jobsOf(mixed, 0));
+    expect(read).toMatchObject({ state, status: 0 });
     expect(read.text).toContain("0 slower");
   }, 30000);
 
@@ -158,6 +174,72 @@ describe("the check goes red on the smallest slowdown that the series states (K2
   it("has a patch that waits, and the patch takes the last continue-on-error out of the workflow", () => {
     expect(workflowText("bench.yml")).not.toContain("continue-on-error");
   });
+});
+
+describe("the two Speed runs with one pair of arms and two answers (D404)", () => {
+  const [oneModel, twoModels] = twoRuns();
+  /** The case that made the check red on the first run and green on the second. */
+  const LIST = "the same formula, with a list of reads";
+  /** The case that each model of the second run reads as slower. */
+  const ENVELOPE = "a reference through an envelope";
+  const jobs = [...(oneModel?.runs ?? []), ...(twoModels?.runs ?? [])];
+  const names = jobs[0]?.cases.map((item) => item.name) ?? [];
+
+  /** This function starts the verdict and the check, with the committed records or with none. */
+  function speedOk(name: string, runs: readonly BenchRun[], accepted?: string): ReturnType<typeof verdict> & { readonly check: number | null } {
+    const [first = "", second = "", ...more] = runs.map((run) => fileOf(name, run));
+    const read = verdict(name, first, second, accepted, more);
+    return { ...read, check: check(read.state, read.reason).status };
+  }
+
+  it("has the models of the two runs", () => {
+    expect([oneModel?.id, twoModels?.id]).toEqual(["52322741091", "52325969429"]);
+    expect(jobs.map((job) => job.cpu)).toEqual(["AMD EPYC 7763 64-Core Processor", "AMD EPYC 7763 64-Core Processor", "AMD EPYC 9V45 96-Core Processor", "Intel(R) Xeon(R) 6975P-C"]);
+  });
+
+  it("gives no read to the case in dispute in the two runs, and the check gives one answer with the record of the pull request", () => {
+    const pairs = [jobs.slice(0, 2), jobs.slice(2)];
+    const item = (run: BenchRun | undefined): BenchCase | undefined => run?.cases.find((each) => each.name === LIST);
+    // The rule before D404 gave two answers.
+    expect(pairs.map((pair) => pairVerdict(item(pair[0]), item(pair[1]), ["1", "2"], mixedPair(pair) !== undefined))).toEqual(["slower", "no read"]);
+    const reads = pairs.map((pair) => caseRead(LIST, pair));
+    expect(reads.map((read) => read.verdict)).toEqual(["no read", "no read"]);
+    expect(reads[0]?.slower).toEqual(["AMD EPYC 7763 64-Core Processor"]);
+    expect([speedOk("two-runs-1", jobs.slice(0, 2), ACCEPTED_DIR), speedOk("two-runs-2", jobs.slice(2), ACCEPTED_DIR)].map((read) => [read.state, read.check])).toEqual([["no case read", 0], ["accepted", 0]]);
+  }, 60000);
+
+  // One of the 16 cases has a cost on two models. The run on one model cannot show it, and it asks for one more job.
+  it("differs in one case: the second run has a cost that its two models show, and it needs the record", () => {
+    expect(names).toHaveLength(16);
+    expect(names.filter((name) => caseRead(name, jobs.slice(0, 2)).verdict !== caseRead(name, jobs.slice(2)).verdict)).toEqual([ENVELOPE]);
+    expect(caseRead(ENVELOPE, jobs.slice(2)).slower).toHaveLength(2);
+    const bare = speedOk("two-runs-bare", jobs.slice(2));
+    expect(bare).toMatchObject({ state: "held", check: 1 });
+    expect(bare.reason).toContain(`Held: ${ENVELOPE} is slower`);
+  }, 30000);
+
+  it("has no slower case when a job of the second run is the asked job of the first run", () => {
+    for (const asked of jobs.slice(2)) expect(names.filter((name) => caseRead(name, [...jobs.slice(0, 2), asked]).verdict === "slower")).toEqual([]);
+  }, 30000);
+
+  it("holds a cost of 5 % on each of two models, and the check exits with 1", () => {
+    const read = speedOk("planted", jobs.slice(2).map((job) => costly(job, 0.05)));
+    expect(read).toMatchObject({ state: "held", check: 1 });
+    expect(Number(/^(\d+) slower/.exec(read.reason)?.[1])).toBe(15);
+  }, 30000);
+
+  it("holds a cost of 5 % on two jobs of one model after an asked job on a second model", () => {
+    const slow = jobs.map((job) => costly(job, 0.05));
+    expect(speedOk("planted-one", slow.slice(0, 2))).toMatchObject({ state: "no case read", check: 0 });
+    expect(speedOk("planted-asked", slow.slice(0, 3))).toMatchObject({ state: "held", check: 1 });
+  }, 60000);
+
+  it("gives the verdict of the two jobs when the asked job has a repeated model and no times", () => {
+    const repeat: BenchRun = { run: "3", cpu: jobs[0]?.cpu ?? "", node: "26", rounds: 0, repeat: true, cases: [] };
+    const read = speedOk("planted-repeat", [...jobs.slice(0, 2), repeat]);
+    expect(read).toMatchObject({ status: 0, state: "no case read", check: 0 });
+    expect(read.reason).toContain("3 jobs on AMD EPYC 7763 64-Core Processor: the gate needs one more job");
+  }, 30000);
 });
 
 describe("the check reads the state of the verdict (K235, D167)", () => {
@@ -193,12 +275,12 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
   it("writes the line of a gate pass with the CPU models (K225, D181, K242)", () => {
     const pass = verdict("gate-pass", runFile("gate-pass-1", whole), runFile("gate-pass-2", second));
     expect(pass).toMatchObject({ gateOutcome: "pass", gateAnnotation: "" });
-    expect(pass.gate).toBe("Speed gate (D163): pass for 2 of 2 cases. Jobs on 1 CPU model: a CPU (2 jobs).");
+    expect(pass.gate).toBe("Speed gate (D163): pass for 2 of 2 cases. Jobs on 2 CPU models: CPU 1 (1 job), CPU 2 (1 job).");
   });
 
   it("writes the line and the warning of gateLine of rigor-bench for a gate no read (K225, D181, K242)", () => {
     const split = verdict("gate-split", runFile("gate-split-1", [benchCase("x", 1.1, 0), benchCase("y", 1, 0)]), runFile("gate-split-2", second));
-    const line = "Speed gate (D163): no read for 1 of 2 cases: x. Jobs on 1 CPU model: a CPU (2 jobs). A no read is not a pass.";
+    const line = "Speed gate (D163): no read for 1 of 2 cases: x. Jobs on 2 CPU models: CPU 1 (1 job), CPU 2 (1 job). A no read is not a pass.";
     expect(split).toMatchObject({ gateOutcome: "no read", gate: line, gateAnnotation: `::warning title=Speed gate (D163)%3A no read (report only)%2C 1 no read::${line}` });
     expect(split.state).not.toBe("no read");
     // The check prints the line and the warning that the verdict wrote.
@@ -208,7 +290,8 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
   it("writes no case read when no case has its times, and the check gives a warning (D203, D327)", () => {
     const old = (offset: number): BenchCase => ({ ...benchCase("x", 1, offset), head: [], aa: [] });
     const read = verdict("blind", runFile("blind-1", [old(0)]), runFile("blind-2", [old(12)]));
-    expect(read).toMatchObject({ status: 0, state: "no case read", reason: "0 slower, 1 of 1 cases with no decision." });
+    expect(read).toMatchObject({ status: 0, state: "no case read" });
+    expect(read.reason).toMatch(/^0 slower, 1 of 1 cases with no decision\. CPU models \(D404\): CPU 1 \+ CPU 2\./);
   });
 
   it("writes slower on a slower case, and it exits 0, because this stays report only", () => {
@@ -280,7 +363,7 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
   it("writes no read when both runs are missing, and names the absence of cases", () => {
     const read = verdict("both", join(dir, "none-1.json"), join(dir, "none-2.json"));
     expect(read).toMatchObject({ status: 1, state: "no read" });
-    expect(read.reason).toContain("The two run files have no cases.");
+    expect(read.reason).toContain("The run files have no cases.");
   });
 
   it("writes no read on a short run", () => {
@@ -312,12 +395,12 @@ describe("the verdict writes its state and a reason (K235, D167)", () => {
   });
 
   it("gives a fault before a slower case, and a reason on one line", () => {
-    const counts = (slower: number, undecided: number, noRead = 0): SpeedCounts => ({ cases: 4, slower, undecided, noRead });
+    const counts = (slower: number, noRead: number): SpeedCounts => ({ cases: 4, slower, noRead });
     expect(speedState(counts(3, 0), "a hold", ["The first\nfault.", "The second."])).toEqual({ state: "no read", reason: "The first fault. The second." });
-    expect(speedState(counts(1, 2), "a hold", []).reason).toBe("1 slower, 2 cannot decide. a hold");
+    expect(speedState(counts(1, 2), "a hold", []).reason).toBe("1 slower, 2 no read. a hold");
     expect(speedState(counts(0, 0), "a hold", [])).toEqual({ state: "same", reason: "0 slower, 0 of 4 cases with no decision." });
-    expect(speedState(counts(0, 0, 1), "a hold", [], 0, false, undefined, "Mixed CPU pair (D183): a + b. 1 no read: x.")).toEqual({ state: "no decision", reason: "0 slower, 1 of 4 cases with no decision. Mixed CPU pair (D183): a + b. 1 no read: x." });
-    expect(speedState(counts(0, 3, 1), "a hold", [])).toEqual({ state: "no case read", reason: "0 slower, 4 of 4 cases with no decision." });
+    expect(speedState(counts(0, 1), "a hold", [], 0, false, undefined, "CPU models (D404): a + b.")).toEqual({ state: "no decision", reason: "0 slower, 1 of 4 cases with no decision. CPU models (D404): a + b." });
+    expect(speedState(counts(0, 4), "a hold", [])).toEqual({ state: "no case read", reason: "0 slower, 4 of 4 cases with no decision." });
     expect(speedState(counts(3, 0), "a hold", ["A short run."], 2)).toEqual({ state: "different results", reason: "2 cases read different results. The arms differ or have no hashes, so a changed result can explain this. A short run." });
   });
 });

@@ -1,19 +1,18 @@
 /*
- * The verdict of two runs of the bench (K167, D71, K212, D114).
+ * The verdict of the runs of the bench (K167, D71, K212, D114, D404).
  *
- *   node packages/core/bench/merge.ts <run 1 JSON> <run 2 JSON>
+ *   node packages/core/bench/merge.ts <run 1 JSON> <run 2 JSON> [<asked run JSON> ...]
  *
  * The workflow `bench.yml` starts `paths.ts` in two jobs, thus on two runners. Each job writes its table as JSON
- * (`BENCH_JSON`). This script reads the two files and prints one table with the change, the noise and the verdict of
- * each run.
+ * (`BENCH_JSON`). This script reads the files and prints one table with the change, the noise and the verdict of
+ * each run. When the two jobs have one CPU model, the workflow starts an asked job, and its file comes after the two files.
  *
  * The shared bench core `@mark1russell7/rigor-bench` gives the verdict of each case (D114). The margin and the noise cap
  * of each case come from the A/A records of its family (`limits.ts`, D117). Its rule `difference`
  * compares the head with the A/A pair: two processes of the base. The outcome is "same", "faster", "slower" or "cannot
- * decide". The verdict of a case is the `pooledVerdict` of the rounds of the two runs. A run that gives the opposite
- * direction makes the verdict "cannot decide". The same case can take 107 ns on one runner and 206 ns on another
- * (D70), thus one run is not sufficient. On a mixed CPU pair, each job gives its own verdict, and a case takes it only
- * when the two jobs agree (D183). Else the case has no read.
+ * decide". The same case can take 107 ns on one runner and 206 ns on another (D70), thus one run is not sufficient.
+ * Each job gives its own verdict, and `modelsVerdict` joins them over the CPU models (D404). A case is slower only when two
+ * different models read it as slower. A run with one CPU model gives no case a read.
  *
  * Node removes the types of this script. The job installs the packages, because the script imports the bench core.
  * The script fails when a run is absent or when a run found different results. A "slower" case does not fail it.
@@ -30,6 +29,7 @@ import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { fileURLToPath } from "node:url";
 import { familyRead, gateLine, gateOf, gateRecord, gateRunPlace, holdGate, holdPasses, jobModels, notSlowerVerdict, pooledVerdict, readHoldAcceptances, timeVerdict, writeGateLine, writeGateRecord, type GateRecordCase, type HoldAcceptanceRead, type HoldGate, type NotSlowerVerdict, type PairedTime, type PooledVerdict, type TimeOutcome, type TimeVerdict, type VerdictOptions } from "@mark1russell7/rigor-bench";
 import { FAMILIES, limitsOf, limitsRecord, percentOf, type Family } from "./limits.ts";
+import { FIRST_JOBS, MODELS, modelsOf, modelsVerdict, nextJob, type ModelsVerdict } from "./models.ts";
 
 /** The measurement of one case in one run. The change and the noise are percents. */
 export interface BenchCase {
@@ -65,6 +65,8 @@ export interface BenchRun {
   readonly cpu: string;
   readonly node: string;
   readonly rounds: number;
+  /** An asked job on a CPU model that the gate had. It measured nothing, thus it has no cases (D404). */
+  readonly repeat?: true;
   /** The mode of the run. A record from before K199 has no mode. */
   readonly mode?: BenchMode;
   /** The hash of the bundle of each arm. A record from before K232 has no hashes. */
@@ -154,16 +156,15 @@ export function heldCases(slower: readonly string[], runs: readonly (BenchRun | 
  * The state "different results" is a finding: the copies gave different results. On equal arms this is a fault of determinism.
  * On different arms, a changed result can explain it, as K236 read.
  * The state "no decision" has no slower case and one unread case or more. In the state "no case read", no case has a read (D203, D327).
+ * A run with one CPU model has the state "no case read" (D404).
  */
 export type SpeedState = "same" | "no decision" | "no case read" | "slower" | "held" | "accepted" | "no read" | "different results";
 
-/** The counts of the verdicts of a Speed run. A case that is not in `slower`, `undecided` or `noRead` has a read. */
+/** The counts of the verdicts of a Speed run. A case that is not in `slower` or `noRead` is the same or faster. */
 export interface SpeedCounts {
   readonly cases: number;
   readonly slower: number;
-  /** The cases with the verdict "cannot decide". */
-  readonly undecided: number;
-  /** The cases of a mixed CPU pair whose jobs do not agree (D183). */
+  /** The cases whose jobs do not agree, or that have one CPU model only (D183, D404). */
   readonly noRead: number;
 }
 
@@ -171,30 +172,29 @@ export interface SpeedCounts {
  * This function gives the state of a Speed run and its reason, on one line. Different results come first, then a fault,
  * because each leaves no reading. A slower case under a hold gives "held" or "accepted" from the records (K239, D173).
  * Without `acceptance`, there is no hold, and a slower case gives "slower", which stays report only (D166).
- * The line `mixed` of a mixed CPU pair goes at the end of each reason that has counts (D183).
+ * The line `models` of the CPU models goes at the end of each reason that has counts (D183, D404).
  */
 export function speedState(
-  { cases, slower, undecided, noRead }: SpeedCounts,
+  { cases, slower, noRead }: SpeedCounts,
   hold: string,
   faults: readonly string[],
   different = 0,
   equal = false,
   acceptance?: HoldGate,
-  mixed = "",
+  models = "",
 ): { readonly state: SpeedState; readonly reason: string } {
   const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
   const cause = equal ? "The arms are equal, so this is a fault of determinism." : "The arms differ or have no hashes, so a changed result can explain this.";
   if (different > 0) return { state: "different results", reason: oneLine(`${String(different)} cases read different results. ${cause} ${faults.join(" ")}`) };
   if (faults.length > 0) return { state: "no read", reason: oneLine(faults.join(" ")) };
-  const counted = `${String(slower)} slower, ${String(undecided)} cannot decide. ${hold}`;
+  const counted = `${String(slower)} slower, ${String(noRead)} no read. ${hold}`;
   if (slower > 0 && acceptance !== undefined) {
     const state: SpeedState = holdPasses(acceptance.outcome) ? "accepted" : "held";
-    return { state, reason: oneLine(`${counted} ${acceptance.lines.join(" ")} ${mixed}`) };
+    return { state, reason: oneLine(`${counted} ${acceptance.lines.join(" ")} ${models}`) };
   }
-  if (slower > 0) return { state: "slower", reason: oneLine(`${counted} ${mixed}`) };
-  const unread = undecided + noRead;
-  const state: SpeedState = unread === 0 ? "same" : unread < cases ? "no decision" : "no case read";
-  return { state, reason: oneLine(`0 slower, ${String(unread)} of ${String(cases)} cases with no decision. ${mixed}`) };
+  if (slower > 0) return { state: "slower", reason: oneLine(`${counted} ${models}`) };
+  const state: SpeedState = noRead === 0 ? "same" : noRead < cases ? "no decision" : "no case read";
+  return { state, reason: oneLine(`0 slower, ${String(noRead)} of ${String(cases)} cases with no decision. ${models}`) };
 }
 
 /** This function gives the line with the hashes of the arms of each run. */
@@ -228,8 +228,8 @@ export function caseVerdict(head: readonly PairedTime[], aa: readonly PairedTime
   return timeVerdict(roundsAsCases(head), roundsAsCases(aa), options);
 }
 
-/** The verdict of one case over two runs. The verdict "no read" comes from a mixed CPU pair whose jobs do not agree (D183). */
-export type Verdict = TimeOutcome | "different results" | "one run only" | "no read";
+/** The verdict of one case over the runs. The verdict "no read" comes from jobs that do not agree, or from one CPU model (D183, D404). */
+export type Verdict = ModelsVerdict["verdict"] | "different results" | "one run only";
 
 /** This function tells if a run has the paired times of a case. A record from before K212 has none. */
 function hasPairs(item: BenchCase | undefined): item is BenchCase & { readonly head: readonly PairedTime[]; readonly aa: readonly PairedTime[] } {
@@ -252,33 +252,35 @@ export function pooledCase(runs: readonly { readonly run: string; readonly item:
   return jobs.length === 0 || name === undefined ? undefined : pooledVerdict(jobs, options ?? limitsOf(name).options);
 }
 
+/** The verdict of one case over the runs, and the CPU models that read it as slower. */
+export interface CaseRead {
+  readonly verdict: Verdict;
+  readonly slower: readonly string[];
+}
+
 /**
- * This function gives the verdict of one case over two runs: the outcome of `pooledCase`. On a mixed CPU pair, a pool
- * puts the rounds of two CPU models in one bootstrap (D183). Thus each job gives its own verdict, and the case takes it
- * only when the two jobs agree. Else the case has no read.
+ * This function gives the verdict of one case over the runs: the outcome of each job, and `modelsVerdict` over the CPU
+ * models of the jobs (D404). A case is slower only when two different models read it as slower.
  */
-export function verdictOf(first: BenchCase | undefined, second: BenchCase | undefined, names: readonly [string, string] = ["1", "2"], mixed = false): Verdict {
-  if (first?.different !== undefined || second?.different !== undefined) return "different results";
-  if (first === undefined || second === undefined) return "one run only";
-  if (mixed) {
-    const one = outcomeOf(first);
-    const two = outcomeOf(second);
-    return one === two && one !== "cannot decide" ? one : "no read";
-  }
-  return pooledCase([{ run: names[0], item: first }, { run: names[1], item: second }])?.outcome ?? "cannot decide";
+export function caseRead(name: string, runs: readonly (BenchRun | undefined)[]): CaseRead {
+  const found = runs.flatMap((run) => {
+    const item = run?.cases.find((each) => each.name === name);
+    return run === undefined || item === undefined ? [] : [{ cpu: run.cpu, item }];
+  });
+  if (found.some(({ item }) => item.different !== undefined)) return { verdict: "different results", slower: [] };
+  if (found.length < runs.length || found.length < FIRST_JOBS) return { verdict: "one run only", slower: [] };
+  return modelsVerdict(found.map(({ cpu, item }) => ({ cpu, outcome: outcomeOf(item) })));
 }
 
-/** This function gives the CPU pair of two runs as "A + B" when their CPU models differ (D183). Else it gives undefined. */
-export function mixedPair(runs: readonly (BenchRun | undefined)[]): string | undefined {
-  const cpus = runs.map((run) => run?.cpu);
-  if (cpus.length !== 2 || cpus.includes(undefined) || cpus[0] === cpus[1]) return undefined;
-  return cpus.join(" + ");
-}
-
-/** This function gives the line of a mixed CPU pair: the pair, and the cases with no read (D183). */
-export function mixedLine(pair: string, noRead: readonly string[]): string {
-  const cases = noRead.length === 0 ? "0 no read." : `${String(noRead.length)} no read: ${noRead.join(", ")}.`;
-  return `Mixed CPU pair (D183): ${pair}. A case takes the verdict of the two jobs only when they agree. ${cases}`;
+/**
+ * This function gives the line of the CPU models: the models, the cases that one model alone reads as slower, and the
+ * cases with no read (D183, D404). `runs` also has the asked jobs that did not measure, and `cases` is the count of all cases.
+ */
+export function modelsLine(runs: readonly (BenchRun | undefined)[], oneModel: readonly string[], noRead: readonly string[], cases: number): string {
+  const cpus = runs.flatMap((run) => (run === undefined ? [] : [run.cpu]));
+  const list = (names: readonly string[]): string => (names.length === 0 ? "0" : `${String(names.length)} (${names.length === cases ? "each case" : names.join("; ")})`);
+  const asked = modelsOf(cpus).length < MODELS ? ` ${nextJob(cpus).reason}` : "";
+  return `CPU models (D404): ${modelsOf(cpus).join(" + ") || "none"}.${asked} A case is slower only when two models read it as slower. Slower on one model only: ${list(oneModel)}. No read: ${list(noRead)}.`;
 }
 
 function percent(change: number): string {
@@ -307,6 +309,7 @@ function read(file: string | undefined): BenchRun | undefined {
 /** This function gives the line of one run in the verdict: its runner, its Node, its rounds and its mode (K199). */
 export function describeRun(run: BenchRun | undefined, index: number): string {
   if (run === undefined) return `Run ${String(index + 1)} gave no table.`;
+  if (run.repeat === true) return `Run ${run.run}: ${run.cpu}. The gate asked for this job, and it had this CPU model before. Thus the job did not measure (D404).`;
   const head = `Run ${run.run}: ${run.cpu}, Node ${run.node}, ${String(run.rounds)} rounds.`;
   const mode = run.mode;
   if (mode === undefined) return `${head} The record names no mode.`;
@@ -347,7 +350,7 @@ export function gateRead(runs: readonly (BenchRun | undefined)[]): NotSlowerVerd
 }
 
 /**
- * This function gives the lines of the family read over the cases of the two runs (K225, D176): Holm over the cases, and
+ * This function gives the lines of the family read over the cases of the runs (K225, D176): Holm over the cases, and
  * the read of each job. The read is a report, and it changes no verdict. The pooled verdict of each case gets the option
  * `pValues`, and the p values come from the draws of its interval, so its outcome stays the same. A case with different
  * results or without each run has no pooled verdict, thus the read leaves it out.
@@ -378,7 +381,7 @@ export interface GateCheck {
  */
 export function gateCheck(gate: NotSlowerVerdict, runs: readonly (BenchRun | undefined)[]): GateCheck {
   const models = jobModels(runs.flatMap((run) => (run === undefined ? [] : [{ cpu: run.cpu }])));
-  const line = gateLine(gate.cases, { title: GATE_TITLE, ...(models.length === 0 ? { reason: "the two runs are missing" } : { models }) });
+  const line = gateLine(gate.cases, { title: GATE_TITLE, ...(models.length === 0 ? { reason: "the runs are missing" } : { models }) });
   if (line !== undefined) return { text: line.text, annotation: writeGateLine(line, { log: () => undefined, summary: undefined })?.annotation ?? "" };
   const each = models.map((item) => `${item.model} (${String(item.jobs)} ${item.jobs === 1 ? "job" : "jobs"})`).join(", ");
   return { text: `${GATE_TITLE}: pass for ${String(gate.cases.length)} of ${String(gate.cases.length)} cases. Jobs on ${String(models.length)} CPU ${models.length === 1 ? "model" : "models"}: ${each}.`, annotation: "" };
@@ -408,31 +411,35 @@ export function gateCases(gate: NotSlowerVerdict): GateRecordCase[] {
 }
 
 function main(): void {
-  const files = process.argv.slice(2);
-  const runs = [read(files[0]), read(files[1])];
+  const args = process.argv.slice(2);
+  // The first two files are the jobs that each run starts. An asked job gives one more file, also when it did not measure (D404).
+  const all = [args[0], args[1], ...args.slice(FIRST_JOBS)].map((file) => ({ file, run: read(file) }));
+  const measured = all.filter(({ run }) => run?.repeat !== true);
+  const files = measured.map(({ file }) => file);
+  const runs = measured.map(({ run }) => run);
   const names: string[] = [];
   for (const run of runs) for (const item of run?.cases ?? []) if (!names.includes(item.name)) names.push(item.name);
   const lines: string[] = [
-    ...runs.map(describeRun),
+    ...all.map(({ run }, index) => describeRun(run, index)),
     "",
     ...verdictRule(),
-    "The verdict of a case uses the rounds of both runs. A run with the opposite direction makes it \"cannot decide\".",
-    "On a mixed CPU pair, each job gives its own verdict, and a case takes it only when the two jobs agree. Else the case has no read (D183).",
+    "Each job gives its own verdict. A case is \"slower\" only when two different CPU models read it so, each with all its jobs (D404).",
+    "A case is \"same\" or \"faster\" when all jobs on two models or more say so. Else the case has no read. One CPU model gives no case a read.",
     "",
-    "| Case | Change 1 | Noise 1 | Verdict 1 | Change 2 | Noise 2 | Verdict 2 | Verdict |",
-    "| --- | ---: | ---: | --- | ---: | ---: | --- | --- |",
+    `| Case | ${runs.map((_, index) => `Change N | Noise N | Verdict N | `.replace(/N /g, `${String(index + 1)} `)).join("")}Verdict |`,
+    `| --- | ${runs.map(() => "---: | ---: | --- | ").join("")}--- |`,
   ];
   const counts = new Map<Verdict, number>();
   const slowerNames: string[] = [];
   const noReadNames: string[] = [];
-  const pair = mixedPair(runs);
+  const oneModelNames: string[] = [];
   for (const name of names) {
-    const [first, second] = runs.map((run) => run?.cases.find((item) => item.name === name));
-    const verdict = verdictOf(first, second, [runs[0]?.run ?? "1", runs[1]?.run ?? "2"], pair !== undefined);
+    const { verdict, slower } = caseRead(name, runs);
     counts.set(verdict, (counts.get(verdict) ?? 0) + 1);
     if (verdict === "slower") slowerNames.push(name);
     if (verdict === "no read") noReadNames.push(name);
-    lines.push(`| ${name} | ${cells(first)} | ${cells(second)} | ${verdict}${fallbackMark(name)} |`);
+    if (verdict === "no read" && slower.length > 0) oneModelNames.push(name);
+    lines.push(`| ${name} | ${runs.map((run) => `${cells(run?.cases.find((item) => item.name === name))} | `).join("")}${verdict}${fallbackMark(name)} |`);
   }
   lines.push("", `Verdicts: ${[...counts].map(([verdict, count]) => `${String(count)} ${verdict}`).join(", ")}.`);
   const short = runs.flatMap((run, index) =>
@@ -443,7 +450,7 @@ function main(): void {
   const faults = [
     ...runs.flatMap((run, index) => (run === undefined ? [`The run file ${files[index] ?? "(none)"} is missing.`] : [])),
     ...short,
-    ...(names.length === 0 ? ["The two run files have no cases."] : []),
+    ...(names.length === 0 ? ["The run files have no cases."] : []),
     ...runs.flatMap((run) => (run?.results?.faults ?? []).map((line) => `Run ${run?.run ?? "?"}: ${line}`)),
   ];
   const records = readHoldAcceptances(process.env["BENCH_ACCEPTED"] || ACCEPTED_DIR);
@@ -458,21 +465,21 @@ function main(): void {
   const gate = gateRead(runs);
   lines.push("", ...gateLines(gate));
   lines.push("", ...familyLines(runs, names));
-  const mixed = pair === undefined ? "" : mixedLine(pair, noReadNames);
-  lines.push("", armLine(runs), hold, ...(acceptance?.lines ?? []), ...(mixed === "" ? [] : [mixed]));
-  const { state, reason } = speedState({ cases: names.length, slower, undecided: counts.get("cannot decide") ?? 0, noRead: noReadNames.length }, hold, faults, different, equalArms(runs), acceptance, mixed);
+  const models = modelsLine(all.map(({ run }) => run), oneModelNames, noReadNames, names.length);
+  lines.push("", armLine(runs), hold, ...(acceptance?.lines ?? []), models);
+  const { state, reason } = speedState({ cases: names.length, slower, noRead: noReadNames.length }, hold, faults, different, equalArms(runs), acceptance, models);
   const check = gateCheck(gate, runs);
   writeGateRecord(gateRecord({ gate: "speed", title: GATE_TITLE, enforced: false, at: new Date(), ...gateRunPlace(process.env), cases: gateCases(gate) }));
   const output = process.env["GITHUB_OUTPUT"];
   if (output !== undefined && output !== "") appendFileSync(output, `state=${state}\nreason=${reason}\ngate=${check.text}\ngate_annotation=${check.annotation}\ngate_outcome=${gate.outcome}\n`);
   const text = lines.join("\n");
   console.log(text);
-  // A case with no read on a mixed CPU pair gives a warning on the pull request, and the check stays green (D183).
-  if (noReadNames.length > 0) console.log(`::warning title=Speed (D117) no read::${mixed.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`);
+  // A case with no read gives a warning on the pull request, and the check stays green (D183, D404).
+  if (noReadNames.length > 0) console.log(`::warning title=Speed (D117) no read::${models.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A")}`);
   const summary = process.env["GITHUB_STEP_SUMMARY"];
-  if (summary !== undefined && summary !== "") appendFileSync(summary, `## The speed of plans and paths: the verdict of two runs\n\n${text}\n`);
+  if (summary !== undefined && summary !== "") appendFileSync(summary, `## The speed of plans and paths: the verdict of the runs\n\n${text}\n`);
   for (const line of short) console.error(`::error::${line}`);
-  if (names.length === 0) console.error("::error::The two run files have no cases.");
+  if (names.length === 0) console.error("::error::The run files have no cases.");
   if (faults.length > 0 || different > 0) process.exitCode = 1;
 }
 

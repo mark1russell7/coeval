@@ -73,6 +73,6 @@ describe("the speed gates of the query language (K307, K362, D394)", () => {
   it("has a job of its own in the workflow, and the summary check waits for it", () => {
     const text = workflowText("bench.yml");
     expect(text).toContain("run: node packages/core/bench/query.ts\n");
-    expect(text).toContain("needs: [changes, bench, query, verdict]\n");
+    expect(text).toMatch(/^ {4}needs: \[changes, bench, (?:more, )?query, verdict\]$/m);
   });
 });

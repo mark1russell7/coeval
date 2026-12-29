@@ -10307,6 +10307,62 @@ The test does not start the step of the shared CI, which has a test in its own r
 
 **SemVer.** No package changes its code or its API. No version bump.
 
+## D404: The Speed gate reads a case as slower only when two CPU models read it as slower (2026-12-28)
+
+**The question.** The Speed runs 52322741091 and 52325969429 measured the same two arms. The first run had two jobs on AMD EPYC 7763. It read "the same formula, with a list of reads" as slower by 6.5 % and 4.8 %, and the check was red. The second run had AMD EPYC 9V45 and Intel Xeon 6975P-C. It read the same case at +1.0 % and -1.2 %, and that case did not hold the change. Must a cost that one CPU model shows hold a change?
+
+**The decision.**
+
+- A model reads a case as slower only when each job on that model reads it as slower. A case is slower only when two different models read it so.
+- A case is the same or faster when all jobs on two models or more say so. Else the case has no read. Thus one CPU model gives no case a read, and the check then gives a warning, "no case read".
+- When the two jobs have one model, the gate asks for one more job, with two more jobs at most. GitHub does not let a job choose its CPU model. Thus an asked job reads the model of its runner before the install. It measures only on a new model.
+- An asked job with a repeated model writes a record with no times, and the gate can ask one more time.
+- The rule is the pure function `modelsVerdict` of `bench/models.ts`. It replaces the pool of two jobs on one model (D114) and the rule of a mixed pair (D183) in the hold. The gate "not slower" (D163) and the Holm read (D176) stay report only and do not change.
+
+**The two runs under the new rule.** The fixture `two-models.json` has the times of the four jobs.
+
+| Run | Rule before | Rule after, no records | Rule after, with the committed records |
+| --- | --- | --- | --- |
+| 52322741091 | held: 2 cases slower | no case read, and the gate asks for one more job | no case read, green |
+| 52325969429 | held: 1 case slower | held: 1 case slower, 15 with no read | accepted, green |
+
+- The case of the question has no read in each of the two runs. The first run names it as slower on one model only.
+- 15 of the 16 cases have the same verdict in the two runs. The case "a reference through an envelope" has not. In the second run, its two models read it as slower: +3.4 % and +1.0 %. That read obeys the rule, thus this decision does not change a limit to remove it.
+- Thus the answers of the two runs differ without the record of that case. With the record, the check is green for each run.
+- With a job of the second run as the asked job of the first run, no case is slower.
+
+**The power.** `power.ts` reads the 204 pairs with equal built code of the series (D400), at 12 rounds. A cost is a factor on the times of the head arm. `power-units.json` keeps the intervals of the pairs, and a test calculates each count again.
+
+| Rule | False blocks, no cost | 5 % in one case | 5 % in all cases | Cost found in 80 % of the runs: one case | All cases |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Before | 2 of 204 | 91.7 % | 204 of 204 | 3.2 % | 1.1 % |
+| After | 0 of 204 | 89.5 % | 203 of 204 | 3.6 % | 1.2 % |
+| After, with no asked jobs | 0 of 204 | 72.4 % | 164 of 204 | no cost to 20 % | 4.3 % |
+
+- 40 of the 204 pairs have one model. With the order of the jobs in the records, 30 pairs need one more job and 9 pairs need two. One pair has no second model after two jobs.
+- Thus a run needs 0.25 more jobs as a mean. An asked job with a repeated model stops before the install.
+
+**The workflow.** The file `notes/workflow-changes.patch` adds the job `more` to `bench.yml`, and the file `models.ts` to the filters of `bench.yml` and `measure.yml`. A person with the right to change workflows applies it together with this change. Until then no asked job starts, and the third row of the table applies: a pair on one model holds nothing.
+
+**Alternatives.**
+
+- The pool of the jobs of one model gives one read for each model. It finds 5 % in one case in 90.5 % of the pairs. Rejected, because one more job with no cost can make that pool slower. The rule then has no proof that such a job cannot make a fault.
+- Two models, and also a cost above the margin on each. Rejected: this moves a limit to remove one read of one run.
+- More jobs from the start. Rejected, because 164 of 204 pairs have two models with no more job.
+
+**The limits.**
+
+- A cost that only one CPU model shows does not hold a change. The line "Slower on one model only" of the verdict names each such case.
+- Two false reads on two models can still hold a change. The upper end of the rate is 1.9 %, from 0 of 204 pairs.
+- The asked jobs of the power table are the next jobs of other runs. No record has a real asked job.
+- Many runs give few reads. The Speed run 52532214146 of this change had one job on AMD EPYC 7763 and one job on Intel Xeon 6973P-C. No case was slower, and 14 of the 16 cases had no read.
+- The Tune gate of that run failed with no slower rung. The rung "a formula with settings that change" had the ratio 1.059 after 24 rounds. Its interval of 1.025 to 1.102 went over the limit 1.1, thus the gate gave no read.
+- `series.json` states 1 false block for the rule before, and `power.json` states 2. The units are the same. The code of today reads the units 43843566071/1 and 43858165971/1 as slower. `series.json` keeps its counts, and with 2 blocks the upper end is 3.5 %.
+
+**The proof.** `models.test.ts` has two laws as property tests, also on the times of the CI records. The order of the jobs changes nothing. One more job with no cost does not make a fault. `speed-read.test.ts` starts the two real scripts on the two runs. A cost of 5 % on each of two models makes the check exit with 1. With one model as sufficient, 25 tests of three files fail. With three models as necessary, 15 tests of `speed-read.test.ts` fail.
+
+**SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.
+
 ## D405: A linter finds a property that no test waits for (2026-12-29)
 
 **The question.** With `fast-check` 5, `fc.assert` always gives a promise. A test that does not wait for this promise can pass while its property fails. What finds such a test?
@@ -10337,3 +10393,54 @@ The test does not start the step of the shared CI, which has a test in its own r
 **Names that each object inherits.** The edits read `constructor` and `toString` as fields of each record. A removal of a job `constructor` that did not exist gave a good result, and a diff with a field `toString` threw an error. The edits read only the own keys of a record. The law of the inverse has these names, and it found the fault.
 
 **SemVer.** `workflow`: MINOR, because the type `WorkflowChange` has two more members, and a `switch` over its operations is no longer complete. `workflow-github`: MINOR, because its proposals have this type. `coeval`: PATCH, a new export. `workflow-runner`: PATCH, a correction of the words of an unknown place.
+
+## D407: The Tune gate calculates its rounds from the noise of its own job (2026-12-29)
+
+**The question.** The Tune gate is the last gate of the bench job (D310). Two of its last 89 jobs ended with no read, thus the check was red with no cost. Both times it was the rung "a formula with settings that change", with the limit 1.1. How many rounds does the gate need?
+
+**The records.** `bench/tune-runs.json` has the 89 jobs of 45 Speed runs, from 51266122899 to 52511441021. 87 of the 89 jobs have a verdict.
+
+| Job with no read | CPU model | Ratio | Limit |
+| --- | --- | ---: | ---: |
+| 51719955893, job 2 | AMD EPYC 9V45 | 1.017 | 1.1 |
+| 52508170813, job 2 | AMD EPYC 9V74 | 1.056 | 1.1 |
+
+The records keep the median ratio of a rung. They keep no round and no spread. Thus no function can calculate one fixed count of rounds from them. `startChoice` of the shared bench package also needs the spread of the A/A rounds. With this change, the record of each gate has the two ends of the interval (`low` and `high`).
+
+**The decision.**
+
+- Each rung of the Tune gate has `highest`: the highest ratio of the 89 jobs, rounded up. A test compares it with the fixture.
+- The gate measures 12 rounds of each rung. Then it calculates the count of each rung one time, from the width of its interval. The wanted width is the distance from `highest` to the limit, and the factor 1.5 covers a bad estimate of the width.
+- The count does not come from the ratio. Thus the gate cannot add rounds until it likes the result. A property test holds this law.
+- A rung gets 48 rounds at most. No step of 4 rounds starts when its estimated end is after 800 s of the script. The bench job stops after 900 s, and its other steps needed 47 s at most in the 89 jobs.
+- No limit changes. A rung with no read is still red.
+
+**The replay.** The times of the old Tune rounds do not exist, thus the replay is a stand-in. It takes the real rounds of control jobs in CI: 48 rounds of 16 cases, with equal code in the two arms. It multiplies them by the recorded ratio of each rung. Each of the 89 jobs keeps its own time, and it gets the noise of 160 units of 10 control jobs (`bench/control-rounds.json`).
+
+| Mean of the replay | 12 rounds | Calculated rounds |
+| --- | ---: | ---: |
+| Jobs with a verdict, of 89 | 85.2 | 88.8 |
+| Job 2 of 51719955893: replays with a verdict, of 160 | 153 | 160 |
+| Job 2 of 52508170813: replays with a verdict, of 160 | 94 | 152 |
+
+The gate needs 51 s more as a mean. In 15 % of the replays, the limit of the time stops a rung before its count.
+
+The next table has the units of 50 control jobs (800 units), the limit 1.1 and no limit of the time. The calculated count is 22 rounds as a mean.
+
+| True ratio | Outcome | 12 rounds | Calculated rounds | 48 rounds |
+| ---: | --- | ---: | ---: | ---: |
+| 1.017 | within | 96.9 % | 100 % | 100 % |
+| 1.056 | within | 73.8 % | 97.6 % | 99.0 % |
+| 1.07 | within | 54.4 % | 82.3 % | 92.5 % |
+| 1.1001 | within (a false pass) | 0 % | 0 % | 0 % |
+| 1.155 | beyond | 83.4 % | 98.8 % | 99.9 % |
+
+**What is not proven.** No CI run has measured the Tune gate with the calculated rounds. The noise of the control cases is real noise of CI, but it is not the noise of the Tune rungs. In the same job, the noise of the other cases did not tell which Tune gate had no read.
+
+**Alternatives.**
+
+- 48 rounds for each job need approximately 300 s more. The slowest job has 31 s left. Rejected.
+- Twelve more rounds after each look with no read have more power (99.1 % at 1.056). Rejected, because the count then depends on the result.
+- A higher limit of the rung. Rejected, because it hides a real cost.
+
+**SemVer.** No package gets a release. The change is in the bench scripts only.
