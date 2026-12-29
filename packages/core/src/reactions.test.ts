@@ -217,6 +217,7 @@ describe("one meaning for the reactions across schedules", () => {
     const effect = wrong((right, seen) => ({
       changeData(next) {
         right.changeData(next);
+        // oxlint-disable-next-line typescript/no-floating-promises -- A signal library starts its effects and does not wait for them.
         for (const event of seen.values()) void right.emit({ kind: event.kind, data: event.data });
       },
     }));

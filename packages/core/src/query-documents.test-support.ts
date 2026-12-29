@@ -7,7 +7,7 @@
  * This module is only an input of the tests. Do not import it in the source.
  */
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import * as query1 from "./query.ts";
 
 /** The text forms of a document. */

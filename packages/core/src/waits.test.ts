@@ -1,5 +1,5 @@
 import { runInNewContext } from "node:vm";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   type Effect,
@@ -123,8 +123,8 @@ describe("the answer of a host that waits", () => {
     expect(withMock(() => ({ then: () => undefined }))).toEqual([]);
   });
 
-  it("[RUN.THENABLE] a value without a function then does not wait", () => {
-    fc.assert(
+  it("[RUN.THENABLE] a value without a function then does not wait", async () => {
+    await fc.assert(
       fc.property(fc.anything(), (value) => {
         const expected = ((typeof value === "object" && value !== null) || typeof value === "function") && typeof Reflect.get(value, "then") === "function";
         expect(isThenable(value)).toBe(expected);
@@ -168,8 +168,8 @@ describe("the limit of all", () => {
     }
   });
 
-  it("[RUN.LIMIT] each limit is a whole number of 1 or more", () => {
-    fc.assert(
+  it("[RUN.LIMIT] each limit is a whole number of 1 or more", async () => {
+    await fc.assert(
       fc.property(fc.option(fc.double(), { nil: undefined }), fc.nat(20), (concurrency, count) => {
         const limit = limitOf(concurrency, count);
         expect(Number.isInteger(limit) && limit >= 1).toBe(true);

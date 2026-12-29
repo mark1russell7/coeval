@@ -6,7 +6,7 @@
  */
 
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { scaled } from "./corpus.test-support.ts";
 import { documentArb } from "./query-documents.test-support.ts";
@@ -57,9 +57,9 @@ const programArb: fc.Arbitrary<unknown> = fc.letrec((tie) => ({
 })).node;
 
 describe.each(SEEDS)("the reads of a stored document, seed %i", (seed) => {
-  it("[QUERY.IDS-READS] gives each id of a stored query one time with its place, also in the queries of sets", () => {
+  it("[QUERY.IDS-READS] gives each id of a stored query one time with its place, also in the queries of sets", async () => {
     let inSets = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(documentArb(), choicesArb(0), (document, choices) => {
         const stored = query1.bindQuery(withSteps(document, choices), CATALOG);
         if (!stored.ok) throw new Error(JSON.stringify(stored.problems));
@@ -72,9 +72,9 @@ describe.each(SEEDS)("the reads of a stored document, seed %i", (seed) => {
     expect(inSets).toBeGreaterThan(20);
   });
 
-  it("[QUERY.IDS-READS] gives exactly the places of a formula that nameProgram changes", () => {
+  it("[QUERY.IDS-READS] gives exactly the places of a formula that nameProgram changes", async () => {
     let found = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(programArb, (program) => {
         const named = query1.nameProgram(program, TABLE, CATALOG);
         if (!named.ok) throw new Error(JSON.stringify(named.problems));
@@ -88,12 +88,12 @@ describe.each(SEEDS)("the reads of a stored document, seed %i", (seed) => {
     expect(found).toBeGreaterThan(100);
   });
 
-  it("[QUERY.IDS-READS] gives a list for each JSON value", () => {
+  it("[QUERY.IDS-READS] gives a list for each JSON value", async () => {
     const parts = ["from", "joins", "on", "compute", "value", "args", "where", "$or", "group", "by", "totals", "having", "order", "select", "sets", "query", "column", "table", "via", "tag", "path"];
     const { tree } = fc.letrec((tie) => ({
       tree: fc.oneof({ depthSize: "medium" }, fc.jsonValue(), fc.array(tie("tree"), { maxLength: 3 }), fc.dictionary(fc.constantFrom(...parts), tie("tree"), { maxKeys: 6 })),
     }));
-    fc.assert(
+    await fc.assert(
       fc.property(tree, (value) => {
         expect(Array.isArray(query1.readsOfQuery(value))).toBe(true);
         expect(Array.isArray(query1.readsOfProgram(value))).toBe(true);

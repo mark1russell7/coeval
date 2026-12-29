@@ -1,5 +1,5 @@
 import { seedsFrom } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { type WorkflowOfSet, checkWorkflow, procedureOfWorkflow, recursionDepthOf, workflowCallCycles, workflowDependents } from "./index.ts";
 
@@ -120,8 +120,8 @@ describe("on random sets of workflows", () => {
   const nameOf = (index: number): string => `w${String(index)}`;
   const setOf = (graph: readonly (readonly number[])[]): readonly WorkflowOfSet[] => graph.map((targets, index) => caller(nameOf(index), ...targets.map(nameOf)));
 
-  test("the groups are the workflows that reach each other, and each path is a shortest closed walk of calls", () => {
-    fc.assert(
+  test("the groups are the workflows that reach each other, and each path is a shortest closed walk of calls", async () => {
+    await fc.assert(
       fc.property(graphs, (graph) => {
         const n = graph.length;
         // The oracle: the count of calls of the shortest walk of one call or more between each two workflows (Floyd and Warshall).
@@ -144,10 +144,10 @@ describe("on random sets of workflows", () => {
     );
   });
 
-  test("the callers of a workflow are the workflows with a call of it, with each output that they read", () => {
+  test("the callers of a workflow are the workflows with a call of it, with each output that they read", async () => {
     const names = fc.uniqueArray(fc.constantFrom("folder", "size", "Zeta", "a.b"), { maxLength: 3 });
-    const sets = fc.array(fc.dictionary(fc.constantFrom("w0", "w1", "w2", "w3"), names, { maxKeys: 3 }), { maxLength: 4 });
-    fc.assert(
+    const sets: fc.Arbitrary<Record<string, string[]>[]> = fc.array(fc.dictionary(fc.constantFrom("w0", "w1", "w2", "w3"), names, { maxKeys: 3 }), { maxLength: 4 });
+    await fc.assert(
       fc.property(sets, (reads) => {
         const set = reads.map((targets, index) => {
           const calls = Object.entries(targets);
@@ -192,9 +192,9 @@ describe("a workflow that states a recursion limit", () => {
     expect(workflowCallCycles([limited(caller("a", "a"))], { unlimited: true })).toEqual([]);
   });
 
-  test("the cycles with no limit are the cycles of the set without the workflows that state a limit", () => {
+  test("the cycles with no limit are the cycles of the set without the workflows that state a limit", async () => {
     const sets = fc.array(fc.record({ targets: fc.uniqueArray(fc.nat({ max: 5 }), { maxLength: 3 }), limit: fc.boolean() }), { maxLength: 6 });
-    fc.assert(
+    await fc.assert(
       fc.property(sets, (rows) => {
         const set = rows.map(({ targets, limit }, index) => {
           const one = caller(`w${String(index)}`, ...targets.map((target) => `w${String(target)}`));

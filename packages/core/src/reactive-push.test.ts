@@ -1,5 +1,5 @@
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type HostThing, type Json, type Result, type ScheduleEngine, type ScheduleEngineStart, STD_MACHINE, THING, type Machine, context, heights, ok, schedule } from "./index.ts";
 import { scaled, seedAt } from "./corpus.test-support.ts";
@@ -95,10 +95,10 @@ describe("the push schedule by height", () => {
     expect(log).toEqual(["a", "other"]);
   });
 
-  it("[SCHED.PUSH-HEIGHT] each flush of a random graph evaluates each node at most one time, in the order of the heights", () => {
+  it("[SCHED.PUSH-HEIGHT] each flush of a random graph evaluates each node at most one time, in the order of the heights", async () => {
     const ids = ["a", "b", "c", "d", "e", "f"];
     const edit = fc.record({ id: fc.integer({ min: 0, max: 5 }), base: fc.integer({ min: 0, max: 2 }), reads: fc.array(fc.integer({ min: 0, max: 4 }), { maxLength: 3 }) });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.array(edit, { minLength: 1, maxLength: 3 }), { maxLength: 12 }), fc.shuffledSubarray(ids, { minLength: 1 }), fc.shuffledSubarray(ids, { minLength: 6 }), (batches, observed, entry) => {
         const { log, selfOf } = evaluationLog();
         const target = pushSchedule(STD_MACHINE, { selfOf });

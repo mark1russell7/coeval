@@ -8,7 +8,7 @@
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { openDatabase } from "@mark1russell7/sqlite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_RUN, floorOf, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
@@ -515,7 +515,7 @@ class MakeParts {
 }
 
 describe.each(SEEDS)("the queries in a query, seed %i", (seed) => {
-  it("[QUERY.PARTS-SAME] gives one bag of rows in the evaluator, in SQLite and through the SQL form, for trees and for cycles", () => {
+  it("[QUERY.PARTS-SAME] gives one bag of rows in the evaluator, in SQLite and through the SQL form, for trees and for cycles", async () => {
     const seen = new Map<string, number>();
     const count = (key: string, by = 1): void => void seen.set(key, (seen.get(key) ?? 0) + by);
     const documentArb = fc.gen().map((pick) => {
@@ -523,7 +523,7 @@ describe.each(SEEDS)("the queries in a query, seed %i", (seed) => {
       return { query: make.document(), kinds: make.kinds };
     });
     const limits = { rows: 2000 };
-    fc.assert(
+    await fc.assert(
       fc.property(documentArb, tasksArb, ({ query, kinds }, rows) => {
         const tables: Tables = new Map([["tasks", { fields: TASK_FIELDS, rows }]]);
         const result = evaluated(query, tables, limits);

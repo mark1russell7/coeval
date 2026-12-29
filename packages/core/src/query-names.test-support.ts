@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { FIELDS, TABLES, VALUES, type Type } from "./query-documents.test-support.ts";
 import * as query1 from "./query.ts";
 

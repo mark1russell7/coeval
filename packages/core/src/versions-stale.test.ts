@@ -1,6 +1,6 @@
 import { type Board, type BoardChange, type BoardProblem, type BoardShape, boardChanges, emptyBoard } from "@mark1russell7/board";
 import { err, ok, type Result } from "@mark1russell7/optional";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type ChangeAlgebra, changeWords, changesThatMeet, decide, decideProblemText, rebaseOf } from "./versions.ts";
 import { docArb, records } from "./versions.test-support.ts";
@@ -54,9 +54,9 @@ const boardArb: fc.Arbitrary<Board> = fc
   .map(({ title, shapes }) => ({ ...emptyBoard(title), shapes: shapes.map(([id, x, text]) => box(id, x * 100, text)) }));
 
 /** The law of a proposal on an old base, and the count of the decides that merged into a moved head. */
-function staleLaw<D, C, P>(algebra: ChangeAlgebra<D, C, P>, docs: fc.Arbitrary<D>): number {
+async function staleLaw<D, C, P>(algebra: ChangeAlgebra<D, C, P>, docs: fc.Arbitrary<D>): Promise<number> {
   let merged = 0;
-  fc.assert(
+  await fc.assert(
     fc.property(docs, docs, docs, fc.integer({ min: 1, max: 9 }), fc.integer({ min: 0, max: 3 }), (base, target, moved, version, later) => {
       const changes = algebra.diff(base, target);
       const head = { version: version + later, doc: later === 0 ? base : moved };
@@ -83,16 +83,16 @@ function staleLaw<D, C, P>(algebra: ChangeAlgebra<D, C, P>, docs: fc.Arbitrary<D
 }
 
 describe("a proposal on an old base", () => {
-  it("[VER.STALE] a decide never gives another document than the replay on the base with no mark, for changes by key", () => {
-    expect(staleLaw(records, docArb)).toBeGreaterThan(floorOf(50));
+  it("[VER.STALE] a decide never gives another document than the replay on the base with no mark, for changes by key", async () => {
+    expect(await staleLaw(records, docArb)).toBeGreaterThan(floorOf(50));
   });
 
-  it("[VER.STALE] the law holds for changes by position, which can change the wrong item", () => {
-    expect(staleLaw(lists, listArb)).toBeGreaterThan(floorOf(50));
+  it("[VER.STALE] the law holds for changes by position, which can change the wrong item", async () => {
+    expect(await staleLaw(lists, listArb)).toBeGreaterThan(floorOf(50));
   });
 
-  it("[VER.STALE] the law holds for the change algebra of a board", () => {
-    expect(staleLaw<Board, BoardChange, BoardProblem>(boardChanges, boardArb)).toBeGreaterThan(floorOf(50));
+  it("[VER.STALE] the law holds for the change algebra of a board", async () => {
+    expect(await staleLaw<Board, BoardChange, BoardProblem>(boardChanges, boardArb)).toBeGreaterThan(floorOf(50));
   });
 
   it("shows the changes against the head document, so a person sees the item that a change now removes", () => {
@@ -141,10 +141,10 @@ describe("a proposal on an old base", () => {
 const keyOf = (change: unknown): string => String((change as { readonly key?: unknown }).key);
 
 describe("the changes that meet a later edit", () => {
-  it("[VER.MEET] names a change by key only when a later edit has the same key, and gives another value or removes the key before it", () => {
+  it("[VER.MEET] names a change by key only when a later edit has the same key, and gives another value or removes the key before it", async () => {
     let met = 0;
     let free = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(docArb, docArb, docArb, (base, target, head) => {
         const changes = records.diff(base, target);
         const later = new Map(records.diff(base, head).map((change) => [keyOf(change), change]));
@@ -159,8 +159,8 @@ describe("the changes that meet a later edit", () => {
     expect(free).toBeGreaterThan(floorOf(50));
   });
 
-  it("[VER.MEET] a change with no mark keeps its effect and each later edit, for changes by position and for a board", () => {
-    const law = <D, C, P>(algebra: ChangeAlgebra<D, C, P>, docs: fc.Arbitrary<D>): void =>
+  it("[VER.MEET] a change with no mark keeps its effect and each later edit, for changes by position and for a board", async () => {
+    const law = <D, C, P>(algebra: ChangeAlgebra<D, C, P>, docs: fc.Arbitrary<D>): Promise<void> =>
       fc.assert(
         fc.property(docs, docs, docs, (base, target, head) => {
           const changes = algebra.diff(base, target);
@@ -173,8 +173,8 @@ describe("the changes that meet a later edit", () => {
         }),
         { seed: seedAt(20261226), numRuns: scaled(400) },
       );
-    law(lists, listArb);
-    law<Board, BoardChange, BoardProblem>(boardChanges, boardArb);
+    await law(lists, listArb);
+    await law<Board, BoardChange, BoardProblem>(boardChanges, boardArb);
   });
 
   it("marks the change that puts an old value back, and not its neighbour", () => {

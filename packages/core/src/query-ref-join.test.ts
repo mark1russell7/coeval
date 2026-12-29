@@ -11,7 +11,7 @@
 
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { openDatabase } from "@mark1russell7/sqlite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
@@ -160,11 +160,11 @@ function storedRowsOf(data: Data, document: object): readonly Readonly<Record<st
 }
 
 describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
-  it("[QUERY.REF-JOIN] (f) gives the rows of the nested loop in SQLite for the text of compileSqlite", () => {
+  it("[QUERY.REF-JOIN] (f) gives the rows of the nested loop in SQLite for the text of compileSqlite", async () => {
     const kind = fc.constantFrom(...query1.JOIN_KINDS);
     /** This function gives one text for rows with no order: the order of a tie can differ by design. */
     const bag = (rows: readonly (readonly unknown[])[]): string[] => rows.map((row) => JSON.stringify(row)).toSorted();
-    fc.assert(
+    await fc.assert(
       fc.property(dataArb, fc.constantFrom(...SHAPES), kind, kind, (data, shape, first, second) => {
         const { document, expected } = caseOf(shape, data, [first, second]);
         expect(bag(storedRowsOf(data, document).map((row) => Object.values(row)))).toEqual(bag(expected));
@@ -173,9 +173,9 @@ describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.REF-JOIN] (a) gives the rows of a nested loop over the rows, no more and no less", () => {
+  it("[QUERY.REF-JOIN] (a) gives the rows of a nested loop over the rows, no more and no less", async () => {
     const kind = fc.constantFrom(...query1.JOIN_KINDS);
-    fc.assert(
+    await fc.assert(
       fc.property(dataArb, fc.constantFrom(...SHAPES), kind, kind, (data, shape, first, second) => {
         const { document, expected } = caseOf(shape, data, [first, second]);
         expect(rowsOf(data, document).map((row) => Object.values(row))).toEqual(expected);
@@ -184,7 +184,7 @@ describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.REF-JOIN] (e) gives the same rows in each text form and in SQLite", () => {
+  it("[QUERY.REF-JOIN] (e) gives the same rows in each text form and in SQLite", async () => {
     const kind = fc.constantFrom(...query1.JOIN_KINDS);
     const forms = [
       { print: query1.printSql, parse: query1.parseSql },
@@ -192,7 +192,7 @@ describe.each(SEEDS)("a join through a ref column, seed %i", (seed) => {
     ];
     /** This function gives one text for rows with no order. */
     const bag = (rows: readonly (readonly unknown[])[]): string[] => rows.map((row) => JSON.stringify(row)).toSorted();
-    fc.assert(
+    await fc.assert(
       fc.property(dataArb, fc.constantFrom(...SHAPES), kind, kind, (data, shape, first, second) => {
         const document = { format: query1.QUERY_FORMAT, ...caseOf(shape, data, [first, second]).document } as query1.QueryDocument;
         const rows = rowsOf(data, document);

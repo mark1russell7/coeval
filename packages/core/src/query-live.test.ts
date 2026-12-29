@@ -10,7 +10,7 @@
 import { context, SpanStatusCode } from "@opentelemetry/api";
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { floorOf, scaled } from "./corpus.test-support.ts";
 import { documentArb, FIELDS, TABLES, tablesArb, VALUES } from "./query-documents.test-support.ts";
@@ -74,12 +74,12 @@ const changeArb: fc.Arbitrary<QueryRowChange> = fc.record({ table: fc.constantFr
 const batchesArb = fc.array(fc.array(changeArb, { minLength: 1, maxLength: 4 }), { minLength: 1, maxLength: 8 });
 
 describe.each(SEEDS)("a live query, seed %i", (seed) => {
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns: number, part = 0): void => fc.assert(property, { seed: (seed + part) | 0, numRuns: scaled(numRuns) });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.Property<T>, numRuns: number, part = 0): Promise<void> => fc.assert(property, { seed: (seed + part) | 0, numRuns: scaled(numRuns) });
   const seen = { incremental: 0, full: 0, stopped: 0 };
 
   // The 500 sequences are in parts of a fixed size, so no part comes near its timeout on a slow runner (D96).
-  it.each([1, 2, 3, 4])("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change, and its patches rebuild it: part %i of 4", (part) => {
-    holds(
+  it.each([1, 2, 3, 4])("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change, and its patches rebuild it: part %i of 4", async (part) => {
+    await holds(
       fc.property(documentArb(), tablesArb(), batchesArb, fc.boolean(), fc.option(fc.integer({ min: 4, max: 20 }), { nil: undefined, freq: 2 }), (query, first, batches, byId, rows) => {
         onlyGood(query);
         const options: LiveQueryOptions = { rowOrder: byId ? "id" : "arrival", ...(rows !== undefined && { limits: { rows } }) };
@@ -109,8 +109,8 @@ describe.each(SEEDS)("a live query, seed %i", (seed) => {
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(floorOf(40));
   });
 
-  it("[QUERY.LIVE-PATCH] gives the same table for a replay of the log, with each change one time", () => {
-    holds(
+  it("[QUERY.LIVE-PATCH] gives the same table for a replay of the log, with each change one time", async () => {
+    await holds(
       fc.property(documentArb(), tablesArb(), batchesArb, fc.nat(7), (query, tables, batches, cut) => {
         onlyGood(query);
         const once = started(query, tables, { position: 0 });
@@ -285,10 +285,10 @@ describe("the lists and the equal rows of a live query", () => {
   ];
 
   describe.each(SEEDS)("seed %i", (seed) => {
-    it.each(QUERIES)("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change: %s", (_name, parts) => {
+    it.each(QUERIES)("[QUERY.LIVE-SAME] [QUERY.LIVE-PATCH] has the result of a full evaluation after each change: %s", async (_name, parts) => {
       const query = ask(parts);
       let incremental = 0;
-      fc.assert(
+      await fc.assert(
         fc.property(fc.uniqueArray(fc.record({ id: idArb, values: valuesArb }), { selector: ({ id }) => id, maxLength: 5 }), stepsArb, fc.boolean(), fc.option(fc.integer({ min: 3, max: 12 }), { nil: undefined, freq: 2 }), (first, batches, byId, rows) => {
           const options: LiveQueryOptions = { rowOrder: byId ? "id" : "arrival", ...(rows !== undefined && { limits: { rows } }) };
           let tables = lists(...(byId ? first.toSorted((a, b) => (a.id < b.id ? -1 : 1)) : first));

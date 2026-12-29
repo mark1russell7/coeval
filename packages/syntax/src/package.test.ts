@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { evaluateExpression } from "@mark1russell7/conventions";
 import { seedsFrom } from "@mark1russell7/rigor-generators";
 import { build } from "esbuild";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as github from "./github.ts";
 import * as kit from "./index.ts";
@@ -78,12 +78,12 @@ describe("the entry ./github", () => {
     expect(light.parseExpression("a ==")).toMatchObject({ ok: false, issue: { offset: 4 } });
   });
 
-  it("prints a document that it reads back", () => {
+  it("prints a document that it reads back", async () => {
     const name = fc.constantFrom("github.ref", "inputs.version", "secrets.TOKEN", "'a''b'", "0xff", "null", "success()");
     const text = fc.letrec<{ term: string }>((tie) => ({
       term: fc.oneof({ maxDepth: 4 }, name, fc.tuple(tie("term"), fc.constantFrom("&&", "||", "==", "<"), tie("term")).map(([a, op, b]) => `(${a} ${op} ${b})`), tie("term").map((a) => `!(${a})`)),
     })).term;
-    fc.assert(fc.property(text, (source) => {
+    await fc.assert(fc.property(text, (source) => {
       const read = light.parseExpression(source);
       if (!read.ok) throw new Error(`${source}: ${read.issue.message}`);
       expect(light.parseExpression(light.printExpression(read.doc))).toEqual(read);

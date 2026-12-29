@@ -8,7 +8,7 @@
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { openDatabase } from "@mark1russell7/sqlite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { floorOf, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
@@ -407,14 +407,14 @@ const ordersArb: fc.Arbitrary<query1.QueryRow[]> = fc
   .map((rows) => rows.map((values, i) => row(`o${i}`, values)));
 
 describe.each(SEEDS)("the windows and the lists, seed %i", (seed) => {
-  it("[QUERY.WINDOW-SAME] gives one bag of rows in the evaluator, in SQLite and through the pipeline form, with ties in each order", () => {
+  it("[QUERY.WINDOW-SAME] gives one bag of rows in the evaluator, in SQLite and through the pipeline form, with ties in each order", async () => {
     const seen = new Map<string, number>();
     const count = (key: string): void => void seen.set(key, (seen.get(key) ?? 0) + 1);
     const documentArb = fc.gen().map((pick) => {
       const make = new MakeWindows(pick);
       return { query: make.document(), kinds: make.kinds };
     });
-    fc.assert(
+    await fc.assert(
       fc.property(documentArb, ordersArb, ({ query, kinds }, rows) => {
         const tables: Tables = new Map([["orders", { fields: ORDER_FIELDS, rows }], ["people", PEOPLE]]);
         const result = same(query, tables);

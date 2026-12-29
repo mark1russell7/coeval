@@ -9,7 +9,7 @@ import { SpanStatusCode } from "@opentelemetry/api";
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
 import { openDatabase } from "@mark1russell7/sqlite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { RUN_SCALE, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
@@ -475,8 +475,8 @@ describe.each(SEEDS)("the time buckets, seed %i", (seed) => {
     return [...counts].toSorted(([a], [b]) => (a ?? Number.NEGATIVE_INFINITY) - (b ?? Number.NEGATIVE_INFINITY)).map(([start, n]) => ({ start, n }));
   };
 
-  it("[QUERY.BUCKET] gives the same count by hour and by day in the evaluator and in SQLite, and it is the count of a division of whole numbers", () => {
-    fc.assert(
+  it("[QUERY.BUCKET] gives the same count by hour and by day in the evaluator and in SQLite, and it is the count of a division of whole numbers", async () => {
+    await fc.assert(
       fc.property(fc.array(timeArb, { maxLength: 20 }), fc.constantFrom(HOUR, DAY), (times, width) => {
         const tables = eventsAt(times);
         const evaluated = rowsOf(query1.evaluateQuery(countBy(width), tables, filters));
@@ -489,11 +489,11 @@ describe.each(SEEDS)("the time buckets, seed %i", (seed) => {
 });
 
 describe.each(SEEDS)("the rows of SQLite and of the evaluator, seed %i", (seed) => {
-  it("[QUERY.SQLITE-SAME] gives the same rows for each generated document over generated tables, with ties in any order", () => {
+  it("[QUERY.SQLITE-SAME] gives the same rows for each generated document over generated tables, with ties in any order", async () => {
     let compared = 0;
     let rows = 0;
     const covered = { joins: 0, groups: 0, orders: 0, limits: 0, filters: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0, bucket: 0 };
-    fc.assert(
+    await fc.assert(
       fc.property(documentArb(undefined, EXACT), tablesArb(EXACT), (query, tables) => {
         fc.pre(filtersOf(query).every((filter) => keysIn(filter) <= 64) && query1.evaluateQuery(query, tables, filters).ok);
         const result = expectSameRows(query, tables);
