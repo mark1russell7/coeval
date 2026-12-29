@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   type Cap,
@@ -50,11 +50,11 @@ function machineOf(kinds: Readonly<Record<string, { readonly rules?: readonly Ca
 }
 
 describe("the meet of two lists of capabilities", () => {
-  it("[CAP.KEYS] capOf gives the keys back: a text with dots, or the list of the keys when a key holds a dot", () => {
+  it("[CAP.KEYS] capOf gives the keys back: a text with dots, or the list of the keys when a key holds a dot", async () => {
     expect(capOf(["fs", "read"])).toBe("fs.read");
     expect(capOf(["fs", "read.json"])).toEqual(["fs", "read.json"]);
     expect(capOf([])).toEqual([]);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.oneof(fc.string({ unit: fc.constantFrom("a", "b", ".") }), fc.nat(3))), (keys) => {
         expect(capKeys(capOf(keys))).toEqual(keys.map(String));
       }),
@@ -62,8 +62,8 @@ describe("the meet of two lists of capabilities", () => {
     );
   });
 
-  it("[CAP.MEET] permits an effect when both lists permit it, and has one canonical form", () => {
-    fc.assert(
+  it("[CAP.MEET] permits an effect when both lists permit it, and has one canonical form", async () => {
+    await fc.assert(
       fc.property(caps, caps, (a, b) => {
         const meet = intersectCaps(a, b);
         for (const kind of [...CAPS, "log.a.deep", "other"]) expect(permits(meet, kind)).toBe(permits(a, kind) && permits(b, kind));
@@ -81,7 +81,7 @@ describe("the meet of two lists of capabilities", () => {
     );
   });
 
-  it("[CAP.MEET] a read of the root caps under each kind of rule gives one list in the plan, the reference and the stepper", () => {
+  it("[CAP.MEET] a read of the root caps under each kind of rule gives one list in the plan, the reference and the stepper", async () => {
     const rule: fc.Arbitrary<CapsRule> = fc.oneof(
       fc.constant<CapsRule>({ rule: "same" }),
       fc.constant<CapsRule>({ rule: "mask" }),
@@ -91,7 +91,7 @@ describe("the meet of two lists of capabilities", () => {
     );
     const layer = fc.oneof(fc.record({ rules: fc.array(rule, { maxLength: 3 }) }), fc.record({ give: caps }));
     let changed = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(caps, fc.array(layer, { minLength: 1, maxLength: 4 }), (root, layers) => {
         const machine = machineOf(Object.fromEntries(layers.map((each, index) => [`k${index}`, each])));
         const doc = layers.reduceRight<Json>((inner, _, index) => ({ type: `k${index}`, value: inner }), { type: "ref", value: ["caps"] });

@@ -955,6 +955,7 @@ The entry `/versions` keeps the versions of a document and the proposals against
 | VER.KEEP-ALL | A decide that keeps each change of a proposal gives the same document as the apply of those changes to the head document. |
 | VER.KEEP-NONE | A decide that keeps no change gives the head document and an empty list of changes. It makes no version. |
 | VER.FIRST | The first changes of a document, applied to the empty document, give that document again. |
+| VER.INVERSE | The apply of changes to a document, and then of the inverse that `inverseOf` gives, gives that document again. Changes that do not fit the document have no inverse, and the result has their problems (D406). |
 | VER.STALE | A decide of a proposal whose base is older than the head has the mark `rebased`, or gives a problem. A result with no mark is the same document as the apply of the kept changes to the base (D270). |
 | VER.MEET | A change that `changesThatMeet` does not name is free of the later edits. The kept free changes on the head give the same document as the later edits on the base with these changes. A change by key that gives another value than a later edit of the same key is in the list (D396). |
 | VER.CHECKPOINT | A replay that starts at a checkpoint gives the same document as the full replay. It applies only the versions after the checkpoint (D271). |

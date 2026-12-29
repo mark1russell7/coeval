@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type DomainDefinition, domainContentId, domainModule } from "./domain-modules.ts";
 import { codecLaws } from "./codec-laws.ts";
@@ -87,10 +87,10 @@ const grouped = (first: MachinePart | undefined, second: MachinePart | undefined
 };
 
 /** This function holds the three laws for the parts of a generator, and it counts the merges and the conflicts of the runs. */
-function holdLaws(part: fc.Arbitrary<MachinePart>): void {
+async function holdLaws(part: fc.Arbitrary<MachinePart>): Promise<void> {
   const seen = { merged: 0, conflict: 0 };
   for (const seed of SEEDS) {
-    fc.assert(
+    await fc.assert(
       fc.property(part, part, part, (a, b, c) => {
         expect(outcomeOf(a, a), "with itself").toEqual(outcomeOf(a));
         expect(outcomeOf(a, b), "in both orders").toEqual(outcomeOf(b, a));
@@ -191,13 +191,13 @@ describe("the merge of installed copies", () => {
     }
     // The first version is the most frequent, thus many of the runs merge.
     const pick = (domains: readonly Domain[]) => fc.oneof({ weight: 6, arbitrary: fc.constantFrom(...domains.slice(0, 3)) }, { weight: 1, arbitrary: fc.constantFrom(...domains) }, { weight: 3, arbitrary: fc.constant(undefined) });
-    holdLaws(fc.record({ day: pick(pool.day), hex: pick(pool.hex) }).map(partOf));
+    await holdLaws(fc.record({ day: pick(pool.day), hex: pick(pool.hex) }).map(partOf));
   });
 
-  it("[TYPE.CONTENT-ID] a domain with no id between two parts does not hide an id: the laws hold for parts that share the functions", () => {
+  it("[TYPE.CONTENT-ID] a domain with no id between two parts does not hide an id: the laws hold for parts that share the functions", async () => {
     const is = (value: unknown): boolean => value === 1;
     const ids = [undefined, undefined, "", "v1:a", "v1:a", "v1:b"];
-    holdLaws(fc.constantFrom(...ids).map((id) => partOf({ one: { is, ...(id !== undefined && { id }) } })));
+    await holdLaws(fc.constantFrom(...ids).map((id) => partOf({ one: { is, ...(id !== undefined && { id }) } })));
     // The part of the id is the part that the conflict names.
     const part = (id?: string): MachinePart => partOf({ one: { is, ...(id !== undefined && { id }) } });
     expect(() => mergeMachines(part(), part("v1:a"), part("v1:b"))).toThrow(MergeError);

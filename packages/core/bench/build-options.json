@@ -1,0 +1,7 @@
+{
+  "module": "nodenext",
+  "moduleResolution": "nodenext",
+  "strict": true,
+  "target": "esnext",
+  "verbatimModuleSyntax": true
+}

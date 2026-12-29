@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { describe, expect, it } from "vitest";
 import {
@@ -222,10 +222,10 @@ describe("the pick of a value of another workflow of the workspace", () => {
     expect(takeWorkflowValue(SAMPLE_WORKFLOW, at, { ...picked, step: "publish" })).toMatchObject({ ok: false, why: "The job release already has a step publish." });
   });
 
-  it("each pick of each set of outputs gives a document with no problem of a reference", () => {
+  it("each pick of each set of outputs gives a document with no problem of a reference", async () => {
     const name = fc.stringMatching(/^[a-z][a-z0-9_]{0,6}$/);
     const sets = fc.dictionary(fc.stringMatching(/^[a-z][a-z0-9-]{0,6}$/), fc.uniqueArray(name, { maxLength: 4 }), { maxKeys: 4 });
-    fc.assert(
+    await fc.assert(
       fc.property(sets, fc.nat({ max: 2 }), (outputs, index) => {
         const set = workflowCatalog(outputs);
         const where = ["value", "jobs", "build", "value", "steps", Math.min(index, 1), "value", "do", "value", "probe"];

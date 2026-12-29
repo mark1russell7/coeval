@@ -10104,6 +10104,43 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
 
+## D399: A pull request starts only the gates that its change needs (2026-12-27)
+
+**The question.** A raise of a tool started almost each gate. The request that raised only the pins of the shared actions had 48 jobs and 154 minutes. Which of its jobs can find a fault of that change?
+
+**The cause.** The path lists named the lock file, the manifest and the workflow file. Each raise changes one of them. Most raises change no input of a gate.
+
+**The decision.**
+
+- `bench/gate-raise.ts` reads these three files for each gate. The lock file starts a gate when a package in the closure of the gate changes. The manifest starts it for a change of a field other than the version and the dependencies. A workflow starts it when the text of its jobs changes, without the pins of the shared actions.
+- `bench/build-options.json` has the options of the build that change the code. A new preset of the build settings that changes one of them fails a test. The new text of the file then starts the gates.
+- The gate `core` starts for a pin too. It is short, and it reads each new action of the setup before the merge.
+- The 7 runs of `measure` are in one job, and each run has its own process. The 2 parts of `mode` and their verdict are in one job. The 3 runs of the study of a long chain are in one job. The filter, the model and the summary of `lean.yml` are one job with the name `Lean OK`.
+- A draft starts the job `ci`, the plan of the mutation lane and the security check. Its summary checks have other names, so a draft has no `CI OK`.
+
+**The counts.** The jobs of five merged requests, with the skipped jobs left out:
+
+| Request | Change | Before | After |
+| --- | --- | --- | --- |
+| 663 | the pins of the shared actions | 48 | 18 |
+| 657 | a feature with a change of the bench workflow | 40 | 32 |
+| 655 | a feature with a change of the bench workflow | 38 | 28 |
+| 660 | the preset of the build settings | 34 | 13 |
+| 652 | a document | 15 | 15 |
+
+The values after the change are a calculation from the change of each request.
+
+**What stays.** Each test, each limit and each verdict stays. The ladder keeps its 5 runners, and the speed gate keeps its 2 runners, because their verdicts pool the reads of different machines. The runs of `measure` read bytes and not time. Each of its 5 runs must pass, as before.
+
+**Alternatives.** The shared action `select` of the template. Rejected: each change of a workflow selects everything there. A list of the packages in the workflow. Rejected: no test holds it.
+
+**The limits.** A fault of the reader starts each gate with packages. The same is true when the lock file does not name a package of a gate. The 5 runs of `measure` see one processor and not five. K229 found that the bytes of `data` do not differ between them.
+
+**The proof.** `gate-raise.test.ts` compares the packages of each gate with the import graph, and the options of the build with `tsc`. It fails with the workflows before this change.
+
+**SemVer.** The package does not change its code or its API, so it gets no new version.
+
+
 ## D400: The limits of the Speed gate come from the bench core, and the series states the smallest slowdown (2026-12-28)
 
 **The question.** K225 asks for a Speed gate that can fail on speed. D327 gave the first counts, with units that are not independent and with no slowdown above 2 margins. The bench also kept a formula of its own for the limits of each family. Which rule turns `Speed OK` red, how often is it wrong, and what is the smallest slowdown that it finds?
@@ -10235,6 +10272,41 @@ Thus the function has 3 n parameters, and each pass calls it three times as ofte
 
 **SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.
 
+## D403: The version of `api-report` has the check of the version bump (2026-12-28)
+
+**The question.** The shared CI starts `api-report semver --base <commit>` on each pull request. This step gives the warning "An unknown option: --base", and the warning becomes an error on 2027-01-15. What is the cause?
+
+**The cause.** The option is correct and it stays. The installed version 0.5.40 has no command `semver`, which came with version 0.7.0. The step first asks for the help text of the command. Version 0.5.40 answers with its general help and the exit code 0. Thus the step does not see that the command is absent.
+
+**The decision.** The range of `api-report` is `^0.7.3`. No workflow changes.
+
+**The reports.** From version 0.6.0, a report names each declaration by its export path and not by its file. The five reports have this new form. The API of the packages does not change.
+
+**The proof.** The step of the shared CI ran on made-up requests with a changed clock:
+
+| Version | Day | Request | Result |
+| --- | --- | --- | --- |
+| 0.5.40 | 2027-01-14 | A line in the README | Warning |
+| 0.5.40 | 2027-01-16 | A line in the README | Error |
+| 0.7.3 | 2027-01-16 | A line in the README | Pass |
+| 0.7.3 | 2027-01-16 | A removed export, with no changeset or with a PATCH | Error |
+| 0.7.3 | 2027-01-16 | A removed export with a MINOR | Pass |
+| 0.7.3 | 2027-01-16 | A new export with a PATCH | Pass |
+
+`api-check.test.ts` starts the installed tool on such requests, with its clock on 2027-01-16. It also reads the help text of the command `semver`. It fails with version 0.5.40.
+
+The test does not start the step of the shared CI, which has a test in its own repository.
+
+**The limits.**
+
+- The change of the form reads as a change of each export. Thus the request with this decision gets the warning one time, and after 2027-01-15 it gets an error.
+- The check counts each changeset of the folder. A MINOR of an earlier request that waits for its release thus also covers a new break. The table is for a package with no such changeset.
+- The check puts all the declarations of a package in one module. The kernel has different declarations with one name, for example `Part`. Its module does not compile, so each changed export of the kernel counts as a break.
+- An optional member with a PATCH thus gets an error, and a MINOR passes. The repair belongs in `api-report` (K370).
+- In each of the other four packages, one changed interface gave the correct answer. `workflow-github` has seven names with two different declarations, and the check reads only the first of the two.
+
+**SemVer.** No package changes its code or its API. No version bump.
+
 ## D404: The Speed gate reads a case as slower only when two CPU models read it as slower (2026-12-28)
 
 **The question.** The Speed runs 52322741091 and 52325969429 measured the same two arms. The first run had two jobs on AMD EPYC 7763. It read "the same formula, with a list of reads" as slower by 6.5 % and 4.8 %, and the check was red. The second run had AMD EPYC 9V45 and Intel Xeon 6975P-C. It read the same case at +1.0 % and -1.2 %, and that case did not hold the change. Must a cost that one CPU model shows hold a change?
@@ -10288,3 +10360,34 @@ Thus the function has 3 n parameters, and each pass calls it three times as ofte
 **The proof.** `models.test.ts` has two laws as property tests, also on the times of the CI records. The order of the jobs changes nothing. One more job with no cost does not make a fault. `speed-read.test.ts` starts the two real scripts on the two runs. A cost of 5 % on each of two models makes the check exit with 1. With one model as sufficient, 25 tests of three files fail. With three models as necessary, 15 tests of `speed-read.test.ts` fail.
 
 **SemVer.** No release: only the bench, its tests and the documents change. The changeset is empty.
+
+## D405: A linter finds a property that no test waits for (2026-12-29)
+
+**The question.** With `fast-check` 5, `fc.assert` always gives a promise. A test that does not wait for this promise can pass while its property fails. What finds such a test?
+
+**The decision.** `pnpm lint` starts Oxlint with two rules that read the types: `no-floating-promises` and `no-misused-promises`. The shared CI starts this script on each pull request, so no workflow changes. No other rule of Oxlint is on.
+
+**Why not a search of the text.** A helper can hold the property and give its promise to the test. A search for `fc.assert` does not see the call of that helper. The types show each promise. The first run found a `runModel` with type arguments that the change of the tests had missed.
+
+**The word `void`.** The first rule permits a promise after `void`. In the tests of `core`, `syntax` and `workflow`, which have the properties, the rule refuses it too. One test starts effects on purpose and does not wait. It has a comment with the reason.
+
+## D406: The changes of a form are in the change algebra of a workflow, and the inverse is a function of the core (2026-12-29)
+
+**The question.** The algebra of D395 has the changes that a diff gives. A form makes more changes: a new id of a job, and a value from a text that a person typed. Where do they live, and which code gives the inverse of a change?
+
+**The decision.**
+
+- The entry `/versions` has `inverseOf(algebra, before, changes)`. It applies the changes, and then it gives the diff back to the first document. The law is VER.INVERSE. The function `inverseOf` of the workflow is this function with the algebra of the workflows.
+- `WorkflowChange` has the operations `renameJob` and `setText`. A `set` and a `setText` can have `when`, a second place whose value must be as it was. They can also have `entry`, the mark of a record where a person gives the names.
+- `setText` keeps the text and the name of its shape, not the value. Thus a proposal shows the text that the person typed. `TEXT_SHAPES` has the shapes of the plain values. The shape of a number reads the decimal form only.
+- The host gives each other shape through `OperationContext`, for example the text of an expression. The core thus knows no text form of an expression.
+
+**Why no inverse of each kind of change.** Such an inverse is a second list of operations, and each new operation needs one more entry. The diff has its own law. The inverse then holds for each operation, also for the operations of a host.
+
+**The checks of a write.** An apply refuses a write that loses data with no word. Such a write goes through a text, a number or a wrong kind of key. An apply also refuses an index after the end of a list, and a new part with no name. A removal of a field that the document does not have changes nothing.
+
+**The name of an entry.** The check of the name is for a new entry only. A person can change or remove an entry with an old name. The check is the same for a value and for a text.
+
+**Names that each object inherits.** The edits read `constructor` and `toString` as fields of each record. A removal of a job `constructor` that did not exist gave a good result, and a diff with a field `toString` threw an error. The edits read only the own keys of a record. The law of the inverse has these names, and it found the fault.
+
+**SemVer.** `workflow`: MINOR, because the type `WorkflowChange` has two more members, and a `switch` over its operations is no longer complete. `workflow-github`: MINOR, because its proposals have this type. `coeval`: PATCH, a new export. `workflow-runner`: PATCH, a correction of the words of an unknown place.

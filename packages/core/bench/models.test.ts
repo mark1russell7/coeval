@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterAll, describe, expect, it } from "vitest";
 import { scaled, seedAt } from "../src/corpus.test-support.ts";
 import { caseRead, type BenchRun } from "./merge.ts";
@@ -45,18 +45,18 @@ describe("a case is slower only when two CPU models read it as slower (D404)", (
   const jobs = fc.array(job, { maxLength: 6 });
   const runs = { numRuns: scaled(300, 2000) };
 
-  it("gives one verdict for each order of the jobs", () => {
+  it("gives one verdict for each order of the jobs", async () => {
     const law = fc.property(jobs.chain((list) => fc.tuple(fc.constant(list), fc.shuffledSubarray(list, { minLength: list.length }))), ([list, other]) => {
       expect(modelsVerdict(other)).toEqual(modelsVerdict(list));
     });
-    expect(() => { fc.assert(law, { ...runs, seed: seedAt(404) }); }).not.toThrow();
+    await fc.assert(law, { ...runs, seed: seedAt(404) });
   });
 
-  it("never turns a pass into a fault with one more job that shows no cost", () => {
+  it("never turns a pass into a fault with one more job that shows no cost", async () => {
     const law = fc.property(jobs, job.filter((item) => item.outcome !== "slower"), (list, more) => {
       if (modelsVerdict(list).verdict !== "slower") expect(modelsVerdict([...list, more]).verdict).not.toBe("slower");
     });
-    expect(() => { fc.assert(law, { ...runs, seed: seedAt(405) }); }).not.toThrow();
+    await fc.assert(law, { ...runs, seed: seedAt(405) });
   });
 });
 
@@ -64,7 +64,7 @@ describe("the two rules hold for the measured times of the CI records (D404)", (
   const records = twoRuns().flatMap(({ runs }) => runs);
   const names = records[0]?.cases.map((item) => item.name) ?? [];
 
-  it("gives one verdict for each order, and a job with equal arms never gives a slower case", () => {
+  it("gives one verdict for each order, and a job with equal arms never gives a slower case", async () => {
     const picked = fc.record({ name: fc.constantFrom(...names), cost: fc.constantFrom(0, 0.02, 0.05), list: fc.shuffledSubarray(records, { minLength: 2, maxLength: 3 }), more: fc.constantFrom(...records) });
     const law = fc.property(picked, ({ name, cost, list, more }) => {
       const seen = list.map((run) => costly(run, cost));
@@ -74,7 +74,7 @@ describe("the two rules hold for the measured times of the CI records (D404)", (
       const free: BenchRun = { ...more, run: "5", cases: more.cases.map((item) => ({ ...item, ...(item.aa === undefined ? {} : { head: item.aa }) })) };
       if (before !== "slower") expect(caseRead(name, [...seen, free]).verdict).not.toBe("slower");
     });
-    expect(() => { fc.assert(law, { numRuns: scaled(20, 60), seed: seedAt(406) }); }).not.toThrow();
+    await fc.assert(law, { numRuns: scaled(20, 60), seed: seedAt(406) });
   }, 30000);
 });
 
@@ -92,7 +92,7 @@ describe("the gate asks for one more job while it has one CPU model (D404)", () 
     expect(nextJob(names).ask).toBe(ask);
   });
 
-  it("asks for two more jobs at most, and never after a second model", () => {
+  it("asks for two more jobs at most, and never after a second model", async () => {
     const law = fc.property(fc.array(fc.constantFrom("A", "B", "unknown"), { minLength: 12, maxLength: 12 }), (models) => {
       let count = FIRST_JOBS;
       while (nextJob(models.slice(0, count)).ask) count += 1;
@@ -100,7 +100,7 @@ describe("the gate asks for one more job while it has one CPU model (D404)", () 
       expect(modelsOf(models.slice(0, count)).length === 2 || count === FIRST_JOBS + MORE_JOBS).toBe(true);
       expect(modelsOf(models.slice(0, count - 1)).length === 2 && count > FIRST_JOBS).toBe(false);
     });
-    expect(() => { fc.assert(law, { numRuns: scaled(300, 2000), seed: seedAt(407) }); }).not.toThrow();
+    await fc.assert(law, { numRuns: scaled(300, 2000), seed: seedAt(407) });
   });
 
   it("measures in an asked job only on a new model, and a job that nobody asked for writes no record", () => {

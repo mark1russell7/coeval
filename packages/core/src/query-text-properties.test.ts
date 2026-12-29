@@ -11,7 +11,7 @@
 
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { openDatabase } from "@mark1russell7/sqlite";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { RUN_SCALE, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
@@ -54,11 +54,11 @@ function placed(problems: readonly query1.QueryTextProblem[], text: string): voi
 
 describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
   // A search for a smaller document takes minutes, so a failure gives the first one.
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns = scaled(500)): void => fc.assert(property, { seed, numRuns, endOnFailure: true });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.Property<T>, numRuns = scaled(500)): Promise<void> => fc.assert(property, { seed, numRuns, endOnFailure: true });
 
-  it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-ROUND] (a) gives the document of a printed document in %s", (form) => {
+  it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-ROUND] (a) gives the document of a printed document in %s", async (form) => {
     const { print, parse } = FORMS[form];
-    holds(
+    await holds(
       fc.property(documentArb(form), (query) => {
         const text = print(query);
         expect(queryOf(parse(text), text)).toEqual(query);
@@ -66,9 +66,9 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     );
   });
 
-  it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-ROUND] (a) gives any document a text form that stays in %s", (form) => {
+  it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-ROUND] (a) gives any document a text form that stays in %s", async (form) => {
     const { print, parse } = FORMS[form];
-    holds(
+    await holds(
       fc.property(anyIn(form), (query) => {
         fc.pre(small(query, 32));
         const text = print(query);
@@ -81,10 +81,10 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
   });
 
   /** This function holds that a document and its text in one form give one result. The pipeline form does not have each part, so each form has its own documents. */
-  const sameResult = (form: "SQL" | "pipeline"): void => {
+  const sameResult = async (form: "SQL" | "pipeline"): Promise<void> => {
     const { print, parse } = FORMS[form];
     let rows = 0;
-    holds(
+    await holds(
       fc.property(anyIn(form), tablesArb(), (query, tables) => {
         // A filter takes 64 clauses, and the normal form of SQL can have more clauses than the first filter. Thus the filters here are half of the limit.
         fc.pre(small(query, 32));
@@ -104,7 +104,7 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
   it("[QUERY.TEXT-RESULT] (b) gives one result for a document and its SQL", () => sameResult("SQL"));
   it("[QUERY.TEXT-RESULT] (b) gives one result for a document and its pipeline", () => sameResult("pipeline"));
 
-  it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-PLACE] (c) gives a document or problems with places for each text of %s", (form) => {
+  it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-PLACE] (c) gives a document or problems with places for each text of %s", async (form) => {
     const { print, parse } = FORMS[form];
     const pieces = { SQL: ["SELECT", "FROM", "WITH", "(", ")", ",", "'", '"', "NOT", "IS", "NULL", "IN", "*", "-", "1", "a", ".", "AS", "DISTINCT", "OVER", "\n", "é"], pipeline: ["{", "}", "[", "]", ",", ":", "'", '"', "$", "$facet", "null", "1", "a", ".", "//", "/*", "\n", "é"] }[form];
     const changed = fc.tuple(anyIn(form), fc.array(fc.record({ at: fc.double({ min: 0, max: 1, noNaN: true }), remove: fc.nat(6), add: fc.constantFrom("", ...pieces) }), { maxLength: 3 })).map(([query, changes]) =>
@@ -114,7 +114,7 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
       }, print(query)),
     );
     const words = fc.array(fc.constantFrom(...pieces), { maxLength: 12 }).map((list) => list.join(" "));
-    holds(
+    await holds(
       fc.property(fc.oneof({ weight: 6, arbitrary: changed }, words, fc.string()), (text) => {
         const parsed = parse(text);
         if (parsed.ok) expect(query1.parseQuery(parsed.query).ok).toBe(true);
@@ -123,12 +123,12 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     );
   });
 
-  it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-PLACE] (d) gives each problem of a document its place in the text of %s", (form) => {
+  it.each(["SQL", "pipeline"] as const)("[QUERY.TEXT-PLACE] (d) gives each problem of a document its place in the text of %s", async (form) => {
     const { print, parse } = FORMS[form];
     // The tables have no column "day" and no column "Size". Thus each use of them is a problem.
     const tables = new Map(TABLES.map((id) => [id, FIELDS.filter((field) => field.name !== "day" && field.name !== "Size")]));
     let found = 0;
-    holds(
+    await holds(
       fc.property(anyIn(form), (query) => {
         const text = print(query);
         const parsed = parse(text);
@@ -154,7 +154,7 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     expect(found).toBeGreaterThan(100);
   });
 
-  it("[QUERY.SQL] (e) gives the result of SQLite for the printed SQL", () => {
+  it("[QUERY.SQL] (e) gives the result of SQLite for the printed SQL", async () => {
     const cell = (value: unknown): string | number | null => (typeof value === "boolean" ? Number(value) : ((value ?? null) as string | number | null));
     /** This function gives one text for rows with no order. A sum of numbers with a fraction depends on the order of its rows. */
     const bag = (rows: readonly (readonly unknown[])[]): string[] => rows.map((row) => JSON.stringify(row.map((one) => (typeof one === "number" ? Number(one.toPrecision(9)) : one)))).toSorted();
@@ -177,7 +177,7 @@ describe.each(SEEDS)("the text forms of query/1, seed %i", (seed) => {
     const huge = (tables: ReturnType<typeof tablesArb> extends fc.Arbitrary<infer T> ? T : never): boolean => [...tables.values()].some(({ rows }) => JSON.stringify(rows, (_, value: unknown) => (typeof value === "number" && Math.abs(value) > Number.MAX_SAFE_INTEGER ? "huge number" : value)).includes("huge number"));
     /** The comparisons that have a row, for each kind of computed column and each part of more than one row set. */
     const covered = { rows: 0, groups: 0, divisions: 0, distinct: 0, union: 0, "union-all": 0, intersect: 0, except: 0, right: 0, full: 0, median: 0, percentile: 0, buckets: 0 };
-    holds(
+    await holds(
       fc.property(anyIn("SQL"), tablesArb(), (query, tables) => {
         const { limit: _, ...full } = query;
         const { from, joins = [] } = full;

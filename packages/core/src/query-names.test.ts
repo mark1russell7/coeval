@@ -11,7 +11,7 @@
 
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { isDeepStrictEqual } from "node:util";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { scaled } from "./corpus.test-support.ts";
 import { documentArb, keysIn, type Form } from "./query-documents.test-support.ts";
@@ -75,8 +75,8 @@ function refsOf(query: query1.StoredQuery): string[] {
 const STORED: query1.SqliteNames = new Map(CATALOG.tables.map((table) => [table.id, { table: `t_${table.id}`, id: "row_id", fields: Object.fromEntries(CATALOG.columns.filter((column) => column.table === table.id).map((column) => [column.id, `f_${column.id}`])) }]));
 
 describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
-  it("[QUERY.IDS-ROUND] (a) gives the same query after the change to ids and back, and each reference of the stored query is an id", () => {
-    fc.assert(
+  it("[QUERY.IDS-ROUND] (a) gives the same query after the change to ids and back, and each reference of the stored query is an id", async () => {
+    await fc.assert(
       fc.property(queryArb, (query) => {
         const stored = good(query1.bindQuery(query, CATALOG));
         expect(stored.bound).toBe(true);
@@ -87,10 +87,10 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.IDS-RENAME] (b) gives the same rows for a stored query after a rename of each table, column and link", () => {
+  it("[QUERY.IDS-RENAME] (b) gives the same rows for a stored query after a rename of each table, column and link", async () => {
     let found = 0;
     let same = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(queryArb, rowsArb, renamedArb, (query, rows, renamed) => {
         const stored = good(query1.bindQuery(query, CATALOG));
         const before = runNamed(query, CATALOG, rows);
@@ -117,8 +117,8 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
   it.each([
     { form: "SQL" as const, print: query1.printSql, parse: query1.parseSql },
     { form: "pipeline" as const, print: query1.printPipeline, parse: query1.parsePipeline },
-  ])("[QUERY.IDS-TEXT] (b) gives the same rows for the $form text of a stored query after a rename", ({ form, print, parse }) => {
-    fc.assert(
+  ])("[QUERY.IDS-TEXT] (b) gives the same rows for the $form text of a stored query after a rename", async ({ form, print, parse }) => {
+    await fc.assert(
       fc.property(queries(form), rowsArb, renamedArb, (query, rows, renamed) => {
         const plain = good(query1.expandQuery(good(query1.nameQuery(good(query1.bindQuery(query, CATALOG)), renamed)), renamed));
         expect(cellsOf(query1.evaluateQuery(good(parse(print(plain))), tablesFor(renamed, rows, "names"), filters))).toEqual(runNamed(query, CATALOG, rows));
@@ -127,9 +127,9 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.IDS-RENAME] (c) gives the same SQL text for SQLite after a rename", () => {
+  it("[QUERY.IDS-RENAME] (c) gives the same SQL text for SQLite after a rename", async () => {
     const sqlOf = (stored: query1.StoredQuery, catalog: query1.QueryCatalog): unknown => query1.compileSqlite(good(query1.expandQuery(stored, catalog)), query1.tablesOfCatalog(catalog, "ids"), STORED, filters);
-    fc.assert(
+    await fc.assert(
       fc.property(queryArb, renamedArb, (query, renamed) => {
         const stored = good(query1.bindQuery(query, CATALOG));
         const sql = sqlOf(stored, CATALOG);
@@ -140,12 +140,12 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.STEP] (d) gives the rows of a nested loop over the rows of the links", () => {
+  it("[QUERY.STEP] (d) gives the rows of a nested loop over the rows of the links", async () => {
     type Row = query1.QueryRow | null;
     type Tuple = Readonly<Record<string, Row>>;
     let found = 0;
     const refCell = (row: Row | undefined, link: string, side: string): unknown => row?.values[CATALOG.columns.find((column) => column.link === link && column.side === side)!.id];
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...CATALOG.tables.slice(0, 3)), choicesArb(1), rowsArb, (from, choices, rows) => {
         const steps = stepsAfter([["f", from.id]], choices);
         let tuples: Tuple[] = rows.get(from.id)!.map((row) => ({ f: row }));
@@ -185,8 +185,8 @@ describe.each(SEEDS)("the names and the ids of a query, seed %i", (seed) => {
     expect(found).toBeGreaterThan(100);
   });
 
-  it("[QUERY.IDS-ANSWER] (e) gives a query or a problem for each JSON value, and no throw", () => {
-    fc.assert(
+  it("[QUERY.IDS-ANSWER] (e) gives a query or a problem for each JSON value, and no throw", async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.jsonValue(), fc.record({ format: fc.constant("query/1"), bound: fc.constantFrom(true, false), from: fc.constant({ table: "orders" }), joins: fc.jsonValue(), where: fc.jsonValue() }, { requiredKeys: ["format", "from"] })), (value) => {
         for (const run of [query1.bindQuery, query1.nameQuery, query1.expandQuery]) {
           const answer = run(value, CATALOG);

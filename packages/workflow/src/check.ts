@@ -908,7 +908,7 @@ export function workflowGraph(doc: unknown, options: WorkflowGraphOptions = {}):
     const [first, name, key, field, output] = path;
     if (first !== "names" || typeof key !== "string") return undefined;
     if (name === "steps") return stepIds.get(key);
-    if ((name === "needs" || name === "jobs") && key in jobs) {
+    if ((name === "needs" || name === "jobs") && Object.hasOwn(jobs, key)) {
       const node = `output:${key}:${String(output)}`;
       return field === "outputs" && typeof output === "string" && outputNodes.has(node) ? node : name === "needs" ? `job:${key}` : undefined;
     }
@@ -922,7 +922,7 @@ export function workflowGraph(doc: unknown, options: WorkflowGraphOptions = {}):
   });
   for (const [id, job] of Object.entries(jobs)) {
     const j = isEnvelope(job) ? recordOr(job.value) : {};
-    const needs = listOr(j["needs"]).filter((need): need is string => typeof need === "string" && need in jobs);
+    const needs = listOr(j["needs"]).filter((need): need is string => typeof need === "string" && Object.hasOwn(jobs, need));
     jobGraph.set(id, { edges: needs.map((to) => ({ to, lazy: false })) });
     const group = groups.get(id);
     nodes.push({ id: `job:${id}`, kind: "job", ...(group === undefined ? {} : { group: group.id }), label: labelOf(j, id), at: ["value", "jobs", id] });

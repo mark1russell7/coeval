@@ -67,15 +67,16 @@ describe("a run", () => {
     ]);
   });
 
-  it("[RUN.EAGER] does the part before the first wait at once, in the call", () => {
+  it("[RUN.EAGER] does the part before the first wait at once, in the call", async () => {
     const seen: string[] = [];
-    void run(STD_MACHINE, { type: "log", value: ["now"] }, makeContext({}, STD_CAPS), {
+    const done = run(STD_MACHINE, { type: "log", value: ["now"] }, makeContext({}, STD_CAPS), {
       perform: (effect) => {
         seen.push(String(effect.payload));
         return null;
       },
     });
     expect(seen).toEqual(["now"]);
+    await done;
   });
 
   it("[RUN.STOP] stops at a failed step, and the later effects do not happen", async () => {

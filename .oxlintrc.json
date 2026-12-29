@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "options": {
+    "typeAware": true
+  },
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error"
+  },
+  "overrides": [
+    {
+      "files": ["packages/{core,syntax,workflow}/**/*.test.ts", "packages/{core,syntax,workflow}/**/*.test-support.ts"],
+      "rules": {
+        "typescript/no-floating-promises": ["error", { "ignoreVoid": false }]
+      }
+    }
+  ]
+}

@@ -40,6 +40,7 @@ describe("runBlobsOf", () => {
   it("leaves out an entry with no list and a bad reference, and names an unknown place", () => {
     expect(runBlobsOf([null, "x", { type: "end", blobs: "x" }, { type: "end", blobs: [null, { at: "/outputs" }] }])).toEqual([]);
     expect(runBlobsOf([entry("later", "/new")])[0]?.places).toEqual(["a value of the run"]);
+    expect(runBlobsOf([entry("constructor", "")])[0]?.places).toEqual(["a value of the run"]);
     expect(runBlobsOf([entry("rows", "/rows")])[0]?.places).toEqual(["the rows of the job"]);
   });
 });

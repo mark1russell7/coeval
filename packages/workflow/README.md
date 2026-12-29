@@ -21,6 +21,8 @@ const machine = workflowMachine(); // the kernel machine of the language
 - `workflowValueChoices` gives the outputs of the other workflows of the workspace that a step can read. `takeWorkflowValue` adds the call step and the reference.
 - `workflowChanges` gives the change algebra of a workflow for the entry `/versions` of `@mark1russell7/coeval`. With `decide`, a person keeps or drops each change of an agent.
 - `diffWorkflow` gives the changes between two documents, `applyWorkflowChanges` applies them and `inverseOf` gives the changes back. A change holds the value before it, thus it does not write over a later edit (D395).
+- The changes of a form are in the same algebra: `renameJob`, and `setText` for a text that a person typed. The field `when` guards a second place, and `entry` marks an entry with a free name (D406).
+- `TEXT_SHAPES` reads the typed texts of the plain values. A host adds its own shapes, for example for an expression: `workflowChanges(workspace, { shapes })`.
 - `workflowChangeText` gives the words of a change, and `workflowChangePlace` gives its job and its step for a diagram.
 - A step that calls a workflow can have the `mode` `call` (the step waits for the outputs) or `start` (the step gives the run id).
 

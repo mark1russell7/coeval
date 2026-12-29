@@ -1,4 +1,4 @@
-# The memory of the demands of a long chain (K116, D144): bench/chain-memory.ts on 3 runners.
+# The memory of the demands of a long chain (K116, D144): bench/chain-memory.ts three times, each in its own process.
 # A change of the study script starts it. A person or a session can also start it with another length. No gate reads it.
 name: Chain memory
 
@@ -32,30 +32,31 @@ jobs:
   run:
     # The study waits until the pull request is ready.
     if: ${{ !github.event.pull_request.draft }}
-    name: run ${{ matrix.run }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      max-parallel: 3
-      matrix:
-        run: [1, 2, 3]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The pnpm version comes from "packageManager" in package.json
-      - uses: mark1russell7/template/.github/actions/setup-pnpm@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
+      - uses: mark1russell7/template/.github/actions/setup-pnpm@39524e6593c93fe07035ed2f18caebf990a02a5d # main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
-      - uses: mark1russell7/template/.github/actions/pnpm-install@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
+      - uses: mark1russell7/template/.github/actions/pnpm-install@39524e6593c93fe07035ed2f18caebf990a02a5d # main
       - name: The study
         env:
           NODES: ${{ inputs.nodes || '100000' }}
-        run: pnpm exec tsx packages/core/bench/chain-memory.ts "$NODES" | tee "$RUNNER_TEMP/chain-memory-${{ matrix.run }}.txt"
+        run: |
+          bad=0
+          mkdir "$RUNNER_TEMP/chain-memory"
+          for run in 1 2 3; do
+            pnpm exec tsx packages/core/bench/chain-memory.ts "$NODES" | tee "$RUNNER_TEMP/chain-memory/chain-memory-$run.txt" || { echo "::error::Run $run of 3 failed."; bad=1; }
+          done
+          exit "$bad"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
-          name: chain-memory-${{ matrix.run }}
-          path: ${{ runner.temp }}/chain-memory-${{ matrix.run }}.txt
+          name: chain-memory
+          path: ${{ runner.temp }}/chain-memory
           if-no-files-found: error
           retention-days: 90

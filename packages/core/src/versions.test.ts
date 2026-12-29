@@ -1,6 +1,6 @@
 import { behaviorCheck } from "@mark1russell7/rigor-testkit/behavior";
 import { err, ok } from "@mark1russell7/optional";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   changeWords,
@@ -8,6 +8,7 @@ import {
   decide,
   decideProblemText,
   firstChanges,
+  inverseOf,
   proposalId,
   proposalProblems,
   readProposal,
@@ -21,8 +22,8 @@ import { type Change, type Doc, docArb, records, stepsOf } from "./versions.test
 import { scaled, seedAt } from "./corpus.test-support.ts";
 
 describe("the laws of the versions", () => {
-  it("[VER.REPLAY] the replay of the diffs gives each document, for the versions in any order", () => {
-    fc.assert(
+  it("[VER.REPLAY] the replay of the diffs gives each document, for the versions in any order", async () => {
+    await fc.assert(
       fc.property(
         fc.array(docArb, { maxLength: 8 }).chain((docs) => fc.tuple(fc.constant(docs), fc.shuffledSubarray(stepsOf(docs), { minLength: docs.length }))),
         ([docs, shuffled]) => {
@@ -34,8 +35,40 @@ describe("the laws of the versions", () => {
     );
   });
 
-  it("[VER.KEEP-ALL] a decide that keeps each change is the apply of the changes", () => {
-    const inputs = fc.sample(fc.tuple(docArb, docArb), { seed: seedAt(1207), numRuns: scaled(150) });
+  it("[VER.INVERSE] the apply of changes and then of their inverse gives the first document again", async () => {
+    await fc.assert(
+      fc.property(docArb, docArb, (before, after) => {
+        const changes = records.diff(before, after);
+        const inverse = inverseOf(records, before, changes);
+        if (inverse.tag === "err") throw new Error("The changes of a diff fit their document.");
+        expect(records.apply(after, inverse.value)).toEqual(ok(before));
+        // The inverse of the inverse does the changes again.
+        const again = inverseOf(records, after, inverse.value);
+        expect(again.tag === "ok" ? records.apply(before, again.value) : again).toEqual(ok(after));
+      }),
+      { seed: seedAt(20261229), numRuns: scaled(200) },
+    );
+    // A diff has one change for each key. These lists also write a key two times, and they write the value that a key has.
+    const key = fc.constantFrom("a", "b", "c");
+    const change: fc.Arbitrary<Change> = fc.oneof(fc.record({ op: fc.constant("set" as const), key, value: fc.integer({ min: 0, max: 2 }) }), fc.record({ op: fc.constant("remove" as const), key }));
+    let repeated = 0;
+    await fc.assert(
+      fc.property(docArb, fc.array(change, { maxLength: 8 }), (before, drawn) => {
+        const changes: Change[] = [];
+        for (const one of drawn) if (records.apply(before, [...changes, one]).tag === "ok") changes.push(one);
+        if (new Set(changes.map((one) => one.key)).size < changes.length) repeated++;
+        const [after, inverse] = [records.apply(before, changes), inverseOf(records, before, changes)];
+        if (after.tag === "err" || inverse.tag === "err") throw new Error("Each change of the list fits its document.");
+        expect(records.apply(after.value, inverse.value)).toEqual(ok(before));
+      }),
+      { seed: seedAt(20261230), numRuns: scaled(200) },
+    );
+    expect(repeated).toBeGreaterThan(scaled(200) / 4);
+    expect(inverseOf(records, { a: 1 }, [{ op: "remove", key: "b" }])).toEqual(err([{ key: "b", text: "removes an unknown key" }]));
+  });
+
+  it("[VER.KEEP-ALL] a decide that keeps each change is the apply of the changes", async () => {
+    const inputs = await fc.sample(fc.tuple(docArb, docArb), { seed: seedAt(1207), numRuns: scaled(150) });
     const viaDecide = ([now, target]: readonly [Doc, Doc]) => {
       const changes = records.diff(now, target);
       const decision = decide(records, { version: 1, doc: now }, { base: 1, changes }, changes.keys());
@@ -47,8 +80,8 @@ describe("the laws of the versions", () => {
     expect(result.equal).toBe(inputs.length);
   });
 
-  it("[VER.KEEP-NONE] a decide that keeps no change gives the head document and makes no version", () => {
-    fc.assert(
+  it("[VER.KEEP-NONE] a decide that keeps no change gives the head document and makes no version", async () => {
+    await fc.assert(
       fc.property(docArb, docArb, (now, target) => {
         const changes = records.diff(now, target);
         const decision = decide(records, { version: 1, doc: now }, { base: 1, changes }, []);
@@ -63,8 +96,8 @@ describe("the laws of the versions", () => {
     );
   });
 
-  it("[VER.FIRST] the first changes rebuild the document from the empty document", () => {
-    fc.assert(
+  it("[VER.FIRST] the first changes rebuild the document from the empty document", async () => {
+    await fc.assert(
       fc.property(docArb, (doc) => {
         expect(replayAt(records, [{ version: 1, changes: firstChanges(records, doc) }], 1)).toEqual(ok(doc));
       }),

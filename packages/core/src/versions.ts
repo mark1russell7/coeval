@@ -229,6 +229,21 @@ export function checkpointDrift<D, C, P>(
   return read.tag === "ok" ? ok(algebra.diff(replay.value, read.value)) : err({ kind: "checkpoint", version: checkpoint.version, problems: read.error });
 }
 
+/**
+ * This function gives the changes that undo `changes` on the document `before`. It gives the problems when the changes do
+ * not fit. The apply of `changes` and then of the inverse gives `before` again (VER.INVERSE).
+ *
+ * The inverse is the diff back from the new document. Thus an algebra needs no inverse of each kind of change.
+ *
+ * @param algebra - The change algebra. The function reads its `apply` and its `diff`.
+ * @param before - The document before the changes.
+ * @param changes - The changes to undo.
+ */
+export function inverseOf<D, C, P>(algebra: Pick<ChangeAlgebra<D, C, P>, "apply" | "diff">, before: D, changes: readonly C[]): Result<readonly C[], readonly P[]> {
+  const after = algebra.apply(before, changes);
+  return after.tag === "ok" ? ok(algebra.diff(after.value, before)) : after;
+}
+
 /** The words of a value in a list of changes that does not have the form of a change. */
 const NO_CHANGE = "a value that is not a change";
 

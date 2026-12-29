@@ -35,13 +35,13 @@
   "devDependencies": {
     "@mark1russell7/coeval": "workspace:*",
     "@mark1russell7/conventions": "^0.70.0",
-    "@mark1russell7/cue": "^7.0.0",
+    "@mark1russell7/cue": "^8.0.0",
     "@mark1russell7/rigor-generators": "^0.2.10",
     "@mark1russell7/workflow-github": "workspace:*",
     "@types/node": "^26.6.4",
     "@vitest/coverage-v8": "^5.0.3",
     "esbuild": "^0.28.2",
-    "fast-check": "^4.11.0",
+    "fast-check": "^5.0.1",
     "typescript": "^7.0.2",
     "vitest": "^5.0.3"
   },

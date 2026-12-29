@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@mark1russell7/optional";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import type { ChangeAlgebra, VersionStep } from "./versions.ts";
 
 /* The algebra of the tests: a document is a record of numbers. A change sets or removes one key. */

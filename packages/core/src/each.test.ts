@@ -53,7 +53,7 @@ describe("one plan at many positions", () => {
     expect(plan.evaluateEach([])).toEqual([]);
   });
 
-  it("[PLAN.EACH] generated columns give the results of one evaluate for each row, with each context of a host", () => {
+  it("[PLAN.EACH] generated columns give the results of one evaluate for each row, with each context of a host", async () => {
     const term = fc.letrec<{ readonly term: unknown }>((tie) => ({
       term: fc.oneof(
         { maxDepth: 3, withCrossShrink: true },
@@ -67,7 +67,7 @@ describe("one plan at many positions", () => {
     // An extra field of the host goes to each position, thus the root is not always the plain one.
     const base = fc.record({ n: fc.integer(), extra: fc.boolean(), caps: fc.constantFrom<readonly string[]>([], ["log"]) }).map(({ n, extra, caps }) => ({ ...context({ names: { n }, caps }), ...(extra ? { extra: n } : {}) }));
     const machine = formulaMachine(profile);
-    fc.assert(
+    await fc.assert(
       fc.property(term, fc.array(row, { maxLength: 5 }), base, (doc, rows, ctx) => {
         const plan = prepare(machine, doc);
         expect(plan.evaluateEach(rows, ctx)).toEqual(oneByOne(plan, rows, ctx));

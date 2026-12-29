@@ -9,7 +9,7 @@
  */
 
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
@@ -68,10 +68,10 @@ function compare(a: query1.QueryCell | null, b: query1.QueryCell | null): number
 }
 
 describe.each(SEEDS)("the evaluator of query/1, seed %i", (seed) => {
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>): void => fc.assert(property, { seed, numRuns: scaled(300) });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.Property<T>): Promise<void> => fc.assert(property, { seed, numRuns: scaled(300) });
 
-  it("[QUERY.FILTER] (a) keeps the rows that pass a filter, and only them", () => {
-    holds(
+  it("[QUERY.FILTER] (a) keeps the rows that pass a filter, and only them", async () => {
+    await holds(
       fc.property(rowsArb, fc.array(conditionArb, { minLength: 1, maxLength: 3 }), fc.constantFrom("$and", "$or", "$nor"), (rows, conditions, join) => {
         const where = { [join]: conditions.map((one) => ({ [`t.${one.column}`]: { [one.operator]: one.value } })) };
         const passes = (row: Row): boolean => {
@@ -83,8 +83,8 @@ describe.each(SEEDS)("the evaluator of query/1, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.GROUP] (b) gives group totals that add to the totals of the table", () => {
-    holds(
+  it("[QUERY.GROUP] (b) gives group totals that add to the totals of the table", async () => {
+    await holds(
       fc.property(rowsArb, fc.uniqueArray(fc.constantFrom("t.word", "t.size", "t.day"), { minLength: 1 }), (rows, by) => {
         const totals = [{ as: "n", fn: "count" }, { as: "cells", fn: "count", column: "t.size" }, { as: "sum", fn: "sum", column: "t.size" }, { as: "least", fn: "min", column: "t.size" }, { as: "most", fn: "max", column: "t.size" }, { as: "mean", fn: "mean", column: "t.size" }];
         const groups = resultOf(rows, { group: { by, totals } });
@@ -101,8 +101,8 @@ describe.each(SEEDS)("the evaluator of query/1, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.ORDER] (c) sorts all the rows, and a limit gives the first rows of that order", () => {
-    holds(
+  it("[QUERY.ORDER] (c) sorts all the rows, and a limit gives the first rows of that order", async () => {
+    await holds(
       fc.property(rowsArb, orderArb, fc.integer({ min: 1, max: 35 }), (rows, order, limit) => {
         const select = COLUMNS.map((column) => ({ column, as: column.slice("t.".length).replace("_id", "id") }));
         const full = resultOf(rows, { order, select });
@@ -120,8 +120,8 @@ describe.each(SEEDS)("the evaluator of query/1, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.JOIN] (d) joins as two nested loops", () => {
-    holds(
+  it("[QUERY.JOIN] (d) joins as two nested loops", async () => {
+    await holds(
       fc.property(rowsArb, rowsArb, fc.constantFrom("inner", "left"), fc.constantFrom("word" as const, "size" as const), (left, right, kind, column) => {
         const pairs = left.flatMap((a) => {
           const matches = right.filter((b) => a.values[column] !== undefined && a.values[column] === b.values[column]).map((b) => [a.id, b.id] as (string | null)[]);
@@ -133,7 +133,7 @@ describe.each(SEEDS)("the evaluator of query/1, seed %i", (seed) => {
     );
   });
 
-  it("[QUERY.ANSWER] (e) gives a result or problems for each JSON value, and no throw", () => {
+  it("[QUERY.ANSWER] (e) gives a result or problems for each JSON value, and no throw", async () => {
     const any = fc.jsonValue();
     const name = fc.constantFrom(...COLUMNS, "x", "n", "u.word", "constructor", "__proto__", "");
     const expression = fc.oneof(any, fc.record({ column: name }), fc.record({ op: fc.constantFrom(...query1.COMPUTE_OPERATIONS), args: fc.array(fc.oneof(fc.record({ column: name }), fc.record({ value: any })), { maxLength: 3 }) }));
@@ -151,7 +151,7 @@ describe.each(SEEDS)("the evaluator of query/1, seed %i", (seed) => {
       },
       { requiredKeys: [] },
     );
-    holds(
+    await holds(
       fc.property(rowsArb, fc.oneof(any, parts), (rows, value) => {
         const document = typeof value === "object" && value !== null && !Array.isArray(value) ? { format: query1.QUERY_FORMAT, from: { table: "t" }, ...value } : value;
         const tables = new Map([["t", { fields: FIELDS, rows }], ["u", { fields: FIELDS, rows }]]);
