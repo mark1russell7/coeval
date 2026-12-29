@@ -46,6 +46,13 @@ describe("the operations of a workflow document", () => {
     expect(checkWorkflow(doc, { procedures: { "git.clone": {}, "shell.exec": {} } }).filter((issue) => issue.level === "error")).toEqual([]);
   });
 
+  it("adds a trigger at the end of the list, also to a workflow that has no triggers", () => {
+    const [first, second] = [{ type: "trigger", value: { event: "push" } }, { type: "trigger", value: { event: "call" } }];
+    const bare = { type: "workflow", value: { workspace: "alpha", jobs: {} } };
+    const result = applyOperations(bare, [{ op: "addTrigger", trigger: first }, { op: "addTrigger", trigger: second }]);
+    expect(result.ok && getIn(result.doc, ["value", "triggers"])).toEqual([first, second]);
+  });
+
   it("refuses an unknown operation and a bad input, and the document does not change", () => {
     const doc = newGeneralWorkflow(catalog);
     expect(applyOperation(doc, { op: "explode" })).toEqual({ ok: false, why: "The operation explode does not exist." });
@@ -69,5 +76,10 @@ describe("the operations of a workflow document", () => {
     const table = { ...OPERATIONS, clear: { summary: "This operation removes the jobs.", input: { type: "object", properties: {}, required: [], additionalProperties: false }, apply: (doc: unknown) => applyOperation(doc, { op: "set", at: ["value", "jobs"], value: {} }) } };
     const result = applyOperation(newGeneralWorkflow(catalog), { op: "clear" }, {}, table);
     expect(result.ok && getIn(result.doc, ["value", "jobs"])).toEqual({});
+  });
+
+  it("refuses a trigger on a field triggers that is not a list, and loses nothing", () => {
+    const doc = { value: { triggers: { webhook: {} }, jobs: {} } };
+    expect(applyOperation(doc, { op: "addTrigger", trigger: { type: "manual" } })).toMatchObject({ ok: false });
   });
 });

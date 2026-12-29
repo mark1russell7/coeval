@@ -10325,7 +10325,7 @@ The test does not start the step of the shared CI, which has a test in its own r
 
 - The entry `/versions` has `inverseOf(algebra, before, changes)`. It applies the changes, and then it gives the diff back to the first document. The law is VER.INVERSE. The function `inverseOf` of the workflow is this function with the algebra of the workflows.
 - `WorkflowChange` has the operations `renameJob` and `setText`. A `set` and a `setText` can have `when`, a second place whose value must be as it was. They can also have `entry`, the mark of a record where a person gives the names.
-- `setText` keeps the text and the name of its shape, not the value. Thus a proposal shows the text that the person typed. `TEXT_SHAPES` has the shapes of the plain values.
+- `setText` keeps the text and the name of its shape, not the value. Thus a proposal shows the text that the person typed. `TEXT_SHAPES` has the shapes of the plain values. The shape of a number reads the decimal form only.
 - The host gives each other shape through `OperationContext`, for example the text of an expression. The core thus knows no text form of an expression.
 
 **Why no inverse of each kind of change.** Such an inverse is a second list of operations, and each new operation needs one more entry. The diff has its own law. The inverse then holds for each operation, also for the operations of a host.

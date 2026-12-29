@@ -23,6 +23,10 @@ export type TextRead = (text: string, place: TextPlace) => Result<unknown, strin
 /** The shapes of typed texts, by their name. */
 export type TextShapes = Readonly<Record<string, TextRead>>;
 
+/** A decimal number as a person types it. `Number` also reads `0x10` and `0b11`, and then the value is not the typed text. */
+const DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu;
+const isDecimal = (text: string): boolean => DECIMAL.test(text.trim()) && Number.isFinite(Number(text));
+
 const NONE: Result<unknown, string> = ok(undefined);
 const isEmpty = (text: string): boolean => text.trim() === "";
 const keeps = (what: string): Result<unknown, string> => err(`This text is not ${what}, so the workflow keeps the last value.`);
@@ -49,14 +53,14 @@ function itemOf(text: string): unknown {
  * The shapes of the core:
  *
  * - `text`: the text itself.
- * - `number`: a finite number.
+ * - `number`: a finite number in the decimal form.
  * - `boolean`: the text `true` or `false`.
  * - `list`: plain values with a comma between two values.
  * - `json`: a value as JSON.
  */
 export const TEXT_SHAPES: Readonly<Record<"text" | "number" | "boolean" | "list" | "json", TextRead>> = {
   text: (text) => (isEmpty(text) ? NONE : ok(text)),
-  number: (text) => (isEmpty(text) ? NONE : Number.isFinite(Number(text)) ? ok(Number(text)) : keeps("a number")),
+  number: (text) => (isEmpty(text) ? NONE : isDecimal(text) ? ok(Number(text)) : keeps("a number")),
   boolean: (text) => (isEmpty(text) ? NONE : text === "true" || text === "false" ? ok(text === "true") : keeps("true or false")),
   list: (text, { entry }) => {
     if (isEmpty(text) && !entry) return NONE;

@@ -7,6 +7,7 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   TEXT_SHAPES,
+  WORKFLOW_CHANGE_OPERATIONS,
   type TextShapes,
   type WorkflowChange,
   applyOperation,
@@ -102,7 +103,13 @@ describe("the laws of each kind of change", () => {
         const kept = JSON.stringify(doc);
         const changes = JSON.parse(JSON.stringify(changesFor(doc, draws))) as readonly WorkflowChange[];
         expect(changes.every(isWorkflowChange)).toBe(true);
-        for (const { op } of changes) seen.set(op, (seen.get(op) ?? 0) + 1);
+        for (const { op, ...fields } of changes) {
+          seen.set(op, (seen.get(op) ?? 0) + 1);
+          // The schema of an operation has each field of its changes, and a change has each field that the schema needs.
+          const { properties, required } = WORKFLOW_CHANGE_OPERATIONS[op]?.input as { readonly properties: object; readonly required: readonly string[] };
+          expect(Object.keys(properties)).toEqual(expect.arrayContaining(Object.keys(fields)));
+          expect(Object.keys(fields)).toEqual(expect.arrayContaining([...required]));
+        }
         const inverse = inverseOf(doc, changes);
         if (inverse.tag === "err") throw new Error(inverse.error.join(" "));
         expect(canonicalJson(done(done(doc, changes), JSON.parse(JSON.stringify(inverse.value)) as readonly WorkflowChange[]))).toBe(canonicalJson(doc));
@@ -169,6 +176,9 @@ describe("the changes of a form", () => {
     expect([read("boolean", "true"), read("boolean", "false"), read("boolean", "yes")]).toEqual([true, false, "This text is not true or false, so the workflow keeps the last value."]);
     expect(read("list", "1, b,, true , 1e999")).toEqual([1, "b", true, "1e999"]);
     expect([read("list", "", true), read("json", "{\"a\":1}"), read("number", "1e999")]).toEqual([[], { a: 1 }, "This text is not a number, so the workflow keeps the last value."]);
+    // `Number` reads these texts too, but the value is not the text that the person typed.
+    for (const text of ["0x10", "0b11", "0o7", "Infinity", ".", "1e"]) expect(read("number", text), text).toBe("This text is not a number, so the workflow keeps the last value.");
+    expect(["-1.5", "+2", ".5", "3.", " 1e3 "].map((text) => read("number", text))).toEqual([-1.5, 2, 0.5, 3, 1000]);
     expect([read("json", "{"), read("json", "[1e999]")]).toEqual(Array(2).fill("This text is not JSON yet, so the workflow keeps the last value."));
     expect([read("date", "x"), read("constructor", "x")]).toEqual(["No shape has the name date.", "No shape has the name constructor."]);
   });
@@ -248,6 +258,9 @@ describe("the changes of a form", () => {
     expect([text({ text: "a, b" }), text({}), text({ entry: true })]).toEqual(["The field env.LIST of the job build is “a, b”", "The field env.LIST of the job build goes", "The field env.LIST of the job build is empty"]);
     const rename: WorkflowChange = { op: "renameJob", job: "build", to: "make" };
     expect(workflowChangeText(rename)).toBe("The job build gets the id make");
+    // The operation cuts the spaces at the two ends of an id, so the words do the same.
+    expect(workflowChangeText({ ...rename, to: " make " })).toBe("The job build gets the id make");
+    expect(apply({ ...rename, to: " make " })).toEqual(apply(rename));
     expect([workflowChangePlace(rename), workflowChangePlace({ op: "setText", at, shape: "list", text: "" }), workflowChangePlace({ op: "setText", at: ["value", "name"], shape: "text", text: "" })]).toEqual([{ job: "build" }, { job: "build" }, {}]);
   });
 
@@ -256,6 +269,15 @@ describe("the changes of a form", () => {
     expect([good, { op: "renameJob", job: "a", to: "b" }].every(isWorkflowChange)).toBe(true);
     const bad = [{ ...good, text: 1 }, { ...good, shape: undefined }, { ...good, at: [] }, { ...good, entry: false }, { op: "renameJob", job: "a" }, { op: "set", at: ["value"], when: 1 }];
     expect(bad.map(isWorkflowChange)).toEqual(bad.map(() => false));
+    for (const one of bad) expect(applyWorkflowChanges(before, [one as unknown as WorkflowChange])).toEqual(err(["The list has a value that is not a change of a workflow."]));
+  });
+
+  it("refuses an operation of the table with a wrong form, and throws no error", () => {
+    const set = { op: "set", at: ["value", "name"], value: "x", before: "Build" };
+    const run = (operation: Parameters<typeof applyOperation>[1]): unknown => applyOperation(before, operation, {}, WORKFLOW_CHANGE_OPERATIONS);
+    expect(run(set)).toMatchObject({ ok: true });
+    for (const more of [{ when: null }, { when: {} }, { when: { at: "id" } }, { at: "name" }, { at: [] }, { entry: 1 }]) expect(run({ ...set, ...more })).toEqual({ ok: false, why: "The change has a path or a guard with a wrong form." });
+    expect(run({ op: "setText", at: ["value", "name"], shape: "text" })).toEqual({ ok: false, why: "The change has no text." });
   });
 });
 

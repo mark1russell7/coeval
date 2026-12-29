@@ -43,12 +43,12 @@ const refuse = (why: string): OperationResult => ({ ok: false, why });
 const done = (doc: unknown, created?: string): OperationResult => (created === undefined ? { ok: true, doc } : { ok: true, doc, created });
 const jobsOf = (doc: unknown): Rec => (isRecord(getIn(doc, ["value", "jobs"])) ? (getIn(doc, ["value", "jobs"]) as Rec) : {});
 
-const TEXT = { type: "string", minLength: 1 } as const;
+export const TEXT = { type: "string", minLength: 1 } as const;
 const INDEX = { type: "integer", minimum: 0 } as const;
-const PATH = { type: "array", items: { type: ["string", "integer"] } } as const;
+export const PATH = { type: "array", items: { type: ["string", "integer"] } } as const;
 
 /** This function gives the JSON Schema of an input object with the given properties. */
-function inputOf(properties: Rec, required: readonly string[]): Rec {
+export function inputOf(properties: Rec, required: readonly string[]): Rec {
   return { type: "object", properties, required: [...required], additionalProperties: false };
 }
 
@@ -134,7 +134,8 @@ export const OPERATIONS: Readonly<Record<OperationId, OperationSpec>> = {
     apply: (doc, input) => {
       if (!isRecord(input["trigger"])) return refuse("The field trigger is not a trigger document.");
       const triggers = getIn(doc, ["value", "triggers"]);
-      return done(setIn(doc, ["value", "triggers", Array.isArray(triggers) ? triggers.length : 0], input["trigger"]));
+      if (triggers !== undefined && !Array.isArray(triggers)) return refuse("The field triggers of the workflow is not a list.");
+      return done(setIn(doc, ["value", "triggers"], [...((triggers ?? []) as readonly unknown[]), input["trigger"]]));
     },
   },
   addJob: {

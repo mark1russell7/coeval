@@ -48,6 +48,22 @@ describe("the laws of the versions", () => {
       }),
       { seed: seedAt(20261229), numRuns: scaled(200) },
     );
+    // A diff has one change for each key. These lists also write a key two times, and they write the value that a key has.
+    const key = fc.constantFrom("a", "b", "c");
+    const change: fc.Arbitrary<Change> = fc.oneof(fc.record({ op: fc.constant("set" as const), key, value: fc.integer({ min: 0, max: 2 }) }), fc.record({ op: fc.constant("remove" as const), key }));
+    let repeated = 0;
+    await fc.assert(
+      fc.property(docArb, fc.array(change, { maxLength: 8 }), (before, drawn) => {
+        const changes: Change[] = [];
+        for (const one of drawn) if (records.apply(before, [...changes, one]).tag === "ok") changes.push(one);
+        if (new Set(changes.map((one) => one.key)).size < changes.length) repeated++;
+        const [after, inverse] = [records.apply(before, changes), inverseOf(records, before, changes)];
+        if (after.tag === "err" || inverse.tag === "err") throw new Error("Each change of the list fits its document.");
+        expect(records.apply(after.value, inverse.value)).toEqual(ok(before));
+      }),
+      { seed: seedAt(20261230), numRuns: scaled(200) },
+    );
+    expect(repeated).toBeGreaterThan(scaled(200) / 4);
     expect(inverseOf(records, { a: 1 }, [{ op: "remove", key: "b" }])).toEqual(err([{ key: "b", text: "removes an unknown key" }]));
   });
 

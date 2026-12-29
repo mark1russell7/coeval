@@ -20,7 +20,7 @@ import { canonicalJson } from "@mark1russell7/rigor-generators";
 import { countOf } from "@mark1russell7/text";
 import { truncate } from "@mark1russell7/text/length";
 import { getIn, setIn } from "./edit.ts";
-import { OPERATIONS, type OperationContext, type OperationResult, type OperationTable, applyOperations } from "./operations.ts";
+import { OPERATIONS, type OperationContext, type OperationResult, type OperationTable, PATH, TEXT, applyOperations, inputOf } from "./operations.ts";
 import { readTextShape } from "./text-shapes.ts";
 
 type Key = string | number;
@@ -129,6 +129,7 @@ function nameFault(doc: unknown, at: readonly Key[], entry: boolean): string | u
 
 /** This function puts a value at a path, after the checks of the place, of the guard and of the value before the change. */
 function setAt(doc: unknown, input: Readonly<Record<string, unknown>>, value: unknown, context: OperationContext): OperationResult {
+  if (!isPlaced(input)) return refused("The change has a path or a guard with a wrong form.");
   const at = pathOf(input["at"]);
   const job = at[1] === "jobs" && at.length > 3 ? String(at[2]) : undefined;
   if (job !== undefined && getIn(doc, ["value", "jobs", job]) === undefined) return refused(`The workflow has no job ${job}.`);
@@ -144,30 +145,35 @@ function setAt(doc: unknown, input: Readonly<Record<string, unknown>>, value: un
   return when === undefined ? same() : guard(getIn(doc, when.at), when.value, placeWords(when.at), same);
 }
 
-const ANY = { type: "object" } as const;
+const STEP = { type: "object" } as const;
+/** The fields of a change at a path: the path, the value before the change, the guard and the mark of an entry. */
+const PLACED = { at: { ...PATH, minItems: 1 }, before: {}, when: inputOf({ at: { ...PATH, minItems: 1 }, value: {} }, ["at"]), entry: { const: true } } as const;
 
 /** The operations of the changes. The operations `set` and `removeJob` are those of the core, after the check of the value before the change. */
 export const WORKFLOW_CHANGE_OPERATIONS: OperationTable = {
   set: {
     ...OPERATIONS.set,
+    input: inputOf({ ...PLACED, value: {} }, ["at"]),
     apply: (doc, input, context) => setAt(doc, input, input["value"], context),
   },
   setText: {
     summary: "This operation reads a typed text by its shape, and it puts the value at a path of the document. An empty text takes the field out.",
-    input: ANY,
+    input: inputOf({ ...PLACED, shape: TEXT, text: { type: "string" } }, ["at", "shape", "text"]),
     apply: (doc, input, context) => {
-      const at = pathOf(input["at"]);
-      const read = readTextShape(String(input["shape"]), String(input["text"]), { doc, now: getIn(doc, at), entry: input["entry"] === true }, context.shapes);
+      const [at, text] = [pathOf(input["at"]), input["text"]];
+      if (typeof text !== "string") return refused("The change has no text.");
+      const read = readTextShape(String(input["shape"]), text, { doc, now: getIn(doc, at), entry: input["entry"] === true }, context.shapes);
       return read.tag === "ok" ? setAt(doc, input, read.value, context) : refused(`${capital(placeWords(at))}: ${read.error}`);
     },
   },
   renameJob: {
     ...OPERATIONS.renameJob,
-    input: ANY,
+    input: inputOf({ job: TEXT, to: TEXT }, ["job", "to"]),
     apply: (doc, input, context) => OPERATIONS.renameJob.apply(doc, { from: input["job"], to: input["to"] }, context),
   },
   removeJob: {
     ...OPERATIONS.removeJob,
+    input: inputOf({ job: TEXT, before: {} }, ["job", "before"]),
     apply: (doc, input, context) => {
       const job = String(input["job"]);
       return guard(getIn(doc, ["value", "jobs", job]), input["before"], `the job ${job}`, () => OPERATIONS.removeJob.apply(doc, input, context));
@@ -175,7 +181,7 @@ export const WORKFLOW_CHANGE_OPERATIONS: OperationTable = {
   },
   addStep: {
     summary: "This operation adds a step after the first step of `after` that the job has, or at the start of the job.",
-    input: ANY,
+    input: inputOf({ job: TEXT, after: { type: "array", items: { type: "string" } }, step: STEP }, ["job", "after", "step"]),
     apply: (doc, input) => {
       const job = String(input["job"]);
       if (getIn(doc, ["value", "jobs", job]) === undefined) return refused(`The workflow has no job ${job}.`);
@@ -191,12 +197,12 @@ export const WORKFLOW_CHANGE_OPERATIONS: OperationTable = {
   },
   editStep: {
     summary: "This operation gives the step with the id `id` a new document.",
-    input: ANY,
+    input: inputOf({ job: TEXT, id: TEXT, step: STEP, before: STEP }, ["job", "id", "step", "before"]),
     apply: (doc, input) => onStep(doc, input, (at) => ({ ok: true, doc: setIn(doc, at, input["step"]) })),
   },
   removeStep: {
     summary: "This operation removes the step with the id `id`.",
-    input: ANY,
+    input: inputOf({ job: TEXT, id: TEXT, before: STEP }, ["job", "id", "before"]),
     apply: (doc, input) => onStep(doc, input, (at) => ({ ok: true, doc: setIn(doc, at, undefined) })),
   },
 };
@@ -248,13 +254,15 @@ function jobChanges(job: string, before: unknown, after: unknown): WorkflowChang
 }
 
 /**
- * This function applies changes in order, or gives the reason of the first change that does not fit.
+ * This function applies changes in order, or gives the reason of the first change that does not fit. A value from a file that
+ * does not have the form of a change is refused too.
  *
  * @param doc - The workflow document.
  * @param changes - The changes, in their order.
  * @param context - The shapes of the texts that the host adds, for the change `setText`.
  */
 export function applyWorkflowChanges(doc: unknown, changes: readonly WorkflowChange[], context: OperationContext = {}): Result<unknown, readonly string[]> {
+  if (!changes.every(isWorkflowChange)) return err(["The list has a value that is not a change of a workflow."]);
   const result = applyOperations(doc, changes, context, WORKFLOW_CHANGE_OPERATIONS);
   return result.ok ? ok(result.doc) : err([result.why]);
 }
@@ -343,7 +351,7 @@ function stepEditWords(before: unknown, after: unknown): string {
 
 /** This function gives the words of a change for a person. */
 export function workflowChangeText(change: WorkflowChange): string {
-  if (change.op === "renameJob") return `The job ${change.job} gets the id ${change.to}`;
+  if (change.op === "renameJob") return `The job ${change.job} gets the id ${change.to.trim()}`;
   if (change.op === "setText") return `${capital(placeWords(change.at))} ${change.text.trim() !== "" ? `is ${valueWords(change.text)}` : change.entry === true && change.shape === "list" ? "is empty" : "goes"}`;
   if (change.op === "removeJob") return `The job ${change.job} goes, with each need of it`;
   if (change.op === "removeStep") return `The step ${change.id} of the job ${change.job} goes`;
@@ -378,7 +386,7 @@ export function workflowChanges(workspace?: string, context: OperationContext = 
   return {
     empty: () => ({ type: "workflow", value: workspace === undefined ? {} : { workspace } }),
     diff: diffWorkflow,
-    apply: (doc, changes) => (changes.every(isWorkflowChange) ? applyWorkflowChanges(doc, changes, context) : err(["The list has a value that is not a change of a workflow."])),
+    apply: (doc, changes) => applyWorkflowChanges(doc, changes, context),
     read: (data) => (isRecord(data) && data["type"] === "workflow" && recordOf(data, "value") !== undefined ? ok(data) : err(["The value is not a workflow document."])),
     changeText: workflowChangeText,
     problemText: (problem) => problem,
