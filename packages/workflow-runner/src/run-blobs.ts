@@ -51,7 +51,7 @@ export function runBlobsOf(entries: readonly unknown[]): RunBlob[] {
       const id = textOf(ref, "id");
       if (id === undefined) continue;
       const place = `${textOf(entry, "type") ?? ""}${textOf(ref, "at") ?? ""}`;
-      const words = PLACES[place]?.(entry) ?? "a value of the run";
+      const words = (Object.hasOwn(PLACES, place) ? PLACES[place] : undefined)?.(entry) ?? "a value of the run";
       const known = found.get(id);
       if (known === undefined) found.set(id, { id, bytes: numberOf(ref, "bytes") ?? 0, places: [words] });
       else if (!known.places.includes(words)) known.places.push(words);
