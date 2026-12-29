@@ -201,28 +201,32 @@ describe("the steps of a document", () => {
   async function examine(machine: Machine, numRuns: number): Promise<{ readonly failure: string | undefined; readonly moved: number }> {
     const commutes = stepsCommute(machine.world);
     let moved = 0;
-    const outcome = fc.assert(
-      fc.property(documents, fc.array(fc.nat(), { minLength: 7, maxLength: 7 }), async (parts, picks) => {
-        const steps = stepsOf(machine, seq(...parts));
-        const ids = steps.map((step) => step.id);
-        const written = await runGroups(machine, parts, ids.map((id) => [id]), () => 0);
-        const edges = [...dataEdges(steps), ...effectEdges(steps, commutes)];
-        const order: string[] = [];
-        while (order.length < ids.length) {
-          const free = ids.filter((id) => !order.includes(id) && edges.every(([before, after]) => after !== id || order.includes(before)));
-          order.push(free[(picks[order.length] as number) % free.length] as string);
-        }
-        if (!isAllowedOrder(steps, order, commutes)) return false;
-        if (!isAllowedOrder(steps, order)) moved += 1;
-        const other = await runGroups(machine, parts, order.map((id) => [id]), () => 0);
-        const together = await runGroups(machine, parts, layers(steps, commutes), (id) => (picks[Number(id)] as number) % 4);
-        for (const host of [other, together]) if (JSON.stringify([host.lines, sorted(host.store), sorted(host.results)]) !== JSON.stringify([written.lines, sorted(written.store), sorted(written.results)])) return false;
-        return true;
-      }),
-      { seed: seedAt(7_400_101), numRuns },
-    );
-    const failure = await outcome.then(() => undefined, String);
-    return { failure, moved };
+    // The caller examines the failure, because a world with a wrong declaration must fail
+    try {
+      await fc.assert(
+        fc.property(documents, fc.array(fc.nat(), { minLength: 7, maxLength: 7 }), async (parts, picks) => {
+          const steps = stepsOf(machine, seq(...parts));
+          const ids = steps.map((step) => step.id);
+          const written = await runGroups(machine, parts, ids.map((id) => [id]), () => 0);
+          const edges = [...dataEdges(steps), ...effectEdges(steps, commutes)];
+          const order: string[] = [];
+          while (order.length < ids.length) {
+            const free = ids.filter((id) => !order.includes(id) && edges.every(([before, after]) => after !== id || order.includes(before)));
+            order.push(free[(picks[order.length] as number) % free.length] as string);
+          }
+          if (!isAllowedOrder(steps, order, commutes)) return false;
+          if (!isAllowedOrder(steps, order)) moved += 1;
+          const other = await runGroups(machine, parts, order.map((id) => [id]), () => 0);
+          const together = await runGroups(machine, parts, layers(steps, commutes), (id) => (picks[Number(id)] as number) % 4);
+          for (const host of [other, together]) if (JSON.stringify([host.lines, sorted(host.store), sorted(host.results)]) !== JSON.stringify([written.lines, sorted(written.store), sorted(written.results)])) return false;
+          return true;
+        }),
+        { seed: seedAt(7_400_101), numRuns },
+      );
+    } catch (error) {
+      return { failure: String(error), moved };
+    }
+    return { failure: undefined, moved };
   }
   const sorted = (record: Readonly<Record<string, unknown>>): unknown => Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1));
 

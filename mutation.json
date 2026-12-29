@@ -22,6 +22,7 @@
         "src/invariants.test.ts": "it reads the source as text, and Stryker adds code to each mutated file",
         "src/layers.test.ts": "it does not load a mutated file",
         "src/package.test.ts": "it does not load a mutated file",
+        "src/property-awaits.test.ts": "it reads the source of all the packages as text, and it loads no mutated file",
         "src/query-cypher.test.ts": "it does not load a mutated file",
         "src/query-document.test.ts": "it does not load a mutated file",
         "src/query-evaluate.test.ts": "it does not load a mutated file",
