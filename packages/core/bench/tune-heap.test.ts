@@ -21,14 +21,14 @@ const CALLS = 1500;
 const PLACES = Array.from({ length: 18 }, (_, index) => index * 256);
 
 const CHILD = `
-const [, , url, calls, kilobytes] = process.argv;
+const [, , url, calls, kilobytes, work] = process.argv;
 const { FORMULAS, workOf } = await import(url);
-const { timed } = workOf("tuned", FORMULAS.find((rung) => rung.generated === true));
+const run = workOf("tuned", FORMULAS.find((rung) => rung.generated === true))[work];
 let kept;
 gc({ type: "minor" });
 gc({ type: "minor" });
 for (let count = 0; count < Number(kilobytes) * 16; count += 1) kept = { a: count, b: count, c: count, d: count, e: count };
-for (let count = 0; count < Number(calls); count += 1) kept = timed();
+for (let count = 0; count < Number(calls); count += 1) kept = run();
 console.log("The work ended.");
 `;
 
@@ -40,9 +40,9 @@ describe("the heap of the timed work of generated code (D408)", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  /** This function gives the count of the full collections of one start. */
-  const fullCollections = async (kilobytes: number): Promise<number> => {
-    const args = [...FLAGS, "--expose-gc", "--trace-gc", child, new URL("./tune.ts", import.meta.url).href, String(CALLS), String(kilobytes)];
+  /** This function gives the count of the full collections of one start, for the timed work or for the kept column. */
+  const fullCollections = async (kilobytes: number, work: "timed" | "column"): Promise<number> => {
+    const args = [...FLAGS, "--expose-gc", "--trace-gc", child, new URL("./tune.ts", import.meta.url).href, String(CALLS), String(kilobytes), work];
     const { stdout } = await promisify(execFile)(process.execPath, args, { maxBuffer: 2 ** 26 });
     expect(stdout).toContain("The work ended.");
     // Without the lines of the young collections, a count of 0 full collections says nothing.
@@ -52,7 +52,14 @@ describe("the heap of the timed work of generated code (D408)", () => {
 
   it("has no place of the first collection that sends the results to the old heap", async () => {
     const counts: number[] = [];
-    for (const kilobytes of PLACES) counts.push(await fullCollections(kilobytes));
+    for (const kilobytes of PLACES) counts.push(await fullCollections(kilobytes, "timed"));
     expect(Math.max(...counts), `the full collections of each start: ${counts.join(" ")}`).toBeLessThanOrEqual(2);
+  }, 60_000);
+
+  // When this test fails after an update of Node.js, V8 has no such state, or it comes at other places. The test above then proves nothing.
+  it("finds a place that sends the results of a kept column to the old heap", async () => {
+    let most = 0;
+    for (const kilobytes of PLACES) if (most <= 2) most = Math.max(most, await fullCollections(kilobytes, "column"));
+    expect(most).toBeGreaterThan(2);
   }, 60_000);
 });

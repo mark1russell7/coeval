@@ -52,7 +52,7 @@ const HOT_BRANCH = {
 /** The rungs: a formula with two settings that do not change, the same formula with settings that change, and a hot branch. */
 export const FORMULAS: readonly TuneRung[] = [
   { name: "a formula with two settings that do not change", limit: 0.7, highest: 0.467, doc: PRICE, names: () => ({ rate: 2, tax: 3 }) },
-  { name: "a formula with settings that change", limit: 1.1, highest: 1.058, doc: PRICE, names: (row) => ({ rate: row, tax: row + 1 }) },
+  { name: "a formula with settings that change", limit: 1.1, highest: 1.06, doc: PRICE, names: (row) => ({ rate: row, tax: row + 1 }) },
   // The highest ratio of the 83 jobs before the step of D408 is 0.239, and the lowest ratio of the 11 jobs after it is 0.318.
   { name: "a hot branch in generated code", limit: 0.27, highest: 0.24, doc: HOT_BRANCH, names: (row) => ({ member: true, price: row, count: row + 1 }), generated: true },
 ];

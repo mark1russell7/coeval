@@ -1,6 +1,9 @@
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { firstArm, type PairedTime } from "@mark1russell7/rigor-bench";
 import { describe, expect, it } from "vitest";
 import { limitReads } from "./limit-gate.ts";
+import { FLAGS } from "./settings.ts";
 import { FORMULAS, tunedOf, workOf } from "./tune.ts";
 
 /** The paired times of each rung: 8 rounds of one ratio, with a noise of 1 percent. */
@@ -26,6 +29,17 @@ describe("the speed gate of a plan that tunes itself (K16)", () => {
     const { timed, column } = workOf("tuned", rung);
     expect(timed()).toBe(column().reduce((total, result) => total + (result.ok ? (result.value as number) : Number.NaN), 0));
   });
+
+  // The timer refuses a factor below 1. Thus a refused factor shows which arm gets `TUNE_SLOW`, with no clock.
+  it("gives the planted loss of TUNE_SLOW to the tuned arm only, at each rung (D408)", () => {
+    const child = (arm: string, rung: number, slow: string): boolean => {
+      const args = [...FLAGS, fileURLToPath(new URL("./tune.ts", import.meta.url)), "child", arm, String(rung)];
+      const { status, stderr } = spawnSync(process.execPath, args, { encoding: "utf8", env: { ...process.env, TUNE_SLOW: slow } });
+      if (status !== 0) expect(stderr).toContain("RangeError");
+      return status === 0;
+    };
+    expect(FORMULAS.map((_, rung) => [child("tuned", rung, "0.5"), child("plain", rung, "0.5"), child("tuned", rung, "")])).toEqual(FORMULAS.map(() => [false, true, true]));
+  }, 60_000);
 
   it("passes the measured ratios, and fails when the gain goes or when the cost grows", () => {
     expect(limitReads(records(0.24), records(1), FORMULAS).map((read) => read.outcome)).toEqual(["within", "within", "within"]);

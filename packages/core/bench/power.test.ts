@@ -1,11 +1,10 @@
 import { readFileSync } from "node:fs";
-import { wilson } from "@mark1russell7/rigor-statistics";
 import { describe, expect, it } from "vitest";
 import { limitsOf } from "./limits.ts";
 import { caseRead, outcomeOf } from "./merge.ts";
 import type { JobOutcome } from "./models.ts";
-import { askedJobs, blocksAt, finds, keptUnits, outcomeAt, POWER_FILE, powerOf, powerUnit, RULES, UNITS_FILE, unitsOf, type KeptUnits, type Power, type PowerJob, type PowerUnit } from "./power.ts";
-import { BARS, mixedPair, pairVerdict } from "./series.ts";
+import { askedJobs, finds, keptUnits, outcomeAt, POWER_FILE, powerOf, powerUnit, readsAt, RULES, UNITS_FILE, unitsOf, type KeptUnits, type Power, type PowerJob, type PowerUnit } from "./power.ts";
+import { mixedPair, pairVerdict, readBars, seriesRows } from "./series.ts";
 import { costly, twoRuns } from "./two-models.test-support.ts";
 
 /** This function gives a job whose case `x` has an interval around `middle`, with a half width of 1 %. */
@@ -50,13 +49,12 @@ describe("the power of the hold before and after the rule over two CPU models (D
 
   it("keeps the false blocks of the rule of today below 5 %, and blocks the smallest slowdown in 90 % of the pairs or more (K225, D409)", () => {
     const units = unitsOf(JSON.parse(readFileSync(UNITS_FILE, "utf8")) as KeptUnits);
-    const [none, smallest] = [blocksAt(units, "after", 0), blocksAt(units, "after", 1)];
-    expect(none).toEqual({ pairs: 204, blocked: 0, runs: 168, blockedRuns: 0 });
-    expect(smallest).toEqual({ pairs: 204, blocked: 196, runs: 168, blockedRuns: 160 });
-    const upper = [wilson(none.blocked, none.pairs), wilson(none.blockedRuns, none.runs)].map((share) => share?.high ?? 1);
-    expect(upper.map((end) => end.toFixed(3))).toEqual(["0.018", "0.022"]);
-    expect(Math.max(...upper)).toBeLessThanOrEqual(BARS.falseBlocks);
-    expect(Math.min(smallest.blocked / smallest.pairs, smallest.blockedRuns / smallest.runs)).toBeGreaterThanOrEqual(BARS.power);
+    const rows = seriesRows(readsAt(units, "after", [0, 1])).filter((row) => row.rule === "hold");
+    expect(rows.map((row) => [row.multiple, row.blocked, row.units, row.blockedRuns, row.runs])).toEqual([[0, 0, 204, 0, 168], [1, 196, 204, 160, 168]]);
+    const [bar] = readBars(rows);
+    // The bars of `series.ts`: 5 % for the upper ends of the false blocks, and 90 % for the pairs that the smallest slowdown blocks.
+    expect(bar).toMatchObject({ falseBlocks: 0, quiet: true, unitPower: 1 });
+    expect([bar?.upper, bar?.runUpper].map((end) => end?.toFixed(3))).toEqual(["0.018", "0.022"]);
   });
 
   // The rules of today read the kept intervals of the 204 pairs again. Thus a change of a rule makes this test fail.

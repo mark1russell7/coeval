@@ -10495,6 +10495,7 @@ Four local checks agree with this cause:
 - `workOf` gives the timed work of the generated rung: the sum of its column. The two arms still compare the whole column.
 - The two other rungs keep their work. With the sum, the second rung reads 1.06 to 1.07 in place of 1.00, and its limit is 1.1.
 - The limit of the generated rung is 0.27 in place of 0.4. It is near the middle between 0.239 and 0.318 on a log scale. Its `highest` is 0.24.
+- The `highest` of the second rung is 1.06 in place of 1.058, because a later job of CI read 1.0594.
 - `TUNE_SLOW` puts a factor on the time of the tuned arm, as a planted loss.
 
 **The replay.** The replay of D407 reads the recorded ratios with the noise of 160 control units.
@@ -10521,7 +10522,7 @@ The median of the step is a loss of 57 %.
 - A constructor in the generated code. Rejected, because it changes the kernel for a state that only the bench has.
 - The limit 0.4 with the new work. Rejected, because the loss of this step passes it.
 
-**The proof.** `tune-heap.test.ts` counts the full collections of 18 starts with the first collection at 18 places. It reads no clock. With the kept column, 2 starts have 5 full collections. With the sum, each start has 1. `rounds.test.ts` has the replay. One local run of the gate passed with 0.217, and with `TUNE_SLOW=1.5` it stopped with 0.338.
+**The proof.** `tune-heap.test.ts` counts the full collections of 18 starts with the first collection at 18 places. It reads no clock. With the kept column, 2 starts have 5 full collections. With the sum, each start has 1. A second test holds that the kept column has such a place, thus the first test keeps its power. `tune.test.ts` holds that `TUNE_SLOW` reaches the tuned arm only. `rounds.test.ts` has the replay. One local run of the gate passed with 0.217, and with `TUNE_SLOW=1.5` it stopped with 0.338.
 
 **The workflow.** `notes/workflow-changes.patch` adds the dispatch input `slow_tune`, which gives `TUNE_SLOW` to the bench step. A person with the right to change workflows applies the patch and deletes it.
 

@@ -96,7 +96,7 @@ describe("the records of the Tune gate in CI (D407)", () => {
 
   it("gives each rung a highest ratio that is the highest ratio of its jobs, rounded up", () => {
     for (const [index, rung] of FORMULAS.entries()) {
-      const highest = Math.max(...(rung.generated === true ? BEFORE_STEP : JOBS).map((job) => job.ratios[index] as number));
+      const highest = Math.max(...(rung.generated === true ? BEFORE_STEP : [...JOBS, ...LATER]).map((job) => job.ratios[index] as number));
       expect(rung.highest).toBeCloseTo(Math.ceil(highest * 1000) / 1000, 10);
       expect(rung.highest).toBeLessThan(rung.limit);
     }
