@@ -142,6 +142,30 @@ export function powerOf(units: readonly PowerUnit[]): Power {
   };
 }
 
+/** The pairs and the runs that a rule blocks at one slowdown. */
+export interface BlockCount {
+  readonly pairs: number;
+  readonly blocked: number;
+  /** The pairs of one control run share one commit and one hour, thus the runs count too (D400). */
+  readonly runs: number;
+  /** The runs with one blocked pair or more. */
+  readonly blockedRuns: number;
+}
+
+/** This function counts the blocks of a rule when each case has a slowdown of a multiple of its margin. At 0, each block is false. */
+export function blocksAt(units: readonly PowerUnit[], rule: PowerRule, multiple: number): BlockCount {
+  const runs = new Map<string, boolean>();
+  let blocked = 0;
+  for (const [index, unit] of units.entries()) {
+    const asked = unit.pool === undefined ? [] : askedJobs(units, index);
+    const hit = Object.keys(unit.jobs[0]?.cases ?? {}).some((name) => finds(rule, unit, asked, name, Math.expm1(multiple * (limitsOf(name).options.margin ?? 0))));
+    const run = unit.unit.slice(0, unit.unit.indexOf("/"));
+    runs.set(run, (runs.get(run) ?? false) || hit);
+    if (hit) blocked += 1;
+  }
+  return { pairs: units.length, blocked, runs: runs.size, blockedRuns: [...runs.values()].filter(Boolean).length };
+}
+
 /** This function reads one pair of jobs at 12 rounds. */
 export function powerUnit(unit: string, pair: readonly [BenchRun, BenchRun]): PowerUnit {
   const [first, second] = [seeded(pair[0], 12, 0), seeded(pair[1], 12, 0)];

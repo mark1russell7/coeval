@@ -10519,3 +10519,32 @@ The median of the step is a loss of 57 %.
 **The workflow.** `notes/workflow-changes.patch` adds the dispatch input `slow_tune`, which gives `TUNE_SLOW` to the bench step. A person with the right to change workflows applies the patch and deletes it.
 
 **SemVer.** No package gets a release. The change is in the bench scripts only.
+
+## D409: The rule over two CPU models meets the bars of the Speed gate (2026-12-29)
+
+**The question.** D400 proved the bars of K225 for the hold on one or two CPU models. D404 then changed the rule, and it gave its power at fixed costs. Does the rule of today meet the same bars, at the same smallest slowdown?
+
+**The counts.** The records are the 204 pairs of D404 with equal built code, from 168 Speed runs. The slowdown is 1 margin in all cases: 1.5 %, and 2.2 % for the family `tree`. The interval is the Wilson interval at 95 %.
+
+| Read of the rule of today | Pairs | Runs |
+| --- | ---: | ---: |
+| False blocks, no slowdown | 0 of 204 | 0 of 168 |
+| Upper end | 1.8 % | 2.2 % |
+| Blocks at the smallest slowdown | 196 of 204 | 160 of 168 |
+| Lower end | 92.5 % | 90.9 % |
+
+The bar of false blocks is 5 %, and the bar of the power is 90 %. The rule meets both, by pairs and by runs.
+
+**The flip test.** `speed-read.test.ts` starts the two real scripts on CI records. With the smallest slowdown in the head arm, the check exits with 1. With no slowdown, it exits with 0.
+
+**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`, and no step of the file has it. The test reads the file that CI starts, not a patch.
+
+**The limits.**
+
+- The asked jobs of the 40 pairs on one model are jobs of other runs, as in D404.
+- The slowdown is a factor on the recorded times. No Speed run with the rule of today has a seeded slowdown yet. A dispatch of `bench.yml` with the input `slow` at 1 gives that read.
+- A cost in one case alone must be 3.6 % for a block in 80 % of the pairs (D404).
+
+**The proof.** `power.test.ts` calculates the counts from `power-units.json` and compares them with the bars of `series.ts`.
+
+**SemVer.** No package gets a release. The change is in the bench, its tests and the documents only.

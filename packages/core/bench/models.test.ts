@@ -133,7 +133,6 @@ describe("the gate asks for one more job while it has one CPU model (D404)", () 
 });
 
 describe("the workflow starts the asked jobs (D404)", () => {
-  // The file bench.yml gets the job from the patch in `notes`. A person with the right to change workflows applies it.
   const text = workflowText("bench.yml");
   const more = /^ {2}more:\n(?:(?: {4}.*)?\n)+/m.exec(text)?.[0] ?? "";
 
