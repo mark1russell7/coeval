@@ -7,7 +7,8 @@
  * The two arms give the same column. The first rung is the gain: a part of the formula reads two settings that do not
  * change. The second rung is the cost: no name has one value, thus the tuned plan has only one more call. The third rung is
  * the gain of generated code for the hot branch that the counts select (TUNE.REGION, D380). The limit of each rung is a
- * ratio `tuned / plain`.
+ * ratio `tuned / plain`. Each rung also has the highest ratio of the CI jobs in `tune-runs.json`, and the gate calculates the
+ * rounds of a noisy job from it (D407).
  *
  * The two arms have the same history: each process first runs a counting plan until it changes. V8 keeps the call targets of a
  * piece of code for all plans of a process. Thus a process with one formula only is faster than a process with two, also
@@ -44,9 +45,9 @@ const HOT_BRANCH = {
 
 /** The rungs: a formula with two settings that do not change, the same formula with settings that change, and a hot branch. */
 export const FORMULAS: readonly TuneRung[] = [
-  { name: "a formula with two settings that do not change", limit: 0.7, doc: PRICE, names: () => ({ rate: 2, tax: 3 }) },
-  { name: "a formula with settings that change", limit: 1.1, doc: PRICE, names: (row) => ({ rate: row, tax: row + 1 }) },
-  { name: "a hot branch in generated code", limit: 0.4, doc: HOT_BRANCH, names: (row) => ({ member: true, price: row, count: row + 1 }), generated: true },
+  { name: "a formula with two settings that do not change", limit: 0.7, highest: 0.467, doc: PRICE, names: () => ({ rate: 2, tax: 3 }) },
+  { name: "a formula with settings that change", limit: 1.1, highest: 1.058, doc: PRICE, names: (row) => ({ rate: row, tax: row + 1 }) },
+  { name: "a hot branch in generated code", limit: 0.4, highest: 0.382, doc: HOT_BRANCH, names: (row) => ({ member: true, price: row, count: row + 1 }), generated: true },
 ];
 
 /** The count of the rows of a column, and the count of the evaluations with counters. */

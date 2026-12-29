@@ -10391,3 +10391,54 @@ The test does not start the step of the shared CI, which has a test in its own r
 **Names that each object inherits.** The edits read `constructor` and `toString` as fields of each record. A removal of a job `constructor` that did not exist gave a good result, and a diff with a field `toString` threw an error. The edits read only the own keys of a record. The law of the inverse has these names, and it found the fault.
 
 **SemVer.** `workflow`: MINOR, because the type `WorkflowChange` has two more members, and a `switch` over its operations is no longer complete. `workflow-github`: MINOR, because its proposals have this type. `coeval`: PATCH, a new export. `workflow-runner`: PATCH, a correction of the words of an unknown place.
+
+## D407: The Tune gate calculates its rounds from the noise of its own job (2026-12-29)
+
+**The question.** The Tune gate is the last gate of the bench job (D310). Two of its last 89 jobs ended with no read, thus the check was red with no cost. Both times it was the rung "a formula with settings that change", with the limit 1.1. How many rounds does the gate need?
+
+**The records.** `bench/tune-runs.json` has the 89 jobs of 45 Speed runs, from 51266122899 to 52511441021. 87 of the 89 jobs have a verdict.
+
+| Job with no read | CPU model | Ratio | Limit |
+| --- | --- | ---: | ---: |
+| 51719955893, job 2 | AMD EPYC 9V45 | 1.017 | 1.1 |
+| 52508170813, job 2 | AMD EPYC 9V74 | 1.056 | 1.1 |
+
+The records keep the median ratio of a rung. They keep no round and no spread. Thus no function can calculate one fixed count of rounds from them. `startChoice` of the shared bench package also needs the spread of the A/A rounds. With this change, the record of each gate has the two ends of the interval (`low` and `high`).
+
+**The decision.**
+
+- Each rung of the Tune gate has `highest`: the highest ratio of the 89 jobs, rounded up. A test compares it with the fixture.
+- The gate measures 12 rounds of each rung. Then it calculates the count of each rung one time, from the width of its interval. The wanted width is the distance from `highest` to the limit, and the factor 1.5 covers a bad estimate of the width.
+- The count does not come from the ratio. Thus the gate cannot add rounds until it likes the result. A property test holds this law.
+- A rung gets 48 rounds at most. No step of 4 rounds starts when its estimated end is after 800 s of the script. The bench job stops after 900 s, and its other steps needed 47 s at most in the 89 jobs.
+- No limit changes. A rung with no read is still red.
+
+**The replay.** The times of the old Tune rounds do not exist, thus the replay is a stand-in. It takes the real rounds of control jobs in CI: 48 rounds of 16 cases, with equal code in the two arms. It multiplies them by the recorded ratio of each rung. Each of the 89 jobs keeps its own time, and it gets the noise of 160 units of 10 control jobs (`bench/control-rounds.json`).
+
+| Mean of the replay | 12 rounds | Calculated rounds |
+| --- | ---: | ---: |
+| Jobs with a verdict, of 89 | 85.2 | 88.8 |
+| Job 2 of 51719955893: replays with a verdict, of 160 | 153 | 160 |
+| Job 2 of 52508170813: replays with a verdict, of 160 | 94 | 152 |
+
+The gate needs 51 s more as a mean. In 15 % of the replays, the limit of the time stops a rung before its count.
+
+The next table has the units of 50 control jobs (800 units), the limit 1.1 and no limit of the time. The calculated count is 22 rounds as a mean.
+
+| True ratio | Outcome | 12 rounds | Calculated rounds | 48 rounds |
+| ---: | --- | ---: | ---: | ---: |
+| 1.017 | within | 96.9 % | 100 % | 100 % |
+| 1.056 | within | 73.8 % | 97.6 % | 99.0 % |
+| 1.07 | within | 54.4 % | 82.3 % | 92.5 % |
+| 1.1001 | within (a false pass) | 0 % | 0 % | 0 % |
+| 1.155 | beyond | 83.4 % | 98.8 % | 99.9 % |
+
+**What is not proven.** No CI run has measured the Tune gate with the calculated rounds. The noise of the control cases is real noise of CI, but it is not the noise of the Tune rungs. In the same job, the noise of the other cases did not tell which Tune gate had no read.
+
+**Alternatives.**
+
+- 48 rounds for each job need approximately 300 s more. The slowest job has 31 s left. Rejected.
+- Twelve more rounds after each look with no read have more power (99.1 % at 1.056). Rejected, because the count then depends on the result.
+- A higher limit of the rung. Rejected, because it hides a real cost.
+
+**SemVer.** No package gets a release. The change is in the bench scripts only.
