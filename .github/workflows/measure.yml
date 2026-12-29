@@ -53,6 +53,7 @@ jobs:
       MODE_PATHS: |
         packages/core/bench/mode.ts
         packages/core/bench/merge.ts
+        packages/core/bench/models.ts
         packages/core/bench/limits.ts
         packages/core/bench/cases.ts
         packages/core/bench/paths.ts
