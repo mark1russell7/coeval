@@ -4,6 +4,7 @@
  * - `tune-runs.json` has each Tune gate of 45 Speed runs (89 jobs), from 2026-12-23 to 2026-12-29. The records keep the median
  *   ratio and the outcome of each rung. They keep no times of the rounds, thus nobody can measure those rounds again.
  *   The work of the third rung changed after these runs (D408). The fixture has no record of the new work.
+ *   The list `later` has the 5 jobs of the runs 52532214146 and 52544648194, which came after the replay of D407.
  * - `control-rounds.json` has 48 real rounds of 16 cases, in each of the 10 jobs of the runs 42174468425 and 42438379740. The
  *   two arms had the same code. Each number is `log(b / a)` of one round, in units of 0.0001.
  *
@@ -40,15 +41,15 @@ interface Unit {
 }
 
 const fixture = <T>(name: string): T => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8")) as T;
-const { rungs: NAMES, jobs: JOBS } = fixture<{ rungs: string[]; jobs: TuneJob[] }>("./tune-runs.json");
+const { rungs: NAMES, jobs: JOBS, later: LATER } = fixture<{ rungs: string[]; jobs: TuneJob[]; later: Pick<TuneJob, "run" | "job" | "head" | "ratios" | "noRead">[] }>("./tune-runs.json");
 /**
  * The jobs before the step of the third rung, and the jobs after it (D408). After the step, that rung measured results in the
  * old heap. Its work keeps no result now, thus the ratios after the step are records of a loss.
  */
 const STEP_HEAD = "74ecbb729bcd";
 const BEFORE_STEP = JOBS.filter((job) => job.head !== STEP_HEAD);
-/** The ratios of the third rung after the step: the 6 jobs of the fixture, and the 5 jobs of the runs 52532214146 and 52544648194. */
-const LOSSES = [...JOBS.filter((job) => job.head === STEP_HEAD).map((job) => job.ratios[2] as number), 0.356, 0.352, 0.318, 0.376, 0.357];
+/** The ratios of the third rung after the step. */
+const LOSSES = [...JOBS.filter((job) => job.head === STEP_HEAD), ...LATER].map((job) => job.ratios[2] as number);
 const UNITS = fixture<{ cases: Unit[] }[]>("./control-rounds.json").flatMap((job) => job.cases);
 
 /** This function gives the unit at an index, and it starts again after the last unit. */

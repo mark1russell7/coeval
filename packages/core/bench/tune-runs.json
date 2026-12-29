@@ -88,4 +88,10 @@
 {"run":52508170813,"job":2,"cpu":"AMD EPYC 9V74 80-Core Processor","head":"74ecbb729bcd","scriptS":599,"tuneS":104,"ratios":[0.39933,1.05595,0.37692],"noRead":[1]},
 {"run":52511441021,"job":1,"cpu":"AMD EPYC 9V74 80-Core Processor","head":"74ecbb729bcd","scriptS":566,"tuneS":105,"ratios":[0.39643,1.01277,0.37693],"noRead":[]},
 {"run":52511441021,"job":2,"cpu":"INTEL(R) XEON(R) PLATINUM 8573C","head":"74ecbb729bcd","scriptS":594,"tuneS":110,"ratios":[0.43679,1.01706,0.38174],"noRead":[]}
+],"later":[
+{"run":52532214146,"job":1,"head":"e2477e105d1e","ratios":[0.42649,1.03438,0.35569],"noRead":[]},
+{"run":52532214146,"job":2,"head":"e2477e105d1e","ratios":[0.40634,1.05939,0.35152],"noRead":[1]},
+{"run":52544648194,"job":1,"head":"6df3d3db4865","ratios":[0.38572,1.00146,0.31754],"noRead":[]},
+{"run":52544648194,"job":2,"head":"6df3d3db4865","ratios":[0.38509,1.00601,0.37607],"noRead":[]},
+{"run":52544648194,"job":3,"head":"6df3d3db4865","ratios":[0.4244,1.01937,0.35684],"noRead":[]}
 ]}

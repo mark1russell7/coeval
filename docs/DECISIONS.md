@@ -10458,17 +10458,19 @@ The next table has the units of 50 control jobs (800 units), the limit 1.1 and n
 | Intel Xeon 6975P-C | 0.227 to 0.239 | 0.327 |
 | Intel Xeon 8573C | 0.203 to 0.229 | 0.382 |
 
-The step is on each model, thus the machine is not the cause. It came with commit `ca97d3dc`. The bench reads only one file of that commit, the lock file.
+The step is on each model, thus the machine is not the cause. CI has the pair of the two lock files, with the same runner image and the same Node.js. Run 52402531217 had the new lock file and read 0.341 and 0.369. Run 52436092379 started 4 hours later with the old lock file and read 0.224 and 0.238.
 
-**The package.** Two packages in the import graph of the gate changed in that commit. Each row is a local paired run of 5 rounds with one tree and other packages. Local runs give the order only.
+The step came with commit `ca97d3dc`. The bench reads only one file of that commit, the lock file.
 
-| Tree | Ratio |
-| --- | ---: |
-| Before the commit | 0.218 |
-| Before, with `rigor-generators` 0.2.13 | 0.213 |
-| Before, with `rigor-generators` 0.2.13 and `rigor-statistics` 0.2.51 | 0.387 |
-| After the commit | 0.424 |
-| After, with `rigor-statistics` 0.2.45 | 0.223 |
+**The package.** Two packages in the import graph of the gate changed in that commit. Each row has one tree with other packages. The ratio is from local paired runs of 5 rounds, thus it gives the order only. The full collections are a count for 3000 calls of the tuned arm, with the flags of the gate. The load of a machine does not change that count.
+
+| Tree | Ratio | Full collections |
+| --- | ---: | ---: |
+| Before the commit | 0.218 | 1 |
+| Before, with `rigor-generators` 0.2.13 | 0.213 | 1 |
+| Before, with `rigor-generators` 0.2.13 and `rigor-statistics` 0.2.51 | 0.387 | 9 |
+| After the commit | 0.424 | 9 |
+| After, with `rigor-statistics` 0.2.45 | 0.223 | 1 |
 
 The package is `@mark1russell7/rigor-statistics`, from 0.2.45 to 0.2.51. The bench loads 1 module of the old version and 59 modules of the new version.
 
@@ -10505,7 +10507,12 @@ Four local checks agree with this cause:
 
 The median of the step is a loss of 57 %.
 
-**What is not proven.** No CI run has measured the new work. The 83 ratios of the replay come from the old work in its fast state. The next five Speed runs give the ratios of the new work. A run whose ratio is above 0.25 is a reason to read this decision again.
+**What is not proven.**
+
+- No CI run has measured the new work. The limit and `highest` come from CI jobs with the old work in its fast state. Local runs of the two works read the same: 0.21 to 0.22.
+- The next five Speed runs give the ratios of the new work. A ratio above 0.24 changes `highest`. A ratio above 0.25 is a reason to read this decision again.
+- No CI run has measured the swap of one package alone. The count of the full collections is the proof of that part.
+- The second rung also reads higher in CI after the step, and this change does not cure it. Its highest ratio was 1.027 in the 83 jobs before, and 5 of the 11 jobs after are above that. Its cause is another one: each arm has 1 full collection at each of 18 places, before and after. Paired local runs of 16 rounds give 1.017 before the commit and 1.012 after it.
 
 **Alternatives.**
 
