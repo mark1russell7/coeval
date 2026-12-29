@@ -2,6 +2,12 @@
 
 The GitHub release of a version shows the section of that version. Each decision `D<n>` is in `docs/DECISIONS.md`.
 
+## 0.43.2
+
+### Patch Changes
+
+- 55d546d: The entry `/versions` has `inverseOf`: the changes that undo a list of changes, for each change algebra (VER.INVERSE).
+
 ## 0.43.1
 
 ### Patch Changes
