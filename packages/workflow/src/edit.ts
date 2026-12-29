@@ -20,7 +20,8 @@ const listOr = (value: unknown): readonly unknown[] => (Array.isArray(value) ? v
 
 /**
  * This function reads the value at a JSON path. The path goes through records and lists, also through the `value` of
- * an envelope, as the paths of the problems of `checkWorkflow` do.
+ * an envelope, as the paths of the problems of `checkWorkflow` do. A record has only its own keys, thus a workflow with no
+ * job `constructor` gives `undefined` for it.
  *
  * @param doc - The document.
  * @param at - The JSON path.
@@ -30,7 +31,7 @@ export function getIn(doc: unknown, at: readonly Key[]): unknown {
   let here: unknown = doc;
   for (const key of at) {
     if (Array.isArray(here) && typeof key === "number") here = here[key];
-    else if (isRecord(here) && typeof key === "string") here = (here as Rec)[key];
+    else if (isRecord(here) && typeof key === "string") here = Object.hasOwn(here, key) ? (here as Rec)[key] : undefined;
     else return undefined;
   }
   return here;
@@ -56,9 +57,10 @@ export function setIn(doc: unknown, at: readonly Key[], value: unknown): unknown
   }
   const record = recordOr(doc);
   const copy: Rec = { ...record };
-  const next = setIn(record[String(key)], rest, value);
+  const next = setIn(Object.hasOwn(record, String(key)) ? record[String(key)] : undefined, rest, value);
   if (next === undefined) delete copy[String(key)];
-  else copy[String(key)] = next;
+  // An assignment to `__proto__` writes no key. Thus the function defines each key.
+  else Object.defineProperty(copy, String(key), { value: next, configurable: true, enumerable: true, writable: true });
   return copy;
 }
 
@@ -139,18 +141,17 @@ export function removeJob(doc: unknown, id: string): unknown {
  */
 export function renameJob(doc: unknown, from: string, to: string): EditResult {
   const jobs = jobsOf(doc);
-  if (!(from in jobs)) return { ok: false, why: `The workflow has no job ${from}.` };
+  if (!Object.hasOwn(jobs, from)) return { ok: false, why: `The workflow has no job ${from}.` };
   if (from === to) return { ok: true, doc };
-  if (to in jobs) return { ok: false, why: `The workflow has a job ${to} already.` };
+  if (Object.hasOwn(jobs, to)) return { ok: false, why: `The workflow has a job ${to} already.` };
   if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(to)) return { ok: false, why: "A job id has letters, digits, _ and -, and it starts with a letter or _." };
-  const renamed: Rec = {};
-  for (const [id, job] of Object.entries(jobs)) {
+  const renamed = Object.entries(jobs).map(([id, job]): readonly [string, unknown] => {
     const needs = needsOf(job);
     const next = needs.includes(from) ? setIn(job, ["value", "needs"], needs.map((need) => (need === from ? to : need))) : job;
-    renamed[id === from ? to : id] = next;
-  }
+    return [id === from ? to : id, next];
+  });
   const grouped = withGroups(doc, (ids) => ids.map((id) => (id === from ? to : id)));
-  return { ok: true, doc: renameRefs(setIn(grouped, ["value", "jobs"], renamed), from, to) };
+  return { ok: true, doc: renameRefs(setIn(grouped, ["value", "jobs"], Object.fromEntries(renamed)), from, to) };
 }
 
 /** This function tells if a job reaches another job through the needs. */
@@ -178,7 +179,7 @@ function reaches(jobs: Rec, from: string, to: string): boolean {
  */
 export function setNeed(doc: unknown, job: string, need: string, on: boolean): EditResult {
   const jobs = jobsOf(doc);
-  if (!(job in jobs) || !(need in jobs)) return { ok: false, why: "The workflow has no such job." };
+  if (!Object.hasOwn(jobs, job) || !Object.hasOwn(jobs, need)) return { ok: false, why: "The workflow has no such job." };
   const needs = needsOf(jobs[job]);
   if (!on) return { ok: true, doc: setIn(doc, ["value", "jobs", job, "value", "needs"], needs.length <= 1 && needs.includes(need) ? undefined : needs.filter((id) => id !== need)) };
   if (needs.includes(need)) return { ok: true, doc };
@@ -460,9 +461,9 @@ export function takeOutput(doc: unknown, at: readonly Key[], picked: OutputChoic
       if (!result.ok) return result;
       next = result.doc;
     } else {
-      if (!(edit.job in jobsOf(next))) return { ok: false, why: `The workflow has no job ${edit.job}.` };
+      if (!Object.hasOwn(jobsOf(next), edit.job)) return { ok: false, why: `The workflow has no job ${edit.job}.` };
       const outputs = recordOr(getIn(next, ["value", "jobs", edit.job, "value", "outputs"]));
-      if (edit.name in outputs) return { ok: false, why: `The job ${edit.job} already has an output ${edit.name}.` };
+      if (Object.hasOwn(outputs, edit.name)) return { ok: false, why: `The job ${edit.job} already has an output ${edit.name}.` };
       next = setIn(next, ["value", "jobs", edit.job, "value", "outputs"], { ...outputs, [edit.name]: edit.value });
     }
   }

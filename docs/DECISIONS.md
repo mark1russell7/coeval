@@ -10316,3 +10316,24 @@ The test does not start the step of the shared CI, which has a test in its own r
 **Why not a search of the text.** A helper can hold the property and give its promise to the test. A search for `fc.assert` does not see the call of that helper. The types show each promise. The first run found a `runModel` with type arguments that the change of the tests had missed.
 
 **The word `void`.** The first rule permits a promise after `void`. In the tests of `core`, `syntax` and `workflow`, which have the properties, the rule refuses it too. One test starts effects on purpose and does not wait. It has a comment with the reason.
+
+## D406: The changes of a form are in the change algebra of a workflow, and the inverse is a function of the core (2026-12-29)
+
+**The question.** The algebra of D395 has the changes that a diff gives. A form makes more changes: a new id of a job, and a value from a text that a person typed. Where do they live, and which code gives the inverse of a change?
+
+**The decision.**
+
+- The entry `/versions` has `inverseOf(algebra, before, changes)`. It applies the changes, and then it gives the diff back to the first document. The law is VER.INVERSE. The function `inverseOf` of the workflow is this function with the algebra of the workflows.
+- `WorkflowChange` has the operations `renameJob` and `setText`. A `set` and a `setText` can have `when`, a second place whose value must be as it was. They can also have `entry`, the mark of a record where a person gives the names.
+- `setText` keeps the text and the name of its shape, not the value. Thus a proposal shows the text that the person typed. `TEXT_SHAPES` has the shapes of the plain values.
+- The host gives each other shape through `OperationContext`, for example the text of an expression. The core thus knows no text form of an expression.
+
+**Why no inverse of each kind of change.** Such an inverse is a second list of operations, and each new operation needs one more entry. The diff has its own law. The inverse then holds for each operation, also for the operations of a host.
+
+**The checks of a write.** An apply refuses a write that loses data with no word. Such a write goes through a text, a number or a wrong kind of key. An apply also refuses an index after the end of a list, and a new part with no name. A removal of a field that the document does not have changes nothing.
+
+**The name of an entry.** The check of the name is for a new entry only. A person can change or remove an entry with an old name. The check is the same for a value and for a text.
+
+**Names that each object inherits.** The edits read `constructor` and `toString` as fields of each record. A removal of a job `constructor` that did not exist gave a good result, and a diff with a field `toString` threw an error. The edits read only the own keys of a record. The law of the inverse has these names, and it found the fault.
+
+**SemVer.** `workflow`: MINOR, because the type `WorkflowChange` has two more members, and a `switch` over its operations is no longer complete. `workflow-github`: MINOR, because its proposals have this type. `coeval`: PATCH, a new export. `workflow-runner`: PATCH, a correction of the words of an unknown place.

@@ -76,7 +76,7 @@ describe("a dropped change", () => {
         if (result.tag === "err") throw new Error(JSON.stringify(result.error));
         const expected = new Map<string, unknown>(old.map((one) => [one, step(one)]));
         for (const at of keep) {
-          const change = changes[at] as Exclude<WorkflowChange, { op: "set" | "removeJob" }>;
+          const change = changes[at] as Exclude<WorkflowChange, { op: "set" | "setText" | "renameJob" | "removeJob" }>;
           if (change.op === "removeStep") expected.delete(change.id);
           else expected.set((change.step as { value: { id: string } }).value.id, change.step);
         }

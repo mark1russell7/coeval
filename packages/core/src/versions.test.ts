@@ -8,6 +8,7 @@ import {
   decide,
   decideProblemText,
   firstChanges,
+  inverseOf,
   proposalId,
   proposalProblems,
   readProposal,
@@ -32,6 +33,22 @@ describe("the laws of the versions", () => {
       ),
       { seed: seedAt(20261207), numRuns: scaled(200) },
     );
+  });
+
+  it("[VER.INVERSE] the apply of changes and then of their inverse gives the first document again", async () => {
+    await fc.assert(
+      fc.property(docArb, docArb, (before, after) => {
+        const changes = records.diff(before, after);
+        const inverse = inverseOf(records, before, changes);
+        if (inverse.tag === "err") throw new Error("The changes of a diff fit their document.");
+        expect(records.apply(after, inverse.value)).toEqual(ok(before));
+        // The inverse of the inverse does the changes again.
+        const again = inverseOf(records, after, inverse.value);
+        expect(again.tag === "ok" ? records.apply(before, again.value) : again).toEqual(ok(after));
+      }),
+      { seed: seedAt(20261229), numRuns: scaled(200) },
+    );
+    expect(inverseOf(records, { a: 1 }, [{ op: "remove", key: "b" }])).toEqual(err([{ key: "b", text: "removes an unknown key" }]));
   });
 
   it("[VER.KEEP-ALL] a decide that keeps each change is the apply of the changes", async () => {

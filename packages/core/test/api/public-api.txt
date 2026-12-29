@@ -755,6 +755,7 @@ decide: ./versions#decide
 decideProblemText: ./versions#decideProblemText
 firstChanges: ./versions#firstChanges
 historyOf: ./versions#historyOf
+inverseOf: ./versions#inverseOf
 isCheckpointVersion: ./versions#isCheckpointVersion
 isDirty: ./versions#isDirty
 mapHistory: ./versions#mapHistory
@@ -5012,6 +5013,9 @@ export declare function firstChanges<D, C, P>(algebra: ChangeAlgebra<D, C, P>, d
 
 ### ./versions#historyOf
 export declare function historyOf<D>(doc: D, limit?: number): EditHistory<D>;
+
+### ./versions#inverseOf
+export declare function inverseOf<D, C, P>(algebra: Pick<ChangeAlgebra<D, C, P>, "apply" | "diff">, before: D, changes: readonly C[]): Result<readonly C[], readonly P[]>;
 
 ### ./versions#isCheckpointVersion
 export declare function isCheckpointVersion(version: number, every?: number): boolean;

@@ -1,5 +1,6 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { type Catalog, procedureStep } from "./catalog.ts";
+import type { TextShapes } from "./text-shapes.ts";
 import { addJob, addStep, freeId, getIn, moveStep, outputChoices, removeJob, renameJob, setIn, setNeed, takeOutput, takeWorkflowValue, workflowValueChoices } from "./edit.ts";
 
 /**
@@ -16,9 +17,10 @@ export type OperationResult =
   | { readonly ok: true; readonly doc: unknown; readonly created?: string }
   | { readonly ok: false; readonly why: string };
 
-/** The facts that some operations read: the catalog of procedures. */
+/** The facts that some operations read: the catalog of procedures, and the shapes of typed texts that the host adds. */
 export interface OperationContext {
   readonly catalog?: Catalog;
+  readonly shapes?: TextShapes;
 }
 
 /** One operation: its summary, the JSON Schema of its input, and the pure function that applies it. */
@@ -73,7 +75,7 @@ function path(input: Readonly<Rec>, name: string): readonly Key[] | undefined {
 function job(doc: unknown, input: Readonly<Rec>, name = "job"): string | OperationResult {
   const id = text(input, name);
   if (id === undefined) return refuse(`The field ${name} is not the id of a job.`);
-  return id in jobsOf(doc) ? id : refuse(`The workflow has no job ${id}.`);
+  return Object.hasOwn(jobsOf(doc), id) ? id : refuse(`The workflow has no job ${id}.`);
 }
 
 /** This function reads the steps of a job. */
