@@ -80,7 +80,7 @@ export function nextJob(names: readonly string[]): NextJob {
   if (models.length >= MODELS) return { ask: false, reason: `${jobs}: the gate has its ${String(MODELS)} models.` };
   if (names.length < FIRST_JOBS) return { ask: false, reason: `${jobs}: a first job has no record.` };
   if (names.length >= FIRST_JOBS + MORE_JOBS) return { ask: false, reason: `${jobs}: the gate has no second model after ${String(MORE_JOBS)} more jobs.` };
-  return { ask: true, reason: `${jobs}: the gate asks for one more job on another model.` };
+  return { ask: true, reason: `${jobs}: the gate needs one more job on another model.` };
 }
 
 /** This function gives the CPU model of this computer. The bench core gives a record the same text. */

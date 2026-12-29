@@ -158,7 +158,7 @@ describe("the check goes red on the smallest slowdown that the series states (K2
     const jobs = jobsOf(false, smallest);
     const alone = speedOk("flip-one", jobs);
     expect(alone).toMatchObject({ state: "no case read", status: 0 });
-    expect(alone.text).toContain("the gate asks for one more job on another model.");
+    expect(alone.text).toContain("the gate needs one more job on another model.");
     const asked = relabeled(jobsOf(true, smallest)[0] as BenchRun, 3);
     expect(jobs.map((job) => job.cpu)).not.toContain(asked.cpu);
     expect(speedOk("flip-asked", [...jobs, asked])).toMatchObject({ state: "held", status: 1 });
@@ -238,7 +238,7 @@ describe("the two Speed runs with one pair of arms and two answers (D404)", () =
     const repeat: BenchRun = { run: "3", cpu: jobs[0]?.cpu ?? "", node: "26", rounds: 0, repeat: true, cases: [] };
     const read = speedOk("planted-repeat", [...jobs.slice(0, 2), repeat]);
     expect(read).toMatchObject({ status: 0, state: "no case read", check: 0 });
-    expect(read.reason).toContain("3 jobs on AMD EPYC 7763 64-Core Processor: the gate asks for one more job");
+    expect(read.reason).toContain("3 jobs on AMD EPYC 7763 64-Core Processor: the gate needs one more job");
   }, 30000);
 });
 

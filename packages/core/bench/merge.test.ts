@@ -67,7 +67,7 @@ describe("the verdict of a case comes from the jobs on two CPU models (K225, D18
     const rule = "A case is slower only when two models read it as slower.";
     expect(modelsLine([run("A"), run("B")], [], [], 3)).toBe(`CPU models (D404): A + B. ${rule} Slower on one model only: 0. No read: 0.`);
     expect(modelsLine([run("A"), run("B")], ["x, y"], ["x, y", "z"], 3)).toBe(`CPU models (D404): A + B. ${rule} Slower on one model only: 1 (x, y). No read: 2 (x, y; z).`);
-    expect(modelsLine([run("A"), run("A")], [], ["x", "z"], 2)).toBe(`CPU models (D404): A. 2 jobs on A: the gate asks for one more job on another model. ${rule} Slower on one model only: 0. No read: 2 (each case).`);
+    expect(modelsLine([run("A"), run("A")], [], ["x", "z"], 2)).toBe(`CPU models (D404): A. 2 jobs on A: the gate needs one more job on another model. ${rule} Slower on one model only: 0. No read: 2 (each case).`);
   });
 
   it("describes an asked job that did not measure", () => {
