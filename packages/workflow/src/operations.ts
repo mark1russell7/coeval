@@ -1,5 +1,6 @@
 import { isRecord } from "@mark1russell7/coeval";
 import { type Catalog, procedureStep } from "./catalog.ts";
+import type { TextShapes } from "./text-shapes.ts";
 import { addJob, addStep, freeId, getIn, moveStep, outputChoices, removeJob, renameJob, setIn, setNeed, takeOutput, takeWorkflowValue, workflowValueChoices } from "./edit.ts";
 
 /**
@@ -16,9 +17,10 @@ export type OperationResult =
   | { readonly ok: true; readonly doc: unknown; readonly created?: string }
   | { readonly ok: false; readonly why: string };
 
-/** The facts that some operations read: the catalog of procedures. */
+/** The facts that some operations read: the catalog of procedures, and the shapes of typed texts that the host adds. */
 export interface OperationContext {
   readonly catalog?: Catalog;
+  readonly shapes?: TextShapes;
 }
 
 /** One operation: its summary, the JSON Schema of its input, and the pure function that applies it. */
@@ -41,12 +43,12 @@ const refuse = (why: string): OperationResult => ({ ok: false, why });
 const done = (doc: unknown, created?: string): OperationResult => (created === undefined ? { ok: true, doc } : { ok: true, doc, created });
 const jobsOf = (doc: unknown): Rec => (isRecord(getIn(doc, ["value", "jobs"])) ? (getIn(doc, ["value", "jobs"]) as Rec) : {});
 
-const TEXT = { type: "string", minLength: 1 } as const;
+export const TEXT = { type: "string", minLength: 1 } as const;
 const INDEX = { type: "integer", minimum: 0 } as const;
-const PATH = { type: "array", items: { type: ["string", "integer"] } } as const;
+export const PATH = { type: "array", items: { type: ["string", "integer"] } } as const;
 
 /** This function gives the JSON Schema of an input object with the given properties. */
-function inputOf(properties: Rec, required: readonly string[]): Rec {
+export function inputOf(properties: Rec, required: readonly string[]): Rec {
   return { type: "object", properties, required: [...required], additionalProperties: false };
 }
 
@@ -73,7 +75,7 @@ function path(input: Readonly<Rec>, name: string): readonly Key[] | undefined {
 function job(doc: unknown, input: Readonly<Rec>, name = "job"): string | OperationResult {
   const id = text(input, name);
   if (id === undefined) return refuse(`The field ${name} is not the id of a job.`);
-  return id in jobsOf(doc) ? id : refuse(`The workflow has no job ${id}.`);
+  return Object.hasOwn(jobsOf(doc), id) ? id : refuse(`The workflow has no job ${id}.`);
 }
 
 /** This function reads the steps of a job. */
@@ -132,7 +134,8 @@ export const OPERATIONS: Readonly<Record<OperationId, OperationSpec>> = {
     apply: (doc, input) => {
       if (!isRecord(input["trigger"])) return refuse("The field trigger is not a trigger document.");
       const triggers = getIn(doc, ["value", "triggers"]);
-      return done(setIn(doc, ["value", "triggers", Array.isArray(triggers) ? triggers.length : 0], input["trigger"]));
+      if (triggers !== undefined && !Array.isArray(triggers)) return refuse("The field triggers of the workflow is not a list.");
+      return done(setIn(doc, ["value", "triggers"], [...((triggers ?? []) as readonly unknown[]), input["trigger"]]));
     },
   },
   addJob: {

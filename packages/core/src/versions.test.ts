@@ -8,6 +8,7 @@ import {
   decide,
   decideProblemText,
   firstChanges,
+  inverseOf,
   proposalId,
   proposalProblems,
   readProposal,
@@ -32,6 +33,38 @@ describe("the laws of the versions", () => {
       ),
       { seed: seedAt(20261207), numRuns: scaled(200) },
     );
+  });
+
+  it("[VER.INVERSE] the apply of changes and then of their inverse gives the first document again", async () => {
+    await fc.assert(
+      fc.property(docArb, docArb, (before, after) => {
+        const changes = records.diff(before, after);
+        const inverse = inverseOf(records, before, changes);
+        if (inverse.tag === "err") throw new Error("The changes of a diff fit their document.");
+        expect(records.apply(after, inverse.value)).toEqual(ok(before));
+        // The inverse of the inverse does the changes again.
+        const again = inverseOf(records, after, inverse.value);
+        expect(again.tag === "ok" ? records.apply(before, again.value) : again).toEqual(ok(after));
+      }),
+      { seed: seedAt(20261229), numRuns: scaled(200) },
+    );
+    // A diff has one change for each key. These lists also write a key two times, and they write the value that a key has.
+    const key = fc.constantFrom("a", "b", "c");
+    const change: fc.Arbitrary<Change> = fc.oneof(fc.record({ op: fc.constant("set" as const), key, value: fc.integer({ min: 0, max: 2 }) }), fc.record({ op: fc.constant("remove" as const), key }));
+    let repeated = 0;
+    await fc.assert(
+      fc.property(docArb, fc.array(change, { maxLength: 8 }), (before, drawn) => {
+        const changes: Change[] = [];
+        for (const one of drawn) if (records.apply(before, [...changes, one]).tag === "ok") changes.push(one);
+        if (new Set(changes.map((one) => one.key)).size < changes.length) repeated++;
+        const [after, inverse] = [records.apply(before, changes), inverseOf(records, before, changes)];
+        if (after.tag === "err" || inverse.tag === "err") throw new Error("Each change of the list fits its document.");
+        expect(records.apply(after.value, inverse.value)).toEqual(ok(before));
+      }),
+      { seed: seedAt(20261230), numRuns: scaled(200) },
+    );
+    expect(repeated).toBeGreaterThan(scaled(200) / 4);
+    expect(inverseOf(records, { a: 1 }, [{ op: "remove", key: "b" }])).toEqual(err([{ key: "b", text: "removes an unknown key" }]));
   });
 
   it("[VER.KEEP-ALL] a decide that keeps each change is the apply of the changes", async () => {

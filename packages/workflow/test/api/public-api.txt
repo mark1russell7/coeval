@@ -16,6 +16,7 @@ type CatalogChange: .#CatalogChange
 type CatalogEntry: .#CatalogEntry
 type CatalogField: .#CatalogField
 type CatalogHashes: .#CatalogHashes
+type ChangeGuard: .#ChangeGuard
 type CronHome: .#CronHome
 type CronRead: .#CronRead
 type EditResult: .#EditResult
@@ -55,7 +56,11 @@ type SecretRef: .#SecretRef
 type StartEntry: .#StartEntry
 type StartKind: .#StartKind
 type Starts: .#Starts
+TEXT_SHAPES: .#TEXT_SHAPES
 TRIES_WARNING: .#TRIES_WARNING
+type TextPlace: .#TextPlace
+type TextRead: .#TextRead
+type TextShapes: .#TextShapes
 type ValueField: .#ValueField
 type ValueType: .#ValueType
 type VexModule: .#VexModule
@@ -127,6 +132,7 @@ procedureKeysOf: .#procedureKeysOf
 procedureOfWorkflow: .#procedureOfWorkflow
 procedureStep: .#procedureStep
 proceduresOfCatalog: .#proceduresOfCatalog
+readTextShape: .#readTextShape
 recursionDepthOf: .#recursionDepthOf
 refChoices: .#refChoices
 removeJob: .#removeJob
@@ -231,6 +237,12 @@ interface CatalogField {
 
 ### .#CatalogHashes
 type CatalogHashes = Partial<Record<(typeof CATALOG_NAMES)[number], string>>;
+
+### .#ChangeGuard
+interface ChangeGuard {
+  readonly at: readonly Key[];
+  readonly value?: unknown;
+}
 
 ### .#CronHome
 interface CronHome<C = unknown> {
@@ -348,6 +360,7 @@ interface Operation {
 ### .#OperationContext
 interface OperationContext {
   readonly catalog?: Catalog;
+  readonly shapes?: TextShapes;
 }
 
 ### .#OperationId
@@ -621,8 +634,24 @@ interface Starts {
   readonly problems: readonly string[];
 }
 
+### .#TEXT_SHAPES
+export declare const TEXT_SHAPES: Readonly<Record<"text" | "number" | "boolean" | "list" | "json", TextRead>>;
+
 ### .#TRIES_WARNING
 export declare const TRIES_WARNING = 10;
+
+### .#TextPlace
+interface TextPlace {
+  readonly doc: unknown;
+  readonly now: unknown;
+  readonly entry: boolean;
+}
+
+### .#TextRead
+type TextRead = (text: string, place: TextPlace) => Result$1<unknown, string>;
+
+### .#TextShapes
+type TextShapes = Readonly<Record<string, TextRead>>;
 
 ### .#ValueField
 interface ValueField {
@@ -702,6 +731,8 @@ type WorkflowChange = {
   readonly at: readonly Key[];
   readonly value?: unknown;
   readonly before?: unknown;
+  readonly when?: ChangeGuard;
+  readonly entry?: true;
 } | {
   readonly op: "removeJob";
   readonly job: string;
@@ -722,6 +753,18 @@ type WorkflowChange = {
   readonly job: string;
   readonly id: string;
   readonly before: unknown;
+} | {
+  readonly op: "renameJob";
+  readonly job: string;
+  readonly to: string;
+} | {
+  readonly op: "setText";
+  readonly at: readonly Key[];
+  readonly shape: string;
+  readonly text: string;
+  readonly before?: unknown;
+  readonly when?: ChangeGuard;
+  readonly entry?: true;
 };
 
 ### .#WorkflowChangePlace
@@ -898,7 +941,7 @@ export declare function applyOperation(doc: unknown, operation: Operation, conte
 export declare function applyOperations(doc: unknown, operations: readonly Operation[], context?: OperationContext, table?: OperationTable): OperationsResult;
 
 ### .#applyWorkflowChanges
-export declare function applyWorkflowChanges(doc: unknown, changes: readonly WorkflowChange[]): Result$1<unknown, readonly string[]>;
+export declare function applyWorkflowChanges(doc: unknown, changes: readonly WorkflowChange[], context?: OperationContext): Result$1<unknown, readonly string[]>;
 
 ### .#callPath
 export declare function callPath(doc: unknown): string;
@@ -960,7 +1003,7 @@ export declare function inputTargets(inputs: unknown, input: string, read?: (val
 } | undefined, fallback?: string): readonly InputTarget[];
 
 ### .#inverseOf
-export declare function inverseOf(before: unknown, changes: readonly WorkflowChange[]): Result$1<readonly WorkflowChange[], readonly string[]>;
+export declare function inverseOf(before: unknown, changes: readonly WorkflowChange[], context?: OperationContext): Result$1<readonly WorkflowChange[], readonly string[]>;
 
 ### .#isPresenceTest
 export declare function isPresenceTest(doc: unknown): boolean;
@@ -1011,6 +1054,9 @@ export declare function procedureStep(entry: CatalogEntry, id?: string): unknown
 export declare function proceduresOfCatalog(catalog: Catalog): Readonly<Record<string, ProcedureInfo & {
   readonly idempotent?: boolean;
 }>>;
+
+### .#readTextShape
+export declare function readTextShape(shape: string, text: string, place: TextPlace, shapes?: TextShapes): Result$1<unknown, string>;
 
 ### .#recursionDepthOf
 export declare function recursionDepthOf(doc: unknown): number | undefined;
@@ -1097,7 +1143,7 @@ export declare function workflowChangePlace(change: WorkflowChange): WorkflowCha
 export declare function workflowChangeText(change: WorkflowChange): string;
 
 ### .#workflowChanges
-export declare function workflowChanges(workspace?: string): ChangeAlgebra<unknown, WorkflowChange, string>;
+export declare function workflowChanges(workspace?: string, context?: OperationContext): ChangeAlgebra<unknown, WorkflowChange, string>;
 
 ### .#workflowDependents
 export declare function workflowDependents(workflows: Iterable<WorkflowOfSet>, id: string, options?: WorkflowCallOptions): readonly WorkflowDependent[];

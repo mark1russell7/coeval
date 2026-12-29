@@ -64,7 +64,10 @@ export { addJob, addStep, callableEntries, freeId, getIn, moveStep, outputChoice
 export type { EditResult, OutputChoice, OutputEdit, RefChoice, WorkflowValueChoice, WorkflowValueOptions } from "./edit.ts";
 export { type JobOutput, type OutputTypeOf, jobOutputs, outputTypesOfCatalog } from "./values.ts";
 export { OPERATIONS, applyOperation, applyOperations } from "./operations.ts";
+export { TEXT_SHAPES, readTextShape } from "./text-shapes.ts";
+export type { TextPlace, TextRead, TextShapes } from "./text-shapes.ts";
 export {
+  type ChangeGuard,
   type WorkflowChange,
   type WorkflowChangePlace,
   WORKFLOW_CHANGE_OPERATIONS,
