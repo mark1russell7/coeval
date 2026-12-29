@@ -23,14 +23,14 @@ const GATES: Readonly<Record<string, Gate>> = {
     workflow: "bench.yml",
     list: "GATE_PATHS",
     entries: ["bench/paths.ts", "bench/query.ts", "bench/cases.ts", "bench/merge.ts", "bench/speed-read.ts", "bench/esbuild.ts"],
-    data: ["bench/limits.json", "bench/changed-results.json", "bench/accepted/263.json"],
+    data: ["bench/limits.json", "bench/changed-results.json", "bench/accepted/263.json", "bench/build-options.json"],
   },
-  ladder: { workflow: "measure.yml", list: "LADDER_PATHS", entries: ["bench/ladder.ts"], data: [] },
+  ladder: { workflow: "measure.yml", list: "LADDER_PATHS", entries: ["bench/ladder.ts"], data: ["bench/build-options.json"] },
   // A change of the kernel alone starts the row "ladder", not the row "plain" (D164).
   plain: { workflow: "measure.yml", list: "PLAIN_PATHS", entries: ["bench/ladder.ts"], data: [], within: "bench/" },
   // The mode run compares two orders of the cases, so a change of the kernel alone does not start it (D98).
-  mode: { workflow: "measure.yml", list: "MODE_PATHS", entries: ["bench/mode.ts", "bench/cases.ts"], data: ["bench/limits.json"], within: "bench/" },
-  core: { workflow: "measure.yml", list: "CORE_PATHS", entries: ["src/plan.test.ts", "src/merge.test.ts", "vitest.config.ts"], data: [] },
+  mode: { workflow: "measure.yml", list: "MODE_PATHS", entries: ["bench/mode.ts", "bench/cases.ts"], data: ["bench/limits.json", "bench/build-options.json"], within: "bench/" },
+  core: { workflow: "measure.yml", list: "CORE_PATHS", entries: ["src/plan.test.ts", "src/merge.test.ts", "vitest.config.ts"], data: ["bench/build-options.json"] },
 };
 
 /** This function gives the lines of a block of text under a key of a workflow. */
@@ -62,7 +62,8 @@ describe("the paths of the timed gates", () => {
     // A name in the list that the gate does not load starts it with no reason.
     const named = patterns.filter((pattern) => /^packages\/core\/(?:bench|src)\/[^*]+$/.test(pattern)).map((pattern) => pattern.slice(HOME.length));
     expect(named.filter((file) => !inputs.includes(file))).toEqual([]);
-    expect(starts(patterns, `.github/workflows/${gate.workflow}`)).toBe(true);
+    // gate-raise.ts reads these three files, because most changes of them change no input of a gate.
+    expect(["pnpm-lock.yaml", "packages/core/package.json", `.github/workflows/${gate.workflow}`].filter((file) => starts(patterns, file))).toEqual([]);
   });
 
   it.each(Object.entries(GATES))("does not start the gate %s for a document, a study or a query language", (_name, gate) => {

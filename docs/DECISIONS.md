@@ -10104,6 +10104,43 @@ The old limits did not find a loss. A plan that is twelve times as slow passed t
 
 **SemVer.** The package does not change its code or its API. PATCH: a bench change only.
 
+## D399: A pull request starts only the gates that its change needs (2026-12-27)
+
+**The question.** A raise of a tool started almost each gate. The request that raised only the pins of the shared actions had 48 jobs and 154 minutes. Which of its jobs can find a fault of that change?
+
+**The cause.** The path lists named the lock file, the manifest and the workflow file. Each raise changes one of them. Most raises change no input of a gate.
+
+**The decision.**
+
+- `bench/gate-raise.ts` reads these three files for each gate. The lock file starts a gate when a package in the closure of the gate changes. The manifest starts it for a change of a field other than the version and the dependencies. A workflow starts it when the text of its jobs changes, without the pins of the shared actions.
+- `bench/build-options.json` has the options of the build that change the code. A new preset of the build settings that changes one of them fails a test. The new text of the file then starts the gates.
+- The gate `core` starts for a pin too. It is short, and it reads each new action of the setup before the merge.
+- The 7 runs of `measure` are in one job, and each run has its own process. The 2 parts of `mode` and their verdict are in one job. The 3 runs of the study of a long chain are in one job. The filter, the model and the summary of `lean.yml` are one job with the name `Lean OK`.
+- A draft starts the job `ci`, the plan of the mutation lane and the security check. Its summary checks have other names, so a draft has no `CI OK`.
+
+**The counts.** The jobs of five merged requests, with the skipped jobs left out:
+
+| Request | Change | Before | After |
+| --- | --- | --- | --- |
+| 663 | the pins of the shared actions | 48 | 18 |
+| 657 | a feature with a change of the bench workflow | 40 | 32 |
+| 655 | a feature with a change of the bench workflow | 38 | 28 |
+| 660 | the preset of the build settings | 34 | 13 |
+| 652 | a document | 15 | 15 |
+
+The values after the change are a calculation from the change of each request.
+
+**What stays.** Each test, each limit and each verdict stays. The ladder keeps its 5 runners, and the speed gate keeps its 2 runners, because their verdicts pool the reads of different machines. The runs of `measure` read bytes and not time. Each of its 5 runs must pass, as before.
+
+**Alternatives.** The shared action `select` of the template. Rejected: each change of a workflow selects everything there. A list of the packages in the workflow. Rejected: no test holds it.
+
+**The limits.** A fault of the reader starts each gate with packages. The same is true when the lock file does not name a package of a gate. The 5 runs of `measure` see one processor and not five. K229 found that the bytes of `data` do not differ between them.
+
+**The proof.** `gate-raise.test.ts` compares the packages of each gate with the import graph, and the options of the build with `tsc`. It fails with the workflows before this change.
+
+**SemVer.** The package does not change its code or its API, so it gets no new version.
+
+
 ## D400: The limits of the Speed gate come from the bench core, and the series states the smallest slowdown (2026-12-28)
 
 **The question.** K225 asks for a Speed gate that can fail on speed. D327 gave the first counts, with units that are not independent and with no slowdown above 2 margins. The bench also kept a formula of its own for the limits of each family. Which rule turns `Speed OK` red, how often is it wrong, and what is the smallest slowdown that it finds?

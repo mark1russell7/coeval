@@ -11,7 +11,9 @@ on:
       scale:
         description: The number of documents, as a multiple of 2000
         default: "10"
+  # The type ready_for_review starts the job when a draft becomes ready.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -29,15 +31,18 @@ env:
   LEAN_SHA256: 7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d
 
 jobs:
-  changes:
+  # One job has the filter and the model. With a filter job and a summary job, a change of the model started 3 jobs.
+  lean:
+    # A draft starts no gate. A fixed name on a skipped job is a passed check, so a draft has another name.
+    name: ${{ github.event.pull_request.draft && 'The model waits for ready' || 'Lean OK' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
-    outputs:
-      match: ${{ steps.changes.outputs.match }}
     steps:
+      # When the model did not change, no other step starts. The nightly run and a run by hand always match.
       - id: changes
         uses: mark1russell7/template/.github/actions/changes@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
         with:
@@ -66,23 +71,21 @@ jobs:
             packages/core/src/waits.ts
             packages/core/src/world.ts
             proofs/**
-
-  lean:
-    needs: changes
-    if: needs.changes.outputs.match == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.changes.outputs.match == 'true'
       # The pnpm version comes from "packageManager" in package.json
       - uses: mark1russell7/template/.github/actions/setup-pnpm@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
+        if: steps.changes.outputs.match == 'true'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.changes.outputs.match == 'true'
         with:
           node-version: 26
           cache: pnpm
       - uses: mark1russell7/template/.github/actions/pnpm-install@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
+        if: steps.changes.outputs.match == 'true'
       # The toolchain comes from the release of the version in proofs/lean-toolchain, with a pinned hash.
       - name: Install Lean
+        if: steps.changes.outputs.match == 'true'
         run: |
           grep -qx "leanprover/lean4:v$LEAN_VERSION" proofs/lean-toolchain
           curl -fsSL -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/v$LEAN_VERSION/lean-$LEAN_VERSION-linux.tar.zst"
@@ -92,24 +95,13 @@ jobs:
           rm lean.tar.zst
           echo "$RUNNER_TEMP/lean/bin" >> "$GITHUB_PATH"
       - run: lake build
+        if: steps.changes.outputs.match == 'true'
         working-directory: proofs
       - run: pnpm exec vitest run src/lean.test.ts
+        if: steps.changes.outputs.match == 'true'
         working-directory: packages/core
         env:
           COEVAL_LEAN_MODEL: ${{ github.workspace }}/proofs/.lake/build/bin/coeval-model
           # Lean compares 2000 documents, times the scale.
           COEVAL_SCALE: ${{ inputs.scale || '10' }}
           COEVAL_SEED: ${{ github.run_number }}
-
-  lean-ok:
-    name: Lean OK
-    # When the model did not change, this check is skipped. GitHub reads a skipped check as passed, and it needs no runner.
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.match == 'true') }}
-    needs: [changes, lean]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions: {}
-    steps:
-      - uses: mark1russell7/template/.github/actions/gate-summary@a55d71a690c38429fdaee0ec15e8863f1df45970 # main
-        with:
-          needs: ${{ toJSON(needs) }}
