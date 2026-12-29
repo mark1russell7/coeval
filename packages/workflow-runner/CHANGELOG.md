@@ -1,5 +1,15 @@
 # @mark1russell7/workflow-runner
 
+## 0.9.6
+
+### Patch Changes
+
+- 55d546d: `runBlobsOf` gives the words "a value of the run" for each unknown place, also when an object inherits the name of the place.
+- Updated dependencies [55d546d]
+- Updated dependencies [55d546d]
+  - @mark1russell7/workflow@0.5.0
+  - @mark1russell7/coeval@0.43.2
+
 ## 0.9.5
 
 ### Patch Changes
