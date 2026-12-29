@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   type Effect,
@@ -89,9 +89,9 @@ describe("the order of steps that commute", () => {
     expect(effectEdges(steps, commutes)).toEqual([["a", "b"], ["b", "c"]]);
   });
 
-  it("[ORDER.COMMUTE] the edges order exactly the pairs that do not commute, and a relation that is always false gives the written order", () => {
+  it("[ORDER.COMMUTE] the edges order exactly the pairs that do not commute, and a relation that is always false gives the written order", async () => {
     const step = fc.record({ effect: fc.boolean(), key: fc.constantFrom("x", "y", "z", undefined) });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(step, { maxLength: 9 }), (list) => {
         const steps = list.map(({ effect, key }, index): StepSpec => (effect ? effectStep(`s${index}`, key) : { id: `s${index}`, reads: [], effect }));
         expect(effectEdges(steps, () => false)).toEqual(effectEdges(steps));
@@ -198,11 +198,11 @@ describe("the steps of a document", () => {
   );
 
   /** This function examines documents: a random permitted order, and the layers at the same time, against the written order. */
-  async function examine(machine: Machine, numRuns: number): Promise<{ readonly failed: boolean; readonly moved: number }> {
+  async function examine(machine: Machine, numRuns: number): Promise<{ readonly failure: string | undefined; readonly moved: number }> {
     const commutes = stepsCommute(machine.world);
     let moved = 0;
-    const outcome = await fc.check(
-      fc.asyncProperty(documents, fc.array(fc.nat(), { minLength: 7, maxLength: 7 }), async (parts, picks) => {
+    const outcome = fc.assert(
+      fc.property(documents, fc.array(fc.nat(), { minLength: 7, maxLength: 7 }), async (parts, picks) => {
         const steps = stepsOf(machine, seq(...parts));
         const ids = steps.map((step) => step.id);
         const written = await runGroups(machine, parts, ids.map((id) => [id]), () => 0);
@@ -221,20 +221,21 @@ describe("the steps of a document", () => {
       }),
       { seed: seedAt(7_400_101), numRuns },
     );
-    return { failed: outcome.failed, moved };
+    const failure = await outcome.then(() => undefined, String);
+    return { failure, moved };
   }
   const sorted = (record: Readonly<Record<string, unknown>>): unknown => Object.entries(record).sort(([a], [b]) => (a < b ? -1 : 1));
 
   it("[ORDER.COMMUTE] each permitted order, and the steps of each layer at the same time, give the store, the log and the results of the written order", async () => {
-    const { failed, moved } = await examine(STD_MACHINE, scaled(1000));
-    expect(failed).toBe(false);
+    const { failure, moved } = await examine(STD_MACHINE, scaled(1000));
+    expect(failure).toBeUndefined();
     // The declarations permit more than the written order of the effects.
     expect(moved).toBeGreaterThan(50);
   });
 
   it("[ORDER.COMMUTE] the property finds a wrong declaration", async () => {
     const wrong = withKinds({ write: { ...(STD_WORLD.kinds["write"] as Kind), commutes: [{ with: "write" }] } });
-    expect((await examine(wrong, 300)).failed).toBe(true);
+    expect((await examine(wrong, 300)).failure).toMatch(/Property failed after \d+ tests/);
   });
 });
 

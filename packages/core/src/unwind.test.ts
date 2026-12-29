@@ -202,12 +202,12 @@ describe("a stop of a run", () => {
         reactions += 1;
         return Reflect.apply(real.value, this, args);
       };
-      Object.defineProperty(Promise.prototype, "then", { ...real, value: counted });
+      Reflect.defineProperty(Promise.prototype, "then", { ...real, value: counted });
       let result: unknown;
       try {
         result = await runIn(tier, machineOf([]), doc, { perform });
       } finally {
-        Object.defineProperty(Promise.prototype, "then", real);
+        Reflect.defineProperty(Promise.prototype, "then", real);
       }
       expect(result, tier).toEqual({ ok: true, value: ["fast", ...Array.from({ length: slow }, () => "slow")] });
       expect(reactions, tier).toBeLessThan(10 * (slow + steps));

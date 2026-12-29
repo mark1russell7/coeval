@@ -9,7 +9,7 @@
  */
 
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { scaled } from "./corpus.test-support.ts";
 import { keysIn, normalFilterArb, TABLES, type Column, type Type } from "./query-documents.test-support.ts";
@@ -84,11 +84,11 @@ function placed(problems: readonly query1.QueryTextProblem[], text: string): voi
 }
 
 describe.each(SEEDS)("the Cypher form of query/1, seed %i", (seed) => {
-  const holds = <T extends [unknown, ...unknown[]]>(property: fc.IProperty<T>, numRuns = scaled(300)): void => fc.assert(property, { seed, numRuns, endOnFailure: true });
+  const holds = <T extends [unknown, ...unknown[]]>(property: fc.Property<T>, numRuns = scaled(300)): Promise<void> => fc.assert(property, { seed, numRuns, endOnFailure: true });
 
-  it("[QUERY.CYPHER-ROUND] (a) gives the query of a printed query, and the catalog has each of its names", () => {
+  it("[QUERY.CYPHER-ROUND] (a) gives the query of a printed query, and the catalog has each of its names", async () => {
     let steps = 0;
-    holds(
+    await holds(
       fc.property(cypherArb, (query) => {
         const text = query1.printCypher(query);
         expect(queryOf(query1.parseCypher(text), text)).toEqual(query);
@@ -104,7 +104,7 @@ describe.each(SEEDS)("the Cypher form of query/1, seed %i", (seed) => {
     expect(steps).toBeGreaterThan(300);
   });
 
-  it("[QUERY.CYPHER-PLACE] (b) gives a query or problems with places for each text", () => {
+  it("[QUERY.CYPHER-PLACE] (b) gives a query or problems with places for each text", async () => {
     const pieces = ["MATCH", "OPTIONAL", "WHERE", "RETURN", "WITH", "*", "(", ")", "[", "]", "-", ">", "<", ":", ",", "'", '"', "`", "\\", "NOT", "IS", "NULL", "IN", "1", "a", ".", "AS", "DISTINCT", "\n", "é"];
     const changed = fc.tuple(cypherArb, fc.array(fc.record({ at: fc.double({ min: 0, max: 1, noNaN: true }), remove: fc.nat(6), add: fc.constantFrom("", ...pieces) }), { maxLength: 3 })).map(([query, changes]) =>
       changes.reduce((text, { at, remove, add }) => {
@@ -113,7 +113,7 @@ describe.each(SEEDS)("the Cypher form of query/1, seed %i", (seed) => {
       }, query1.printCypher(query)),
     );
     const words = fc.array(fc.constantFrom(...pieces), { maxLength: 12 }).map((list) => list.join(" "));
-    holds(
+    await holds(
       fc.property(fc.oneof({ weight: 6, arbitrary: changed }, words, fc.string()), (text) => {
         const parsed = query1.parseCypher(text);
         if (parsed.ok) expect(query1.parseNamedQuery(parsed.query).ok).toBe(true);

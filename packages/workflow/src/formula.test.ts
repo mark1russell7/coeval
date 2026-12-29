@@ -2,7 +2,7 @@ import { context, run } from "@mark1russell7/coeval";
 import { seedsFrom } from "@mark1russell7/rigor-generators";
 import * as vex from "@mark1russell7/vex";
 import { BoolDomain, NumDomain, TextDomain, Vec2Domain } from "@mark1russell7/vex-domains";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type FormulaEngine, SAMPLE_WORKFLOW, checkWorkflow, formulaLanguage, refChoices, renameJob, vexFormulas, workflowGraph, workflowMachine } from "./index.ts";
 
@@ -42,7 +42,7 @@ describe("a formula in an expression (D322)", () => {
   });
 
   it("gives the result of the engine for each number", async () => {
-    await fc.assert(fc.asyncProperty(fc.integer({ min: -1e6, max: 1e6 }), fc.integer({ min: -1e6, max: 1e6 }), async (a, b) => {
+    await fc.assert(fc.property(fc.integer({ min: -1e6, max: 1e6 }), fc.integer({ min: -1e6, max: 1e6 }), async (a, b) => {
       expect(await value(formula(op("subtract", self("a"), self("b")), { a: names("inputs", "a"), b }), { inputs: { a } })).toEqual({ ok: true, value: a - b });
     }), { seed: seedsFrom(process.env["COEVAL_SEED"], [322])[0] as number, numRuns: 50 });
   });

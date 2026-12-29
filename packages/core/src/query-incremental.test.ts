@@ -7,7 +7,7 @@
 
 import { seedOf, seedsFrom } from "@mark1russell7/rigor-generators";
 import { captureTelemetry } from "@mark1russell7/rigor-testkit/otel";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { floorOf, scaled } from "./corpus.test-support.ts";
 import * as query1 from "./query.ts";
@@ -237,10 +237,10 @@ const queryArb: fc.Arbitrary<query1.QueryDocument> = fc.gen().map((pick) => {
 });
 
 describe.each(SEEDS)("the plan and the full evaluation, seed %i", (seed) => {
-  it("[QUERY.INCREMENTAL-SAME] gives the result of the evaluator after each change, also at a limit", () => {
+  it("[QUERY.INCREMENTAL-SAME] gives the result of the evaluator after each change, also at a limit", async () => {
     const seen = new Map<string, number>();
     const note = (key: string, is = true): void => void (is && seen.set(key, (seen.get(key) ?? 0) + 1));
-    fc.assert(
+    await fc.assert(
       fc.property(queryArb, startArb, fc.array(changeArb, { minLength: 1, maxLength: 8 }), fc.constantFrom(6, 10, 10_000, 10_000), (given, rows, changes, limit) => {
         const store = new Map(TABLES.map((table) => [table as string, new Map(rows.get(table)!.map((one) => [one.id, one]))]));
         const limits = { rows: limit };

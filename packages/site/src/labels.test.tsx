@@ -62,7 +62,7 @@ describe("the text that a screen reader does not read", () => {
     const page = render(<>{FIGURES["Playground"]}</>);
     page.write(page.one('[aria-label="The text of the document"]'), "list(1 +");
     // The playground reads the text after a short wait.
-    act(() => vi.advanceTimersByTime(2000));
+    act(() => void vi.advanceTimersByTime(2000));
     expect(page.one(".cv-syntax-echo").getAttribute("aria-hidden")).toBe("true");
     expect(page.all('pre[aria-hidden="true"]')).toHaveLength(0);
   });

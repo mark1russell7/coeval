@@ -145,7 +145,7 @@ describe("a plan that tunes itself", () => {
     expect(plan.evaluateEach([], sheet)).toEqual([]);
   });
 
-  it("[TUNE.SAME] the counting plan and the faster plan give the results of prepare on generated documents, with contexts whose types change between evaluations", () => {
+  it("[TUNE.SAME] the counting plan and the faster plan give the results of prepare on generated documents, with contexts whose types change between evaluations", async () => {
     const term = fc.letrec<{ readonly term: unknown }>((tie) => ({
       term: fc.oneof(
         { maxDepth: 4, withCrossShrink: true },
@@ -162,7 +162,7 @@ describe("a plan that tunes itself", () => {
     const machine = formulaMachine({ ops: OPS, pure: true });
     let fixed = 0;
     let regions = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(term, contexts, (doc, list) => {
         const plan = prepareTuned(machine, doc, { after: 2 });
         const generated = prepareTuned(machine, doc, { after: 2, regions: jsRegions });

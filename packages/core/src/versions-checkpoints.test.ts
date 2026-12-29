@@ -1,7 +1,7 @@
 import { behaviorCheck } from "@mark1russell7/rigor-testkit/behavior";
 import { type Board, boardChanges, emptyBoard } from "@mark1russell7/board";
 import { err, ok } from "@mark1russell7/optional";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   type ChangeAlgebra,
@@ -41,8 +41,8 @@ function counted(): { readonly algebra: ChangeAlgebra<Doc, Change, Problem>; rea
 const historyArb = fc.record({ docs: fc.array(docArb, { minLength: 1, maxLength: 30 }), every: fc.integer({ min: 1, max: 7 }), at: fc.nat(30) });
 
 describe("the replay from a checkpoint", () => {
-  it("[VER.CHECKPOINT] a replay from a checkpoint gives the same document as the full replay", () => {
-    const inputs = fc.sample(historyArb, { seed: seedAt(20261221), numRuns: scaled(300) });
+  it("[VER.CHECKPOINT] a replay from a checkpoint gives the same document as the full replay", async () => {
+    const inputs = await fc.sample(historyArb, { seed: seedAt(20261221), numRuns: scaled(300) });
     const versionOf = (at: number, docs: readonly Doc[]): number => at % (docs.length + 1);
     const result = behaviorCheck(
       ({ docs, every, at }: (typeof inputs)[number]) => replayAt(records, stepsOf(docs), versionOf(at, docs), checkpointsOf(docs, every)),
@@ -53,8 +53,8 @@ describe("the replay from a checkpoint", () => {
     expect(result.equal).toBe(inputs.length);
   });
 
-  it("[VER.CHECKPOINT] a replay applies fewer than `every` diffs, and reads no version up to the checkpoint", () => {
-    fc.assert(
+  it("[VER.CHECKPOINT] a replay applies fewer than `every` diffs, and reads no version up to the checkpoint", async () => {
+    await fc.assert(
       fc.property(historyArb, ({ docs, every }) => {
         const checkpoints = checkpointsOf(docs, every);
         const from = nearestCheckpoint(checkpoints, docs.length)?.version ?? 0;
@@ -106,8 +106,8 @@ describe("the replay from a checkpoint", () => {
 });
 
 describe("the drift of a checkpoint", () => {
-  it("[VER.CHECKPOINT-DRIFT] gives no change for a checkpoint of the replay, and the changes for another document", () => {
-    fc.assert(
+  it("[VER.CHECKPOINT-DRIFT] gives no change for a checkpoint of the replay, and the changes for another document", async () => {
+    await fc.assert(
       fc.property(historyArb, docArb, ({ docs, every }, other) => {
         const checkpoints = checkpointsOf(docs, every);
         for (const checkpoint of checkpoints) expect(checkpointDrift(records, stepsOf(docs), checkpoint, checkpoints)).toEqual(ok([]));

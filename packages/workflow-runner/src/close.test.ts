@@ -310,7 +310,7 @@ describe("the close of a runner before a planned restart (D324)", () => {
       const box: { closing?: Promise<unknown> } = {};
       let appends = 0;
       const store: RunStore = { ...memory, append: (run, seq, entry) => {
-        memory.append(run, seq, entry);
+        void memory.append(run, seq, entry);
         appends += 1;
         if (appends === cut) box.closing = a.runner.close();
       } };
@@ -349,7 +349,7 @@ describe("a recovery that tries again at the end of a lease (D324)", () => {
     // The clock of the dead process stops here: a copy of its record has no more renewals.
     const later = fakeClock(clock.now());
     const copy = memoryStore();
-    for (const [seq, entry] of (await readAll(store, run)).entries()) copy.append(run, seq, entry);
+    for (const [seq, entry] of (await readAll(store, run)).entries()) void copy.append(run, seq, entry);
     const once = host(later, copy, "once");
     expect((await once.runner.recover()).held).toEqual([{ run, holder: "dead", until: T0 + 60_000 }]);
     // A second open run with no lease works for a long time in the same recovery.
@@ -357,7 +357,7 @@ describe("a recovery that tries again at the end of a lease (D324)", () => {
     const long = request({ build: job(step("write", { do: doing("repo.write") })) }, "m-2");
     const longRun = dead.runner.runIdOf(long);
     const start: RunEntry & { type: "start" } = { type: "start", run: longRun, docHash: "h", doc: long.doc, owner: "technical", workspace: "technical", trigger: long.trigger, inputs: {}, time: T0 };
-    copy.append(longRun, 0, start);
+    void copy.append(longRun, 0, start);
     const next = host(later, copy, "next", { "repo.write": write.answer });
     const recovery = next.runner.recover({ within: 120_000 });
     const names = () => next.calls.map((call) => call.procedure.join("."));
@@ -382,7 +382,7 @@ describe("a recovery that tries again at the end of a lease (D324)", () => {
     await clock.advance(10);
     const later = fakeClock(clock.now());
     const copy = memoryStore();
-    for (const [seq, entry] of (await readAll(store, run)).entries()) copy.append(run, seq, entry);
+    for (const [seq, entry] of (await readAll(store, run)).entries()) void copy.append(run, seq, entry);
     const b = host(later, copy, "b", fails(0));
     expect((await b.runner.recover({ within: 60_000 })).waiting).toEqual([{ run, holder: "a", after: T0 + 660_000 }]);
     const recovery = b.runner.recover({ within: HOUR });
@@ -473,7 +473,7 @@ describe("an append with a failed reply (D324)", () => {
   function lossy(memory: ReturnType<typeof memoryStore>, at: number): RunStore & { lost: number } {
     let appends = 0;
     const store = { ...memory, lost: 0, append: (run: string, seq: number, entry: RunEntry) => {
-      memory.append(run, seq, entry);
+      void memory.append(run, seq, entry);
       appends += 1;
       if (appends === at) {
         store.lost += 1;
@@ -517,7 +517,7 @@ describe("an append with a failed reply (D324)", () => {
         clock.after(1000, () => void memory.append(run, seq, entry));
         throw new Error("The store did not answer.");
       }
-      memory.append(run, seq, entry);
+      void memory.append(run, seq, entry);
     } };
     const clone = pending();
     const a = host(clock, store, "a", { "git.clone": clone.answer });

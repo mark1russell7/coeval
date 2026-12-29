@@ -1,5 +1,5 @@
 import { runModel, step, type Step } from "@mark1russell7/rigor-testkit/model";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { canRedo, canUndo, type EditHistory, historyOf, isDirty, mapHistory, markSaved, recordEdit, redo, undo } from "./versions.ts";
 import { scaled, seedAt } from "./corpus.test-support.ts";
@@ -100,8 +100,8 @@ function check(sut: Sut, model: Model): void {
 }
 
 describe("the edit history (model)", () => {
-  it.each([1, 3, 100])("agrees with a line of documents and a cursor, with a limit of %i", (limit) => {
-    runModel<Sut, Model>({
+  it.each([1, 3, 100])("agrees with a line of documents and a cursor, with a limit of %i", async (limit) => {
+    await runModel<Sut, Model>({
       create: () => ({ sut: { history: historyOf(0, limit), now: 0 }, model: { line: [0], index: 0, clean: 0, group: undefined, at: undefined, limit } }),
       steps,
       check,
@@ -116,8 +116,8 @@ describe("the edit history (laws)", () => {
   const docs = fc.array(fc.integer({ min: 0, max: 9 }), { maxLength: 12 });
   const build = (values: readonly number[]): EditHistory<number> => values.reduce((history, value) => recordEdit(history, value), historyOf(-1));
 
-  it("an undo after a redo, and a redo after an undo, give the same document", () => {
-    fc.assert(
+  it("an undo after a redo, and a redo after an undo, give the same document", async () => {
+    await fc.assert(
       fc.property(docs, fc.nat(12), (values, back) => {
         let history = build(values);
         for (let n = 0; n < back; n += 1) history = undo(history);
@@ -128,8 +128,8 @@ describe("the edit history (laws)", () => {
     );
   });
 
-  it("an undo of each edit gives the opened document, and it is clean", () => {
-    fc.assert(
+  it("an undo of each edit gives the opened document, and it is clean", async () => {
+    await fc.assert(
       fc.property(docs, (values) => {
         let history = build(values);
         while (canUndo(history)) history = undo(history);
@@ -158,8 +158,8 @@ describe("the edit history (laws)", () => {
     expect(recordEdit(saved, "abcd", { group: "name", at: 700 }).past).toEqual(["", "abc"]);
   });
 
-  it("a change of each document is no edit: undo, redo and the saved document stay in their places", () => {
-    fc.assert(
+  it("a change of each document is no edit: undo, redo and the saved document stay in their places", async () => {
+    await fc.assert(
       fc.property(docs, fc.nat(12), fc.nat(12), (values, saveAt, back) => {
         // Each document is an object, thus two documents are the same only when they are one value.
         let history = historyOf<{ readonly value: number }>({ value: -1 });

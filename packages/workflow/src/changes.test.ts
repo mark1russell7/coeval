@@ -1,7 +1,7 @@
 // The laws of the change algebra of a workflow document: the diff, the inverse and the drop of a change.
 import { decide, rebaseOf } from "@mark1russell7/coeval/versions";
 import { canonicalJson, seedsFrom } from "@mark1russell7/rigor-generators";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { type WorkflowChange, applyWorkflowChanges, diffWorkflow, inverseOf, isWorkflowChange, workflowChangePlace, workflowChangeText, workflowChanges } from "./index.ts";
 
@@ -36,8 +36,8 @@ const jobs = fc.dictionary(
 const docs = fc.record({ jobs, name: value, triggers: fc.array(value, { maxLength: 2 }) }, { requiredKeys: ["jobs"] }).map(({ jobs: all, ...more }) => flow(all, more));
 
 describe("the laws of the changes of a workflow", () => {
-  it("the diff of two documents gives the second one, also after a write to a file", () => {
-    fc.assert(
+  it("the diff of two documents gives the second one, also after a write to a file", async () => {
+    await fc.assert(
       fc.property(docs, docs, (before, after) => {
         const changes = JSON.parse(JSON.stringify(diffWorkflow(before, after))) as WorkflowChange[];
         expect(changes.every(isWorkflowChange)).toBe(true);
@@ -47,8 +47,8 @@ describe("the laws of the changes of a workflow", () => {
     );
   });
 
-  it("the inverse of the changes gives the first document again", () => {
-    fc.assert(
+  it("the inverse of the changes gives the first document again", async () => {
+    await fc.assert(
       fc.property(docs, docs, (before, after) => {
         const changes = diffWorkflow(before, after);
         const inverse = inverseOf(before, changes);
@@ -58,15 +58,15 @@ describe("the laws of the changes of a workflow", () => {
     );
   });
 
-  it("each document has no change from itself", () => {
-    fc.assert(fc.property(docs, (doc) => { expect(diffWorkflow(doc, structuredClone(doc))).toEqual([]); }), OPTIONS);
+  it("each document has no change from itself", async () => {
+    await fc.assert(fc.property(docs, (doc) => { expect(diffWorkflow(doc, structuredClone(doc))).toEqual([]); }), OPTIONS);
   });
 });
 
 describe("a dropped change", () => {
-  it("leaves each kept change of the steps in place, for random steps and random decisions", () => {
-    fc.assert(
-      fc.property(fc.uniqueArray(id, { maxLength: 5 }), fc.uniqueArray(fc.tuple(id, value), { maxLength: 5, selector: ([one]) => one }), fc.infiniteStream(fc.boolean()), (old, next, picks) => {
+  it("leaves each kept change of the steps in place, for random steps and random decisions", async () => {
+    await fc.assert(
+      fc.property(fc.uniqueArray(id, { maxLength: 5 }), fc.uniqueArray(fc.tuple(id, value), { maxLength: 5, selector: ([one]) => one }), fc.iterator(fc.boolean(), { minLength: Number.POSITIVE_INFINITY }), (old, next, picks) => {
         const [from, to] = [flow({ j: job(old.map((one) => step(one))) }), flow({ j: job(next.map(([one, now]) => step(one, now))) })];
         const changes = diffWorkflow(from, to);
         // A new order of the steps is one change of the whole list.

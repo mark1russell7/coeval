@@ -76,7 +76,7 @@ const manual = (doc: unknown = SAMPLE_WORKFLOW, owner = "technical"): StartReque
  * of its lease. A restart then takes the run at once.
  */
 function copyRecord(store: RunStore, run: string, entries: readonly RunEntry[]): void {
-  entries.filter((e) => e.type !== "lease").forEach((entry, seq) => store.append(run, seq, entry));
+  entries.filter((e) => e.type !== "lease").forEach((entry, seq) => void store.append(run, seq, entry));
 }
 
 function checkTrace(entries: readonly RunEntry[]): void {
@@ -555,7 +555,7 @@ describe("the recovery of open runs", () => {
     const open = full.entries.findIndex((e) => e.type === "effect-start");
     const store = memoryStore();
     const kept = full.entries.slice(0, open).filter((e) => e.type !== "lease");
-    [...kept, { type: "lease", holder, until, time: 0 } satisfies RunEntry].forEach((entry, seq) => store.append(full.run, seq, entry));
+    [...kept, { type: "lease", holder, until, time: 0 } satisfies RunEntry].forEach((entry, seq) => void store.append(full.run, seq, entry));
     return { run: full.run, store };
   }
 
@@ -844,7 +844,7 @@ describe("the lease during a long wait and the nonce of a runner (W31)", () => {
           refusals += 1;
           throw new Error("the store is down");
         }
-        memory.append(run, seq, entry);
+        void memory.append(run, seq, entry);
       },
     };
     const { runner, clock } = host({ store }, failing(1));
@@ -1003,7 +1003,7 @@ describe("the lease during a long wait and the nonce of a runner (W31)", () => {
     expect(release).toBeGreaterThan(0);
     for (const cut of [release, release + 1]) {
       const store = memoryStore();
-      full.entries.slice(0, cut).forEach((entry, seq) => store.append(full.run, seq, entry));
+      full.entries.slice(0, cut).forEach((entry, seq) => void store.append(full.run, seq, entry));
       const next = host({ store, holder: "next" }, failing(0));
       // Before the release, the lease of the first runner is live until 1060000.
       if (cut === release) await next.clock.advance(60_001);
@@ -1225,7 +1225,7 @@ describe("the reconcile port (W18)", () => {
     const { run, store } = await inDoubt(write());
     const entries = (await store.read(run)).map((e) => (e.type === "effect-start" ? { ...e, payload: { repo: "other" } } : e));
     const changed = memoryStore();
-    entries.forEach((entry, seq) => changed.append(run, seq, entry));
+    entries.forEach((entry, seq) => void changed.append(run, seq, entry));
     let asked = 0;
     const { runner, calls } = host({
       store: changed,

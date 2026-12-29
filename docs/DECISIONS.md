@@ -10306,3 +10306,13 @@ The test does not start the step of the shared CI, which has a test in its own r
 - In each of the other four packages, one changed interface gave the correct answer. `workflow-github` has seven names with two different declarations, and the check reads only the first of the two.
 
 **SemVer.** No package changes its code or its API. No version bump.
+
+## D405: A linter finds a property that no test waits for (2026-12-29)
+
+**The question.** With `fast-check` 5, `fc.assert` always gives a promise. A test that does not wait for this promise can pass while its property fails. What finds such a test?
+
+**The decision.** `pnpm lint` starts Oxlint with two rules that read the types: `no-floating-promises` and `no-misused-promises`. The shared CI starts this script on each pull request, so no workflow changes. No other rule of Oxlint is on.
+
+**Why not a search of the text.** A helper can hold the property and give its promise to the test. A search for `fc.assert` does not see the call of that helper. The types show each promise. The first run found a `runModel` with type arguments that the change of the tests had missed.
+
+**The word `void`.** The first rule permits a promise after `void`. In the tests of `core`, `syntax` and `workflow`, which have the properties, the rule refuses it too. One test starts effects on purpose and does not wait. It has a comment with the reason.
