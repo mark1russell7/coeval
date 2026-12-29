@@ -3,6 +3,8 @@
  *
  * - `tune-runs.json` has each Tune gate of 45 Speed runs (89 jobs), from 2026-12-23 to 2026-12-29. The records keep the median
  *   ratio and the outcome of each rung. They keep no times of the rounds, thus nobody can measure those rounds again.
+ *   The work of the third rung changed after these runs (D408). The fixture has no record of the new work.
+ *   The list `later` has the 5 jobs of the runs 52532214146 and 52544648194, which came after the replay of D407.
  * - `control-rounds.json` has 48 real rounds of 16 cases, in each of the 10 jobs of the runs 42174468425 and 42438379740. The
  *   two arms had the same code. Each number is `log(b / a)` of one round, in units of 0.0001.
  *
@@ -23,6 +25,8 @@ import { FORMULAS } from "./tune.ts";
 interface TuneJob {
   readonly run: number;
   readonly job: number;
+  /** The start of the commit that the run measured. */
+  readonly head: string;
   /** The seconds of the script with all its gates, and the seconds of the Tune gate, which is its last gate. */
   readonly scriptS: number;
   readonly tuneS: number;
@@ -37,7 +41,15 @@ interface Unit {
 }
 
 const fixture = <T>(name: string): T => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8")) as T;
-const { rungs: NAMES, jobs: JOBS } = fixture<{ rungs: string[]; jobs: TuneJob[] }>("./tune-runs.json");
+const { rungs: NAMES, jobs: JOBS, later: LATER } = fixture<{ rungs: string[]; jobs: TuneJob[]; later: Pick<TuneJob, "run" | "job" | "head" | "ratios" | "noRead">[] }>("./tune-runs.json");
+/**
+ * The jobs before the step of the third rung, and the jobs after it (D408). After the step, that rung measured results in the
+ * old heap. Its work keeps no result now, thus the ratios after the step are records of a loss.
+ */
+const STEP_HEAD = "74ecbb729bcd";
+const BEFORE_STEP = JOBS.filter((job) => job.head !== STEP_HEAD);
+/** The ratios of the third rung after the step. */
+const LOSSES = [...JOBS.filter((job) => job.head === STEP_HEAD), ...LATER].map((job) => job.ratios[2] as number);
 const UNITS = fixture<{ cases: Unit[] }[]>("./control-rounds.json").flatMap((job) => job.cases);
 
 /** This function gives the unit at an index, and it starts again after the last unit. */
@@ -82,21 +94,21 @@ describe("the records of the Tune gate in CI (D407)", () => {
     ]);
   });
 
-  it("gives each rung a highest ratio that is the highest ratio of the jobs, rounded up", () => {
+  it("gives each rung a highest ratio that is the highest ratio of its jobs, rounded up", () => {
     for (const [index, rung] of FORMULAS.entries()) {
-      const highest = Math.max(...JOBS.map((job) => job.ratios[index] as number));
+      const highest = Math.max(...(rung.generated === true ? BEFORE_STEP : [...JOBS, ...LATER]).map((job) => job.ratios[index] as number));
       expect(rung.highest).toBeCloseTo(Math.ceil(highest * 1000) / 1000, 10);
       expect(rung.highest).toBeLessThan(rung.limit);
     }
   });
 });
 
-describe("the replay of the 89 jobs with real noise of CI", () => {
-  it("gives a verdict to 85.2 jobs with 12 rounds and to 88.8 jobs with the calculated rounds, as a mean", async () => {
+describe("the replay of the jobs with real noise of CI", () => {
+  it("gives a verdict to 80.3 of the 83 jobs before the step with 12 rounds and to 83.0 with the calculated rounds, as a mean", async () => {
     const hits = { before: 0, after: 0 };
     let beyond = 0;
     let endMs = 0;
-    for (const job of JOBS)
+    for (const job of BEFORE_STEP)
       for (let start = 0; start < UNITS.length; start += 1) {
         const result = await replay(job, start);
         if (!result.before.includes("cannot decide")) hits.before += 1;
@@ -104,25 +116,47 @@ describe("the replay of the 89 jobs with real noise of CI", () => {
         if (result.after.includes("beyond")) beyond += 1;
         endMs = Math.max(endMs, result.endMs);
       }
-    expect((hits.before / UNITS.length).toFixed(1)).toBe("85.2");
-    expect((hits.after / UNITS.length).toFixed(1)).toBe("88.8");
+    expect((hits.before / UNITS.length).toFixed(1)).toBe("80.3");
+    expect((hits.after / UNITS.length).toFixed(1)).toBe("83.0");
     expect(beyond).toBe(0);
     expect(endMs).toBeLessThanOrEqual(SCRIPT_MS);
   }, 60_000);
 
   it.each([
     [51719955893, 7, 7],
-    [52508170813, 66, 58],
-  ])("of the replays of run %i job 2 with no read at 12 rounds (%i), %i get a verdict", async (run, open, decided) => {
+    [52508170813, 51, 45],
+  ])("of the replays of run %i job 2 with no read of the second rung at 12 rounds (%i), %i get a verdict", async (run, open, decided) => {
     const job = JOBS.find((each) => each.run === run && each.job === 2) as TuneJob;
     const results = await Promise.all(UNITS.map((_, start) => replay(job, start)));
-    const noRead = results.filter((result) => result.before.includes("cannot decide"));
-    expect([noRead.length, noRead.filter((result) => !result.after.includes("cannot decide")).length]).toEqual([open, decided]);
+    const noRead = results.filter((result) => result.before[1] === "cannot decide");
+    expect([noRead.length, noRead.filter((result) => result.after[1] !== "cannot decide").length]).toEqual([open, decided]);
   });
+
+  /** This function gives the outcomes of the third rung for a list of its ratios, with each unit of the noise. */
+  const thirdOutcomes = async (ratios: readonly number[]): Promise<Set<string | undefined>> => {
+    const found = new Set<string | undefined>();
+    for (const ratio of ratios) {
+      const job: TuneJob = { run: 0, job: 1, head: "", scriptS: 500, tuneS: 100, ratios: [0.4, 1, ratio], noRead: [] };
+      for (let start = 0; start < UNITS.length; start += 1) found.add((await replay(job, start)).after[2]);
+    }
+    return found;
+  };
+
+  it("stops each of the 11 jobs after the step of the third rung, with each unit (D408)", async () => {
+    expect(LOSSES).toHaveLength(11);
+    expect(await thirdOutcomes(LOSSES)).toEqual(new Set(["beyond"]));
+  }, 60_000);
+
+  it("does not pass a planted loss of 50 percent on any job before the step (D408)", async () => {
+    const size = (ratios: readonly number[]): number => [...ratios].sort((a, b) => a - b)[ratios.length >> 1] as number;
+    const fast = BEFORE_STEP.map((job) => job.ratios[2] as number);
+    expect(size(LOSSES) / size(fast)).toBeGreaterThan(1.5);
+    expect(await thirdOutcomes(fast.map((ratio) => 1.5 * ratio))).not.toContain("within");
+  }, 60_000);
 
   it("does not pass a ratio just above the limit with any unit", async () => {
     const above = FORMULAS.map((rung) => rung.limit * 1.0001);
-    const job: TuneJob = { run: 0, job: 1, scriptS: 500, tuneS: 100, ratios: above, noRead: [] };
+    const job: TuneJob = { run: 0, job: 1, head: "", scriptS: 500, tuneS: 100, ratios: above, noRead: [] };
     const results = await Promise.all(UNITS.map((_, start) => replay(job, start)));
     expect(results.flatMap((result) => result.after).filter((outcome) => outcome === "within")).toEqual([]);
   });

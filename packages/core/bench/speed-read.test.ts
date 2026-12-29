@@ -9,7 +9,7 @@ import { ACCEPTED_DIR, caseRead, speedState, type BenchCase, type BenchRun, type
 import { FLIP_FILE, flipRuns, mixedPair, pairVerdict, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
 import { gateError } from "./speed-read.ts";
 import { costly, relabeled, twoRuns } from "./two-models.test-support.ts";
-import { workflowText } from "./workflow-text.ts";
+import { workflowInCi, workflowText } from "./workflow-text.ts";
 
 const SCRIPT = fileURLToPath(new URL("./speed-read.ts", import.meta.url));
 const MERGE = fileURLToPath(new URL("./merge.ts", import.meta.url));
@@ -170,9 +170,11 @@ describe("the check goes red on the smallest slowdown that the series states (K2
     expect(read.text).toContain("0 slower");
   }, 30000);
 
-  // The file bench.yml has the setting until a person applies the patch. This test reads the patch, not the workflow that CI starts.
-  it("has a patch that waits, and the patch takes the last continue-on-error out of the workflow", () => {
-    expect(workflowText("bench.yml")).not.toContain("continue-on-error");
+  // This test reads the file that CI starts, and not a patch that waits. With the setting, a job that fails leaves the check green.
+  it("has no continue-on-error in the workflow that CI starts (K225, D409)", () => {
+    const text = workflowInCi("bench.yml");
+    expect(text).toMatch(/^ {2}verdict:$/m);
+    expect(text).not.toContain("continue-on-error");
   });
 });
 

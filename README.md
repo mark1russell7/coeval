@@ -32,7 +32,7 @@ The kernel is on npm as `@mark1russell7/coeval`. Its API is not stable before ve
 
 `Speed OK` reads the verdicts of two jobs. A case is slower only when two different CPU models read it as slower (D404). A run with one CPU model has no read, thus it holds nothing. Approximately one run in five has two jobs on one model.
 
-The patch in `notes` cures that: the workflow then starts one more job on another model, with two more jobs at most. Until a person applies the patch, no such job starts.
+The workflow then starts one more job on another model, with two more jobs at most.
 
 A slower case has one of three results:
 
@@ -46,7 +46,7 @@ The margins and the noise caps come from 6 jobs of 3 runs (`packages/core/bench/
 
 Pairs of jobs with equal built code show how often `Speed OK` is wrong. In 204 such pairs, the hold gave no false block, and the upper end of the 95 % interval is 1.9 %. The same pairs, with a cost on the recorded times of one arm, show the power. The hold finds a cost of 1.2 % in all cases in 80 % of the pairs. A cost in one case alone must be 3.6 %. These counts include the asked jobs, and they have no program that is really slower (D404).
 
-The asked jobs start only when `notes/workflow-changes.patch` is in the workflow. Until then, two jobs on one CPU model hold nothing. In 80 % of the pairs, the hold then finds a cost of 4.3 % in all cases. For one case alone, no cost to 20 % reaches that level.
+A run whose asked jobs also have the first CPU model holds nothing. One of the 204 pairs is such a run.
 
 A crash, a short run, a missing arm or a case with different results turns `Speed OK` red, with the reason in its log. The job `verdict` writes its state, and an empty state is red.
 

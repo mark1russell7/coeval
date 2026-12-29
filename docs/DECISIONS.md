@@ -10444,3 +10444,115 @@ The next table has the units of 50 control jobs (800 units), the limit 1.1 and n
 - A higher limit of the rung. Rejected, because it hides a real cost.
 
 **SemVer.** No package gets a release. The change is in the bench scripts only.
+
+## D408: The Tune gate keeps no result of generated code, and the limit of that rung is 0.27 (2026-12-29)
+
+**The question.** The rung "a hot branch in generated code" of the Tune gate read 0.20 to 0.24 in 83 jobs of CI. Since 2026-12-28 it reads 0.32 to 0.38. The limit was 0.4, thus the gate stayed green. What raised the reading, and which limit stops such a change?
+
+**The history.** `bench/tune-runs.json` has the ratio of each job and its CPU model.
+
+| CPU model | Before the step | After the step |
+| --- | --- | --- |
+| AMD EPYC 7763 | 0.221 to 0.231 | 0.341 |
+| AMD EPYC 9V74 | 0.233 to 0.236 | 0.369 to 0.377 |
+| Intel Xeon 6975P-C | 0.227 to 0.239 | 0.327 |
+| Intel Xeon 8573C | 0.203 to 0.229 | 0.382 |
+
+The step is on each model, thus the machine is not the cause. CI has the pair of the two lock files, with the same runner image and the same Node.js. Run 52402531217 had the new lock file and read 0.341 and 0.369. Run 52436092379 started 4 hours later with the old lock file and read 0.224 and 0.238.
+
+The step came with commit `ca97d3dc`. The bench reads only one file of that commit, the lock file.
+
+**The package.** Two packages in the import graph of the gate changed in that commit. Each row has one tree with other packages. The ratio is from local paired runs of 5 rounds, thus it gives the order only. The full collections are a count for 3000 calls of the tuned arm, with the flags of the gate. The load of a machine does not change that count.
+
+| Tree | Ratio | Full collections |
+| --- | ---: | ---: |
+| Before the commit | 0.218 | 1 |
+| Before, with `rigor-generators` 0.2.13 | 0.213 | 1 |
+| Before, with `rigor-generators` 0.2.13 and `rigor-statistics` 0.2.51 | 0.387 | 9 |
+| After the commit | 0.424 | 9 |
+| After, with `rigor-statistics` 0.2.45 | 0.223 | 1 |
+
+The package is `@mark1russell7/rigor-statistics`, from 0.2.45 to 0.2.51. The bench loads 1 module of the old version and 59 modules of the new version.
+
+**The cause.** The new version has no slower code in this path. It moves the time of the first garbage collection.
+
+- The flag `--predictable-gc-schedule` gives V8 a small young heap with a fixed size.
+- The rung kept each result of a column of 1000 rows. Thus a collection in the middle of the first columns finds each result alive.
+- V8 counts the live objects of the result literal of the generated code. When most of them are alive, V8 makes the later ones in the old heap, and it does not go back.
+- The tuned arm then needs 74 µs to 97 µs for a column in place of 48 µs to 50 µs. A start has 8 full collections in place of 1.
+
+Four local checks agree with this cause:
+
+- With `--no-allocation-site-pretenuring`, the tree after the commit reads the same time as the tree before it.
+- An allocation of 64 KB more before the first column moves the slow state. The tree before the commit is slow at 7 of 32 places, and the tree after it at 3 of 32.
+- A copy of the generated code with a constructor in place of the object literal has no slow place.
+- With the default heap of Node.js, the tree after the commit has no slow place in 24.
+
+**The smallest form of our code that does not meet the cause.** The timed work adds the values of the rows and keeps no result. The generated code does not change, because no host with the default heap shows the cost. A pin of the old version is not a cure, because each new module moves the collection again.
+
+**The decision.**
+
+- `workOf` gives the timed work of the generated rung: the sum of its column. The two arms still compare the whole column.
+- The two other rungs keep their work. With the sum, the second rung reads 1.06 to 1.07 in place of 1.00, and its limit is 1.1.
+- The limit of the generated rung is 0.27 in place of 0.4. It is near the middle between 0.239 and 0.318 on a log scale. Its `highest` is 0.24.
+- The `highest` of the second rung is 1.06 in place of 1.058, because a later job of CI read 1.0594.
+- `TUNE_SLOW` puts a factor on the time of the tuned arm, as a planted loss.
+
+**The replay.** The replay of D407 reads the recorded ratios with the noise of 160 control units.
+
+| Ratios of the generated rung | Outcome with the limit 0.27 |
+| --- | --- |
+| 83 jobs before the step | 82.97 jobs have a verdict as a mean, and no replay is `beyond` |
+| 11 jobs after the step | each of the 1760 replays is `beyond` |
+| 83 jobs before the step, with a loss of 50 % | no replay is `within` |
+
+The median of the step is a loss of 57 %.
+
+**What is not proven.**
+
+- No CI run has measured the new work. The limit and `highest` come from CI jobs with the old work in its fast state. Local runs of the two works read the same: 0.21 to 0.22.
+- The next five Speed runs give the ratios of the new work. A ratio above 0.24 changes `highest`. A ratio above 0.25 is a reason to read this decision again.
+- No CI run has measured the swap of one package alone. The count of the full collections is the proof of that part.
+- The second rung also reads higher in CI after the step, and this change does not cure it. Its highest ratio was 1.027 in the 83 jobs before, and 5 of the 11 jobs after are above that. Its cause is another one: each arm has 1 full collection at each of 18 places, before and after. Paired local runs of 16 rounds give 1.017 before the commit and 1.012 after it.
+
+**Alternatives.**
+
+- `--no-allocation-site-pretenuring` in the flags of the gate. Rejected, because the gate then measures a V8 that no host has.
+- A larger young heap in the flags. Rejected, because a collection still comes at some place, and the place still moves with the modules.
+- A constructor in the generated code. Rejected, because it changes the kernel for a state that only the bench has.
+- The limit 0.4 with the new work. Rejected, because the loss of this step passes it.
+
+**The proof.** `tune-heap.test.ts` counts the full collections of 18 starts with the first collection at 18 places. It reads no clock. With the kept column, 2 starts have 5 full collections. With the sum, each start has 1. A second test holds that the kept column has such a place, thus the first test keeps its power. `tune.test.ts` holds that `TUNE_SLOW` reaches the tuned arm only. `rounds.test.ts` has the replay. One local run of the gate passed with 0.217, and with `TUNE_SLOW=1.5` it stopped with 0.338.
+
+**The workflow.** `notes/workflow-changes.patch` adds the dispatch input `slow_tune`, which gives `TUNE_SLOW` to the bench step. A person with the right to change workflows applies the patch and deletes it.
+
+**SemVer.** No package gets a release. The change is in the bench scripts only.
+
+## D409: The rule over two CPU models meets the bars of the Speed gate (2026-12-29)
+
+**The question.** D400 proved the bars of K225 for the hold on one or two CPU models. D404 then changed the rule, and it gave its power at fixed costs. Does the rule of today meet the same bars, at the same smallest slowdown?
+
+**The counts.** The records are the 204 pairs of D404 with equal built code, from 168 Speed runs. The slowdown is 1 margin in all cases: 1.5 %, and 2.2 % for the family `tree`. The interval is the Wilson interval at 95 %.
+
+| Read of the rule of today | Pairs | Runs |
+| --- | ---: | ---: |
+| False blocks, no slowdown | 0 of 204 | 0 of 168 |
+| Upper end | 1.8 % | 2.2 % |
+| Blocks at the smallest slowdown | 196 of 204 | 160 of 168 |
+| Lower end | 92.5 % | 90.9 % |
+
+The bar of false blocks is 5 %, and the bar of the power is 90 %. The rule meets both, by pairs and by runs.
+
+**The flip test.** `speed-read.test.ts` starts the two real scripts on CI records. With the smallest slowdown in the head arm, the check exits with 1. With no slowdown, it exits with 0.
+
+**The workflow.** The jobs `bench` and `verdict` have no `continue-on-error`, and no step of the file has it. The test reads the file that CI starts, not a patch.
+
+**The limits.**
+
+- The asked jobs of the 40 pairs on one model are jobs of other runs, as in D404.
+- The slowdown is a factor on the recorded times. No Speed run with the rule of today has a seeded slowdown yet. A dispatch of `bench.yml` with the input `slow` at 1 gives that read.
+- A cost in one case alone must be 3.6 % for a block in 80 % of the pairs (D404).
+
+**The proof.** `power.test.ts` calculates the counts from `power-units.json` and compares them with the bars of `series.ts`.
+
+**SemVer.** No package gets a release. The change is in the bench, its tests and the documents only.

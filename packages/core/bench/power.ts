@@ -25,7 +25,7 @@ import type { TimeVerdict } from "@mark1russell7/rigor-bench";
 import { limitsOf } from "./limits.ts";
 import { caseVerdict, pooledCase, type BenchRun } from "./merge.ts";
 import { FIRST_JOBS, modelsVerdict, MORE_JOBS, nextJob, type JobOutcome, type JobRead } from "./models.ts";
-import { equalUnits, SERIES_FILE, seeded, type Series } from "./series.ts";
+import { equalUnits, SERIES_FILE, seeded, type Series, type UnitRead } from "./series.ts";
 
 /** The rules that the script compares. */
 export const RULES = ["before", "after", "no asked jobs"] as const;
@@ -140,6 +140,22 @@ export function powerOf(units: readonly PowerUnit[]): Power {
     smallest: Object.fromEntries(RULES.map((rule) => [rule, smallest(rule)])) as Power["smallest"],
     rows: RULES.flatMap((rule) => COSTS.map((cost) => row(rule, cost))),
   };
+}
+
+/**
+ * This function reads the units with a rule, when each case has a slowdown of a multiple of its margin. The functions
+ * `seriesRows` and `readBars` of the series then count the reads and compare them with the bars. The slower cases are in the
+ * field `hold`, because the rule holds a change. The fields `unread` and `gate` are 0: this function does not count them.
+ */
+export function readsAt(units: readonly PowerUnit[], rule: PowerRule, multiples: readonly number[]): UnitRead[] {
+  return units.flatMap((unit, index) => {
+    const asked = unit.pool === undefined ? [] : askedJobs(units, index);
+    const names = Object.keys(unit.jobs[0]?.cases ?? {});
+    return multiples.map((multiple) => {
+      const slower = names.filter((name) => finds(rule, unit, asked, name, Math.expm1(multiple * (limitsOf(name).options.margin ?? 0)))).length;
+      return { unit: unit.unit, mixed: unit.pool === undefined, rounds: 12, multiple, cases: names.length, hold: { slower, unread: 0 }, gate: { slower: 0, unread: 0 } };
+    });
+  });
 }
 
 /** This function reads one pair of jobs at 12 rounds. */

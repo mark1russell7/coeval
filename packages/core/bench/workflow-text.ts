@@ -30,8 +30,13 @@ export function patched(text: string, patch: string, path: string): string {
   }, text);
 }
 
+/** This function gives the text of a workflow of this repository as CI starts it, with no patch. */
+export function workflowInCi(name: string): string {
+  return readFileSync(join(WORKFLOWS, name), "utf8");
+}
+
 /** This function gives the text of a workflow of this repository, with the patch that waits under `notes/`. */
 export function workflowText(name: string): string {
-  const text = readFileSync(join(WORKFLOWS, name), "utf8");
+  const text = workflowInCi(name);
   return existsSync(PATCH) ? patched(text, readFileSync(PATCH, "utf8"), `.github/workflows/${name}`) : text;
 }
