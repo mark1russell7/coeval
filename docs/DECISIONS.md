@@ -10355,6 +10355,8 @@ The test does not start the step of the shared CI, which has a test in its own r
 - A cost that only one CPU model shows does not hold a change. The line "Slower on one model only" of the verdict names each such case.
 - Two false reads on two models can still hold a change. The upper end of the rate is 1.9 %, from 0 of 204 pairs.
 - The asked jobs of the power table are the next jobs of other runs. No record has a real asked job.
+- Many runs give few reads. The Speed run 52532214146 of this change had one job on AMD EPYC 7763 and one job on Intel Xeon 6973P-C. No case was slower, and 14 of the 16 cases had no read.
+- The Tune gate of that run failed with no slower rung. The rung "a formula with settings that change" had the ratio 1.059 after 24 rounds. Its interval of 1.025 to 1.102 went over the limit 1.1, thus the gate gave no read.
 - `series.json` states 1 false block for the rule before, and `power.json` states 2. The units are the same. The code of today reads the units 43843566071/1 and 43858165971/1 as slower. `series.json` keeps its counts, and with 2 blocks the upper end is 3.5 %.
 
 **The proof.** `models.test.ts` has two laws as property tests, also on the times of the CI records. The order of the jobs changes nothing. One more job with no cost does not make a fault. `speed-read.test.ts` starts the two real scripts on the two runs. A cost of 5 % on each of two models makes the check exit with 1. With one model as sufficient, 25 tests of three files fail. With three models as necessary, 15 tests of `speed-read.test.ts` fail.
