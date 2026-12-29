@@ -53,6 +53,7 @@ A plan evaluates many times without a trace. `evaluate(machine, doc)` gives the 
 | Durability | `durable`, `Durable`, `DurableOptions`, `DurableCounts`, `Epochs` | A cache of plans, facts and results with one epoch for the structure and one for the data. A change of data compiles nothing. A pure document verifies its reads, and another document evaluates again (D30) |
 | Schedules | `schedule`, `Schedule`, `ScheduleOptions`, `ScheduleCounts`, `NodeRunOptions`, `edgesOf`, `NodeEdge`, `NodeInfo`, `checkCycles`, `CycleIssue` | A graph of named nodes under the root `world`: the edges from the static reads, the side of each node, and an evaluation on demand through `durable`. Each node of a cycle gives `#CYCLE!`, and a node on the run side is a sink (D31). A demand of the host first demands the nodes of its eager edges, deepest first, thus a long chain gives no `#DEPTH!` (D33). `checkCycles` gives the certain cycles as issues before a run (D131). With the option `dataEdges`, the graph also has an edge for each reference in the data of the host and in a literal, thus a cycle through data shows before a run (D289) |
 | The analysis of a graph | `components`, `heights`, `nodeLayers`, `necessary`, `cycles`, `NodeGraph`, `GraphNode`, `GraphEdge`, `GraphCycle`, `GraphOptions` | The strongly connected components, the heights of a push schedule, the layers of independent nodes, the nodes that an observer needs, and the certain and the possible cycles. Each function has its own stack, thus a chain of 100000 nodes does not overflow. The graph of a schedule is such a graph (D33) |
+| Modules of domains | `domainModule`, `domainContentId`, `DomainDefinition` | The source of a module of one domain, written from its definition as data. The module carries a content id, thus two installed copies of it merge (D401) |
 | Types | `ValueType`, `Domain`, `fits`, `member`, `typeIssues`, `join`, `typeText`, `STD_DOMAINS`, `extendDomain`, `DomainExtension` | Value types as JSON terms, for the checks of types. A language adds its base types as domains of its machine, each with a membership test, parents and the types of its steps. `unknown` fits each type, and each type fits it. `join` gives one type for two types, and `typeText` gives the text of a type. `extendDomain` adds parents or steps to a domain of another language through the merge |
 | The check of types | `typeCheck`, `Typing`, `Typed`, `TypeRule`, `TypeInput`, `PartType`, `TypeProblem`, `Declared`, `Signature` | A check that synthesizes the type of each document and checks it against the type that its position needs. The type rule of an evaluator or a runner, the signatures of a formula profile, and `input`, `result` and `expect` of a contract give the types. A wrong type gives the static issue `#TYPE!`, and an evaluation does not change |
 | The types of the roots | `RootTypes`, `PathTypes`, `CAPS_TYPE`, `typeFromSchema`, `typeFromSamples`, `TypeReading`, `SampleOptions` | The host gives the types of its names and of the roots in the option `rootTypes`. A reference then gets the type that its path reaches, and a missing field of a closed record gives `#TYPE!`. A host makes such a type from a JSON Schema or from sample values. For a large store, the type of `world` is a function that gives the types of paths on demand (D286). In a node of the tree, a formula knows the types of the other parts of the node (D287) |
@@ -130,6 +131,27 @@ expect(codecLaws(machine, "date", { samples: [new Date(0)], equal: sameDate })).
 - The function tests the given samples, edge values and the lists of the domains, for example `NaN`, `-0` and empty containers. A value outside the domain gets no test.
 - The laws are `samples`, `encode`, `json`, `stable`, `decode` and `roundtrip`. Each finding has a `probe`: the domain, the member and its data.
 - Does a member hold an object? Give the rule `equal`, because `sameValue` compares an object only with itself.
+
+## Domains that two installed copies share
+
+A package manager can install two copies of one language. Each copy has its own function objects, so the merge needs a content id to know that the two domains are one. `domainModule` writes the module of a domain from its definition, and the module carries the id.
+
+```ts
+import { domainModule } from "@mark1russell7/coeval";
+
+const text = domainModule({
+  name: "hex",
+  summary: "A color as a text, for example #00ff00.",
+  is: '(value) => typeof value === "string" && /^#[0-9a-f]{6}$/.test(value)',
+  under: ["text"],
+  samples: ["#00ff00"],
+});
+// Write the text to a file. The module exports `name` and `domain`.
+```
+
+- Two copies with one id merge. Two different ids under one name are a conflict, and its reason names both ids.
+- Each source is one expression that gives a function. It reads only the globals of each host, because the id covers only its text.
+- The module runs the sources as code. Use only a definition from an author that you trust.
 
 ## Layers: a core and its add-ons
 

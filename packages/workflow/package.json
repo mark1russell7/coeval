@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package",
   "name": "@mark1russell7/workflow",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
@@ -21,7 +21,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json"
   },
   "devDependencies": {
-    "@mark1russell7/cue": "^7.0.0",
+    "@mark1russell7/cue": "^8.0.0",
     "@mark1russell7/vex": "0.20.3",
     "@mark1russell7/vex-domains": "0.20.3",
     "@types/node": "^26.6.4",

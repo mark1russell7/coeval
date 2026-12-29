@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package",
   "name": "@mark1russell7/workflow-runner",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "type": "module",
   "main": "./src/index.ts",
   "scripts": {
@@ -12,7 +12,7 @@
   },
   "devDependencies": {
     "@mark1russell7/backup": "^0.1.0",
-    "@mark1russell7/cue": "^7.0.0",
+    "@mark1russell7/cue": "^8.0.0",
     "@mark1russell7/rigor-testkit": "^0.2.14",
     "@mark1russell7/vex": "0.20.3",
     "@mark1russell7/vex-domains": "0.20.3",

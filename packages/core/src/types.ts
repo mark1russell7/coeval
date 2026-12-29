@@ -87,7 +87,8 @@ export interface Domain {
    * The content id of the definition, for example a hash of its generated source (TYPE.CONTENT-ID, D346). Two copies of one
    * module give two function objects with one id, thus their domains merge. The kernel compares the text and does not
    * read its format. The language gives a new id for each change of the test, the codec, the summary, the values or
-   * the samples. An empty text is no id.
+   * the samples. An empty text is no id. `domainModule` writes a module that has the id, and `domainContentId` gives the
+   * id alone (D401).
    */
   readonly id?: string;
 }

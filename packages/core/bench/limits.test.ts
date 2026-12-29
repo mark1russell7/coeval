@@ -44,7 +44,7 @@ describe("the limits of each family come from the A/A records of CI (K214, D117)
   it("gives a family with too few jobs the fallback limits", () => {
     const short: LimitsRecord = { ...record, stats: { ...record.stats, [FAMILIES.tree[0]]: [[0, 0.01]], [FAMILIES.tree[1]]: [[0, 0.01]], [FAMILIES.tree[2]]: [[0, 0.01]] } };
     expect(deriveLimits(short).limits.tree.source).toBe("fallback");
-    expect(() => deriveLimits({ runs: [], stats: { x: [[0, 0.01]] } })).toThrow(RangeError);
+    expect(() => deriveLimits({ stats: { x: [[0, 0.01]] } })).toThrow(RangeError);
   });
 });
 
