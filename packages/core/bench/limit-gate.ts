@@ -200,9 +200,10 @@ export function repeated<T>(work: () => T, times: number): () => T {
 
 /**
  * This function measures one arm of one rung in this process, and prints the time and the result for the fresh runner. An
- * operation that changes its result at each call gives `last`: the result that the two arms compare.
+ * operation that changes its result at each call gives `last`: the result that the two arms compare. `slow` is a planted
+ * loss: each sample waits until its time has that factor. The timer refuses a factor below 1.
  */
-export function measureArm(operation: () => unknown, last: () => unknown = operation): void {
-  const time = timeArm(operation, { samples: SAMPLES, targetMs: TARGET_MS, warmMs: 100 });
+export function measureArm(operation: () => unknown, last: () => unknown = operation, slow = 1): void {
+  const time = timeArm(operation, { samples: SAMPLES, targetMs: TARGET_MS, warmMs: 100, slow });
   process.stdout.write(`${JSON.stringify({ ms: time.ms, hash: JSON.stringify(last()) })}\n`);
 }

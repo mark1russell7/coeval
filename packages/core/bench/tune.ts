@@ -13,6 +13,12 @@
  * The two arms have the same history: each process first runs a counting plan until it changes. V8 keeps the call targets of a
  * piece of code for all plans of a process. Thus a process with one formula only is faster than a process with two, also
  * without this entry (D310). Without the same history, the gate reads that difference and not the cost of the call.
+ *
+ * The timed work of the rung of generated code keeps no result (D408). `--predictable-gc-schedule` gives V8 a small young heap.
+ * When a collection comes in the middle of a kept column, V8 finds each result object alive. It then makes the objects of that
+ * literal in the old heap, and it does not go back. The rung then read 0.33 to 0.38 in place of 0.22, for the same code.
+ *
+ * `TUNE_SLOW` gives a factor on the time of the tuned arm. A read with 1.5 shows that a loss of that size turns the gate red.
  */
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -47,7 +53,8 @@ const HOT_BRANCH = {
 export const FORMULAS: readonly TuneRung[] = [
   { name: "a formula with two settings that do not change", limit: 0.7, highest: 0.467, doc: PRICE, names: () => ({ rate: 2, tax: 3 }) },
   { name: "a formula with settings that change", limit: 1.1, highest: 1.058, doc: PRICE, names: (row) => ({ rate: row, tax: row + 1 }) },
-  { name: "a hot branch in generated code", limit: 0.4, highest: 0.382, doc: HOT_BRANCH, names: (row) => ({ member: true, price: row, count: row + 1 }), generated: true },
+  // The highest ratio of the 83 jobs before the step of D408 is 0.239, and the lowest ratio of the 11 jobs after it is 0.318.
+  { name: "a hot branch in generated code", limit: 0.27, highest: 0.24, doc: HOT_BRANCH, names: (row) => ({ member: true, price: row, count: row + 1 }), generated: true },
 ];
 
 /** The count of the rows of a column, and the count of the evaluations with counters. */
@@ -68,12 +75,32 @@ export function tunedOf(rung: TuneRung): TunedPlan {
   return plan;
 }
 
-/** This function gives the evaluation of the rows of one arm of a rung. The plan and the contexts exist before the first call. */
-export function rowsOf(arm: TuneArm, rung: TuneRung): () => readonly Result[] {
+/** The work of one arm of a rung. */
+export interface ArmWork {
+  /** The work that the gate times. */
+  readonly timed: () => unknown;
+  /** The column that the two arms compare. */
+  readonly column: () => readonly Result[];
+}
+
+/**
+ * This function gives the work of one arm of a rung. The plan and the contexts exist before the first call. The timed work of
+ * generated code adds the values of the rows, thus each result object is dead before the next row (D408).
+ */
+export function workOf(arm: TuneArm, rung: TuneRung): ArmWork {
   const tuned = tunedOf(rung);
   const plan = arm === "tuned" ? tuned : prepare(machine, rung.doc);
   const contexts = contextsOf(rung);
-  return () => contexts.map((each) => plan.evaluate(each));
+  const column = (): readonly Result[] => contexts.map((each) => plan.evaluate(each));
+  const sum = (): number => {
+    let total = 0;
+    for (const each of contexts) {
+      const result = plan.evaluate(each);
+      if (result.ok) total += result.value as number;
+    }
+    return total;
+  };
+  return { timed: rung.generated === true ? sum : column, column };
 }
 
 /** This function runs the gate. The result is `true` when each rung is within its limit. */
@@ -86,6 +113,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathS
   if (process.argv[2] === "child") {
     const [arm, rung] = [process.argv[3], FORMULAS[Number(process.argv[4])]];
     if ((arm !== "plain" && arm !== "tuned") || rung === undefined) throw new Error("Give the arm plain or tuned, and the index of a rung.");
-    measureArm(rowsOf(arm, rung));
+    const { timed, column } = workOf(arm, rung);
+    measureArm(timed, column, arm === "tuned" ? Number(process.env["TUNE_SLOW"] || "1") : 1);
   } else if (!(await tuneGate(GATE_ROUNDS, process.env["BENCH_RUN"] ?? "1"))) process.exitCode = 1;
 }

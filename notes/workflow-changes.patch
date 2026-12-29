@@ -1,0 +1,23 @@
+diff --git a/.github/workflows/bench.yml b/.github/workflows/bench.yml
+index 6cf9a731..cd8ffb4a 100644
+--- a/.github/workflows/bench.yml
++++ b/.github/workflows/bench.yml
+@@ -47,6 +47,10 @@ on:
+       slow_query:
+         description: The count of times that the query arms do their work
+         default: ""
++      # This input plants a loss in the tuned arm, to read that the Tune gate goes red (D408). Write 1.5, for example.
++      slow_tune:
++        description: The factor on the time of the tuned arm of the Tune gate
++        default: ""
+       # A new read of an earlier run: the verdict reads the records of that run, and no bench job starts (K225, D212).
+       # The records stay 90 days. The read uses the merge.ts of this commit.
+       records:
+@@ -228,6 +232,7 @@ jobs:
+           BENCH_ROUNDS: ${{ inputs.rounds || '12' }}
+           BENCH_JSON: ${{ runner.temp }}/bench-${{ matrix.run }}.json
+           BENCH_SLOW: ${{ inputs.slow || '' }}
++          TUNE_SLOW: ${{ inputs.slow_tune || '' }}
+       # The gate records of the job, as the artifact gate-run-*. A gate that blocks also keeps its record.
+       - uses: mark1russell7/template/.github/actions/gate-record@39524e6593c93fe07035ed2f18caebf990a02a5d # main
+         if: always()
