@@ -178,6 +178,8 @@ describe("the changes of a form", () => {
     expect([read("list", "", true), read("json", "{\"a\":1}"), read("number", "1e999")]).toEqual([[], { a: 1 }, "This text is not a number, so the workflow keeps the last value."]);
     // `Number` reads these texts too, but the value is not the text that the person typed.
     for (const text of ["0x10", "0b11", "0o7", "Infinity", ".", "1e"]) expect(read("number", text), text).toBe("This text is not a number, so the workflow keeps the last value.");
+    // A long run of digits takes a time that is linear in its length.
+    expect(read("number", `${"0".repeat(200_000)}x`)).toBe("This text is not a number, so the workflow keeps the last value.");
     expect(["-1.5", "+2", ".5", "3.", " 1e3 "].map((text) => read("number", text))).toEqual([-1.5, 2, 0.5, 3, 1000]);
     expect([read("json", "{"), read("json", "[1e999]")]).toEqual(Array(2).fill("This text is not JSON yet, so the workflow keeps the last value."));
     expect([read("date", "x"), read("constructor", "x")]).toEqual(["No shape has the name date.", "No shape has the name constructor."]);
@@ -288,7 +290,7 @@ describe("a name that each object inherits", () => {
     expect(getIn(doc, ["value", "jobs", "constructor"])).toBeUndefined();
     expect(applyOperation(doc, { op: "removeJob", job: "constructor" })).toEqual({ ok: false, why: "The workflow has no job constructor." });
     expect(applyOperation(doc, { op: "renameJob", from: "toString", to: "b" })).toEqual({ ok: false, why: "The workflow has no job toString." });
-    expect(setNeed(doc, "a", "constructor", true)).toMatchObject({ ok: false });
+    expect(setNeed(doc, "a", "constructor", true)).toEqual({ ok: false, why: "The workflow has no such job." });
     expect(workflowGraph(doc).edges.filter((edge) => edge.kind === "needs")).toEqual([]);
   });
 

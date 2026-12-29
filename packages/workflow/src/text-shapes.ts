@@ -24,7 +24,7 @@ export type TextRead = (text: string, place: TextPlace) => Result<unknown, strin
 export type TextShapes = Readonly<Record<string, TextRead>>;
 
 /** A decimal number as a person types it. `Number` also reads `0x10` and `0b11`, and then the value is not the typed text. */
-const DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/iu;
+const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
 const isDecimal = (text: string): boolean => DECIMAL.test(text.trim()) && Number.isFinite(Number(text));
 
 const NONE: Result<unknown, string> = ok(undefined);

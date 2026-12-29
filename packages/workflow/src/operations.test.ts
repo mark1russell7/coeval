@@ -80,6 +80,6 @@ describe("the operations of a workflow document", () => {
 
   it("refuses a trigger on a field triggers that is not a list, and loses nothing", () => {
     const doc = { value: { triggers: { webhook: {} }, jobs: {} } };
-    expect(applyOperation(doc, { op: "addTrigger", trigger: { type: "manual" } })).toMatchObject({ ok: false });
+    expect(applyOperation(doc, { op: "addTrigger", trigger: { type: "manual" } })).toEqual({ ok: false, why: "The field triggers of the workflow is not a list." });
   });
 });
