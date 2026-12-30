@@ -63,10 +63,10 @@ describe("the smallest slowdown that the Speed gate finds in each case (D410)", 
     expect({ ...design, ...simulatedSize(control, names.indexOf(name), name, design) }).toEqual(row);
   }, 120000);
 
-  it("gives the threshold where the rule over two CPU models starts to block", () => {
+  it("gives the threshold where the rule over two CPU models starts to block", async () => {
     const interval = fc.record({ low: fc.double({ min: 0.9, max: 1.1, noNaN: true }), wide: fc.double({ min: 0, max: 0.1, noNaN: true }), valid: fc.boolean() }).map(({ low, wide, valid }): CaseInterval => ({ low, high: low + wide, valid }));
     const job = fc.record({ cpu: fc.constantFrom("A", "B", "C"), interval });
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(job, { minLength: 2, maxLength: 4 }), fc.constantFrom(0.0149, 0.0218), fc.double({ min: -0.05, max: 0.3, noNaN: true }), (jobs, margin, slowdown) => {
         const threshold = gateThreshold(jobs.map((item) => ({ cpu: item.cpu, threshold: jobThreshold(item.interval, margin) })));
         // At the threshold itself, the rounding of the logarithm decides.
