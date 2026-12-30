@@ -30,7 +30,7 @@ export function relabeled(run: BenchRun, label: number): BenchRun {
   return { ...run, run: String(label), cases: run.cases.map((item) => ({ ...item, head: rounds(item.head), aa: rounds(item.aa) })) };
 }
 
-/** This function gives a run whose head arm takes `cost` more time, for example 0.05 for 5 %. */
-export function costly(run: BenchRun, cost: number): BenchRun {
-  return { ...run, cases: run.cases.map((item) => ({ ...item, head: (item.head ?? []).map((record) => ({ ...record, b: record.b * (1 + cost) })) })) };
+/** This function gives a run whose head arm takes `cost` more time, for example 0.05 for 5 %. With `only`, that case alone has the cost. */
+export function costly(run: BenchRun, cost: number, only?: string): BenchRun {
+  return { ...run, cases: run.cases.map((item) => (only !== undefined && item.name !== only ? item : { ...item, head: (item.head ?? []).map((record) => ({ ...record, b: record.b * (1 + cost) })) })) };
 }

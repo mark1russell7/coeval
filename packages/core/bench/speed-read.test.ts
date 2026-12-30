@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readHoldAcceptances, type PairedTime } from "@mark1russell7/rigor-bench";
 import { afterAll, describe, expect, it } from "vitest";
+import { smallestOf } from "./limits.ts";
 import { ACCEPTED_DIR, caseRead, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
 import { FLIP_FILE, flipRuns, mixedPair, pairVerdict, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
 import { gateError } from "./speed-read.ts";
@@ -168,6 +169,25 @@ describe("the check goes red on the smallest slowdown that the series states (K2
     const read = speedOk(`flip-none-${String(mixed)}`, jobsOf(mixed, 0));
     expect(read).toMatchObject({ state, status: 0 });
     expect(read.text).toContain("0 slower");
+  }, 30000);
+
+  // Each case alone has the smallest slowdown that limits.json states for it. The other 15 cases have none (D410).
+  it("reads a case as slower at its smallest slowdown, in 10 of the 11 cases with a size", () => {
+    const jobs = jobsOf(true, 0);
+    const sized = (jobs[0]?.cases ?? []).flatMap(({ name }) => { const size = smallestOf(name); return typeof size === "number" ? [{ name, size }] : []; });
+    expect(sized).toHaveLength(11);
+    expect(sized.filter(({ name }) => caseRead(name, jobs).verdict === "slower")).toEqual([]);
+    // A size holds for 95 % of the pairs of jobs. This record is one pair, and it misses one case.
+    expect(sized.filter(({ name, size }) => caseRead(name, jobs.map((job) => costly(job, size, name))).verdict !== "slower").map(({ name }) => name)).toEqual(["PLAN.FOLD a record of 20 literals"]);
+  }, 60000);
+
+  it("holds the change when one case alone has its smallest slowdown, and the check exits with 1", () => {
+    const name = "PLAN.FIXED a path of four steps from a fixed name";
+    const read = speedOk("flip-smallest", jobsOf(true, 0).map((job) => costly(job, smallestOf(name) ?? 0, name)));
+    expect(read).toMatchObject({ state: "held", status: 1 });
+    expect(read.text).toContain("1 slower");
+    expect(read.text).toContain(`Held: ${name} is slower`);
+    expect(read.text).toContain("Smallest slowdown that 95 % of the runs with 12 rounds block (D410)");
   }, 30000);
 
   // This test reads the file that CI starts, and not a patch that waits. With the setting, a job that fails leaves the check green.

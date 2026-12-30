@@ -47,7 +47,8 @@
  *
  * The flip test (K225, D180). `BENCH_SLOW` gives a multiple `k` of the margin of each family. The script then builds
  * the head arm again with one factor `exp(k * margin)` for each case, and each sample of the head waits to that factor.
- * Without `BENCH_SLOW`, the head arm has no factors, as in each pull request.
+ * Without `BENCH_SLOW`, the head arm has no factors, as in each pull request. The word `smallest` in `BENCH_SLOW` gives each
+ * case the smallest slowdown that the gate finds in it (D410). Such a run confirms the sizes of `limits.json`.
  */
 import * as esbuild from "esbuild";
 import type { Plugin } from "esbuild";
@@ -63,7 +64,7 @@ import { median } from "@mark1russell7/rigor-statistics";
 import type { Measured } from "./cases.ts";
 import { checkpointGate } from "./checkpoints.ts";
 import { GATE_ROUNDS } from "./limit-gate.ts";
-import { limitsOf } from "./limits.ts";
+import { limitsOf, limitsRecord, smallestOf, type LimitsRecord } from "./limits.ts";
 import { REGION_ROUNDS, regionGate } from "./regions.ts";
 import { ACCEPTED, armHash, caseVerdict, fallbackMark, resultHash, verdictRule, type BenchCase, type BenchMode, type BenchRun } from "./merge.ts";
 import { positionsGate } from "./positions.ts";
@@ -144,10 +145,17 @@ export async function bundle(kernelFile: string, name: string, dir: string, tsco
 /**
  * This function gives the seeded factor of each case for the flip test (K225, D180): `exp(k * margin)`, with the margin
  * of the family of the case. The margin is on a log scale, thus `k = 1` gives a slowdown of exactly the margin.
+ * The word `smallest` gives each case its smallest slowdown that the gate finds (D410). A case with no such size gets
+ * the factor 1, thus it stays an A/A case. The function refuses the word when the limits have no sizes.
  */
-export function slowFactors(names: readonly string[], multiple: number): number[] {
+export function slowFactors(names: readonly string[], multiple: number | "smallest", record: LimitsRecord = limitsRecord()): number[] {
+  if (multiple === "smallest") {
+    const sizes = names.map((name) => smallestOf(name, record));
+    if (!sizes.some((size) => typeof size === "number")) throw new RangeError("No case has a smallest slowdown in limits.json. Start smallest.ts.");
+    return sizes.map((size) => 1 + (size ?? 0));
+  }
   if (!Number.isFinite(multiple) || multiple <= 0 || multiple > 4) throw new RangeError(`The multiple of the margin must be above 0 and at most 4: ${String(multiple)}.`);
-  return names.map((name) => Math.exp(multiple * (limitsOf(name).options.margin ?? 0)));
+  return names.map((name) => Math.exp(multiple * (limitsOf(name, record).options.margin ?? 0)));
 }
 
 /** This function runs one bundle in a new process, and gives its measurements. With `only`, the process runs those cases. */
@@ -185,8 +193,8 @@ export interface SpeedOptions {
   readonly cases?: readonly string[];
   /** The rows of the base and of the head. Without them, the run reads `changed-results.json` of each arm. */
   readonly rows?: ResultRows;
-  /** The multiple of the margin for the seeded slowdown of the head arm (K225, D180). Without it, the head has no factors. */
-  readonly slow?: number;
+  /** The multiple of the margin for the seeded slowdown of the head arm (K225, D180), or its smallest slowdown (D410). Without it, the head has no factors. */
+  readonly slow?: number | "smallest";
 }
 
 /** The output of one run: the record that `merge.ts` reads, the lines of its table and the verdict of its results. */
@@ -222,7 +230,8 @@ export async function speedRun(options: SpeedOptions): Promise<SpeedOutput> {
   const counts = all.map((item) => item.calls);
   // The flip test builds the head again with the factors of the cases, thus only the head arm waits (K225, D180).
   const timedHead = options.slow === undefined ? headCopy : await bundle(headFile, "head-slow", dir, TSCONFIG, esbuild, slowFactors(all.map((item) => item.name), options.slow));
-  if (options.slow !== undefined) console.log(`Seeded slowdown (K225, D180): each sample of the head arm waits to exp(${String(options.slow)} * margin) of its family.`);
+  if (options.slow === "smallest") console.log("Seeded slowdown (D410): each sample of the head arm waits to the smallest slowdown of its case. A case with no such size has no slowdown.");
+  else if (options.slow !== undefined) console.log(`Seeded slowdown (K225, D180): each sample of the head arm waits to exp(${String(options.slow)} * margin) of its family.`);
   const arms = { base: baseHash, head: armHash(readFileSync(timedHead, "utf8")) };
   const absent = (options.cases ?? []).filter((name) => !all.some((item) => item.name === name));
   if (absent.length > 0) throw new Error(`cases.ts does not have the cases ${absent.join(", ")}.`);
@@ -296,7 +305,7 @@ async function main(): Promise<void> {
   if (baseFile === undefined || headFile === undefined) throw new Error("Give the index.ts of the base and of the head.");
   const run = process.env["BENCH_RUN"] ?? "1";
   const slow = process.env["BENCH_SLOW"];
-  const { record, lines, results } = await speedRun({ baseFile, headFile, rounds: ROUNDS, run, ...(slow === undefined || slow === "" ? {} : { slow: Number(slow) }) });
+  const { record, lines, results } = await speedRun({ baseFile, headFile, rounds: ROUNDS, run, ...(slow === undefined || slow === "" ? {} : { slow: slow === "smallest" ? slow : Number(slow) }) });
   const text = lines.join("\n");
   console.log(text);
   const summary = process.env["GITHUB_STEP_SUMMARY"];

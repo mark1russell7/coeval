@@ -29,7 +29,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aaStats, type PairedTime, type TimeOutcome } from "@mark1russell7/rigor-bench";
 import { quantile } from "@mark1russell7/rigor-statistics";
-import { deriveLimits, FAMILIES, LIMITS_FILE, limitsOf, percentOf, type Family, type JobStat, type LimitsRecord } from "./limits.ts";
+import { deriveLimits, FAMILIES, LIMITS_FILE, limitsOf, limitsText, percentOf, type Family, type JobStat, type LimitsRecord } from "./limits.ts";
 import { caseVerdict, pooledCase, VERDICT, type BenchCase, type BenchRun } from "./merge.ts";
 
 /** The run of the false verdict "slower" of K214: PR #226 changed no product code. */
@@ -112,9 +112,9 @@ function main(): void {
   const round6 = (value: number): number => Number(value.toFixed(6));
   const kept = Object.fromEntries(Object.entries(stats).map(([name, list]) => [name, list.map(([m, s]) => [round6(m), round6(s)] as const)]));
   const record: LimitsRecord = { runs, stats: kept, ...deriveLimits({ stats: kept }) };
-  // Each pair of numbers and each list of jobs stays on one line, thus the file stays small.
-  const text = JSON.stringify(record, null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, items: string) => `[${items.replace(/\s+/g, " ")}]`);
-  writeFileSync(LIMITS_FILE, `${text}\n`);
+  writeFileSync(LIMITS_FILE, limitsText(record));
+  // The smallest slowdowns belong to the old limits (D410).
+  console.log("The new limits have no smallest slowdowns. Start power.ts with the records, then smallest.ts.");
   console.log(`The A/A records of ${String(jobs.length)} jobs in the runs ${runs.map((run) => String(run.id)).join(", ")}.`);
   const shown = (values: readonly number[]): string => values.map((value) => (value * 100).toFixed(2)).join(" ");
   for (const [family, limits] of Object.entries(record.limits)) {

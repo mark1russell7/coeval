@@ -21,6 +21,9 @@
  * bench core reads the records and decides the hold (`readHoldAcceptances`, `holdGate`, K240, D325).
  * The variable `BENCH_ACCEPTED` names another folder of records, for a test.
  *
+ * The table also gives the smallest slowdown that this verdict finds in each case (D410). The reason of `Speed OK` has the
+ * range of these sizes and the cases with no size. Thus a green check says which slowdowns it can miss.
+ *
  * The script also prints the gate of the claim "not slower by more than the margin" (K225, D163). This gate is report only.
  * The variable `GATE_RECORD_DIR` names the folder of its gate record. Without it, the script writes no record.
  */
@@ -28,7 +31,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { familyRead, gateLine, gateOf, gateRecord, gateRunPlace, holdGate, holdPasses, jobModels, notSlowerVerdict, pooledVerdict, readHoldAcceptances, timeVerdict, writeGateLine, writeGateRecord, type GateRecordCase, type HoldAcceptanceRead, type HoldGate, type NotSlowerVerdict, type PairedTime, type PooledVerdict, type TimeOutcome, type TimeVerdict, type VerdictOptions } from "@mark1russell7/rigor-bench";
-import { FAMILIES, limitsOf, limitsRecord, percentOf, type Family } from "./limits.ts";
+import { FAMILIES, limitsOf, limitsRecord, percentOf, smallestOf, type Family, type LimitsRecord } from "./limits.ts";
 import { FIRST_JOBS, MODELS, modelsOf, modelsVerdict, nextJob, type ModelsVerdict } from "./models.ts";
 
 /** The measurement of one case in one run. The change and the noise are percents. */
@@ -283,6 +286,32 @@ export function modelsLine(runs: readonly (BenchRun | undefined)[], oneModel: re
   return `CPU models (D404): ${modelsOf(cpus).join(" + ") || "none"}.${asked} A case is slower only when two models read it as slower. Slower on one model only: ${list(oneModel)}. No read: ${list(noRead)}.`;
 }
 
+/** This function gives a size as a percent with one decimal, for example `4.5 %`. */
+function sizeText(size: number): string {
+  return `${(size * 100).toFixed(1)} %`;
+}
+
+/** This function gives the smallest slowdown of a case for the table: a size, "none", or "not known" for a case with no record. */
+export function smallestCell(name: string, record: LimitsRecord = limitsRecord()): string {
+  const size = smallestOf(name, record);
+  return size === undefined ? "not known" : size === null ? "none" : sizeText(size);
+}
+
+/**
+ * This function gives the line of the smallest slowdowns (D410): the range over the cases, and the names of the cases with
+ * no size. In more than 5 % of the runs, such a case has no read at each slowdown. The cause is an A/A noise above the cap,
+ * or no second CPU model. The sizes are for the rounds of the record, also when a run has more rounds.
+ */
+export function smallestLine(names: readonly string[], record: LimitsRecord = limitsRecord()): string {
+  const { smallest } = record;
+  if (smallest === undefined) return "Smallest slowdown (D410): not known for the limits of today. Start smallest.ts.";
+  const sizes = names.flatMap((name) => smallestOf(name, record) ?? []);
+  const without = (value: null | undefined): string[] => names.filter((name) => smallestOf(name, record) === value);
+  const list = (title: string, cases: readonly string[]): string => (cases.length === 0 ? "" : ` ${title}: ${String(cases.length)} (${cases.join("; ")}).`);
+  const range = sizes.length === 0 ? "no case has a size" : `${sizeText(Math.min(...sizes))} to ${sizeText(Math.max(...sizes))} in ${String(sizes.length)} of ${String(names.length)} cases`;
+  return `Smallest slowdown that ${String(smallest.share * 100)} % of the runs with ${String(smallest.rounds)} rounds block (D410): ${range}.${list("No size, because too many runs give no read at each slowdown", without(null))}${list("Not known", without(undefined))}`;
+}
+
 function percent(change: number): string {
   return `${change >= 0 ? "+" : ""}${change.toFixed(1)} %`;
 }
@@ -419,6 +448,8 @@ function main(): void {
   const runs = measured.map(({ run }) => run);
   const names: string[] = [];
   for (const run of runs) for (const item of run?.cases ?? []) if (!names.includes(item.name)) names.push(item.name);
+  const { smallest: sizes } = limitsRecord();
+  const rounds = sizes === undefined ? "" : ` at ${String(sizes.rounds)} rounds`;
   const lines: string[] = [
     ...all.map(({ run }, index) => describeRun(run, index)),
     "",
@@ -426,8 +457,8 @@ function main(): void {
     "Each job gives its own verdict. A case is \"slower\" only when two different CPU models read it so, each with all its jobs (D404).",
     "A case is \"same\" or \"faster\" when all jobs on two models or more say so. Else the case has no read. One CPU model gives no case a read.",
     "",
-    `| Case | ${runs.map((_, index) => `Change N | Noise N | Verdict N | `.replace(/N /g, `${String(index + 1)} `)).join("")}Verdict |`,
-    `| --- | ${runs.map(() => "---: | ---: | --- | ").join("")}--- |`,
+    `| Case | ${runs.map((_, index) => `Change N | Noise N | Verdict N | `.replace(/N /g, `${String(index + 1)} `)).join("")}Verdict | Smallest slowdown${rounds} |`,
+    `| --- | ${runs.map(() => "---: | ---: | --- | ").join("")}--- | ---: |`,
   ];
   const counts = new Map<Verdict, number>();
   const slowerNames: string[] = [];
@@ -439,7 +470,7 @@ function main(): void {
     if (verdict === "slower") slowerNames.push(name);
     if (verdict === "no read") noReadNames.push(name);
     if (verdict === "no read" && slower.length > 0) oneModelNames.push(name);
-    lines.push(`| ${name} | ${runs.map((run) => `${cells(run?.cases.find((item) => item.name === name))} | `).join("")}${verdict}${fallbackMark(name)} |`);
+    lines.push(`| ${name} | ${runs.map((run) => `${cells(run?.cases.find((item) => item.name === name))} | `).join("")}${verdict}${fallbackMark(name)} | ${smallestCell(name)} |`);
   }
   lines.push("", `Verdicts: ${[...counts].map(([verdict, count]) => `${String(count)} ${verdict}`).join(", ")}.`);
   const short = runs.flatMap((run, index) =>
@@ -466,8 +497,9 @@ function main(): void {
   lines.push("", ...gateLines(gate));
   lines.push("", ...familyLines(runs, names));
   const models = modelsLine(all.map(({ run }) => run), oneModelNames, noReadNames, names.length);
-  lines.push("", armLine(runs), hold, ...(acceptance?.lines ?? []), models);
-  const { state, reason } = speedState({ cases: names.length, slower, noRead: noReadNames.length }, hold, faults, different, equalArms(runs), acceptance, models);
+  const smallest = smallestLine(names);
+  lines.push("", armLine(runs), hold, ...(acceptance?.lines ?? []), models, smallest);
+  const { state, reason } = speedState({ cases: names.length, slower, noRead: noReadNames.length }, hold, faults, different, equalArms(runs), acceptance, `${models} ${smallest}`);
   const check = gateCheck(gate, runs);
   writeGateRecord(gateRecord({ gate: "speed", title: GATE_TITLE, enforced: false, at: new Date(), ...gateRunPlace(process.env), cases: gateCases(gate) }));
   const output = process.env["GITHUB_OUTPUT"];

@@ -17,6 +17,9 @@
  * has 6 jobs of 3 runs.
  * Each limit goes up to the next 0.0001. The fallback limits use the same rule over all cases of all families.
  * The option `cut` keeps each job, also a noisy one. The default cut removes two of the 6 jobs, thus it changes the caps.
+ *
+ * The field `smallest` keeps the smallest slowdown that the gate finds in each case (D410). `smallest.ts` writes it.
+ * The sizes are true only for the limits beside them, thus `refresh.ts` writes new limits with no sizes.
  */
 import { readFileSync } from "node:fs";
 import { aaLimits, type GroupLimits, type VerdictOptions } from "@mark1russell7/rigor-bench";
@@ -63,6 +66,36 @@ export interface Limits {
   readonly source: "family" | "fallback";
 }
 
+/** One design of the bench: the rounds of a case, and the processes of each arm in a round. */
+export interface Design {
+  readonly rounds: number;
+  /** The processes of each arm in one round. The value of the round is the median of their ratios. The gate of today has 1. */
+  readonly processes: number;
+}
+
+/** The smallest slowdown that the gate finds in one case (D410). Each size is a part of the time, and null means no size. */
+export interface SmallestCase {
+  /** The smallest slowdown that a block follows in the share `share` of the recorded pairs. It is null when no slowdown does so. */
+  readonly size: number | null;
+  /** The two ends of the 95 % interval of the size, from a bootstrap over the runs. */
+  readonly interval: readonly [low: number | null, high: number | null];
+  /** The part of the recorded jobs whose A/A noise is above the cap. Such a job cannot decide at each slowdown. */
+  readonly unread: number;
+  /** The sizes of other designs, from the simulation over the rounds of the control jobs. */
+  readonly designs: readonly (Design & { readonly size: number | null; readonly unread: number })[];
+}
+
+/** The smallest slowdowns of the cases, with the records behind them. */
+export interface SmallestRecord {
+  /** The share of the runs that must block the change. */
+  readonly share: number;
+  /** The rounds of each recorded job. The sizes are true for a run with these rounds. */
+  readonly rounds: number;
+  readonly pairs: number;
+  readonly runs: number;
+  readonly cases: Readonly<Record<string, SmallestCase>>;
+}
+
 /** The record of `limits.json`. */
 export interface LimitsRecord {
   /** The ids of the Speed workflow runs, and the jobs (`matrix.run`) of each run, in the order of `stats`. */
@@ -71,6 +104,8 @@ export interface LimitsRecord {
   readonly stats: Readonly<Record<string, readonly JobStat[]>>;
   readonly limits: Readonly<Record<Family, Limits>>;
   readonly fallback: Limits;
+  /** The smallest slowdown of each case with these limits (D410). New limits have none until `smallest.ts` runs. */
+  readonly smallest?: SmallestRecord;
 }
 
 /** The limits of one case, with their source. */
@@ -128,6 +163,21 @@ let kept: LimitsRecord | undefined;
 export function limitsRecord(): LimitsRecord {
   kept ??= JSON.parse(readFileSync(LIMITS_FILE, "utf8")) as LimitsRecord;
   return kept;
+}
+
+/** This function gives the text of the file. Each pair of numbers, each list of jobs and each design stays on one line, thus the file stays small. */
+export function limitsText(record: LimitsRecord): string {
+  const oneLine = (text: string): string => text.replace(/\s+/g, " ");
+  const text = JSON.stringify(record, null, 1).replace(/\[\s+([^[\]{}]*?)\s+\]/g, (_, items: string) => `[${oneLine(items)}]`);
+  return `${text.replace(/\{\s+("rounds"[^{}]*?)\s+\}/g, (_, items: string) => `{ ${oneLine(items)} }`)}\n`;
+}
+
+/**
+ * This function gives the smallest slowdown of a case that the gate finds (D410). It is null for a case where the gate
+ * finds no slowdown often enough, and undefined for a case with no record.
+ */
+export function smallestOf(name: string, record: LimitsRecord = limitsRecord()): number | null | undefined {
+  return record.smallest?.cases[name]?.size;
 }
 
 /** This function gives the options of `timeVerdict` for one case: the limits of its family, or the fallback limits. */
