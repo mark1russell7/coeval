@@ -1,0 +1,13 @@
+diff --git a/.github/workflows/bench.yml b/.github/workflows/bench.yml
+index 4cc8435a..382d5d2c 100644
+--- a/.github/workflows/bench.yml
++++ b/.github/workflows/bench.yml
+@@ -41,7 +41,7 @@ on:
+         default: ""
+       # The flip test seeds a real slowdown in the head arm only: a multiple of the margin of each family (K225, D180).
+       slow:
+-        description: The seeded slowdown of the head, as a multiple of the margin of each family
++        description: The seeded slowdown of the head, as a multiple of the margin of each family, or smallest for the smallest size of each case
+         default: ""
+       # This input repeats the work of the query arms, to read that the job "query" goes red (K307, D391). Write 4, for example.
+       slow_query:

@@ -12,7 +12,8 @@
  *
  * A slowdown adds one number to each log ratio of the head arm. Thus one read of a job gives the smallest slowdown that
  * the job finds: its low end must go above 1, and its high end must go above the margin. A job above the noise cap finds
- * no slowdown. When more than 5 % of the pairs have such a job on each choice of two models, the case has no size.
+ * no slowdown. A pair with one CPU model after its asked jobs also finds none. When this is so in more than 5 % of the
+ * pairs, the case has no size.
  *
  * The recorded pairs have 12 rounds and one process of each arm in a round. A simulation gives the sizes of other designs.
  * It draws rounds with replacement from the 48 rounds of each control job (`control-rounds.json`), with a fixed seed. The
@@ -34,9 +35,12 @@ import { askedJobs, intervalOf, measuredJobs, UNITS_FILE, unitsOf, type CaseInte
 /** The share of the runs that must block the change. */
 export const SHARE = 0.95;
 
+/** The rounds of each recorded pair in `power-units.json`. */
+export const ROUNDS = 12;
+
 /** The designs of the simulation. The first design is the design of today. */
 export const DESIGNS: readonly Design[] = [
-  { rounds: 12, processes: 1 },
+  { rounds: ROUNDS, processes: 1 },
   { rounds: 24, processes: 1 },
   { rounds: 48, processes: 1 },
   { rounds: 12, processes: 4 },
@@ -126,8 +130,7 @@ function part(count: number, all: number): number {
 
 /** This function gives the CI minutes that a design adds to one case, over the two jobs of a run. */
 export function extraMinutes({ rounds, processes }: Design): number {
-  const [today] = DESIGNS;
-  return (2 * (rounds * processes - (today?.rounds ?? 0)) * ROUND_SECONDS) / 60;
+  return (2 * (rounds * processes - ROUNDS) * ROUND_SECONDS) / 60;
 }
 
 /** This function gives the cheapest design whose size is two margins or less, or undefined when no design of the simulation does so. */
@@ -164,7 +167,7 @@ async function allCases(names: readonly string[]): Promise<Record<string, Smalle
 
 async function main(): Promise<void> {
   const { names, units } = smallestRecords();
-  const smallest: SmallestRecord = { share: SHARE, pairs: units.length, runs: new Set(units.map(({ unit }) => unit.split("/")[0])).size, cases: await allCases(names) };
+  const smallest: SmallestRecord = { share: SHARE, rounds: ROUNDS, pairs: units.length, runs: new Set(units.map(({ unit }) => unit.split("/")[0])).size, cases: await allCases(names) };
   writeFileSync(LIMITS_FILE, limitsText({ ...limitsRecord(), smallest }));
   const shown = (size: number | null): string => (size === null ? "none" : `${(size * 100).toFixed(1)} %`);
   console.table(Object.entries(smallest.cases).map(([name, item]) => {

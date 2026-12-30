@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { LIMITS_FILE, limitsOf, limitsRecord, limitsText, percentOf, smallestOf, type SmallestCase } from "./limits.ts";
 import { smallestCell, smallestLine } from "./merge.ts";
 import { modelsVerdict } from "./models.ts";
-import { askedJobs, finds, outcomeAt, type CaseInterval } from "./power.ts";
-import { designFor, DESIGNS, extraMinutes, gateThreshold, jobThreshold, recordedSize, SHARE, simulatedSize, sizeOf, smallestRecords } from "./smallest.ts";
+import { askedJobs, finds, measuredJobs, outcomeAt, readsAt, type CaseInterval } from "./power.ts";
+import { designFor, DESIGNS, extraMinutes, gateThreshold, jobThreshold, recordedSize, ROUNDS, SHARE, simulatedSize, sizeOf, smallestRecords, thresholdsOf } from "./smallest.ts";
 
 const { names, units, control } = smallestRecords();
 const kept = limitsRecord().smallest;
@@ -20,7 +20,7 @@ function blocked(name: string, slowdown: number): number {
 
 describe("the smallest slowdown that the Speed gate finds in each case (D410)", () => {
   it("has a size for 11 of the 16 cases, and no size for the formula family and three references", () => {
-    expect([kept?.share, kept?.pairs, kept?.runs]).toEqual([SHARE, 204, 168]);
+    expect([kept?.share, kept?.rounds, kept?.pairs, kept?.runs]).toEqual([SHARE, ROUNDS, 204, 168]);
     expect(Object.keys(kept?.cases ?? {})).toEqual(names);
     expect(sized).toHaveLength(11);
     expect(without).toEqual(["FORMULA.SPEED formula", "the same formula, with a list of reads", "a reference of five steps", "a reference into a host thing with resolve", "a reference with a step document"]);
@@ -37,6 +37,23 @@ describe("the smallest slowdown that the Speed gate finds in each case (D410)", 
   it.each(without)("does not block the case %s often enough, also when it takes two times the time", (name) => {
     expect(blocked(name, 1) / units.length).toBeLessThan(SHARE);
     expect(blocked(name, 0)).toBe(0);
+  });
+
+  it("has two causes for a pair that finds no slowdown: a noisy job, and one pair with no second CPU model", () => {
+    const alone = units.flatMap((unit, index) => (unit.pool !== undefined && measuredJobs(unit, askedJobs(units, index)).length === 0 ? [index] : []));
+    expect(alone).toHaveLength(1);
+    const never = names.map((name) => thresholdsOf(units, name).flatMap((threshold, index) => (threshold === Number.POSITIVE_INFINITY ? [index] : [])));
+    for (const list of never) expect(list).toEqual(expect.arrayContaining(alone));
+    // More than 10 of the 204 pairs give no size. The fourth case has 11, thus the pair with one model decides it.
+    expect(never.map((list) => list.length)).toEqual([52, 66, 12, 11, 8, 14, 8, 3, 1, 1, 1, 2, 5, 4, 3, 3]);
+  });
+
+  // D410 compares these counts with a planted run of CI. New records change them, and then the decision is old.
+  it("keeps the counts of slower cases that a planted run must agree with", () => {
+    const middle = (list: readonly number[]): number[] => { const sorted = [...list].sort((a, b) => a - b); return [0.05, 0.5, 0.95].map((share) => sorted[Math.ceil(share * sorted.length) - 1] ?? -1); };
+    expect(middle(readsAt(units, "after", [1]).map((read) => read.hold.slower))).toEqual([1, 5, 11]);
+    const found = units.map((unit, index) => sized.filter((name) => finds("after", unit, unit.pool === undefined ? [] : askedJobs(units, index), name, smallestOf(name) ?? 0)).length);
+    expect(found.filter((count) => count >= 10)).toHaveLength(185);
   });
 
   it("keeps the sizes, the intervals and the noisy jobs that the recorded pairs give", () => {
@@ -99,9 +116,9 @@ describe("the smallest slowdown that the Speed gate finds in each case (D410)", 
 describe("the verdict states the smallest slowdowns (D410)", () => {
   it("gives the range, and the names of the cases with no size", () => {
     const line = smallestLine(names);
-    expect(line).toBe(`Smallest slowdown that 95 % of the runs block (D410): 4.3 % to 8.1 % in 11 of 16 cases. No size, because the noise is above the cap too often: 5 (${without.join("; ")}).`);
+    expect(line).toBe(`Smallest slowdown that 95 % of the runs with 12 rounds block (D410): 4.3 % to 8.1 % in 11 of 16 cases. No size, because too many runs give no read at each slowdown: 5 (${without.join("; ")}).`);
     expect([names[0], names[4], "a new case"].map((name) => smallestCell(name ?? ""))).toEqual(["none", "7.0 %", "not known"]);
-    expect(smallestLine(["a new case"])).toBe("Smallest slowdown that 95 % of the runs block (D410): no case has a size. Not known: 1 (a new case).");
+    expect(smallestLine(["a new case"])).toBe("Smallest slowdown that 95 % of the runs with 12 rounds block (D410): no case has a size. Not known: 1 (a new case).");
   });
 
   it("says that the sizes are not known after new limits", () => {

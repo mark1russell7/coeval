@@ -177,6 +177,7 @@
  },
  "smallest": {
   "share": 0.95,
+  "rounds": 12,
   "pairs": 204,
   "runs": 168,
   "cases": {

@@ -187,7 +187,7 @@ describe("the check goes red on the smallest slowdown that the series states (K2
     expect(read).toMatchObject({ state: "held", status: 1 });
     expect(read.text).toContain("1 slower");
     expect(read.text).toContain(`Held: ${name} is slower`);
-    expect(read.text).toContain("Smallest slowdown that 95 % of the runs block (D410)");
+    expect(read.text).toContain("Smallest slowdown that 95 % of the runs with 12 rounds block (D410)");
   }, 30000);
 
   // This test reads the file that CI starts, and not a patch that waits. With the setting, a job that fails leaves the check green.

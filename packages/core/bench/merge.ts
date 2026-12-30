@@ -299,7 +299,8 @@ export function smallestCell(name: string, record: LimitsRecord = limitsRecord()
 
 /**
  * This function gives the line of the smallest slowdowns (D410): the range over the cases, and the names of the cases with
- * no size. In a case with no size, the noise is above the cap too often, thus the gate misses each slowdown in some runs.
+ * no size. In more than 5 % of the runs, such a case has no read at each slowdown. The cause is an A/A noise above the cap,
+ * or no second CPU model. The sizes are for the rounds of the record, also when a run has more rounds.
  */
 export function smallestLine(names: readonly string[], record: LimitsRecord = limitsRecord()): string {
   const { smallest } = record;
@@ -308,7 +309,7 @@ export function smallestLine(names: readonly string[], record: LimitsRecord = li
   const without = (value: null | undefined): string[] => names.filter((name) => smallestOf(name, record) === value);
   const list = (title: string, cases: readonly string[]): string => (cases.length === 0 ? "" : ` ${title}: ${String(cases.length)} (${cases.join("; ")}).`);
   const range = sizes.length === 0 ? "no case has a size" : `${sizeText(Math.min(...sizes))} to ${sizeText(Math.max(...sizes))} in ${String(sizes.length)} of ${String(names.length)} cases`;
-  return `Smallest slowdown that ${String(smallest.share * 100)} % of the runs block (D410): ${range}.${list("No size, because the noise is above the cap too often", without(null))}${list("Not known", without(undefined))}`;
+  return `Smallest slowdown that ${String(smallest.share * 100)} % of the runs with ${String(smallest.rounds)} rounds block (D410): ${range}.${list("No size, because too many runs give no read at each slowdown", without(null))}${list("Not known", without(undefined))}`;
 }
 
 function percent(change: number): string {
@@ -447,6 +448,8 @@ function main(): void {
   const runs = measured.map(({ run }) => run);
   const names: string[] = [];
   for (const run of runs) for (const item of run?.cases ?? []) if (!names.includes(item.name)) names.push(item.name);
+  const { smallest: sizes } = limitsRecord();
+  const rounds = sizes === undefined ? "" : ` at ${String(sizes.rounds)} rounds`;
   const lines: string[] = [
     ...all.map(({ run }, index) => describeRun(run, index)),
     "",
@@ -454,7 +457,7 @@ function main(): void {
     "Each job gives its own verdict. A case is \"slower\" only when two different CPU models read it so, each with all its jobs (D404).",
     "A case is \"same\" or \"faster\" when all jobs on two models or more say so. Else the case has no read. One CPU model gives no case a read.",
     "",
-    `| Case | ${runs.map((_, index) => `Change N | Noise N | Verdict N | `.replace(/N /g, `${String(index + 1)} `)).join("")}Verdict | Smallest slowdown |`,
+    `| Case | ${runs.map((_, index) => `Change N | Noise N | Verdict N | `.replace(/N /g, `${String(index + 1)} `)).join("")}Verdict | Smallest slowdown${rounds} |`,
     `| --- | ${runs.map(() => "---: | ---: | --- | ").join("")}--- | ---: |`,
   ];
   const counts = new Map<Verdict, number>();

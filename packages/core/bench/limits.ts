@@ -89,6 +89,8 @@ export interface SmallestCase {
 export interface SmallestRecord {
   /** The share of the runs that must block the change. */
   readonly share: number;
+  /** The rounds of each recorded job. The sizes are true for a run with these rounds. */
+  readonly rounds: number;
   readonly pairs: number;
   readonly runs: number;
   readonly cases: Readonly<Record<string, SmallestCase>>;

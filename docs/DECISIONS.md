@@ -10584,9 +10584,9 @@ The columns after the interval are a simulation of other designs. "24 x 1" is 24
 | factsOf a tree with an equation | 2.2 % | 8.1 % | 6.0 % to 11.8 % | 4.4 % | 3.1 % | 3.8 % | 3.4 % | 3.0 % |
 | PLAN.COMPILE-SPEED prepare | 1.5 % | 6.9 % | 5.5 % to 14.5 % | 4.8 % | 3.3 % | 4.0 % | 3.0 % | 2.2 % |
 
-**The answer.** At 12 rounds, the gate does not find a slowdown of its margin in one case. 11 cases have a size from 4.3 % to 8.1 %, and each is more than two margins. 5 cases have no size. In more than 5 % of their runs, the A/A noise is above the cap, thus the gate finds no slowdown of any size. The sizes of 3 more cases have no upper end: the envelope, `resolve` without hops and the tree with an equation.
+**The answer.** At 12 rounds, the gate does not find a slowdown of its margin in one case. 11 cases have a size from 4.3 % to 8.1 %, and each is more than two margins. 5 cases have no size. More than 10 of their 204 pairs find no slowdown of any size. The cause is an A/A noise above the cap, and one pair that has no second CPU model. The reference into a host thing has 11 such pairs, thus that one pair decides it. The sizes of 3 more cases have no upper end: the envelope, `resolve` without hops and the tree with an equation.
 
-**What the gate says.** `limits.json` keeps the sizes beside the limits. The table of the verdict has a column with the smallest slowdown. The reason of `Speed OK` gives the range, and it names the cases with no size. New limits from `refresh.ts` have no sizes until `smallest.ts` runs again.
+**What the gate says.** `limits.json` keeps the sizes beside the limits. The table of the verdict has a column with the smallest slowdown. The reason of `Speed OK` gives the range, and it names the cases with no size. The two texts say that the sizes are for 12 rounds. New limits from `refresh.ts` have no sizes until `smallest.ts` runs again.
 
 **The block.** A test gives each case its size alone, and the gate blocks 95 % of the recorded pairs or more. At a slowdown that is 0.1 % smaller, it blocks fewer. A second test starts the two real scripts on CI records with one slow case. The check exits with 1.
 
@@ -10605,14 +10605,14 @@ A bench job takes 11 to 12 minutes of its 15 minutes today. Thus each design oth
 
 **The planted run.** The Speed run 52645747957 had a slowdown of 1 margin in all cases. It read 2 of 16 cases as slower, and the check was red. The recorded pairs give a median of 5 cases and a range of 1 to 11 for 90 % of the pairs. Thus the run agrees with the sizes.
 
-**The confirmation.** A dispatch of `bench.yml` with the input `slow` at `smallest` gives each case its own size. A case with no size gets no slowdown, thus it stays an A/A case. In 90 % of the recorded pairs, 10 or more of the 11 cases with a size are slower. No such run exists yet.
+**The confirmation.** A dispatch of `bench.yml` with the input `slow` at `smallest` gives each case its own size. A case with no size gets no slowdown, thus it stays an A/A case. In 90 % of the recorded pairs, 10 or more of the 11 cases with a size are slower. No such run exists yet. The patch in `notes` adds the word to the description of the input.
 
 **The limits.**
 
-- The simulation of the other designs knows the noise of 10 control jobs only. It supposes that the rounds of a job do not depend on each other. At 12 x 1, its sizes go from 2.0 points below to 5.8 points above the sizes of the pairs. It gives no size to the envelope.
+- The simulation of the other designs knows the noise of 10 control jobs only. It supposes that the rounds of a job do not depend on each other. At 12 x 1, its sizes go from 2.0 points below to 5.8 points above the sizes of the pairs. It gives no size to the envelope, and a size of 6.0 % to the reference with a step document. The pairs give that case no size, thus its simulated sizes are too good.
 - The noise caps come from one process in each round. A design with more processes needs its own A/A records and its own limits.
 - The asked jobs of the 40 pairs on one CPU model are jobs of other runs, as in D404.
 
-**The proof.** `smallest.test.ts` calculates the sizes from `power-units.json` again. A property test compares the threshold of a job with the rule over two CPU models. `speed-read.test.ts` has the block, and it holds that the workflow has no `continue-on-error`.
+**The proof.** `smallest.test.ts` calculates the sizes and the counts of this decision from `power-units.json` again. A property test compares the threshold of a job with the rule over two CPU models. `speed-read.test.ts` has the block, and it holds that the workflow has no `continue-on-error`.
 
 **SemVer.** No package gets a release. The change is in the bench, its tests and the documents only.
