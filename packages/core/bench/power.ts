@@ -83,6 +83,12 @@ export function askedJobs(units: readonly PowerUnit[], index: number): PowerJob[
   return jobs.slice(FIRST_JOBS);
 }
 
+/** This function gives the asked jobs that measure. An asked job with a repeated model does not, thus only a job on a new model gives a read. */
+export function measuredJobs(unit: PowerUnit, asked: readonly PowerJob[]): PowerJob[] {
+  const known = new Set(unit.jobs.map((item) => item.cpu));
+  return asked.filter((job) => !known.has(job.cpu));
+}
+
 /** This function tells if a rule finds a cost in one case of a unit. */
 export function finds(rule: PowerRule, unit: PowerUnit, asked: readonly PowerJob[], name: string, cost: number): boolean {
   const margin = limitsOf(name).options.margin ?? 0;
@@ -92,9 +98,7 @@ export function finds(rule: PowerRule, unit: PowerUnit, asked: readonly PowerJob
     const pool = unit.pool?.[name];
     return pool === undefined ? first.every((item) => item.outcome === "slower") : outcomeAt(pool, margin, cost) === "slower" && first.every((item) => item.outcome !== "faster");
   }
-  // An asked job with a repeated model does not measure, thus only a job on a new model gives a read.
-  const known = new Set(first.map((item) => item.cpu));
-  const more = rule === "after" ? asked.filter((job) => !known.has(job.cpu)).map(read) : [];
+  const more = rule === "after" ? measuredJobs(unit, asked).map(read) : [];
   return modelsVerdict([...first, ...more]).verdict === "slower";
 }
 

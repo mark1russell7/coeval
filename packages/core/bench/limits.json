@@ -174,5 +174,220 @@
   "noiseCap": 0.2662,
   "jobs": 6,
   "source": "fallback"
+ },
+ "smallest": {
+  "share": 0.95,
+  "pairs": 204,
+  "runs": 168,
+  "cases": {
+   "FORMULA.SPEED formula": {
+    "size": null,
+    "interval": [null, null],
+    "unread": 0.132,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": null, "unread": 0.165 },
+     { "rounds": 24, "processes": 1, "size": null, "unread": 0.245 },
+     { "rounds": 48, "processes": 1, "size": null, "unread": 0.22 },
+     { "rounds": 12, "processes": 4, "size": 0.035, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.034, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.025, "unread": 0 }
+    ]
+   },
+   "the same formula, with a list of reads": {
+    "size": null,
+    "interval": [null, null],
+    "unread": 0.167,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": null, "unread": 0.3 },
+     { "rounds": 24, "processes": 1, "size": null, "unread": 0.315 },
+     { "rounds": 48, "processes": 1, "size": null, "unread": 0.31 },
+     { "rounds": 12, "processes": 4, "size": 0.036, "unread": 0.015 },
+     { "rounds": 12, "processes": 6, "size": 0.022, "unread": 0.01 },
+     { "rounds": 24, "processes": 4, "size": 0.019, "unread": 0 }
+    ]
+   },
+   "a reference of five steps": {
+    "size": null,
+    "interval": [0.04, null],
+    "unread": 0.027,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": null, "unread": 0.06 },
+     { "rounds": 24, "processes": 1, "size": null, "unread": 0.045 },
+     { "rounds": 48, "processes": 1, "size": 0.039, "unread": 0.02 },
+     { "rounds": 12, "processes": 4, "size": 0.035, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.024, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.019, "unread": 0 }
+    ]
+   },
+   "a reference into a host thing with resolve": {
+    "size": null,
+    "interval": [0.042, null],
+    "unread": 0.025,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": null, "unread": 0.06 },
+     { "rounds": 24, "processes": 1, "size": null, "unread": 0.035 },
+     { "rounds": 48, "processes": 1, "size": null, "unread": 0.04 },
+     { "rounds": 12, "processes": 4, "size": 0.027, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.027, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.023, "unread": 0 }
+    ]
+   },
+   "a reference through an envelope": {
+    "size": 0.07,
+    "interval": [0.051, null],
+    "unread": 0.017,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": null, "unread": 0.03 },
+     { "rounds": 24, "processes": 1, "size": 0.045, "unread": 0.02 },
+     { "rounds": 48, "processes": 1, "size": 0.031, "unread": 0.01 },
+     { "rounds": 12, "processes": 4, "size": 0.032, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.026, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.021, "unread": 0 }
+    ]
+   },
+   "a reference with a step document": {
+    "size": null,
+    "interval": [0.055, null],
+    "unread": 0.037,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.06, "unread": 0.005 },
+     { "rounds": 24, "processes": 1, "size": 0.037, "unread": 0.005 },
+     { "rounds": 48, "processes": 1, "size": 0.025, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.031, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.021, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.019, "unread": 0 }
+    ]
+   },
+   "resolve without hops, five steps": {
+    "size": 0.071,
+    "interval": [0.041, null],
+    "unread": 0.017,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.102, "unread": 0.02 },
+     { "rounds": 24, "processes": 1, "size": 0.073, "unread": 0.02 },
+     { "rounds": 48, "processes": 1, "size": 0.032, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.036, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.035, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.028, "unread": 0 }
+    ]
+   },
+   "PLAN.FOLD a record of 20 literals": {
+    "size": 0.076,
+    "interval": [0.053, 0.088],
+    "unread": 0.005,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.076, "unread": 0.015 },
+     { "rounds": 24, "processes": 1, "size": 0.056, "unread": 0.01 },
+     { "rounds": 48, "processes": 1, "size": 0.035, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.042, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.037, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.031, "unread": 0 }
+    ]
+   },
+   "PLAN.TOTAL a record of 20 literals, without folds": {
+    "size": 0.045,
+    "interval": [0.039, 0.05],
+    "unread": 0,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.053, "unread": 0 },
+     { "rounds": 24, "processes": 1, "size": 0.036, "unread": 0 },
+     { "rounds": 48, "processes": 1, "size": 0.026, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.028, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.022, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.023, "unread": 0 }
+    ]
+   },
+   "PLAN.FIXED a path of four steps from a fixed name": {
+    "size": 0.043,
+    "interval": [0.036, 0.048],
+    "unread": 0,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.054, "unread": 0 },
+     { "rounds": 24, "processes": 1, "size": 0.034, "unread": 0 },
+     { "rounds": 48, "processes": 1, "size": 0.026, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.031, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.024, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.02, "unread": 0 }
+    ]
+   },
+   "PLAN.PATH the same path, without the declaration": {
+    "size": 0.044,
+    "interval": [0.036, 0.056],
+    "unread": 0,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.045, "unread": 0 },
+     { "rounds": 24, "processes": 1, "size": 0.03, "unread": 0 },
+     { "rounds": 48, "processes": 1, "size": 0.024, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.025, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.023, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.019, "unread": 0 }
+    ]
+   },
+   "PLAN.FIXED a formula with a fixed name and a free name": {
+    "size": 0.049,
+    "interval": [0.041, 0.071],
+    "unread": 0.002,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.107, "unread": 0.015 },
+     { "rounds": 24, "processes": 1, "size": 0.037, "unread": 0.005 },
+     { "rounds": 48, "processes": 1, "size": 0.028, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.027, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.023, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.021, "unread": 0 }
+    ]
+   },
+   "a tree with an equation": {
+    "size": 0.068,
+    "interval": [0.054, null],
+    "unread": 0.007,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.124, "unread": 0.005 },
+     { "rounds": 24, "processes": 1, "size": 0.044, "unread": 0 },
+     { "rounds": 48, "processes": 1, "size": 0.034, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.045, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.035, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.028, "unread": 0 }
+    ]
+   },
+   "the same tree, with a list of reads": {
+    "size": 0.074,
+    "interval": [0.058, 0.131],
+    "unread": 0.005,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.099, "unread": 0.015 },
+     { "rounds": 24, "processes": 1, "size": 0.06, "unread": 0 },
+     { "rounds": 48, "processes": 1, "size": 0.062, "unread": 0.02 },
+     { "rounds": 12, "processes": 4, "size": 0.045, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.041, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.039, "unread": 0 }
+    ]
+   },
+   "factsOf a tree with an equation": {
+    "size": 0.081,
+    "interval": [0.06, 0.118],
+    "unread": 0.002,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.061, "unread": 0.005 },
+     { "rounds": 24, "processes": 1, "size": 0.044, "unread": 0 },
+     { "rounds": 48, "processes": 1, "size": 0.031, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.038, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.034, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.03, "unread": 0 }
+    ]
+   },
+   "PLAN.COMPILE-SPEED prepare": {
+    "size": 0.069,
+    "interval": [0.055, 0.145],
+    "unread": 0.005,
+    "designs": [
+     { "rounds": 12, "processes": 1, "size": 0.077, "unread": 0.01 },
+     { "rounds": 24, "processes": 1, "size": 0.048, "unread": 0.005 },
+     { "rounds": 48, "processes": 1, "size": 0.033, "unread": 0 },
+     { "rounds": 12, "processes": 4, "size": 0.04, "unread": 0 },
+     { "rounds": 12, "processes": 6, "size": 0.03, "unread": 0 },
+     { "rounds": 24, "processes": 4, "size": 0.022, "unread": 0 }
+    ]
+   }
+  }
  }
 }

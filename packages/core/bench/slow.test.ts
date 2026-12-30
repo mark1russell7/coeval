@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { limitsOf, percentOf } from "./limits.ts";
+import { limitsOf, limitsRecord, percentOf, smallestOf } from "./limits.ts";
 import { bundle, slowFactors } from "./paths.ts";
 
 const INDEX = fileURLToPath(new URL("../src/index.ts", import.meta.url));
@@ -25,6 +25,17 @@ describe("the seeded slowdown of the flip test (K225, D180)", () => {
 
   it("refuses a multiple that is not above 0 and at most 4", () => {
     for (const multiple of [0, -1, 4.5, Number.NaN]) expect(() => slowFactors([CASE], multiple)).toThrow(RangeError);
+  });
+
+  it("gives each case its smallest slowdown for the word smallest, and no slowdown to a case with no size (D410)", () => {
+    const NONE = "FORMULA.SPEED formula";
+    expect(smallestOf(NONE)).toBeNull();
+    expect(slowFactors([CASE, NONE], "smallest")).toEqual([1 + (smallestOf(CASE) ?? 0), 1]);
+    expect(slowFactors([CASE], "smallest")[0]).toBeGreaterThan(slowFactors([CASE], 1)[0] ?? 0);
+    // With no size at all, the run has no slowdown to find. Then a green check says nothing.
+    const { smallest: _, ...record } = limitsRecord();
+    expect(() => slowFactors([CASE, NONE], "smallest", record)).toThrow(RangeError);
+    expect(() => slowFactors([NONE], "smallest")).toThrow(RangeError);
   });
 
   it("puts the factors only into a bundle that gets them", async () => {
