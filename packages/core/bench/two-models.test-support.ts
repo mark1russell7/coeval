@@ -24,6 +24,9 @@ export function twoRuns(): FixtureRun[] {
   }));
 }
 
+/** The cases that got no slowdown in the run of `plantedRun`: on that day, `limits.json` had no size for them. New limits do not change this list. */
+export const PLANTED_WITHOUT: readonly string[] = ["FORMULA.SPEED formula", "the same formula, with a list of reads", "a reference of five steps", "a reference into a host thing with resolve", "a reference with a step document"];
+
 /**
  * This function gives the two jobs of the Speed run 52715088551 (D410). A dispatch from main started it with `slow` at
  * `smallest`, thus the two arms have equal code and the head has the seeded slowdown. `flipOf` wrote the fixture from the

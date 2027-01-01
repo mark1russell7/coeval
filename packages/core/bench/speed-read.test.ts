@@ -9,7 +9,7 @@ import { smallestOf } from "./limits.ts";
 import { ACCEPTED_DIR, caseRead, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
 import { FLIP_FILE, flipRuns, mixedPair, pairVerdict, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
 import { gateError } from "./speed-read.ts";
-import { costly, plantedRun, relabeled, twoRuns } from "./two-models.test-support.ts";
+import { costly, PLANTED_WITHOUT, plantedRun, relabeled, twoRuns } from "./two-models.test-support.ts";
 import { workflowInCi, workflowText } from "./workflow-text.ts";
 
 const SCRIPT = fileURLToPath(new URL("./speed-read.ts", import.meta.url));
@@ -194,10 +194,11 @@ describe("the check goes red on the smallest slowdown that the series states (K2
   it("holds the run that CI planted with the smallest slowdown of each case, and the check exits with 1", () => {
     const jobs = plantedRun();
     const names = (jobs[0]?.cases ?? []).map((item) => item.name);
-    const sized = names.filter((name) => typeof smallestOf(name) === "number");
+    const planted = names.filter((name) => !PLANTED_WITHOUT.includes(name));
+    expect(planted).toHaveLength(11);
     const slower = names.filter((name) => caseRead(name, jobs).verdict === "slower");
-    // One model alone reads the envelope as slower. No case without a size is slower, because it got no slowdown.
-    expect(slower).toEqual(sized.filter((name) => name !== "a reference through an envelope"));
+    // One model alone reads the envelope as slower. No case with no slowdown is slower.
+    expect(slower).toEqual(planted.filter((name) => name !== "a reference through an envelope"));
     expect(slower).toHaveLength(10);
     const read = speedOk("planted-smallest", jobs);
     expect(read).toMatchObject({ state: "held", status: 1 });
