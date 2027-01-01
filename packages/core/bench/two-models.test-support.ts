@@ -24,6 +24,17 @@ export function twoRuns(): FixtureRun[] {
   }));
 }
 
+/**
+ * This function gives the two jobs of the Speed run 52715088551 (D410). A dispatch from main started it with `slow` at
+ * `smallest`, thus the two arms have equal code and the head has the seeded slowdown. `flipOf` wrote the fixture from the
+ * records of CI.
+ */
+export function plantedRun(): readonly BenchRun[] {
+  const [fixture] = JSON.parse(readFileSync(new URL("./planted.json", import.meta.url), "utf8")) as FlipFixture[];
+  if (fixture === undefined) throw new Error("planted.json has no run.");
+  return flipRuns(fixture, 0).map((run) => ({ ...run, arms: { base: "74ecbb729bcd", head: "4d34588e54cb" } }));
+}
+
 /** This function gives a run the label `label` and the rounds of the job with that number. */
 export function relabeled(run: BenchRun, label: number): BenchRun {
   const rounds = <T extends { readonly round: number }>(list: readonly T[] | undefined): T[] => (list ?? []).map((record, index) => ({ ...record, round: (label - 1) * run.rounds + index, job: String(label) }));

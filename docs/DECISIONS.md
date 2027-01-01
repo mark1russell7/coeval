@@ -10605,7 +10605,11 @@ A bench job takes 11 to 12 minutes of its 15 minutes today. Thus each design oth
 
 **The planted run.** The Speed run 52645747957 had a slowdown of 1 margin in all cases. It read 2 of 16 cases as slower, and the check was red. The recorded pairs give a median of 5 cases and a range of 1 to 11 for 90 % of the pairs. Thus the run agrees with the sizes.
 
-**The confirmation.** A dispatch of `bench.yml` with the input `slow` at `smallest` gives each case its own size. A case with no size gets no slowdown, thus it stays an A/A case. In 90 % of the recorded pairs, 10 or more of the 11 cases with a size are slower. No such run exists yet. The patch in `notes` adds the word to the description of the input.
+**The confirmation.** A dispatch of `bench.yml` with the input `slow` at `smallest` gives each case its own size. A case with no size gets no slowdown, thus it stays an A/A case. In 90 % of the recorded pairs, 10 or more of the 11 cases with a size are slower.
+
+The [Speed run 52715088551](https://github.com/mark1russell7/coeval/actions/runs/52715088551) of 2026-12-30 is that dispatch. It started from `main` at the commit `3c4ef74b`, and the base was the same commit. Thus the seeded slowdown was the only difference of the two arms. The run ended red at `Speed OK`, with 10 slower cases and 6 cases with no read. The 10 cases all have a size. The case with a size that the run missed is the reference through an envelope: one CPU model of the two read it as slower. None of the 5 cases with no size was slower. Thus the run agrees with the recorded pairs.
+
+`planted.json` keeps the ratios of the run, because the records of CI go away after 90 days. The input passes the word to the script as it is, thus the dispatch needs no change of the workflow. The patch in `notes` only adds the word to the description of the input. A person with the right to change workflows applies it and removes the file.
 
 **The limits.**
 
@@ -10613,6 +10617,6 @@ A bench job takes 11 to 12 minutes of its 15 minutes today. Thus each design oth
 - The noise caps come from one process in each round. A design with more processes needs its own A/A records and its own limits.
 - The asked jobs of the 40 pairs on one CPU model are jobs of other runs, as in D404.
 
-**The proof.** `smallest.test.ts` calculates the sizes and the counts of this decision from `power-units.json` again. A property test compares the threshold of a job with the rule over two CPU models. `speed-read.test.ts` has the block, and it holds that the workflow has no `continue-on-error`.
+**The proof.** `smallest.test.ts` calculates the sizes and the counts of this decision from `power-units.json` again. A property test compares the threshold of a job with the rule over two CPU models. `speed-read.test.ts` has the block, and it holds that the workflow has no `continue-on-error`. It also reads `planted.json` with the two real scripts, and it holds that each job that measures gets the input `slow`.
 
 **SemVer.** No package gets a release. The change is in the bench, its tests and the documents only.
