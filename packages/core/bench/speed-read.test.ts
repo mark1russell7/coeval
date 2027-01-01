@@ -9,7 +9,7 @@ import { smallestOf } from "./limits.ts";
 import { ACCEPTED_DIR, caseRead, speedState, type BenchCase, type BenchRun, type SpeedCounts } from "./merge.ts";
 import { FLIP_FILE, flipRuns, mixedPair, pairVerdict, readBars, SERIES_FILE, type FlipFixture, type Series } from "./series.ts";
 import { gateError } from "./speed-read.ts";
-import { costly, relabeled, twoRuns } from "./two-models.test-support.ts";
+import { costly, PLANTED_WITHOUT, plantedRun, relabeled, twoRuns } from "./two-models.test-support.ts";
 import { workflowInCi, workflowText } from "./workflow-text.ts";
 
 const SCRIPT = fileURLToPath(new URL("./speed-read.ts", import.meta.url));
@@ -189,6 +189,31 @@ describe("the check goes red on the smallest slowdown that the series states (K2
     expect(read.text).toContain(`Held: ${name} is slower`);
     expect(read.text).toContain("Smallest slowdown that 95 % of the runs with 12 rounds block (D410)");
   }, 30000);
+
+  // The records of a real dispatch from main, where each case with a size had its size at the same time (D410).
+  it("holds the run that CI planted with the smallest slowdown of each case, and the check exits with 1", () => {
+    const jobs = plantedRun();
+    const names = (jobs[0]?.cases ?? []).map((item) => item.name);
+    const planted = names.filter((name) => !PLANTED_WITHOUT.includes(name));
+    expect(planted).toHaveLength(11);
+    const slower = names.filter((name) => caseRead(name, jobs).verdict === "slower");
+    // One model alone reads the envelope as slower. No case with no slowdown is slower.
+    expect(slower).toEqual(planted.filter((name) => name !== "a reference through an envelope"));
+    expect(slower).toHaveLength(10);
+    const read = speedOk("planted-smallest", jobs);
+    expect(read).toMatchObject({ state: "held", status: 1 });
+    expect(read.text).toContain("10 slower, 6 no read");
+    for (const name of slower) expect(read.text).toContain(`Held: ${name} is slower`);
+  }, 30000);
+
+  // A job that does not get the input measures no slowdown, and its green check then says nothing.
+  it("gives the input slow of a dispatch to each job that measures, in the workflow that CI starts (D410)", () => {
+    const text = workflowInCi("bench.yml");
+    expect(text.split("\njobs:\n")[0]).toMatch(/^ {6}slow:$/m);
+    const steps = text.split(/^ {6}- /m).filter((step) => step.includes("packages/core/bench/paths.ts \"$RUNNER_TEMP"));
+    expect(steps).toHaveLength(2);
+    for (const step of steps) expect(step).toContain("\n          BENCH_SLOW: ${{ inputs.slow || '' }}\n");
+  });
 
   // This test reads the file that CI starts, and not a patch that waits. With the setting, a job that fails leaves the check green.
   it("has no continue-on-error in the workflow that CI starts (K225, D409)", () => {
