@@ -48,6 +48,16 @@ parseExpression: ./github#parseExpression
 printExpression: ./github#printExpression
 splitText: ./github#splitText
 
+## Names: form 2
+
+## Private declarations
+
+### ~#ErrorCode
+type ErrorCode = KernelCode | `#${string}`;
+
+### ~#KernelCode
+type KernelCode = "#KIND?" | "#NOEVAL" | "#PART?" | "#NAME?" | "#REF!" | "#N/A" | "#CYCLE!" | "#STEP?" | "#VALUE!" | "#NUM!" | "#ARGS" | "#CAP!" | "#CALC!" | "#DEPTH!" | "#WORK!" | "#ABORT" | "#REPLAY!" | "#TYPE!";
+
 ## Declarations
 
 ### .#EvalError

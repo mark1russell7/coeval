@@ -794,6 +794,131 @@ hotParts: ./tune#hotParts
 hotRegions: ./tune#hotRegions
 prepareTuned: ./tune#prepareTuned
 
+## Names: form 2
+
+Part in .#Construct: .:ContextPart#Part
+Part in .#EvalInput: .#Part
+Part in .#PartInfo: .:ContextPart#Part
+Result in ./versions#ChangeAlgebra: @mark1russell7/optional#Result
+Result in ./versions#checkpointDrift: @mark1russell7/optional#Result
+Result in ./versions#decide: @mark1russell7/optional#Result
+Result in ./versions#inverseOf: @mark1russell7/optional#Result
+Result in ./versions#readCheckpoint: @mark1russell7/optional#Result
+Result in ./versions#readProposal: @mark1russell7/optional#Result
+Result in ./versions#readVersion: @mark1russell7/optional#Result
+Result in ./versions#replayAt: @mark1russell7/optional#Result
+Shape in .#Kind: .:PartShape#Shape
+Shape in .#PartsSpec: .:PartShape#Shape
+Shape in .#splitParts: .:PartShape#Shape
+Shape in ./tune#NameCounts: ./tune#Shape
+Shape in ./tune#PartCounts: ./tune#Shape
+
+## Private declarations
+
+### ~#After
+type After = "list" | "record" | "op" | "ref" | "step" | "args";
+
+### ~#CLOSURE
+declare const CLOSURE: unique symbol;
+
+### ~#CallFrame
+interface CallFrame extends DocFrame {
+  readonly f: "call";
+  readonly args: readonly Slot[];
+}
+
+### ~#CheckedBody
+interface CheckedBody {
+  readonly columns: readonly QueryColumn[];
+  readonly sources: readonly string[];
+  readonly elements: readonly QueryColumnType[];
+  readonly cells: readonly string[];
+}
+
+### ~#DocFrame
+interface DocFrame {
+  at: readonly Key[];
+  readonly site: Site;
+}
+
+### ~#Domains
+type Domains = Readonly<Record<string, Domain>> | undefined;
+
+### ~#IfFrame
+interface IfFrame extends DocFrame {
+  readonly f: "if";
+  readonly yes: Slot;
+  readonly no?: Slot;
+}
+
+### ~#LetFrame
+interface LetFrame extends DocFrame {
+  readonly f: "let";
+  readonly slots: readonly Slot[];
+  readonly body: Slot;
+  next: number;
+  names: Record<string, unknown>;
+}
+
+### ~#LogicFrame
+interface LogicFrame extends DocFrame {
+  readonly f: "logic";
+  readonly stop: boolean;
+  readonly what: string;
+  readonly slots: readonly Slot[];
+  next: number;
+}
+
+### ~#Shared
+interface Shared {
+  readonly stack: readonly Frame[];
+  readonly applying: number;
+  readonly marked: boolean;
+  readonly work?: number;
+  readonly counts?: Readonly<Record<string, number>>;
+  readonly effected?: number;
+}
+
+### ~#Site
+interface Site {
+  readonly name: string;
+  readonly depth: number;
+  readonly ctx: Context;
+  readonly rules?: readonly CapsRule[];
+}
+
+### ~#Slot
+interface Slot {
+  readonly path: readonly Key[];
+  readonly key: string;
+  readonly item: Json;
+  readonly of?: string;
+  readonly address?: true;
+}
+
+### ~#StepType
+type StepType = {
+  readonly type: ValueType;
+} | {
+  readonly missing: readonly string[];
+};
+
+### ~#ValuesFrame
+interface ValuesFrame extends DocFrame {
+  readonly f: "values";
+  readonly then: After;
+  readonly slots: readonly Slot[];
+  readonly strict: boolean;
+  next: number;
+  values: unknown[];
+  errors: EvalError[];
+  skipped: number[];
+  readonly doc?: Envelope;
+  readonly name?: string;
+  readonly target?: unknown;
+  readonly address?: boolean;
+}
+
 ## Declarations
 
 ### .#ATTRIBUTE_RUNGS

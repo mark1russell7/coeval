@@ -177,6 +177,22 @@ runBlobsOf: ./views#runBlobsOf
 runParentOf: ./views#runParentOf
 stepOfCall: ./views#stepOfCall
 
+## Names: form 2
+
+Clock: @mark1russell7/algebra/clock#Clock
+Cron: @mark1russell7/algebra/cron#Cron
+CronHome: @mark1russell7/workflow#CronHome
+FormulaEngine: @mark1russell7/workflow#FormulaEngine
+Machine in .#RUN_MACHINE: @mark1russell7/algebra#Machine
+Machine in .#RunnerOptions: @mark1russell7/coeval#Machine
+Machine in .#STEP_MACHINE: @mark1russell7/algebra#Machine
+Machine in .#triggerInputs: @mark1russell7/coeval#Machine
+Machine in ./service#SchedulerOptions: @mark1russell7/coeval#Machine
+ProcedureInfo: @mark1russell7/workflow#ProcedureInfo
+WorkflowEdge: @mark1russell7/workflow#WorkflowEdge
+WorkflowNode: @mark1russell7/workflow#WorkflowNode
+WorkflowSchedule: @mark1russell7/workflow#WorkflowSchedule
+
 ## Declarations
 
 ### .#AccessAnswer

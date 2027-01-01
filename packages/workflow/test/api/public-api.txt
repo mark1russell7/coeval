@@ -169,6 +169,46 @@ workflowValueChoices: .#workflowValueChoices
 workspaceDefaultOf: .#workspaceDefaultOf
 workspaceInputsOfSchema: .#workspaceInputsOfSchema
 
+## Names: form 2
+
+ChangeAlgebra: @mark1russell7/coeval/versions#ChangeAlgebra
+FormulaProfile: @mark1russell7/coeval#FormulaProfile
+Key$3: @mark1russell7/coeval#Key
+Language: @mark1russell7/coeval#Language
+Machine: @mark1russell7/coeval#Machine
+Result: @mark1russell7/coeval#Result
+Result$1: @mark1russell7/optional#Result
+WorldPart: @mark1russell7/coeval#WorldPart
+
+## Private declarations
+
+### ~#Key
+type Key = string | number;
+
+### ~#Key$1
+type Key$1 = string | number;
+
+### ~#Key$2
+type Key$2 = string | number;
+
+### ~#Rec
+type Rec = Readonly<Record<string, unknown>>;
+
+### ~#Rec$1
+type Rec$1 = Record<string, unknown>;
+
+### ~#VexResult
+type VexResult<T> = {
+  readonly ok: true;
+  readonly value: T;
+} | {
+  readonly ok: false;
+  readonly error: {
+    readonly code: string;
+    readonly message: string;
+  };
+};
+
 ## Declarations
 
 ### .#ANY_TYPE
