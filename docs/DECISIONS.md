@@ -10620,3 +10620,30 @@ The [Speed run 52715088551](https://github.com/mark1russell7/coeval/actions/runs
 **The proof.** `smallest.test.ts` calculates the sizes and the counts of this decision from `power-units.json` again. A property test compares the threshold of a job with the rule over two CPU models. `speed-read.test.ts` has the block, and it holds that the workflow has no `continue-on-error`. It also reads `planted.json` with the two real scripts, and it holds that each job that measures gets the input `slow`.
 
 **SemVer.** No package gets a release. The change is in the bench, its tests and the documents only.
+
+## D411: The version of `api-report` reads each declaration of the kernel (2027-01-01)
+
+**The question.** From 2027-01-15, the step "Version bump of the API change" of the shared CI gives an error. With `api-report` 0.7.3, a change of the kernel that fits also gets this error (D403). How does the check get a correct answer before that day?
+
+**The cause.** Version 0.7.3 put all the declarations of a package in one module. The kernel has the public interface `Part` and a private type `Part`. The check read the two as one, and the compiler gave TS2344 for a correct declaration. Thus the module did not compile, and each changed export of the kernel counted as a break.
+
+**The decision.** The range of `api-report` is `^0.8.4`. No workflow changes.
+
+**The reports.** Version 0.8 writes the form 2 of a report. It has the target of a name that the text does not tell, and each private declaration that an export uses. The five reports have this form. The API of the packages does not change, and the check reads no change in the request of this decision.
+
+**The proof.** The step of the shared CI started on planted changes of `Part`, with its date on 2027-01-16:
+
+| Change of `Part` | Bump | 0.7.3 | 0.8.4 |
+| --- | --- | --- | --- |
+| An optional member | PATCH | Error | Pass |
+| A necessary member | PATCH | Error, with the cause TS2344 | Error, with the cause TS2741 |
+| A necessary member | MINOR | Pass | Pass |
+
+`api-check.test.ts` starts the installed tool on the report of the kernel with the first two changes. The two tests fail with version 0.7.3. The command `api-report semver --self` compares each report with itself, and all 1250 exports of the five packages fit.
+
+**The limits.**
+
+- A change of a private declaration is a change of each export that uses it. Thus the check can ask for a larger bump than before.
+- A changeset that waits for its release also covers a new break, as in D403.
+
+**SemVer.** No package changes its code or its API. The changeset is empty.

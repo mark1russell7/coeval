@@ -143,6 +143,106 @@ marksIn: ./starters#marksIn
 openBlanks: ./starters#openBlanks
 startersByTask: ./starters#startersByTask
 
+## Names: form 2
+
+BuilderChange in ./builder#BuilderEdit: ./builder#BuilderChange
+BuilderChange in ~#BuilderEdit: ~#BuilderChange
+BuilderEdit in ./builder#WorkflowBuilderProps: ./builder#BuilderEdit
+BuilderEdit in ./catalog#EditPayload: ~#BuilderEdit
+Catalog: @mark1russell7/workflow#Catalog
+EditResult: @mark1russell7/workflow#EditResult
+FormulaProfile: @mark1russell7/coeval#FormulaProfile
+Language: @mark1russell7/coeval#Language
+Machine: @mark1russell7/coeval#Machine
+NextFires: @mark1russell7/workflow#NextFires
+Operation: @mark1russell7/workflow#Operation
+OperationId: @mark1russell7/workflow#OperationId
+OperationSpec: @mark1russell7/workflow#OperationSpec
+OutputChoice: @mark1russell7/workflow#OutputChoice
+ProposalDecision: @mark1russell7/coeval/versions#ProposalDecision
+RecordAccept in ./catalog#WorkflowComponentRecord: ./catalog#RecordAccept
+RecordAccept in ./catalog/records#WorkflowComponentRecord: ./catalog/records#RecordAccept
+RecordAction in ./catalog#WorkflowComponentRecord: ./catalog#RecordAction
+RecordAction in ./catalog/records#WorkflowComponentRecord: ./catalog/records#RecordAction
+RecordFixture in ./catalog#RecordMisfit: ./catalog#RecordFixture
+RecordFixture in ./catalog#WorkflowComponentRecord: ./catalog#RecordFixture
+RecordFixture in ./catalog/records#RecordMisfit: ./catalog/records#RecordFixture
+RecordFixture in ./catalog/records#WorkflowComponentRecord: ./catalog/records#RecordFixture
+RecordKind in ./catalog#WorkflowComponentRecord: ./catalog#RecordKind
+RecordKind in ./catalog/records#WorkflowComponentRecord: ./catalog/records#RecordKind
+RecordMisfit in ./catalog#WorkflowComponentRecord: ./catalog#RecordMisfit
+RecordMisfit in ./catalog/records#WorkflowComponentRecord: ./catalog/records#RecordMisfit
+RefChoice: @mark1russell7/workflow#RefChoice
+RunEntry: @mark1russell7/workflow-runner#RunEntry
+RunState: @mark1russell7/workflow-runner/graph#RunState
+StarterBlank in ./builder#SavedStarter: ./builder#StarterBlank
+StarterBlank in ./starters#BlankPlaces: ./starters#StarterBlank
+StarterBlank in ./starters#WorkflowStarter: ./starters#StarterBlank
+StarterBlank in ./starters#blankPlaces: ./starters#StarterBlank
+StarterBlank in ./starters#openBlanks: ./starters#StarterBlank
+SyntaxProfile: @mark1russell7/coeval#SyntaxProfile
+WorkflowChange: @mark1russell7/workflow#WorkflowChange
+WorkflowCheckOptions: @mark1russell7/workflow#WorkflowCheckOptions
+WorkflowComponentRecord in ./catalog#WORKFLOW_BUILDER_RECORD: ./catalog#WorkflowComponentRecord
+WorkflowComponentRecord in ./catalog#WORKFLOW_RECORDS: ./catalog#WorkflowComponentRecord
+WorkflowComponentRecord in ./catalog#WORKFLOW_RUN_RECORD: ./catalog#WorkflowComponentRecord
+WorkflowComponentRecord in ./catalog/records#WORKFLOW_BUILDER_RECORD: ./catalog/records#WorkflowComponentRecord
+WorkflowComponentRecord in ./catalog/records#WORKFLOW_RECORDS: ./catalog/records#WorkflowComponentRecord
+WorkflowComponentRecord in ./catalog/records#WORKFLOW_RUN_RECORD: ./catalog/records#WorkflowComponentRecord
+WorkflowIssue: @mark1russell7/workflow#WorkflowIssue
+
+## Private declarations
+
+### ~#Attributes
+type Attributes = Readonly<Record<string, string | number | boolean>>;
+
+### ~#BuilderChange
+type BuilderChange = Operation | {
+  readonly op: "undo";
+} | {
+  readonly op: "redo";
+} | {
+  readonly op: "load";
+} | {
+  readonly op: "keep";
+  readonly proposal: string;
+  readonly changes: readonly WorkflowChange[];
+};
+
+### ~#BuilderEdit
+interface BuilderEdit {
+  readonly change: BuilderChange;
+  readonly doc: unknown;
+}
+
+### ~#CatalogCounter
+interface CatalogCounter {
+  add(value: number, attributes?: Attributes): void;
+}
+
+### ~#CatalogHistogram
+interface CatalogHistogram {
+  record(value: number, attributes?: Attributes): void;
+}
+
+### ~#CatalogMetricOptions
+interface CatalogMetricOptions {
+  readonly unit?: string;
+  readonly description?: string;
+  readonly advice?: {
+    readonly explicitBucketBoundaries?: number[];
+  };
+}
+
+### ~#Key
+type Key = string | number;
+
+### ~#NextFiresPort
+type NextFiresPort = (cron: string, zone: string | undefined, after: number, count: number) => NextFires;
+
+### ~#Rec
+type Rec = Record<string, unknown>;
+
 ## Declarations
 
 ### .#ContextRule
