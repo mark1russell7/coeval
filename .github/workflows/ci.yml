@@ -28,7 +28,7 @@ defaults:
 
 jobs:
   ci:
-    uses: mark1russell7/template/.github/workflows/reusable-ci.yml@c39190558568e998a39f3c38c80bad4f1e1cf086 # main
+    uses: mark1russell7/template/.github/workflows/reusable-ci.yml@7a8e9470b1db32c76773fb594dd023c3927456cf # main
     secrets:
       CONVENTIONS_PRIVATE_NAMES: ${{ secrets.CONVENTIONS_PRIVATE_NAMES }}
 
@@ -36,7 +36,7 @@ jobs:
   # template, "The site config"). The Pages workflow deploys the same site from main.
   site:
     if: ${{ !github.event.pull_request.draft }}
-    uses: mark1russell7/template/.github/workflows/reusable-pages-check.yml@c39190558568e998a39f3c38c80bad4f1e1cf086 # main
+    uses: mark1russell7/template/.github/workflows/reusable-pages-check.yml@7a8e9470b1db32c76773fb594dd023c3927456cf # main
     permissions:
       contents: read
 
@@ -53,7 +53,7 @@ jobs:
     permissions: {}
     steps:
       # Each job must pass. Only a draft can skip the site check.
-      - uses: mark1russell7/template/.github/actions/gate-summary@c39190558568e998a39f3c38c80bad4f1e1cf086 # main
+      - uses: mark1russell7/template/.github/actions/gate-summary@7a8e9470b1db32c76773fb594dd023c3927456cf # main
         with:
           needs: ${{ toJSON(needs) }}
           allow-skip: ${{ github.event.pull_request.draft && 'site' || '' }}
